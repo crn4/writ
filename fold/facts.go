@@ -92,6 +92,9 @@ func (f *Fold) enroll(x *ctx, b *op.Enroll) error {
 	base := state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter}
 	var tags op.Paths
 	if b.ByInvite {
+		if x.author == state.NoKey || s.Key(x.author).Role != state.RoleInvite {
+			return ErrAuthor
+		}
 		inv := state.FID(s.Key(x.author).Owner)
 		v := s.Invite(inv)
 		if !s.FactLive(inv, x.t) || x.t >= v.Expiry || v.Remaining == 0 {
@@ -318,7 +321,7 @@ func (f *Fold) retire(x *ctx, b *op.Retire) error {
 	if err != nil {
 		return err
 	}
-	if s.Fact(id).Kind != state.FactNode || x.t >= s.NodeRemoval(id) {
+	if s.Fact(id).Kind != state.FactNode || s.Fact(id).GoneAt != 0 {
 		return ErrState
 	}
 	n := s.Node(id)

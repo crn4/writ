@@ -3,7 +3,6 @@ package fold
 import (
 	"bytes"
 	"errors"
-	"math"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -93,7 +92,7 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 	}
 	revoke := o.Kind.IsRevoke()
 	if !revoke {
-		if o.Counter != f.s.LastCounter(x.author)+1 || o.Counter > math.MaxUint32 {
+		if o.Counter != f.s.LastCounter(x.author)+1 {
 			return ErrCounter
 		}
 		if x.author != state.NoKey && f.s.DayCount(x.author, t) >= p.DailyOps {
@@ -114,7 +113,11 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 
 func (f *Fold) resolveAuthor(x *ctx) error {
 	o := &x.e.Op
+	byInvite := o.Kind == op.KindEnroll && o.Body.Enroll.ByInvite
 	if o.Author.IsRoot() {
+		if byInvite {
+			return ErrAuthor
+		}
 		return nil
 	}
 	k, ok := f.s.KeyByID(o.Author)
@@ -125,6 +128,9 @@ func (f *Fold) resolveAuthor(x *ctx) error {
 	key := f.s.Key(k)
 	switch key.Role {
 	case state.RoleSubject:
+		if byInvite {
+			return ErrAuthor
+		}
 		x.subject = f.s.Subject(k)
 		if f.s.Current(x.subject) != k {
 			return ErrAuthor
@@ -134,7 +140,7 @@ func (f *Fold) resolveAuthor(x *ctx) error {
 			return ErrAuthor
 		}
 	case state.RoleInvite:
-		if o.Kind != op.KindEnroll || o.HasEra || !o.Body.Enroll.ByInvite {
+		if !byInvite || o.HasEra {
 			return ErrAuthor
 		}
 	default:

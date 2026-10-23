@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 
@@ -37,9 +38,20 @@ func (s *State) Rebuilt() *State {
 		r.eraSlots()
 		r.linkEra(EID(e))
 	}
+	var lifetimes []FID
 	for f := range r.facts {
 		r.rebuildFact(FID(f))
+		if r.facts[f].Kind == FactNode && r.nodes[r.facts[f].Ext].LifetimeEnd != 0 {
+			lifetimes = append(lifetimes, FID(f))
+		}
 	}
+	slices.SortStableFunc(lifetimes, func(a, b FID) int { return cmp.Compare(r.lifetimeEnd(a), r.lifetimeEnd(b)) })
+	next := NoFact
+	for i := len(lifetimes) - 1; i >= 0; i-- {
+		r.slots[slotFactNextLifetime][lifetimes[i]] = uint32(next)
+		next = lifetimes[i]
+	}
+	r.slots[slotGlobal][lifetimeHead] = uint32(next)
 	r.Release()
 	r.dirty.control = true
 	return r
@@ -72,9 +84,7 @@ func (r *State) rebuildFact(f FID) {
 		if n.HasIPv4 {
 			r.ipv4[uint64(ipv4Key(n.IPv4))] = f
 		}
-		if n.LifetimeEnd != 0 {
-			r.scheduleExpiry(f)
-		}
+
 	case FactTag, FactRoute:
 		r.push(slotNodeFactHead, slotFactNextOnNode, uint32(r.attached[fact.Ext].Node), uint32(f))
 	case FactInvite:

@@ -136,13 +136,14 @@ func (r *EraRef) decode(d *codec.Decoder, _ *Limits) error {
 	if err := decodeAuthor(d, &r.Author); err != nil {
 		return err
 	}
-	var err error
-	if r.Counter, err = d.Uint(); err != nil {
+	c, err := d.Uint32()
+	if err != nil {
 		return err
 	}
-	if r.Counter == 0 {
+	if c == 0 {
 		return ErrRef
 	}
+	r.Counter = uint64(c)
 	return nil
 }
 
@@ -165,13 +166,14 @@ func (r *FactRef) decode(d *codec.Decoder, _ *Limits) error {
 	if err := decodeAuthor(d, &r.Author); err != nil {
 		return err
 	}
-	var err error
-	if r.Counter, err = d.Uint(); err != nil {
+	c, err := d.Uint32()
+	if err != nil {
 		return err
 	}
-	if r.Counter == 0 {
+	if c == 0 {
 		return ErrRef
 	}
+	r.Counter = uint64(c)
 	r.Index, err = d.Uint32()
 	return err
 }

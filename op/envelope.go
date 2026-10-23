@@ -102,9 +102,11 @@ func (o *Op) decode(d *codec.Decoder, lim *Limits) error {
 	}
 	noCounter := d.Null()
 	if !noCounter {
-		if o.Counter, err = d.Uint(); err != nil {
+		c, err := d.Uint32()
+		if err != nil {
 			return err
 		}
+		o.Counter = uint64(c)
 	}
 	if err := decodeUint64(d, &o.NotAfter); err != nil {
 		return err

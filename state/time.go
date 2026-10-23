@@ -79,7 +79,14 @@ func (s *State) FactOrphan(f FID, t uint64) bool {
 	if fact.GoneAt != 0 || fact.Kind == FactInvite || s.Alive(fact.Basis, t) || t >= addSat(s.Death(fact.Basis), s.window()) {
 		return false
 	}
-	return fact.Kind != FactNode || t < orNever(s.nodes[fact.Ext].LifetimeEnd)
+	switch fact.Kind {
+	case FactNode:
+		return t < orNever(s.nodes[fact.Ext].LifetimeEnd)
+	case FactTag, FactRoute:
+		node := s.attached[fact.Ext].Node
+		return t < orNever(s.nodes[s.facts[node].Ext].LifetimeEnd)
+	}
+	return true
 }
 
 func (s *State) KeyUsable(k KID, t uint64) bool {

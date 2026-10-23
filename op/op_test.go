@@ -546,3 +546,34 @@ func TestRouteOwnHasNoArea(t *testing.T) {
 		}
 	}
 }
+
+func TestCountersAreUint32(t *testing.T) {
+	big := uint64(1) << 32
+	cases := []struct {
+		name string
+		enc  []byte
+	}{
+		{"era ref", EraRef{Author: testKeyID(1), Counter: big + 1}.Append(nil)},
+		{"fact ref", FactRef{Author: testKeyID(1), Counter: big + 1}.Append(nil)},
+	}
+	for _, c := range cases {
+		d := codec.NewDecoder(c.enc)
+		var r FactRef
+		var e EraRef
+		var err error
+		if c.name == "era ref" {
+			err = e.decode(&d, &testLimits)
+		} else {
+			err = r.decode(&d, &testLimits)
+		}
+		if !errors.Is(err, codec.ErrRange) {
+			t.Errorf("%s with counter 2^32+1: %v", c.name, err)
+		}
+	}
+	o := sampleOps(t)[opExtend]
+	o.Counter = big + 1
+	var e Envelope
+	if err := e.Decode(envelopeFor(&o), &testLimits); !errors.Is(err, codec.ErrRange) {
+		t.Fatalf("op counter 2^32+1: %v", err)
+	}
+}

@@ -187,3 +187,37 @@ func TestRouteOwnOnPersonalDevice(t *testing.T) {
 		t.Fatalf("route-own over someone else's device: %v", err)
 	}
 }
+
+func TestEnrollByInviteNeedsAnInviteKey(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.admin("B", "b", "t1", 2, 6)
+	n.okErr(n.invite("B", "b", "inv", "t1", 2))
+	for _, author := range []struct{ name, era string }{{"root", ""}, {"A", "a"}, {"A", ""}} {
+		err := n.send(call{author: author.name, era: author.era, kind: op.KindEnroll, sign: []string{"stray"}, body: func(b *op.Body) {
+			b.Enroll = op.Enroll{Node: n.pub("stray"), WireGuard: [32]byte{77}, ByInvite: true, Name: []byte("stray")}
+		}})
+		if err != ErrAuthor {
+			t.Fatalf("%s: enroll by invite without an invite key: %v", author.name, err)
+		}
+	}
+	if v := n.s.Invite(n.fid("inv")); v.Remaining != 2 {
+		t.Fatalf("someone else's invite was used: %d left", v.Remaining)
+	}
+}
+
+func TestTagOnExpiredCINodeIsNotAdoptable(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 30)
+	n.admin("B", "b", "t1", 2, 30)
+	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindInvite, sign: []string{"inv"}, body: func(b *op.Body) {
+		b.Invite = op.Invite{Key: n.pub("inv"), Tags: must(op.NewPaths()), Owner: path("t1"), Enrollments: 1, Expiry: n.now + day, NodeLifetime: 3600}
+	}}))
+	n.okErr(n.enrollByInvite("inv", "ci"))
+	n.okErr(n.assertTag("A", "a", "ci", "t1"))
+	n.now += 2 * 3600
+	n.okErr(n.revokeEra("root", "", "a"))
+	if err := n.adopt("B", "b", nil, []string{"ci+t1"}); err != ErrState {
+		t.Fatalf("adopting a tag on an expired CI node: %v", err)
+	}
+}
