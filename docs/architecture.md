@@ -1,0 +1,257 @@
+# Private WireGuard network: distributed ordering, decentralized authority (2.13)
+
+Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
+
+## Principles
+
+1. **Security over flexibility.** Where a feature requires a complex rule for a corner case, we cut the feature. Where a proven library solves the task, we do not write our own.
+2. **Anchors are trusted with ordering and liveness, not with rights.** Every change is signed by its author, and every full node checks for itself that the author had the right. Nodes that joined from a snapshot trust the snapshot state on the signatures of more than 2/3 of the anchors; rights are checked from the snapshot onward.
+3. **We fail only toward closing.** Automation shuts things off; only a human, with an explicit signature, can restore something legitimate.
+4. **The data plane does not depend on the anchors up to TTL.** Tunnels run on the last known state while that knowledge is fresh.
+5. **Different roles with different rights**, narrowing at every issuance.
+6. **Performance:** a change is committed in about a second and reaches nodes within seconds; the packet hot path is allocation-free.
+
+**Time assumption:** the wall clocks of more than 2/3 of the anchors are correct within PBTS precision (NTS from several sources, alarm on divergence).
+
+**Non-goals:** changing the network without more than 2/3 of the anchors (the change waits in a queue); hiding metadata from members; protection against a malicious root or against a third or more of the anchors; denials (Deny) on top of permissions; modifying an enrolled node (changing the WireGuard key, address or owner means a new node, by replacement if needed); automatic restoration of honest state after revocation; reviving a closed era; retroactive rollback of the log.
+
+**Threat actors:** a network attacker (eavesdrops, tampers, delays, isolates a node, spoofs wall clocks); a member or admin exceeding their rights; a stolen key of a member, admin, device or invite; skewed wall clocks of fewer than a third of the anchors; fewer than a third compromised anchors of any anchor set the node may remember within P (with 4 anchors — one, with 7 — two); a malicious block proposer; a full-node neighbor serving the log.
+
+## Roles
+
+| Role | Who | What it can do |
+|---|---|---|
+| Root | m of n keys, m > n/2, offline | issues admin eras, changes the anchor set and the root keys, performs Regenesis |
+| Anchor | CometBFT validator; 4 or 7 permanent servers, 1 for home use (trusted) | orders changes, signs blocks, answers freshness requests, relay, entry point |
+| Admin | subject with an era from the root containing `grant` | issues eras to members, enrolls infrastructure nodes, writes rules in its area |
+| Guard | subject named in a root Grant | only revokes that era |
+| Member, guest | subject with an era from an admin (guest — with a short term and a limit of one device) | enrolls and configures its own devices within the era |
+| Device | node: node key + WireGuard key | signs its own Enroll and Retire, soft state (endpoints) |
+| Gateway | node with a Route in force | forwards traffic to the announced prefixes |
+
+Delegation depth is fixed: root → admin → member. Member eras do not issue eras.
+
+Number of anchors: CometBFT commits a block with signatures of more than 2/3 of the voting power and tolerates f faults of any kind with n ≥ 3f + 1. The working minimum is 4 (tolerates one crashed or malicious anchor), 7 for a large network. A single home anchor is trusted entirely. Each anchor has a voting power of 1.
+
+## Log
+
+The log is a CometBFT block chain. The application is connected via ABCI 2.0 and decides what is admissible and how the state changes; CometBFT decides ordering, block time (PBTS, enabled by a CometBFT v1 consensus parameter: an anchor votes for a proposal only if its time is within the anchor's clock precision; if the anchors' clocks diverge, the chain halts, and time does not jump irreversibly) and commit. The header carries AppHash — the Merkle root of the state after the previous block. When idle, CometBFT produces empty blocks every 10 s, so time and terms advance.
+
+- **Operation** (transaction): `Op{Version, ChainID, Author KeyID, Era, Counter, NotAfter, Kind, Body}` plus signatures. The signatures are exactly the roles required by the operation kind; an extra signature makes the operation invalid; all signers sign the same bytes — the whole operation without signatures, with the kind's domain prefix. A key that the operation introduces into the network signs the operation itself; the exception is the WireGuard key (see residual risks). Counter is exactly 1 greater than the last Counter of this key in the log; Revoke has no Counter: a Revoke of something already closed is inadmissible, so a repeat does nothing and does not get into a block. An operation is valid only if block time ≤ NotAfter ≤ block time + 7 days and ChainID is the current one. A fact or era is referenced by (Author, Counter, index within the operation) of the operation that introduced it; the reference never changes, including on Adopt.
+- **Author's live era.** A subject's operation is valid only if the era named in it is alive and belongs to the author. Exceptions: Revoke of one's own eras and of oneself; Retire of one's own personal device by the owner; Revoke of an era by its guard (Era is null); Enroll by invite (Author is the invite key); the recipient's co-signature in Grant (this is consent, not an action).
+- **Checks in the application:** CheckTx and PrepareProposal check operations in the same order as FinalizeBlock (Revoke first), so an Adopt of the orphans of those Revokes is admissible in the same block; PrepareProposal runs the fold at the proposed block's time and drops invalid operations; ProcessProposal rejects a block with an invalid operation; FinalizeBlock applies all Revokes of the block first, in their order, then the remaining operations, checking each against the state right before it. Rights for a full node are guaranteed by FinalizeBlock; it does not rely on ProcessProposal.
+- **Encoding:** deterministic CBOR as a fixed-length array, absent fields are null. Signatures: Ed25519 per ZIP215 (`github.com/hdevalence/ed25519consensus`) or P-256 over SHA-256 of the signed bytes with low-s (when signing, s > n/2 is replaced with n − s; when verifying, s > n/2 is rejected). Strings are LDH labels `[a-z0-9-]{1,63}`.
+
+**Application rule.** The state is a sequential fold: each operation is checked against the state immediately before it and applied if valid. Validity depends only on the operation, the state and the block time. The fold is a single Go implementation for full nodes and phones (gomobile).
+
+**Snapshots.** A full node joins via CometBFT state sync: a snapshot from peers, checked against the AppHash of a header verified by the light client. A light node joins via its own protocol with the same check. A snapshot without a verified header is not trusted.
+
+**AppHash.** Only primary state is hashed, in four sections: control (app_version, ChainID, Regenesis number, network parameters, root keys and threshold, anchors), keys, eras, facts. Keys, eras and facts are dense arrays indexed by ids the fold assigns in order, with a separate counter per section; ids are never reused and nothing is deleted — a change rewrites the record. A key record holds the key, its subject (a subject is identified by its first key), last Counter, daily counter and whether it is dead. A fact or era record holds its reference, basis, responsible subject and mutable fields (closing time, term, removal time, remaining enrollments, retracted). Derived properties — alive, orphanhood, limit counts, name and IPv4 occupancy, quarantines — and lookup indexes are not hashed; they are recomputed from the primary state. Each section is a Merkle tree per RFC 9162 over records in the same deterministic CBOR: leaf `SHA-256(0x00 ‖ section ‖ id ‖ record)`, node `SHA-256(0x01 ‖ L ‖ R)`, section root `SHA-256(0x02 ‖ section ‖ count ‖ tree root)`, `AppHash = SHA-256(0x03 ‖ "writ/apphash/v1" ‖ section roots)`. A snapshot chunk is an aligned subtree of one section and is verified on arrival against the chunk roots in the snapshot metadata, which in turn are verified against the AppHash. There are no inclusion proofs for clients: every node, light nodes included, holds the full state and checks rights itself.
+
+## Rights
+
+### Facts and basis
+
+The state is a set of eras and a set of facts. Fact kinds: **node** (node key, WireGuard key, owner, name, IPv4), **node tag**, **Allow**, **Route**, **invite**. A fact is immutable: a change is the retraction of the old fact and the introduction of a new one. The tag `user/<id>` is not a fact: it is carried implicitly by every personal device of the subject that is in force.
+
+Each fact has exactly one **basis** — the era named by the author in the introducing operation (or in Adopt). An era's basis is its issuing era or the root.
+
+> **In-force rule.** An era is alive in a block with time t if it is not closed by Revoke, t < its term, and its issuing era is alive. A fact is in force if all eras along its basis chain are alive and it has not been retracted by Retract; a fact on a node (tag, Route) additionally requires that its node is in force.
+
+Narrowings — Revoke, Retire, Retract — have no basis and are irreversible. There are no other in-force rules.
+
+### Access
+
+> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes come from a Route in force on g. There are no other sources of access.
+
+The data plane (peers, AllowedIPs, filter, gateway routes, DNS) is built only from this definition.
+
+### Eras
+
+- `Grant{subject, capabilities, node limit, device limit, fact limit, term, guards?}` — the author acts under their own era; admissible only if the author's era was issued by the root and contains `grant`, or the author is the root. The recipient co-signs the operation; the subject's first Grant introduces its key, and that key is the subject's permanent identifier. Check: capabilities ⊆ the author's own, each limit ≤ the author's own. The issuer's term does not bound it: an era does not outlive its issuer (in-force rule), and when the issuer dies it becomes an orphan and can be adopted. Grant to oneself and Grant to a revoked subject are inadmissible. A root Grant can name up to three guards — subjects who can only `Revoke{this era}`.
+- `Extend{era, term}` — signed by the subject of the issuing era under that era (for admin eras — by the root threshold); only for a live era and only to a term later than its current one. Renewal is not done with a new era: facts stay on the existing one. The agents of the issuer and of the subject warn about the terms of the subtree's eras 30, 7 and 1 day(s) in advance.
+- Capabilities are `{action, area}`; actions: `grant`, `enroll`, `enroll-own`, `invite`, `rule`, `route`. An area is a list of tags and `p/*` prefixes, nested by path components. `enroll-own{area}` gives the subject `enroll` and `rule` over its `user/<id>` and its personal devices; these are not listed in Grant. The `enroll-own` area is the set of tags the owner can put on its devices, apart from `user/<id>`, which a personal device always carries. `route` over a personal device is available only through an explicit capability in Grant.
+- Limits: nodes in force under the era and under eras issued under it ≤ node limit; personal devices in force under the era ≤ device limit; facts in force and live eras under the era and under eras issued under it ≤ fact limit. Each limit is checked for every era in the author's chain; orphans do not count. Each key has a daily operation counter in the state (parameter); Revoke is exempt from it.
+
+### Revocation and orphans
+
+- `Revoke{era}` — by the era's issuer (along the chain, including the root), its guard, or its subject.
+- `Revoke{subject}` — by the root or the subject itself. Closes all live and orphaned eras of the subject; the subject's key is dead, and Grant to it is inadmissible. Bringing a person back means a new subject with a new key.
+- Only Revoke and the term close an era; a closed era does not come back to life. Eras under a closed era are not closed but become **orphans**, together with all facts under the closed era and under those eras; orphanhood is a derived property (the issuer is dead), not a record. **Orphan time** is the moment the basis chain died: the earliest closing time (block time of the Revoke) or term among the eras of the chain. It is a function of the state, not of when blocks happened to occur. Orphans are not in force but keep their keys, name and IPv4. An invite does not become an orphan: once its basis chain dies (Revoke, term, or orphanhood of the basis era) it is not in force, and an Adopt of any era of that chain retracts it in the same operation, so it never comes back. An orphan not adopted within 7 days (parameter, greater than the worst-case root ceremony time) of orphan time is removed at orphan time + 7 days; removal starts the quarantine of the name and address.
+- `Adopt{facts, eras}` — orphans only, no later than 7 days after orphan time. The right is the same as for introducing each fact or Granting each era now (capabilities ⊆, limits ≤, not one's own era), except for the name and IPv4, which the orphan holds itself; an era is adopted by an admin from the root with `grant` or by the root (in which case it becomes root-issued). A fact enrolled by invite is adopted as a direct enrollment: `enroll` is required. The basis becomes the era of the Adopt author, and the fact's author becomes the Adopt author; the adopted era gets the author's era as its issuing era, the limits of the author's chain are checked including its facts and eras, and the facts under it are in force again under the in-force rule (their 7-day countdown stops). Adopt does not change the node lifetime. A personal device is adopted only by its owner. Adopt names each fact and each era by reference; the CLI shows the author and time of each. Orphanhood that recurs after Adopt is counted afresh.
+
+Revocation takes effect in the block in which it is applied and recomputes nothing.
+
+- **Planned admin departure:** Grant to the successor, then Revoke of the departing admin's era and Adopt of what is needed, in one block; FinalizeBlock applies Revoke first, so there is no downtime.
+- **Theft:** first Revoke (guard or issuer — within minutes), then analysis and Adopt of the honest part from the log. A personal device is adopted only by its owner, so when a member key is stolen, the member's devices cannot be adopted: the person gets a new subject (Revoke of the subject by the root or by the subject itself) and enrolls the devices again, with name and address going through quarantine; infrastructure is adopted by an admin. Eras are adopted only after checking to whom and when they were issued: the CLI highlights eras issued by the revoked key over the last 7 days and matches nodes by key and enrollment time, not by name.
+- **Forgotten renewal:** the issuer makes a new Grant to the same subject and Adopts the subject's orphans and eras; an era closed by its term does not come back to life. Member eras outlive an expired admin era as orphans only if their term is longer, so by default the CLI does not use the issuing era's term; an era with a term no longer than its issuer's dies together with it, and its member needs a new Grant.
+
+### Keys
+
+Every key — subject, node, WireGuard, invite, root — is introduced into the network once: by the first Grant, Rotate, Enroll, Invite or RootKeys; an already introduced key cannot be introduced again. The set of introduced keys is part of the state (32 bytes per key). `Rotate{new key}` is signed by the subject's old and new keys under a live era; the old key is dead. Root keys are changed by `RootKeys{keys, threshold}`, signed by the old threshold and the new keys; the old root keys are destroyed.
+
+### Nodes and ownership
+
+- Ownership is personal (a subject) or infrastructure (an area whose path is not `user`); it is set in Enroll and does not change.
+- `Enroll{node key, WireGuard key, owner, name, IPv4, tags, replaces?}` is signed by the author and the node key. A personal device is enrolled only by its owner (`enroll-own`, device limit); an infrastructure node — with `enroll` over the tags and the owner area. The name must be free within the area; IPv4 must be the requested one, free and not in quarantine. Tags are introduced as facts with the same basis. `replaces: node` — replacement (reinstall, new key, new phone), only in an Enroll by a subject with a live era, not by invite: the author has the right to remove the old node, and the new node has the same owner area (for a personal device — the same owner); the old node is removed in the same operation. The name and IPv4 pass to the new node without quarantine only if the operation is also signed by the old node's key; without its signature, it is an ordinary removal with quarantine.
+- `Invite{invite key, tags, owner area, enrollment count, invite expiry ≤ 7 days, node lifetime?}` — requires `invite` over the tags and the owner area; infrastructure ownership only (a personal device is enrolled by its owner with the owner's key). An Enroll by invite is signed by the invite key and the node key: in it, Author is the invite key, Era is null, Counter is the invite key's counter; each enrollment decrements the enrollment count. The author and basis of the enrolled node and its tags are the author and basis of the Invite; node and fact limits are checked against the Invite's era. The node lifetime (≤ 24 h) is for ephemeral CI nodes: the node is removed that long after Enroll, and the agent picks its name at random. Retract and invite expiry do not remove enrolled nodes: they rest on the Invite's era.
+- **Only the owner configures a personal device:** all facts on it (tags, Route) and Allows whose destination is the device are in force only if their author is the owner. The issuer of the owner's era can Revoke the era and Retire the device — narrowing only.
+
+### Rules
+
+- `Assert{fact}` introduces a node tag, Allow or Route. Right: tag — `enroll` over the node and the tag; Allow — `rule` over the destination tags, and an Allow to prefixes behind a gateway additionally requires `route` over the gateway; Route — `route` over the node. A Route overlapping the network's addresses is inadmissible.
+- `Retract{facts}` retracts a tag, Allow, Route or invite — by the subject of the fact's basis era or its issuer along the chain.
+- `Retire{node}` — by the node itself, the owner of a personal device, the subject of the node's basis era, or its issuer along the chain. Removal retracts all facts of the node.
+
+### Operations table
+
+| Operation | Signed by | Right |
+|---|---|---|
+| Grant | author, recipient | author's era from the root with `grant`: narrowing, limits; not to oneself; guards — only from the root |
+| Extend | subject of the issuing era or the root | era alive, new term later than the current one |
+| Revoke of an era | issuer along the chain, guard or subject | — |
+| Revoke of a subject | root or subject | — |
+| Rotate | old and new key | live era |
+| Enroll | author (or invite key), node key; when carrying over the name — the old node's key | `enroll` / `enroll-own` / Invite; replacement — the right to Retire the old node, not by invite |
+| Invite | author, invite key | `invite` |
+| Assert | author | by fact kind; on a personal device — owner only |
+| Retract | subject of the basis era or issuer along the chain | — |
+| Retire | node, owner, subject of the basis era or issuer along the chain | — |
+| Adopt | author | orphans only; as for introducing each fact and Granting each era now |
+| AnchorSet, RootKeys | root threshold, keys being introduced | changes less than a third of the voting power at a time |
+| Regenesis (outside the log) | root threshold | see "Anchors and root" |
+
+## Freshness
+
+A node verifies headers with the CometBFT light client (package `light`) with trusting period P (30 days by default) and trust level 2/3.
+
+> **Freshness rule.** Every TTL/2 the node sends a random nonce to the anchors of the current anchor set (according to its own state). The node is fresh until "nonce send time + TTL" by the device's continuous clock (CLOCK_BOOTTIME, mach_continuous_time, QueryInterruptTime) if more than 2/3 of the anchors replied with their last committed header and a signature of the freshness response key over `{prefix, ChainID, nonce, header hash}`, the node verified these headers with the light client, applied the log up to the highest of them, and that header is higher than the highest header of the previous round (the chain is advancing; empty blocks every 10 s make this free).
+
+Among the more than 2/3 that replied there is an honest anchor of the current set, provided fewer than a third of any anchor set the node could have remembered within P are malicious (the same assumption as for the light client); removed honest anchors have erased their key and do not reply. Wall clocks play no part, and restart is not a special case: after it the node is stale until the first round. `light` is given `now` = the time of the highest header of the last round; if the trusted header is older than P, the node is stale until a new trusted header, which only a human outside the network provides (a QR code from a fresh node of the same owner, or a new invite with the hash of the header and of the root keys). TTL = ∞ mode is an explicit choice for a network with a single anchor.
+
+A stale node tears down tunnels to peers and keeps only the log and freshness protocol to anchors and neighbors — an outage, not a bypass. Revocation arrives within seconds; a node from which it was hidden keeps the revoked party for no longer than TTL. Nonces and responses travel by any path — directly, via another anchor or via a neighbor: the freshness response key signature makes the path irrelevant. If the chain halts — fewer than 2/3 of the set reply or there are no new blocks — after TTL the tunnels are torn down until the chain recovers or Regenesis.
+
+## Anchors and root
+
+- The anchor set is part of the state: for each anchor, the validator key and the freshness response key. AnchorSet changes less than a third of the voting power at a time; FinalizeBlock passes the validator update to CometBFT, and it takes effect at H + 2. A removed anchor erases both keys after H + 2 is committed. Anchors keep blocks, headers, commits and anchor sets for at least P.
+- A new node receives out of band the root key hash, ChainID, and the height and hash of the trusted header; it takes the header and the anchor set from an anchor and checks them against the hash.
+- **Regenesis** is the only procedure for the loss of a third or more of the anchors, a change of the rules version, and a large anchor set change. The Regenesis number is part of the state (0 before the first). The surviving anchors stop the old chain and hand out its last header. The root, by threshold, signs `{number + 1, new ChainID, anchor set, app_version, hash of header H, AppHash after H}`; a node accepts only a number equal to its own + 1. AppHash after H is checked against the old chain's state; the new chain's genesis AppHash is computed after applying the Regenesis record. The new chain starts at H + 1, with genesis_time no earlier than the time of H. A node that applied the old chain up to H (catching up, if needed, with the light client of the old anchor set) with a matching AppHash switches over on its own; a node that went past H on the old ChainID, or has a mismatch, gets a trusted header from a human. Anchors keep the old chain up to H for at least P after Regenesis. An anchor of the old set that has received Regenesis no longer participates in the old ChainID. Operations of the old chain after H are invalid (different ChainID) and are re-signed, Revoke first.
+- Anchors that refuse to commit operations (censorship) are a denial of service; fewer than a third of the anchors cannot cause it.
+
+## Data plane
+
+Everything below is built only from facts in force on nodes in force, according to the access definition.
+
+- A peer's AllowedIPs are only its own addresses; for a gateway, also the routes selected by the client minus the network's addresses; WireGuard accepts a packet only if its source address belongs to the peer. Addresses: IPv6 from a ULA /48 by the hash of the node key; IPv4 from 100.64.0.0/10 — for legacy applications, set only in Enroll.
+- A node is removed at the earliest of: its Retire or replacement, the end of its node lifetime, and orphan time + 7 days if it was not adopted. Its name and address stay occupied until removal + 7 days of block time (quarantine), unless they were transferred by replacement with the old node's signature.
+- The filter is at the receiver, per flow: a permitted flow is opened, and replies go through it. nftables of the inet family with `addr . proto . port` sets (gateway forward — also with the destination); in wireguard-go — a flow table with a pool. On a state change, only inbound flows are rechecked, in their original direction.
+- Peers are nodes in force with which there is a permitted flow; in wireguard-go they are installed lazily, in kernel WireGuard — immediately.
+- Route through a gateway: the gateway forwards along a permitted flow; the client installs a route only by the owner's choice on the device (locally, not in the log). A default route is installed minus the network's addresses. Exit and client routes fail closed: until the owner removes them, traffic to these prefixes goes into the tunnel to the selected gateway or is dropped.
+- Relay — anchors only.
+- DNS: `<node>.<area label>.<network>.internal` only for nodes in force. The area label is the path components in reverse order, separated by dots; the mapping is one-to-one. Names are unique within an area.
+- Services and TLS (network CA with Name Constraints) are outside the core, stage 5; they will enter as facts with a basis.
+
+## Threat model
+
+| Threat | Protection | What remains |
+|---|---|---|
+| Device key stolen | Retire | the device is in the network until Retire |
+| Member or admin key stolen | Revoke of the era (issuer or guard — within minutes) shuts off everything resting on it in the same block; honest state — Adopt from the log | honest state under the revoked era is not in force until Adopt |
+| Leaked invite | expiry ≤ 7 days, enrollment count, Retract, not in force once the author's era chain dies | until Retract, bearers get in; their nodes rest on the invite author's era and are removed by Retire or by closing that era |
+| Admin modifies someone else's personal device | on a personal device only the owner's facts are in force | Revoke of the owner's era and Retire of the device — narrowing |
+| Intercepting gateway | a route on the client only by the owner's choice; network addresses not in the gateway's AllowedIPs | content outside the tunnel through the selected gateway |
+| Network attacker hides revocation, spoofs clocks | nonce round to more than 2/3 of the anchors, continuous clock | denial of service |
+| Fewer than a third of the anchors compromised | CometBFT, FinalizeBlock on every node, rights check | delay of changes |
+| Malicious proposer | FinalizeBlock on every node, Revoke first in the fold, counters in the state | reordering of the other operations in the block |
+| A third or more of the anchors compromised | outside the model, like the root | history fork; they cannot forge rights for full nodes that verified the history |
+| Removed anchors | anchor set and response keys — from the node's own state; keys are erased | collusion of a third or more of the anchors of the set the node considers current, within P — outside the model, as with the light client |
+| A third or more of the anchors unavailable | Regenesis | after TTL tunnels are torn down; operations after H are re-signed |
+
+**Residual risks:**
+- Revocation or term expiry of an admin's era shuts off the admin's honest work until Adopt; for an era from the root — until Adopt by another admin or a root ceremony. Mitigation: a second admin with an overlapping area is a guard of the first admin's era.
+- The thief's narrowings within their live eras (Retire, Revoke of eras they issued, Retract) are a denial of service.
+- The thief's orphans hold names and IPv4 for up to 7 days, then quarantine for another 7.
+- Theft of a member key with eras from several admins — Revoke of the era by each admin, or Revoke of the subject by the root.
+- A stolen guard key — Revoke of the admin's era: denial of service until Adopt by another admin or by the root.
+- Adopting a puppet era equals issuing an era to the thief; a node replaced by the thief keeps the old name only with the old node's signature.
+- The WireGuard key is introduced without proof of possession: a node with someone else's WireGuard public key is an outage (key taken), not a bypass.
+- The offline queue of one key proceeds strictly by Counter.
+- Invite expiry ≤ 7 days: the CI secret is reissued weekly.
+- A stale node with exit through a gateway loses all internet access — fail-closed.
+- After a restart — seconds without tunnels until the first round; without more than 2/3 of the anchors, tunnels do not come up.
+- A node that, while powered off, missed the replacement of a third or more of its anchor set cannot complete a freshness round in one step: within P it catches up with the anchor set by sequential `light` verification; beyond P — a trusted header from a human.
+- A chain halt longer than P — a new trusted header from a human, or Regenesis.
+- Regenesis — a short halt; offline queues are re-signed.
+- Diverged clocks of a third or more of the anchors halt the chain (PBTS) — an outage, cured by fixing the clocks.
+- A thief who has done Rotate deprives the owner of self-revocation: the issuer, guard or root remain.
+- Replay of soft state (endpoints) — denial of service.
+- 100.64.0.0/10 overlaps with carriers' CGNAT — an address conflict, not a bypass.
+- A node that has not seen RootKeys still accepts the old root keys.
+
+## Invariants
+
+1. **Determinism.** One chain → one state and AppHash on any node; snapshot plus tail = full history.
+2. **No right, no fact.** A fact is introduced or adopted only if the operation is valid against the state before it.
+3. **Revocation.** For every permitted flow and each of its facts (node, tag, Route, Allow), the responsible subject is currently not revoked and holds a live basis era of that fact. The responsible subject is the one whose signature introduced the fact, or, if the fact was adopted, the last adopter; for facts under an adopted era — also the subject of that era and the one who adopted it.
+4. **Antitonicity.** Access is a monotone function of the facts in force: era closure, term expiry, Retract, Retire and removal of orphans never add permitted flows.
+5. **Irreversibility.** Within a ChainID, an era closed by Revoke or by its term does not come back to life; Adopt takes only orphans and gives a new basis, not revival; Adopt and Extend are no wider than the author's right.
+6. **Revocation within TTL:** a node from which a revocation was hidden becomes stale and tears down its tunnels.
+7. **Personal device — owner only:** only the owner's facts are in force on it.
+8. **No impersonation:** of sender address, name, node key, WireGuard key, subject key, tag `user/<id>`.
+9. **Exact limits:** nodes, devices, facts and eras, daily operations.
+10. **Anchors grant no rights:** a full node does not apply an operation without a right, no matter who committed it.
+11. **One history:** two different blocks at the same height of one ChainID require signatures of a third or more of the anchors of one anchor set.
+12. **Data plane from what is in force:** peers, AllowedIPs, filter rules, gateway routes and DNS names are built only from permitted flows; an orphan is in none of them.
+
+## Readiness criteria
+
+1. A Quint model of the fold: state, all operation kinds, with thieves using stolen keys and a malicious proposer (reordering operations within a block), invariants 1–5, 7–10, 12 as formulas over facts and access. Sizes: 4 subjects, up to 5 eras, 3 nodes, 12–15 steps.
+2. Every known defect is encoded as a model mutant, and the check catches each of them.
+3. Operator scenarios as traces: admin departure, theft of the key of an admin with an era from the root, forgotten renewal, loss of a third of the anchors, restart in an attacker's network, CI enrollment by invite, node replacement, Rotate by a thief, a halted chain with responding anchors.
+4. A finding is accepted only as a trace of operations reproduced on the model.
+5. Freshness and Regenesis — separate small models, in parallel with stages 3–4.
+
+The code is a transcription of the model; the model's traces are table tests of the Go fold.
+
+**Decisions fixed by the model:**
+- The author of a fact is a subject, not a key: the state holds a "key → subject" mapping, and Rotate changes it.
+- Operations by a dead key are inadmissible without exception, including a guard's Revoke.
+- Adopt of an era is checked as a full Grant of that era now, including "subject not revoked".
+- Order within a block: Revoke first, then the other operations. There are no time-driven writes: death by term, orphanhood, removal of orphans and the end of quarantines are derived from the state and the block time.
+- Invites under a dead chain are retracted by an Adopt of an era of that chain, not by time.
+- An Allow whose destination is a gateway can name prefixes of the gateway's Route in force; these additionally require `route` over the gateway.
+- The basis of a personal device and its facts is its owner's era.
+- Time is part of the model state; the malicious proposer can reorder and exclude operations.
+
+## Light nodes
+
+A phone is not a CometBFT node. It verifies headers with the `light` package, gets the snapshot and blocks from an anchor or a neighbor via its own protocol, checks the snapshot against AppHash and the blocks against the DataHash of verified headers, and applies the blocks itself. Deceiving a light node requires signatures of more than 2/3 of one anchor set. Memory: state and tail, no history.
+
+## Performance
+
+| What | Budget |
+|---|---|
+| Committing a change | one CometBFT block, about a second |
+| Revocation reaching nodes | seconds |
+| In-force rule | O(1): basis chain depth ≤ 3 |
+| Era closure | O(facts and eras under it), bounded by the fact limit |
+| Packet path | 0 allocations, O(1) in the filter |
+| Idle | an empty block every 10 s; a freshness round every TTL/2 |
+
+## Open questions
+
+- [ ] Single anchor for home: accept TTL = ∞ or run four.
+- [ ] TTL vs. survivability: 5 minutes gives fast revocation, but if quorum is lost the network goes dark after 5 minutes.
+- [ ] Orphan adoption window (draft — 7 days) and P (draft — 30 days).
+- [ ] Changing the rules version via Regenesis or in place at a set height (like x/upgrade in Cosmos).
+- [ ] CometBFT version; whether the `light` package is still public.
+- [ ] PBTS parameters (clock precision and message delay) for anchors in different countries.
+
+## Stages
+
+1. A manually configured WireGuard prototype.
+2. Core: the Quint fold model with mutants and scenarios, then the operation format, fold and CLI as a transcription of the model.
+3. Anchors: ABCI application on CometBFT, validators from the state, state sync, freshness, Regenesis.
+4. Agent: light client, WireGuard configuration and filter from the state, peers, NAT, relay.
+5. Gateways and exit, DNS, services and TLS.
+6. Light node on iOS.

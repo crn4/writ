@@ -1,0 +1,24 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/sig
+cpu: Apple M2 Pro
+BenchmarkVerifyEd25519-4   	   25496	     46856 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25834	     46343 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25640	     46688 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25683	     46999 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25586	     46701 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25593	     46853 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyP256-4      	   21964	     54246 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22474	     53749 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22057	     54597 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22419	     53485 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22549	     53442 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22569	     53191 ns/op	     624 B/op	      10 allocs/op
+BenchmarkParseP256-4       	  194228	      6129 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  195346	      6296 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  188605	      6261 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  193126	      6157 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  195345	      6147 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  196974	      6174 ns/op	     816 B/op	      14 allocs/op
+PASS
+ok  	github.com/crn4/writ/sig	21.723s
