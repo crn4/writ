@@ -1,0 +1,42 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/merkle
+cpu: Apple M2 Pro
+BenchmarkDirty1of1M-4      	  737314	      1635 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1of1M-4      	  741004	      1632 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1of1M-4      	  738529	      1646 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1of1M-4      	  732693	      1655 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1of1M-4      	  739010	      1645 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1of1M-4      	  739327	      1635 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    102132 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    101962 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    102003 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    104890 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    101229 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of1M-4    	   10000	    103910 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1526	    793877 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1549	    789570 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1556	    775902 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1550	    776846 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1578	    778221 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty1000of1M-4   	    1464	    804841 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23156	     51618 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23289	     52406 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23356	     52122 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23061	     51670 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23224	     51481 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDirty100of10K-4   	   23475	     51539 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1256090	       940.2 ns/op	     346 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1294224	       920.0 ns/op	     335 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1290373	       921.3 ns/op	     336 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1267213	       937.9 ns/op	     343 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1282996	       928.4 ns/op	     338 B/op	       0 allocs/op
+BenchmarkAppend-4          	 1290829	       922.1 ns/op	     336 B/op	       0 allocs/op
+BenchmarkBuild1M-4         	       7	 147155345 ns/op	255187096 B/op	     103 allocs/op
+BenchmarkBuild1M-4         	       7	 145323220 ns/op	255187080 B/op	     103 allocs/op
+BenchmarkBuild1M-4         	       7	 147170744 ns/op	255187096 B/op	     103 allocs/op
+BenchmarkBuild1M-4         	       7	 147403048 ns/op	255187096 B/op	     103 allocs/op
+BenchmarkBuild1M-4         	       7	 145879131 ns/op	255187096 B/op	     103 allocs/op
+BenchmarkBuild1M-4         	       7	 146354661 ns/op	255187080 B/op	     103 allocs/op
+PASS
+ok  	github.com/crn4/writ/merkle	44.891s

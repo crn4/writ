@@ -27,6 +27,14 @@ func NewDecoder(b []byte) Decoder {
 	return Decoder{buf: b}
 }
 
+func (d *Decoder) Offset() int {
+	return d.off
+}
+
+func (d *Decoder) Since(start int) []byte {
+	return d.buf[start:d.off:d.off]
+}
+
 func (d *Decoder) Done() error {
 	if d.off != len(d.buf) {
 		return ErrTrailing
