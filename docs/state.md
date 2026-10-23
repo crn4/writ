@@ -1,0 +1,105 @@
+# State layout
+
+How the fold keeps the state and what the AppHash covers. Rules are in `architecture.md`, wire bytes in `operations.md`. Record schemas, id order and the writes of each kind below are consensus: changing them needs Regenesis.
+
+## Principles
+
+- Primary state is what the AppHash covers; everything else is derived and rebuilt from it after a snapshot.
+- Records live in dense slices indexed by ids the fold assigns in order: `kid` for keys, `eid` for eras, `fid` for facts. Ids start at 0, are never reused, and nothing is deleted; a change rewrites the record.
+- Records reference each other by these ids. Values interned in memory (paths, labels) are hashed by their bytes, never by an interned number.
+- Time-dependent properties (alive, orphan, removed, quarantined, key usable) are computed from records and the block time, never written.
+- One writer: the fold owns the state. Readers get immutable views published after each block.
+- An operation applies whole or not at all: every write goes through the state's mutators, which record an undo journal.
+
+## Records
+
+Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may be `null`. A subject is the kid of its first key. Paths are their CBOR bytes.
+
+```
+Control = [chainID, appVersion, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
+Anchor  = [validator bytes(32), freshness kid]
+Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
+Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?, guards [kid]]
+Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, viaInvite, body]
+```
+
+| Key role | Owner |
+|---|---|
+| 0 subject | subject kid (itself for the first key) |
+| 1 node, 2 WireGuard | node fid |
+| 3 invite | invite fid |
+| 4 root, 5 freshness | — (0) |
+
+A `null` author or issuer is the root. `Cap` is the `operations.md` Cap.
+
+| Fact kind | Body |
+|---|---|
+| 0 node | `[node kid, wireguard kid, owner, name, ipv4?, lifetimeEnd?]`, owner `[0, subject kid]` or `[1, Path]` |
+| 1 tag | `[node fid, Path]` |
+| 2 Allow | `[source, destination, [PortRange], [Prefix]]`, a tag end is `[0, Path]` or `[1, subject kid]` |
+| 3 Route | `[node fid, [Prefix]]` |
+| 4 invite | `[invite kid, tags [Path], owner Path, remaining, expiry, nodeLifetime?]` |
+
+`day` is block time / 86400. The daily counter of a subject's keys lives on its first key; `label` and `revokedAt` are set on a subject's first key only. `dead` is set by Rotate, Revoke of the subject, Retire or replacement of the key's node and RootKeys; a key is usable when it is not dead and, for a node key, its node is not removed at the block time.
+
+## Writes of each kind
+
+Every operation by a key also rewrites the author's `counter` and the `day`, `dayCount` of its counter holder (Revoke: none); the root's counter is in Control. New ids are assigned in the order listed.
+
+| Kind | New records | Rewritten records |
+|---|---|---|
+| grant | subject key (if new), era | — |
+| extend | — | era `term` |
+| revoke-era | — | era `closedAt` |
+| revoke-subject | — | first key `revokedAt`; every key of the subject `dead`; every era of the subject without `closedAt` gets it |
+| rotate | new key | old key `dead` |
+| enroll | node key, WireGuard key, node, tags in body order | invite `remaining`; on replacement: old node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
+| invite | invite key, invite | — |
+| assert | fact | — |
+| retract | — | each fact `goneAt` |
+| retire | — | node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
+| adopt | — | each era `issuer`, `author`; every invite whose basis chain contains the era `goneAt`; each fact `basis`, `author`, `viaInvite` = false |
+| anchor-set | freshness keys in list order | Control |
+| root-keys | root keys in list order | Control; old root keys `dead` |
+
+Within one operation the parts apply in the order of `operations.md`; any failure rolls the journal back.
+
+## Derived state
+
+| Index | Built from | Used for |
+|---|---|---|
+| KeyID → kid | keys | resolving authors and keys (Go map; KeyIDs are SHA-256 outputs) |
+| key operations: `ops[kid][counter]` = first id, count | ref fields | resolving `EraRef`/`FactRef` without hashing |
+| subject → current kid, subject → eras | keys, eras | Rotate, Grant to an existing subject, guards, Revoke of a subject |
+| path trie (label ids, parent links); caps as (trie node, subtree) | paths in records | area coverage in O(depth) |
+| children of an era | eras | limits, Adopt |
+| facts by node, invites by basis era | facts | Retire, replacement, Adopt of an era |
+| name → node per owner, IPv4 → node | nodes | uniqueness: the node with the highest fid holds it |
+| subject label → subject | keys | uniqueness; a revoked subject holds its label until `revokedAt` + quarantine |
+| per-era counts of own nodes, devices, facts | facts | limits |
+| lifetime list sorted by (end, fid) | nodes with a lifetime | `Advance(t)` before every operation drops CI nodes with `end ≤ t` and their facts from the counts, so the counts depend only on the records and `t` |
+
+A name or IPv4 is taken while `t < removal + quarantine` for the highest-fid node holding it, where `removal = min(goneAt, lifetimeEnd, death(basis) + orphan window)`. A replacement signed by the old node may take exactly the old node's name and IPv4 at once. A former holder never comes back: death does not move later, and Adopt happens inside the orphan window while the name is still taken.
+
+A limit check for era `x` adds `x`'s own counts and the counts of its children alive at the block time; member eras issue no eras, so this is O(children of x). Live child eras count toward the fact limit.
+
+## Fold
+
+`Block(txs, t)`: apply all Revokes in order, then the other operations. `Apply(envelope, t)`:
+
+1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
+2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`; `Advance(t)`.
+3. Resolve the author: root, or a usable key; check Counter and the daily counter.
+4. Check the kind's right against the state before the operation (`architecture.md`, Rights).
+5. Verify every signature against the key of its role; root signatures against the root keys before the operation.
+6. Apply the writes above through the mutators.
+
+CheckTx and PrepareProposal run on a second state; after Commit it rolls back its journal and replays the block.
+
+## Publication
+
+Fixed-size records sit in pages of 128 with a copy-on-write page table; variable bytes (paths, caps, ports) live in an append-only arena. After a block the fold publishes the page table, the arena length and the list of changed ids through an atomic pointer; readers keep their own derived structures and evaluate time at the block time.
+
+## AppHash
+
+Four Merkle trees (RFC 9162), one per section: control (one leaf), keys, eras, facts. Leaf = `SHA-256(0x00 ‖ section ‖ id ‖ record)`. A rewritten record is re-encoded and its leaf rehashed; parents are recomputed once per block. Tests compare the incremental root after every block with a full rebuild, and snapshot + tail with the full history.

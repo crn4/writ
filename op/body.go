@@ -31,9 +31,9 @@ func (k Kind) IsRevoke() bool {
 	return k == KindRevokeEra || k == KindRevokeSubject
 }
 
-
 type Grant struct {
 	Subject     PubKey
+	Label       []byte
 	Caps        Caps
 	NodeLimit   uint32
 	DeviceLimit uint32

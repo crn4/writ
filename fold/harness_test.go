@@ -1,0 +1,254 @@
+package fold
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"testing"
+
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
+)
+
+const (
+	start = 1_800_000_000
+	day   = params.Day
+)
+
+var testChain = []byte("writ-test")
+
+type net struct {
+	t        testing.TB
+	s        *state.State
+	f        *Fold
+	now      uint64
+	privs    map[string]ed25519.PrivateKey
+	counters map[string]uint64
+	eras     map[string]op.EraRef
+	facts    map[string]op.FactRef
+	wg       byte
+}
+
+func priv(name string) ed25519.PrivateKey {
+	seed := make([]byte, ed25519.SeedSize)
+	copy(seed, name)
+	return ed25519.NewKeyFromSeed(seed)
+}
+
+func newNet(t testing.TB) *net {
+	t.Helper()
+	return newNetAnchors(t, 1)
+}
+
+func newNetAnchors(t testing.TB, count int) *net {
+	t.Helper()
+	n := &net{t: t, now: start, privs: map[string]ed25519.PrivateKey{}, counters: map[string]uint64{},
+		eras: map[string]op.EraRef{}, facts: map[string]op.FactRef{}}
+	p := params.Default()
+	p.OrphanWindow, p.Quarantine = 2*day, 2*day
+	s, err := state.New(&state.Genesis{
+		ChainID: testChain, Params: p, RootKeys: []op.PubKey{n.pub("root")}, Threshold: 1,
+		Anchors: n.anchors(count),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Commit()
+	n.s, n.f = s, New(s, Ed25519P256{})
+	return n
+}
+
+func (n *net) pub(name string) op.PubKey {
+	if _, ok := n.privs[name]; !ok {
+		n.privs[name] = priv(name)
+	}
+	return op.PubKey{Alg: sig.Ed25519, Bytes: n.privs[name].Public().(ed25519.PublicKey)}
+}
+
+func (n *net) id(name string) op.KeyID {
+	return n.pub(name).ID()
+}
+
+type call struct {
+	author string
+	era    string
+	kind   op.Kind
+	body   func(*op.Body)
+	sign   []string
+}
+
+func (n *net) send(c call) error {
+	n.t.Helper()
+	o := op.Op{ChainID: testChain, NotAfter: n.now + day, Kind: c.kind}
+	if c.author != "root" {
+		o.Author = n.id(c.author)
+	}
+	if c.era != "" {
+		o.HasEra, o.Era = true, n.eras[c.era]
+	}
+	if !c.kind.IsRevoke() {
+		o.Counter = n.counters[c.author] + 1
+	}
+	c.body(&o.Body)
+	msg := op.AppendSigned(nil, &o)
+	signers := c.sign
+	var root []op.RootSig
+	if c.author == "root" {
+		root = []op.RootSig{{Index: 0, Sig: n.signature("root", msg)}}
+	} else {
+		signers = append([]string{c.author}, signers...)
+	}
+	sigs := make([]*sig.Signature, len(signers))
+	for i, name := range signers {
+		sigs[i] = n.signature(name, msg)
+	}
+	enc := op.AppendEnvelope(nil, &o, root, sigs)
+	var e op.Envelope
+	lim := n.s.Control().Params.Limits
+	if err := e.Decode(enc, &lim); err != nil {
+		n.t.Fatalf("encoding: %v", err)
+	}
+	if err := n.f.Apply(&e, n.now); err != nil {
+		return err
+	}
+	if !c.kind.IsRevoke() {
+		n.counters[c.author] = o.Counter
+	}
+	return nil
+}
+
+func (n *net) signature(name string, msg []byte) *sig.Signature {
+	var s sig.Signature
+	copy(s[:], ed25519.Sign(n.privs[name], msg))
+	return &s
+}
+
+func (n *net) fail(c call, want error) {
+	n.t.Helper()
+	before := n.s.Mark()
+	if err := n.send(c); err != want {
+		n.t.Fatalf("kind %d by %s: got %v, want %v", c.kind, c.author, err, want)
+	}
+	if n.s.Mark() != before {
+		n.t.Fatalf("failed operation changed the state")
+	}
+}
+
+func (n *net) lastRef(author string) (op.KeyID, uint64) {
+	if author == "root" {
+		return op.KeyID{}, n.counters["root"]
+	}
+	return n.id(author), n.counters[author]
+}
+
+func path(labels ...string) op.Path {
+	p, err := op.NewPath(labels...)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func caps(area string, acts ...op.Action) op.Caps {
+	a := must(op.NewArea(op.AreaItem{Path: path(area), Subtree: true}))
+	cs := make([]op.Cap, len(acts))
+	for i, act := range acts {
+		cs[i] = op.Cap{Action: act, Area: a}
+	}
+	return must(op.NewCaps(cs...))
+}
+
+var adminActs = []op.Action{op.ActGrant, op.ActEnroll, op.ActEnrollOwn, op.ActInvite, op.ActRule, op.ActRoute}
+
+func (n *net) grant(author, era, subject, eraName string, c op.Caps, limit uint32, term uint64, guards ...string) error {
+	n.t.Helper()
+	ids := make([]op.KeyID, len(guards))
+	for i, g := range guards {
+		ids[i] = n.id(g)
+	}
+	var label []byte
+	if _, known := n.s.KeyByID(n.id(subject)); !known {
+		label = bytes.ToLower([]byte(subject))
+	}
+	err := n.send(call{author: author, era: era, kind: op.KindGrant, sign: []string{subject}, body: func(b *op.Body) {
+		b.Grant = op.Grant{Subject: n.pub(subject), Label: label, Caps: c, NodeLimit: limit, DeviceLimit: limit,
+			FactLimit: 10 * limit, Term: term, Guards: must(op.NewSubjects(ids...))}
+	}})
+	if err == nil {
+		a, cnt := n.lastRef(author)
+		n.eras[eraName] = op.EraRef{Author: a, Counter: cnt}
+	}
+	return err
+}
+
+func (n *net) enroll(author, era, name, area string, tags ...string) error {
+	n.t.Helper()
+	ps := make([]op.Path, len(tags))
+	for i, t := range tags {
+		ps[i] = path(t)
+	}
+	n.wg++
+	owner := op.Owner{Personal: true, Subject: n.id(author)}
+	if area != "" {
+		owner = op.Owner{Area: path(area)}
+	}
+	err := n.send(call{author: author, era: era, kind: op.KindEnroll, sign: []string{name}, body: func(b *op.Body) {
+		b.Enroll = op.Enroll{Node: n.pub(name), WireGuard: [32]byte{n.wg}, Owner: owner, Name: []byte(name), Tags: must(op.NewPaths(ps...))}
+	}})
+	if err == nil {
+		a, cnt := n.lastRef(author)
+		n.facts[name] = op.FactRef{Author: a, Counter: cnt}
+		for i, t := range tags {
+			n.facts[name+"#"+t] = op.FactRef{Author: a, Counter: cnt, Index: uint32(i + 1)}
+		}
+	}
+	return err
+}
+
+func (n *net) fid(name string) state.FID {
+	f, ok := n.s.FactByRef(n.facts[name])
+	if !ok {
+		n.t.Fatalf("unknown fact %s", name)
+	}
+	return f
+}
+
+func (n *net) inForce(name string) bool {
+	return n.s.FactInForce(n.fid(name), n.now)
+}
+
+func (n *net) revokeEra(author, era, target string) error {
+	return n.send(call{author: author, era: era, kind: op.KindRevokeEra, body: func(b *op.Body) {
+		b.RevokeEra = op.RevokeEra{Era: n.eras[target]}
+	}})
+}
+
+func (n *net) adopt(author, era string, eras []string, facts []string) error {
+	er := make([]op.EraRef, len(eras))
+	for i, e := range eras {
+		er[i] = n.eras[e]
+	}
+	fr := make([]op.FactRef, len(facts))
+	for i, f := range facts {
+		fr[i] = n.facts[f]
+	}
+	return n.send(call{author: author, era: era, kind: op.KindAdopt, body: func(b *op.Body) {
+		b.Adopt = op.Adopt{Eras: must(op.NewEraRefs(er...)), Facts: must(op.NewFactRefs(fr...))}
+	}})
+}
+
+func (n *net) anchors(count int) []op.Anchor {
+	a := make([]op.Anchor, count)
+	for i := range a {
+		a[i] = op.Anchor{Validator: op.ValidatorKey{byte(i + 1)}, Freshness: n.pub("anchor-" + string(rune('a'+i)))}
+	}
+	return a
+}

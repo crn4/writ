@@ -63,6 +63,15 @@ func (l List) Len() int {
 	return l.n
 }
 
+func (l List) Bytes() []byte {
+	if l.raw == nil {
+		return emptyList[:]
+	}
+	return l.raw
+}
+
+var emptyList = [1]byte{0x80}
+
 func (l List) Append(dst []byte) []byte {
 	if l.raw == nil {
 		return codec.AppendArray(dst, 0)
@@ -186,6 +195,15 @@ func build[T appender](e elem, sh shape, items []T) (List, error) {
 	for _, b := range encoded {
 		raw = append(raw, b...)
 	}
+	d := codec.NewDecoder(raw)
+	var l List
+	if err := l.decode(&d, &unlimited, e, sh); err != nil {
+		return List{}, err
+	}
+	return l, d.Done()
+}
+
+func parse(raw []byte, e elem, sh shape) (List, error) {
 	d := codec.NewDecoder(raw)
 	var l List
 	if err := l.decode(&d, &unlimited, e, sh); err != nil {

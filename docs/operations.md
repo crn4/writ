@@ -11,7 +11,7 @@ Deterministic CBOR (RFC 8949 §4.2.1), restricted to: unsigned integers, byte st
 - A list marked `set` is sorted by the encoded bytes of its elements, bytewise lexicographic (shorter prefix first), strictly ascending — no duplicates. Other lists keep their order and the order has meaning.
 - Text strings are labels `[a-z0-9-]{1,63}`.
 - Time is Unix seconds; block time is the CometBFT block time rounded down to a second. Durations are seconds.
-- Limits, `enrollments` and `FactRef.index` are at most 2³² − 1; a kind or variant number outside its table is rejected, never truncated.
+- Limits, `enrollments`, `counter` and `FactRef.index` are at most 2³² − 1; a kind or variant number outside its table is rejected, never truncated.
 - List lengths, path depth and operation size are bounded by network parameters; a decoder rejects input over a bound before allocating for it.
 
 ## Identifiers
@@ -29,7 +29,7 @@ Deterministic CBOR (RFC 8949 §4.2.1), restricted to: unsigned integers, byte st
 | `Owner` | `[0, SubjectID]` or `[1, Path]` | personal or infrastructure ownership |
 | `Prefix` | `[address, bits]` | address bytes(4) with `bits` ≤ 32, or bytes(16) with `bits` ≤ 128 and not IPv4-mapped; host bits zero |
 | `PortRange` | `[proto, low, high]` | `proto` 6 or 17 with 1 ≤ `low` ≤ `high` ≤ 65535; any other `proto` ≤ 255 with `low` = `high` = 0 |
-| `Cap` | `[action, [AreaItem]+ set]` | action 1 `grant`, 2 `enroll`, 3 `enroll-own`, 4 `invite`, 5 `rule`, 6 `route` |
+| `Cap` | `[action, [AreaItem] set]` | action 1 `grant`, 2 `enroll`, 3 `enroll-own`, 4 `invite`, 5 `rule`, 6 `route`, 7 `route-own`; the area is empty for `route-own` and non-empty for every other action |
 
 A key's first authored operation has `counter` 1. The root's counter is separate from every key's.
 
@@ -55,7 +55,7 @@ Signature = bytes(64)                      Ed25519 R‖S, or P-256 r‖s with lo
 
 | Kind | Name | Body | Signers after the author |
 |---|---|---|---|
-| 1 | `grant` | `[subject PubKey, [Cap] set, nodeLimit, deviceLimit, factLimit, term, guards [SubjectID] set]` | subject key |
+| 1 | `grant` | `[subject PubKey, label?, [Cap] set, nodeLimit, deviceLimit, factLimit, term, guards [SubjectID] set]` | subject key |
 | 2 | `extend` | `[EraRef, term]` | — |
 | 3 | `revoke-era` | `[EraRef]` | — |
 | 4 | `revoke-subject` | `[SubjectID]` | — |
@@ -77,7 +77,7 @@ Fact    = [0, node FactRef, Path]                                         node t
 Anchor  = [validator bytes(32), freshness PubKey]
 ```
 
-- `grant`: `[Cap]` has at most one Cap per action. `subject` is either a key never introduced (a new subject) or the current key of a subject that is not revoked. Guards are existing subjects that are not revoked; a non-root Grant has no guards.
+- `grant`: `[Cap]` has at most one Cap per action. `subject` is either a key never introduced (a new subject, with a `label`) or the current key of a subject that is not revoked (`label` is `null`). Guards are existing subjects that are not revoked; a non-root Grant has no guards.
 - `enroll`: a direct enrollment has `Owner` and `tags`; an enrollment by invite has both `null` and takes them from the invite, and has no `Replace`. `ipv4` is `null` for a node without IPv4. The node is introduced at index 0 and its tags at 1…n in `tags` order.
 - `invite` and `assert` introduce one fact at index 0. `nodeLifetime` is `null` or ≥ 1.
 - An Allow names exactly one source tag and one destination tag; a user tag appears only here. Its `[Prefix]` is non-empty only when the destination is a gateway.

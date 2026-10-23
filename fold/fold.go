@@ -1,0 +1,193 @@
+package fold
+
+import (
+	"bytes"
+	"errors"
+	"math"
+
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
+)
+
+var (
+	ErrChain     = errors.New("fold: wrong chain")
+	ErrExpired   = errors.New("fold: outside the NotAfter window")
+	ErrAuthor    = errors.New("fold: author cannot act")
+	ErrCounter   = errors.New("fold: wrong counter")
+	ErrDaily     = errors.New("fold: daily operation limit")
+	ErrRight     = errors.New("fold: no right")
+	ErrRef       = errors.New("fold: unknown reference")
+	ErrTaken     = errors.New("fold: key, name or address taken")
+	ErrLimit     = errors.New("fold: limit exceeded")
+	ErrSignature = errors.New("fold: bad signature")
+	ErrState     = errors.New("fold: not admissible in this state")
+)
+
+type Verifier interface {
+	Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool
+}
+
+type Fold struct {
+	s      *state.State
+	verify Verifier
+	msg    []byte
+	x      ctx
+}
+
+func New(s *state.State, v Verifier) *Fold {
+	return &Fold{s: s, verify: v}
+}
+
+type ctx struct {
+	e         *op.Envelope
+	rootKeys  []state.KID
+	threshold uint8
+	t         uint64
+	author    state.KID
+	subject   state.KID
+	era       state.EID
+	signers   [op.MaxSignatures]signer
+	n         int
+}
+
+type signer struct {
+	alg sig.Alg
+	n   uint8
+	key [sig.MaxKeySize]byte
+}
+
+func (c *ctx) cosigner(alg sig.Alg, key []byte) {
+	s := &c.signers[c.n]
+	s.alg, s.n = alg, uint8(copy(s.key[:], key))
+	c.n++
+}
+
+func (f *Fold) Apply(e *op.Envelope, t uint64) error {
+	m := f.s.Mark()
+	if err := f.apply(e, t); err != nil {
+		f.s.Rollback(m)
+		return err
+	}
+	return nil
+}
+
+func (f *Fold) apply(e *op.Envelope, t uint64) error {
+	o := &e.Op
+	if !bytes.Equal(o.ChainID, f.s.ChainID()) {
+		return ErrChain
+	}
+	p := f.s.Params()
+	if o.NotAfter < t || o.NotAfter-t > p.NotAfterWindow {
+		return ErrExpired
+	}
+	if t == 0 {
+		return ErrExpired
+	}
+	x := &f.x
+	x.e, x.t, x.author, x.subject, x.era, x.n = e, t, state.NoKey, state.NoKey, state.NoEra, 0
+	x.rootKeys, x.threshold = f.s.Root()
+	f.s.Advance(t)
+	if err := f.resolveAuthor(x); err != nil {
+		return err
+	}
+	revoke := o.Kind.IsRevoke()
+	if !revoke {
+		if o.Counter != f.s.LastCounter(x.author)+1 || o.Counter > math.MaxUint32 {
+			return ErrCounter
+		}
+		if x.author != state.NoKey && f.s.DayCount(x.author, t) >= p.DailyOps {
+			return ErrDaily
+		}
+	}
+	if err := f.kind(x); err != nil {
+		return err
+	}
+	if err := f.verifySignatures(x); err != nil {
+		return err
+	}
+	if !revoke {
+		f.s.Touch(x.author, o.Counter, t, x.author != state.NoKey)
+	}
+	return nil
+}
+
+func (f *Fold) resolveAuthor(x *ctx) error {
+	o := &x.e.Op
+	if o.Author.IsRoot() {
+		return nil
+	}
+	k, ok := f.s.KeyByID(o.Author)
+	if !ok || !f.s.KeyUsable(k, x.t) {
+		return ErrAuthor
+	}
+	x.author = k
+	key := f.s.Key(k)
+	switch key.Role {
+	case state.RoleSubject:
+		x.subject = f.s.Subject(k)
+		if f.s.Current(x.subject) != k {
+			return ErrAuthor
+		}
+	case state.RoleNode:
+		if o.Kind != op.KindRetire || o.HasEra {
+			return ErrAuthor
+		}
+	case state.RoleInvite:
+		if o.Kind != op.KindEnroll || o.HasEra || !o.Body.Enroll.ByInvite {
+			return ErrAuthor
+		}
+	default:
+		return ErrAuthor
+	}
+	x.cosigner(key.Alg, key.Raw())
+	if !o.HasEra {
+		return nil
+	}
+	e, ok := f.s.EraByRef(o.Era)
+	if !ok {
+		return ErrRef
+	}
+	if f.s.Era(e).Subject != x.subject || !f.s.Alive(e, x.t) {
+		return ErrAuthor
+	}
+	x.era = e
+	return nil
+}
+
+func (f *Fold) verifySignatures(x *ctx) error {
+	e := x.e
+	f.msg = e.AppendSigned(f.msg[:0])
+	if e.Op.Author.IsRoot() {
+		if len(e.RootSigs()) != int(x.threshold) {
+			return ErrSignature
+		}
+		for _, r := range e.RootSigs() {
+			if int(r.Index) >= len(x.rootKeys) {
+				return ErrSignature
+			}
+			k := f.s.Key(x.rootKeys[r.Index])
+			if !f.verify.Verify(k.Alg, k.Raw(), f.msg, r.Sig) {
+				return ErrSignature
+			}
+		}
+	}
+	sigs := e.Sigs()
+	if len(sigs) != x.n {
+		return ErrSignature
+	}
+	for i, s := range sigs {
+		k := &x.signers[i]
+		if !f.verify.Verify(k.alg, k.key[:k.n], f.msg, s) {
+			return ErrSignature
+		}
+	}
+	return nil
+}
+
+type Ed25519P256 struct{}
+
+func (Ed25519P256) Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool {
+	k, err := sig.ParsePublicKey(alg, key)
+	return err == nil && k.Verify(msg, s)
+}

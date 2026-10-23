@@ -33,6 +33,19 @@ func NewPath(labels ...string) (Path, error) {
 	return p, d.Done()
 }
 
+func ParsePath(raw []byte) (Path, error) {
+	d := codec.NewDecoder(raw)
+	var p Path
+	if err := p.decode(&d, &unlimited); err != nil {
+		return Path{}, err
+	}
+	return p, d.Done()
+}
+
+func (p Path) Bytes() []byte {
+	return p.raw
+}
+
 func (p Path) Equal(q Path) bool {
 	return bytes.Equal(p.raw, q.raw)
 }
@@ -299,6 +312,7 @@ const (
 	ActInvite    Action = 4
 	ActRule      Action = 5
 	ActRoute     Action = 6
+	ActRouteOwn  Action = 7
 )
 
 type Cap struct {
@@ -314,11 +328,17 @@ func (c *Cap) decode(d *codec.Decoder, lim *Limits) error {
 	if err != nil {
 		return err
 	}
-	if act < uint64(ActGrant) || act > uint64(ActRoute) {
+	if act < uint64(ActGrant) || act > uint64(ActRouteOwn) {
 		return ErrValue
 	}
 	c.Action = Action(act)
-	return c.Area.decode(d, lim, elemAreaItem, setNonEmpty)
+	if err := c.Area.decode(d, lim, elemAreaItem, set); err != nil {
+		return err
+	}
+	if (c.Area.Len() == 0) != (c.Action == ActRouteOwn) {
+		return ErrValue
+	}
+	return nil
 }
 
 func (c Cap) Append(dst []byte) []byte {

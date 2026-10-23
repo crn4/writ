@@ -17,11 +17,17 @@ func decodeUint64(d *codec.Decoder, v *uint64) error {
 }
 
 func (g *Grant) decode(d *codec.Decoder, lim *Limits) error {
-	if err := d.ArrayOf(7); err != nil {
+	if err := d.ArrayOf(8); err != nil {
 		return err
 	}
 	if err := g.Subject.decode(d, lim); err != nil {
 		return err
+	}
+	if !d.Null() {
+		var err error
+		if g.Label, err = d.Label(); err != nil {
+			return err
+		}
 	}
 	if err := g.Caps.decode(d, lim, elemCap, set); err != nil {
 		return err
@@ -57,8 +63,13 @@ func oneCapPerAction(caps Caps) error {
 }
 
 func (g Grant) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 7)
+	dst = codec.AppendArray(dst, 8)
 	dst = g.Subject.Append(dst)
+	if g.Label == nil {
+		dst = codec.AppendNull(dst)
+	} else {
+		dst = codec.AppendLabel(dst, g.Label)
+	}
 	dst = g.Caps.Append(dst)
 	dst = codec.AppendUint(dst, uint64(g.NodeLimit))
 	dst = codec.AppendUint(dst, uint64(g.DeviceLimit))

@@ -91,7 +91,7 @@ func sampleOps(t testing.TB) []Op {
 		ops = append(ops, o)
 	}
 	add(base(KindGrant, KeyID{}, false), func(b *Body) {
-		b.Grant = Grant{Subject: subject, Caps: caps, NodeLimit: 10, DeviceLimit: 3, FactLimit: 100, Term: 1_900_000_000,
+		b.Grant = Grant{Subject: subject, Label: []byte("vlad"), Caps: caps, NodeLimit: 10, DeviceLimit: 3, FactLimit: 100, Term: 1_900_000_000,
 			Guards: must(NewSubjects(testKeyID(5), testKeyID(6)))}
 	})
 	add(base(KindExtend, testKeyID(1), true), func(b *Body) { b.Extend = Extend{Era: era, Term: 1_950_000_000} })
@@ -479,4 +479,70 @@ func FuzzEnvelope(f *testing.F) {
 			t.Fatalf("accepted input that does not re-encode to itself:\n in %x\nout %x", in, got)
 		}
 	})
+}
+
+func TestGrantWithoutLabelRoundTrip(t *testing.T) {
+	o := sampleOps(t)[opGrant]
+	o.Body.Grant.Label = nil
+	enc := envelopeFor(&o)
+	var e Envelope
+	if err := e.Decode(enc, &testLimits); err != nil {
+		t.Fatal(err)
+	}
+	if e.Op.Body.Grant.Label != nil || !bytes.Equal(AppendEnvelope(nil, &e.Op, e.RootSigs(), e.Sigs()), enc) {
+		t.Fatal("grant without label did not round trip")
+	}
+}
+
+func TestAreaCoverage(t *testing.T) {
+	infra := mustPath(t, "p", "infra")
+	db := mustPath(t, "p", "infra", "db")
+	other := mustPath(t, "p", "infrastructure")
+	sub := AreaItem{Path: infra, Subtree: true}
+	exact := AreaItem{Path: infra}
+	cases := []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"subtree covers itself", sub.Covers(infra), true},
+		{"subtree covers child", sub.Covers(db), true},
+		{"subtree is by components, not bytes", sub.Covers(other), false},
+		{"exact covers itself", exact.Covers(infra), true},
+		{"exact does not cover child", exact.Covers(db), false},
+		{"subtree contains exact", sub.Contains(exact), true},
+		{"exact does not contain subtree", exact.Contains(sub), false},
+		{"subtree contains child subtree", sub.Contains(AreaItem{Path: db, Subtree: true}), true},
+	}
+	for _, c := range cases {
+		if c.got != c.want {
+			t.Errorf("%s: got %v", c.name, c.got)
+		}
+	}
+	wide := must(NewCaps(Cap{Action: ActEnroll, Area: must(NewArea(sub))}, Cap{Action: ActRule, Area: must(NewArea(sub))}))
+	narrow := must(NewCaps(Cap{Action: ActEnroll, Area: must(NewArea(AreaItem{Path: db}))}))
+	foreign := must(NewCaps(Cap{Action: ActRoute, Area: must(NewArea(AreaItem{Path: db}))}))
+	if !wide.Contains(narrow) || narrow.Contains(wide) || wide.Contains(foreign) {
+		t.Fatal("caps containment wrong")
+	}
+}
+
+func TestRouteOwnHasNoArea(t *testing.T) {
+	area := must(NewArea(AreaItem{Path: mustPath(t, "a")}))
+	cases := []struct {
+		name string
+		cap  Cap
+		ok   bool
+	}{
+		{"route-own without area", Cap{Action: ActRouteOwn}, true},
+		{"route-own with area", Cap{Action: ActRouteOwn, Area: area}, false},
+		{"route without area", Cap{Action: ActRoute}, false},
+	}
+	for _, c := range cases {
+		d := codec.NewDecoder(c.cap.Append(nil))
+		var got Cap
+		if err := got.decode(&d, &testLimits); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
 }

@@ -1,0 +1,24 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/fold
+cpu: Apple M2 Pro
+BenchmarkApplyEnroll-4           	    9012	    113316 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    112389 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    113506 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    112514 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    112712 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    115999 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  938018	      1290 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  966193	      1233 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  965587	      1230 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  975556	      1223 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  995925	      1218 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  999174	      1194 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5248	    268371 ns/op	  390170 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5259	    263117 ns/op	  389365 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5331	    263082 ns/op	  388074 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5409	    264500 ns/op	  399645 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5436	    261542 ns/op	  397660 B/op	       4 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5500	    264779 ns/op	  397035 B/op	       4 allocs/op
+PASS
+ok  	github.com/crn4/writ/fold	25.070s

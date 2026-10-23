@@ -1,0 +1,93 @@
+package fold
+
+import (
+	"testing"
+
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
+)
+
+type acceptAll struct{}
+
+func (acceptAll) Verify(sig.Alg, []byte, []byte, *sig.Signature) bool { return true }
+
+func enrollEnvelope(b *testing.B, n *net) *op.Envelope {
+	o := op.Op{ChainID: testChain, Author: n.id("A"), HasEra: true, Era: n.eras["a"], Counter: n.counters["A"] + 1,
+		NotAfter: n.now + day, Kind: op.KindEnroll}
+	o.Body.Enroll = op.Enroll{Node: n.pub("bench"), WireGuard: [32]byte{250}, Owner: op.Owner{Area: path("t1")},
+		Name: []byte("bench"), Tags: must(op.NewPaths(path("t1")))}
+	msg := op.AppendSigned(nil, &o)
+	enc := op.AppendEnvelope(nil, &o, nil, []*sig.Signature{n.signature("A", msg), n.signature("bench", msg)})
+	e := new(op.Envelope)
+	lim := n.s.Control().Params.Limits
+	if err := e.Decode(enc, &lim); err != nil {
+		b.Fatal(err)
+	}
+	return e
+}
+
+func benchmarkEnroll(b *testing.B, v Verifier) {
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1000, 30)
+	for i := range 50 {
+		n.okErr(n.enroll("A", "a", "n"+string(rune('a'+i%26))+string(rune('a'+i/26)), "t1", "t1"))
+	}
+	n.s.Commit()
+	n.f.verify = v
+	e := enrollEnvelope(b, n)
+	b.ReportAllocs()
+	for b.Loop() {
+		m := n.s.Mark()
+		if err := n.f.Apply(e, n.now); err != nil {
+			b.Fatal(err)
+		}
+		n.s.Rollback(m)
+	}
+}
+
+func BenchmarkApplyEnroll(b *testing.B)         { benchmarkEnroll(b, Ed25519P256{}) }
+func BenchmarkApplyEnrollNoVerify(b *testing.B) { benchmarkEnroll(b, acceptAll{}) }
+
+func BenchmarkBlockOf100Enrolls(b *testing.B) {
+	const block = 100
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1_000_000, 100_000)
+	n.s.Commit()
+	n.f.verify = acceptAll{}
+	lim := n.s.Control().Params.Limits
+	envs := make([]op.Envelope, block)
+	encs := make([][]byte, block)
+	i := 0
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		if i/999 != (i+block)/999 {
+			n.tick(1)
+		}
+		for j := range envs {
+			i++
+			o := op.Op{ChainID: testChain, Author: n.id("A"), HasEra: true, Era: n.eras["a"], Counter: n.counters["A"] + 1,
+				NotAfter: n.now + day, Kind: op.KindEnroll}
+			key := op.PubKey{Alg: sig.Ed25519, Bytes: make([]byte, 32)}
+			key.Bytes[0], key.Bytes[1], key.Bytes[2], key.Bytes[3] = byte(i), byte(i>>8), byte(i>>16), byte(i>>24)
+			name := []byte{'n', 0, 0, 0, 0, 0, 0}
+			for k, v := 1, i; k < len(name); k, v = k+1, v/26 {
+				name[k] = byte('a' + v%26)
+			}
+			o.Body.Enroll = op.Enroll{Node: key, WireGuard: [32]byte{byte(i), byte(i >> 8), byte(i >> 16), byte(i >> 24), 1},
+				Owner: op.Owner{Area: path("t1")}, Name: name, Tags: must(op.NewPaths())}
+			encs[j] = op.AppendEnvelope(encs[j][:0], &o, nil, []*sig.Signature{{}, {}})
+			if err := envs[j].Decode(encs[j], &lim); err != nil {
+				b.Fatal(err)
+			}
+			n.counters["A"]++
+		}
+		b.StartTimer()
+		for j := range envs {
+			if err := n.f.Apply(&envs[j], n.now); err != nil {
+				b.Fatal(err)
+			}
+		}
+		n.s.Commit()
+	}
+}

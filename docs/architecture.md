@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.14)
+# Private WireGuard network: distributed ordering, decentralized authority (2.16)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -62,16 +62,16 @@ Narrowings — Revoke, Retire, Retract — have no basis and are irreversible. T
 
 ### Access
 
-> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes come from a Route in force on g. There are no other sources of access.
+> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes are those named both by the Allow and by a Route in force on g. There are no other sources of access.
 
 The data plane (peers, AllowedIPs, filter, gateway routes, DNS) is built only from this definition.
 
 ### Eras
 
-- `Grant{subject, capabilities, node limit, device limit, fact limit, term, guards?}` — the author acts under their own era; admissible only if the author's era was issued by the root and contains `grant`, or the author is the root. The recipient co-signs the operation; the subject's first Grant introduces its key, and that key is the subject's permanent identifier. Check: capabilities ⊆ the author's own, each limit ≤ the author's own. The issuer's term does not bound it: an era does not outlive its issuer (in-force rule), and when the issuer dies it becomes an orphan and can be adopted. Grant to oneself and Grant to a revoked subject are inadmissible. A root Grant can name up to three guards — subjects who can only `Revoke{this era}`.
+- `Grant{subject, label?, capabilities, node limit, device limit, fact limit, term, guards?}` — the author acts under their own era; admissible only if the author's era was issued by the root and contains `grant`, or the author is the root. The recipient co-signs the operation; the subject's first Grant introduces its key, and that key is the subject's permanent identifier, and its label: unique among subjects, immutable, and in quarantine for 7 days after Revoke of the subject; a later Grant to the subject has no label. Check: capabilities ⊆ the author's own, each limit ≤ the author's own. The issuer's term does not bound it: an era does not outlive its issuer (in-force rule), and when the issuer dies it becomes an orphan and can be adopted. Grant to oneself and Grant to a revoked subject are inadmissible. A root Grant can name up to three guards — subjects who can only `Revoke{this era}`.
 - `Extend{era, term}` — signed by the subject of the issuing era under that era (for admin eras — by the root threshold); only for a live era and only to a term later than its current one. Renewal is not done with a new era: facts stay on the existing one. The agents of the issuer and of the subject warn about the terms of the subtree's eras 30, 7 and 1 day(s) in advance.
-- Capabilities are `{action, area}`; actions: `grant`, `enroll`, `enroll-own`, `invite`, `rule`, `route`. An area is a list of tags and `p/*` prefixes, nested by path components. `enroll-own{area}` gives the subject `enroll` and `rule` over its `user/<id>` and its personal devices; these are not listed in Grant. The `enroll-own` area is the set of tags the owner can put on its devices, apart from `user/<id>`, which a personal device always carries. `route` over a personal device is available only through an explicit capability in Grant.
-- Limits: nodes in force under the era and under eras issued under it ≤ node limit; personal devices in force under the era ≤ device limit; facts in force and live eras under the era and under eras issued under it ≤ fact limit. Each limit is checked for every era in the author's chain; orphans do not count. Each key has a daily operation counter in the state (parameter); Revoke is exempt from it.
+- Capabilities are `{action, area}`; actions: `grant`, `enroll`, `enroll-own`, `invite`, `rule`, `route`, `route-own`. An area is a list of tags and `p/*` prefixes, nested by path components. `enroll-own{area}` gives the subject `enroll` and `rule` over its `user/<id>` and its personal devices; these are not listed in Grant. The `enroll-own` area is the set of tags the owner can put on its devices, apart from `user/<id>`, which a personal device always carries. `route` over a personal device is available only through the explicit `route-own` capability in Grant: it has no area and gives `route` over the subject's own personal devices.
+- Limits: nodes in force under the era and under eras issued under it ≤ node limit; personal devices in force under the era ≤ device limit; facts in force and live eras under the era and under eras issued under it ≤ fact limit. Each limit is checked for every era in the author's chain; orphans do not count. Each subject, node and invite key has a daily operation counter in the state (parameter); the keys of a subject share one counter, so Rotate does not reset it; Revoke is exempt from it.
 
 ### Revocation and orphans
 
@@ -99,7 +99,7 @@ Every key — subject, node, WireGuard, invite, root — is introduced into the 
 
 ### Rules
 
-- `Assert{fact}` introduces a node tag, Allow or Route. Right: tag — `enroll` over the node and the tag; Allow — `rule` over the destination tags, and an Allow to prefixes behind a gateway additionally requires `route` over the gateway; Route — `route` over the node. A Route overlapping the network's addresses is inadmissible.
+- `Assert{fact}` introduces a node tag, Allow or Route. Right: tag — `enroll` over the node and the tag; Allow — `rule` over the destination tags, and an Allow to prefixes behind a gateway additionally requires `route` over its destination tag (its prefixes are not checked against Routes when asserted); Route — `route` over the node (on a personal device — `route-own`, owner only); an Allow to prefixes behind the owner's own personal device needs `route-own`. A Route overlapping the network's addresses is inadmissible.
 - `Retract{facts}` retracts a tag, Allow, Route or invite — by the subject of the fact's basis era or its issuer along the chain.
 - `Retire{node}` — by the node itself, the owner of a personal device, the subject of the node's basis era, or its issuer along the chain. Removal retracts all facts of the node.
 
@@ -148,7 +148,7 @@ Everything below is built only from facts in force on nodes in force, according 
 - Peers are nodes in force with which there is a permitted flow; in wireguard-go they are installed lazily, in kernel WireGuard — immediately.
 - Route through a gateway: the gateway forwards along a permitted flow; the client installs a route only by the owner's choice on the device (locally, not in the log). A default route is installed minus the network's addresses. Exit and client routes fail closed: until the owner removes them, traffic to these prefixes goes into the tunnel to the selected gateway or is dropped.
 - Relay — anchors only.
-- DNS: `<node>.<area label>.<network>.internal` only for nodes in force. The area label is the path components in reverse order, separated by dots; the mapping is one-to-one. Names are unique within an area.
+- DNS: `<node>.<area label>.<network>.internal` only for nodes in force. The area label is the path components in reverse order, separated by dots; the mapping is one-to-one. Names are unique within an area. A personal device is `<device>.<subject label>.user.<network>.internal`; its name is unique among the owner's devices.
 - Services and TLS (network CA with Name Constraints) are outside the core, stage 5; they will enter as facts with a basis.
 
 ## Threat model
@@ -220,7 +220,7 @@ The code is a transcription of the model; the model's traces are table tests of 
 - Adopt of an era is checked as a full Grant of that era now, including "subject not revoked".
 - Order within a block: Revoke first, then the other operations. There are no time-driven writes: death by term, orphanhood, removal of orphans and the end of quarantines are derived from the state and the block time.
 - Invites under a dead chain are retracted by an Adopt of an era of that chain, not by time.
-- An Allow whose destination is a gateway can name prefixes of the gateway's Route in force; these additionally require `route` over the gateway.
+- An Allow with prefixes additionally requires `route` over its destination tag; access covers only the prefixes it shares with a Route in force on the destination node.
 - The basis of a personal device and its facts is its owner's era.
 - Time is part of the model state; the malicious proposer can reorder and exclude operations.
 
