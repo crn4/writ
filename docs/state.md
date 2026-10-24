@@ -98,7 +98,7 @@ CheckTx and PrepareProposal run on a second state; after Commit it rolls back it
 
 ## Publication
 
-Fixed-size records sit in pages of 128 with a copy-on-write page table; variable bytes (paths, caps, ports) live in an append-only arena. After a block the fold publishes the page table, the arena length and the list of changed ids through an atomic pointer; readers keep their own derived structures and evaluate time at the block time.
+After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
 
 ## AppHash
 

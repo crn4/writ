@@ -61,6 +61,30 @@ MUTANTS = {
     "foreignEra": [("fold/fold.go",
                     "if f.s.Era(e).Subject != x.subject || !f.s.Alive(e, x.t) {",
                     "if !f.s.Alive(e, x.t) {")],
+    "accessPersonalAnyAuthor": [("access/build.go",
+                                 "n.Personal && (author == state.NoKey || s.Subject(author) != n.Subject)",
+                                 "n.Personal && author == state.NoKey")],
+    "accessOrphans": [("access/build.go",
+                       "		if !s.FactInForce(f, t) {\n\t\t\tcontinue",
+                       "		if s.Fact(f).GoneAt != 0 {\n\t\t\tcontinue")],
+    "accessRevokedAllow": [("access/build.go",
+                            "s.Fact(f).Kind == state.FactAllow && s.FactInForce(f, t)",
+                            "s.Fact(f).Kind == state.FactAllow && s.Fact(f).GoneAt == 0")],
+    "accessGatewayItself": [("access/build.go",
+                             "r.prefixes.hi == r.prefixes.lo {\n\t\t\t\tcontinue\n\t\t\t}",
+                             "false {\n\t\t\t}")],
+    "accessNoIntersection": [("access/access.go",
+                              "return *b, contains(a, &b.Addr)",
+                              "return *b, true")],
+    "accessPortsOfOtherAllow": [("access/build.go",
+                                 "\tlo := uint32(len(tb.ports))",
+                                 "\tlo := uint32(0)")],
+    "accessUserAnySubject": [("access/build.go",
+                              "return userGroup | uint64(e.Subject), true",
+                              "return userGroup, true"),
+                             ("access/build.go",
+                              "member{userGroup | uint64(node.Subject), f}",
+                              "member{userGroup, f}")],
 }
 
 
@@ -87,7 +111,7 @@ def generate(work):
 
 def copy_tree(work, src=None):
     src = src or SRC
-    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold"):
+    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -25,6 +26,7 @@ const (
 	modelMaxT      = 8
 	modelUses      = 2
 	rejectsPerKind = 3
+	maxChain       = 52
 )
 
 type modelCap struct {
@@ -47,17 +49,18 @@ type modelFact struct {
 }
 
 type diff struct {
-	n      *net
-	rng    *rand.Rand
-	t      int
-	next   int
-	eras   []modelEra
-	facts  []modelFact
-	steps  []string
-	prefix []string
-	fails  []reject
-	seq    int
-	fuzz   bool
+	n        *net
+	rng      *rand.Rand
+	t        int
+	next     int
+	eras     []modelEra
+	facts    []modelFact
+	steps    []string
+	prefix   []string
+	fails    []reject
+	seq      int
+	fuzz     bool
+	gateways bool
 }
 
 type reject struct {
@@ -167,12 +170,14 @@ func set(items []string) string {
 
 func (d *diff) snapshot() string {
 	s, t := d.n.s, d.n.now
-	var gone, active, orphans, alive, eraOrphans, revoked, facts, eras []string
+	var gone, active, orphans, alive, eraOrphans, revoked, facts, eras, flows []string
+	model := map[state.FID]int{}
 	for _, f := range d.facts {
 		fid, ok := s.FactByRef(d.n.facts[f.name])
 		if !ok {
 			continue
 		}
+		model[fid] = f.id
 		id := fmt.Sprint(f.id)
 		fact := s.Fact(fid)
 		if fact.GoneAt != 0 {
@@ -203,8 +208,16 @@ func (d *diff) snapshot() string {
 			revoked = append(revoked, fmt.Sprintf("%q", name))
 		}
 	}
-	return fmt.Sprintf(".expect(snap(%s, %s, %s, %s, %s, %s, Map(%s), Map(%s)))",
-		set(gone), set(active), set(orphans), set(alive), set(eraOrphans), set(revoked), strings.Join(facts, ", "), strings.Join(eras, ", "))
+	pairs := map[[2]int]bool{}
+	for k := range tableFlows(access.NewBuilder().Build(s, t), s) {
+		pairs[[2]int{model[k.src], model[k.dst]}] = true
+	}
+	for p := range pairs {
+		flows = append(flows, fmt.Sprintf("(%d, %d)", p[0], p[1]))
+	}
+	slices.Sort(flows)
+	return fmt.Sprintf(".expect(snap(%s, %s, %s, %s, %s, %s, Map(%s), Map(%s), %s))",
+		set(gone), set(active), set(orphans), set(alive), set(eraOrphans), set(revoked), strings.Join(facts, ", "), strings.Join(eras, ", "), set(flows))
 }
 
 func (d *diff) actor() string {
@@ -340,8 +353,43 @@ func (d *diff) orphanPrelude(variant int) {
 	}
 }
 
+func (d *diff) flowPrelude() {
+	d.doGrant("root", nil, "A", adminModelCaps("t1"), 2, 6+d.pick(3), false)
+	d.doGrant("root", nil, "B", adminModelCaps("t2"), 2, 6+d.pick(3), false)
+	if len(d.eras) != 2 {
+		return
+	}
+	d.doGrant("A", &d.eras[0], "U", []modelCap{{act: 5, area: "t1"}, {act: 6}}, 1, 5, false)
+	if len(d.eras) != 3 {
+		return
+	}
+	d.enrollAs("A", &d.eras[0], "", "t1", "t1")
+	gateway := len(d.facts)
+	d.enrollAs("B", &d.eras[1], "", "t2", "t2")
+	d.enrollAs("U", &d.eras[2], "U", "t1", "t1")
+	t1, t2, u := op.Tag{Path: path("t1")}, op.Tag{Path: path("t2")}, op.Tag{Kind: op.UserTag, Subject: d.n.id("U")}
+	none := must(op.NewPrefixes())
+	d.allowAs("A", &d.eras[0], `"t1"`, t1, `"t1"`, t1, none)
+	d.allowAs("B", &d.eras[1], `"t1"`, t1, `"t2"`, t2, none)
+	d.allowAs("U", &d.eras[2], `"t1"`, t1, `"U"`, u, none)
+	if len(d.facts) > gateway {
+		d.routeAs("B", &d.eras[1], &d.facts[gateway])
+	}
+	if p := d.personalNode(); p != nil {
+		d.routeAs("U", &d.eras[2], p)
+	}
+	if d.gateways {
+		d.allowAs("B", &d.eras[1], `"t1"`, t1, `"t2"`, t2, d.prefixes(allowedPrefixes))
+		d.allowAs("U", &d.eras[2], `"t2"`, t2, `"U"`, u, d.prefixes(allowedPrefixes))
+	}
+}
+
 func (d *diff) prelude(r int) {
 	switch r % 4 {
+	case 0:
+		if r/4%4 != 0 {
+			d.flowPrelude()
+		}
 	case 1:
 		d.seed(2)
 		d.enrollAs("U", &d.eras[2], "", "t1", "")
@@ -421,24 +469,25 @@ func modelName(s string) string {
 var diffSteps = []struct {
 	weight int
 	run    func(*diff)
+	narrow bool
 }{
-	{4, (*diff).grant},
-	{2, (*diff).extend},
-	{2, (*diff).revokeEra},
-	{1, (*diff).revokeSubject},
-	{4, (*diff).enroll},
-	{2, (*diff).invite},
-	{2, (*diff).enrollByInvite},
-	{2, (*diff).assertTag},
-	{2, (*diff).assertAllow},
-	{3, (*diff).assertRoute},
-	{2, (*diff).retract},
-	{2, (*diff).retire},
-	{3, (*diff).adopt},
-	{6, (*diff).tick},
+	{4, (*diff).grant, false},
+	{2, (*diff).extend, false},
+	{2, (*diff).revokeEra, true},
+	{1, (*diff).revokeSubject, true},
+	{4, (*diff).enroll, false},
+	{2, (*diff).invite, false},
+	{2, (*diff).enrollByInvite, false},
+	{2, (*diff).assertTag, false},
+	{2, (*diff).assertAllow, false},
+	{3, (*diff).assertRoute, false},
+	{2, (*diff).retract, true},
+	{2, (*diff).retire, true},
+	{3, (*diff).adopt, false},
+	{6, (*diff).tick, true},
 }
 
-func (d *diff) step() {
+func (d *diff) step() bool {
 	total := 0
 	for _, s := range diffSteps {
 		total += s.weight
@@ -447,10 +496,11 @@ func (d *diff) step() {
 	for _, s := range diffSteps {
 		if k < s.weight {
 			s.run(d)
-			return
+			return s.narrow
 		}
 		k -= s.weight
 	}
+	return false
 }
 
 func (d *diff) term() int {
@@ -688,19 +738,56 @@ func (d *diff) tagEnd() (string, op.Tag) {
 	return fmt.Sprintf("%q", s), op.Tag{Kind: op.UserTag, Subject: d.n.id(s)}
 }
 
+var (
+	routedPrefixes = []op.Prefix{{Addr: [16]byte{10}, Size: 4, Bits: 8}, {Addr: [16]byte{10, 1}, Size: 4, Bits: 16},
+		{Addr: [16]byte{192, 168}, Size: 4, Bits: 16}, {Addr: [16]byte{0xfd, 0x10}, Size: 16, Bits: 16}}
+	allowedPrefixes = []op.Prefix{{Addr: [16]byte{10}, Size: 4, Bits: 8}, {Addr: [16]byte{10, 1, 2}, Size: 4, Bits: 24},
+		{Addr: [16]byte{172, 16}, Size: 4, Bits: 12}, {Addr: [16]byte{0xfd}, Size: 16, Bits: 8}}
+)
+
+var allowedPorts = []op.PortRange{{Proto: op.ProtoTCP, Low: 22, High: 22}, {Proto: op.ProtoTCP, Low: 8000, High: 8100},
+	{Proto: op.ProtoUDP, Low: 53, High: 53}, {Proto: 1}}
+
+func (d *diff) ports() op.PortRanges {
+	if !d.gateways {
+		return must(op.NewPortRanges(allowedPorts[0]))
+	}
+	a, b := allowedPorts[d.pick(len(allowedPorts))], allowedPorts[d.pick(len(allowedPorts))]
+	if a == b {
+		return must(op.NewPortRanges(a))
+	}
+	return must(op.NewPortRanges(a, b))
+}
+
+func (d *diff) prefixes(from []op.Prefix) op.Prefixes {
+	if !d.gateways {
+		return must(op.NewPrefixes(from[0]))
+	}
+	a, b := from[d.pick(len(from))], from[d.pick(len(from))]
+	if a == b {
+		return must(op.NewPrefixes(a))
+	}
+	return must(op.NewPrefixes(a, b))
+}
+
 func (d *diff) assertAllow() {
 	s := d.actor()
 	e := d.authorEra(s)
 	src, srcTag := d.tagEnd()
 	dst, dstTag := d.tagEnd()
-	q := fmt.Sprintf("assertAllowP(%s, %s, %s, %s)", modelName(s), eraArg(e), src, dst)
 	prefixes := must(op.NewPrefixes())
-	if d.fuzz && d.pick(3) == 0 {
-		prefixes = must(op.NewPrefixes(op.Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}))
+	if d.gateways && d.pick(3) == 0 {
+		prefixes = d.prefixes(allowedPrefixes)
 	}
+	d.allowAs(s, e, src, srcTag, dst, dstTag, prefixes)
+}
+
+func (d *diff) allowAs(s string, e *modelEra, src string, srcTag op.Tag, dst string, dstTag op.Tag, prefixes op.Prefixes) {
+	q := fmt.Sprintf("assertAllowP(%s, %s, %s, %s)", modelName(s), eraArg(e), src, dst)
+	ports := d.ports()
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindAssert, body: func(b *op.Body) {
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: srcTag, Destination: dstTag,
-			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: prefixes}}
+			Ports: ports, Prefixes: prefixes}}
 	}})
 	if err == nil {
 		d.seq++
@@ -731,7 +818,7 @@ func (d *diff) routeAs(s string, e *modelEra, node *modelFact) {
 	q := fmt.Sprintf("assertRouteP(%s, %s, %d)", modelName(s), eraArg(e), node.id)
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindAssert, body: func(b *op.Body) {
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: d.n.facts[node.name],
-			Prefixes: must(op.NewPrefixes(op.Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}))}}
+			Prefixes: d.prefixes(routedPrefixes)}}
 	}})
 	if err == nil {
 		d.seq++
@@ -847,7 +934,7 @@ func (n *net) subjectKID(name string) state.KID {
 const diffHeader = `module diff {
   import fold(MUTANTS = Set()).* from "./fold"
 
-  def snap(wGone, wActive, wOrphan, wAlive, wEraOrphan, wRevoked, wFacts, wEras) = and {
+  def snap(wGone, wActive, wOrphan, wAlive, wEraOrphan, wRevoked, wFacts, wEras, wFlows) = and {
     allInv,
     facts.keys().filter(i => fact(i).gone) == wGone,
     facts.keys().filter(i => factActive(i)) == wActive,
@@ -857,6 +944,7 @@ const diffHeader = `module diff {
     revoked == wRevoked,
     facts.keys().mapBy(i => (fact(i).basis, fact(i).author)) == wFacts,
     eras.keys().mapBy(x => (era(x).issuer, era(x).author)) == wEras,
+    flows == wFlows,
   }
 
 `
@@ -881,6 +969,9 @@ func TestWriteDifferential(t *testing.T) {
 		d.prelude(r)
 		pinned := len(d.fails)
 		for range steps {
+			if len(d.steps) >= maxChain {
+				break
+			}
 			d.step()
 		}
 		fmt.Fprintf(&b, "  run d%dTest = init\n    %s\n\n", r, strings.Join(d.steps, "\n    "))

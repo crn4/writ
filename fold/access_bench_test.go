@@ -1,0 +1,82 @@
+package fold
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/state"
+)
+
+const benchGroups = 8
+
+func group(i int) op.Path { return path("t1", fmt.Sprintf("g%d", i%benchGroups)) }
+
+func accessNetwork(b *testing.B, nodes int) (*net, []state.FID) {
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1_000_000, 100_000)
+	n.f.verify = acceptAll{}
+	fids := make([]state.FID, nodes)
+	for i := range nodes {
+		name := fmt.Sprintf("n%d", i)
+		n.wg++
+		n.okErr(n.send(call{author: "A", era: "a", kind: op.KindEnroll, sign: []string{name}, body: func(o *op.Body) {
+			o.Enroll = op.Enroll{Node: n.pub(name), WireGuard: [32]byte{byte(i), byte(i >> 8), 1}, Owner: op.Owner{Area: path("t1")},
+				Name: []byte(name), Tags: must(op.NewPaths(group(i)))}
+		}}))
+		a, cnt := n.lastRef("A")
+		n.facts[name] = op.FactRef{Author: a, Counter: cnt}
+		fids[i] = n.fid(name)
+	}
+	ports := must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22}, op.PortRange{Proto: op.ProtoTCP, Low: 443, High: 443}))
+	for g := range benchGroups {
+		n.okErr(n.send(call{author: "A", era: "a", kind: op.KindAssert, body: func(o *op.Body) {
+			o.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: group(g)}, Destination: op.Tag{Path: group(g + 1)},
+				Ports: ports, Prefixes: must(op.NewPrefixes())}}
+		}}))
+	}
+	n.okErr(n.assertRoute("A", "a", "n1", prefix4(10, 0, 0, 0, 8)))
+	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindAssert, body: func(o *op.Body) {
+		o.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: group(0)}, Destination: op.Tag{Path: group(1)},
+			Ports: ports, Prefixes: must(op.NewPrefixes(prefix4(10, 1, 0, 0, 16)))}}
+	}}))
+	n.s.Commit()
+	return n, fids
+}
+
+func BenchmarkAccessBuild256(b *testing.B) {
+	n, _ := accessNetwork(b, 256)
+	builder := access.NewBuilder()
+	builder.Build(n.s, n.now)
+	b.ReportAllocs()
+	for b.Loop() {
+		builder.Build(n.s, n.now)
+	}
+}
+
+func BenchmarkAccessPermitted(b *testing.B) {
+	n, fids := accessNetwork(b, 256)
+	tb := access.NewBuilder().Build(n.s, n.now)
+	src, dst := fids[benchGroups*20], fids[benchGroups*20+1]
+	if !tb.Permitted(src, dst, op.ProtoTCP, 443) {
+		b.Fatal("the flow is not permitted")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tb.Permitted(src, dst, op.ProtoTCP, 443)
+	}
+}
+
+func BenchmarkAccessPermittedVia(b *testing.B) {
+	n, fids := accessNetwork(b, 256)
+	tb := access.NewBuilder().Build(n.s, n.now)
+	src, gw, addr := fids[benchGroups*20], fids[1], [16]byte{10, 1, 7, 7}
+	if !tb.PermittedVia(src, gw, &addr, 4, op.ProtoTCP, 443) {
+		b.Fatal("the flow is not permitted")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		tb.PermittedVia(src, gw, &addr, 4, op.ProtoTCP, 443)
+	}
+}

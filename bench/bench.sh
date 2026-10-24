@@ -7,7 +7,7 @@ out="bench/baseline/$pkg.txt"
 mkdir -p "$(dirname "$out")"
 new="$(mktemp)"
 trap 'rm -f "$new"' EXIT
-GOMAXPROCS=4 /usr/bin/perl -e 'alarm 300; exec @ARGV' go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
+GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
 if [[ "${2:-}" == save || ! -f "$out" ]]; then
   cp "$new" "$out"
   benchstat "$out"

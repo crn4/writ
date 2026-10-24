@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.16)
+# Private WireGuard network: distributed ordering, decentralized authority (2.17)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -62,7 +62,7 @@ Narrowings — Revoke, Retire, Retract — have no basis and are irreversible. T
 
 ### Access
 
-> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes are those named both by the Allow and by a Route in force on g. There are no other sources of access.
+> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes are those named both by the Allow and by a Route in force on g. An Allow with prefixes permits only these prefixes, not g itself; when they share nothing with the Routes in force on g, it permits nothing. There are no other sources of access.
 
 The data plane (peers, AllowedIPs, filter, gateway routes, DNS) is built only from this definition.
 

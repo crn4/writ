@@ -2,23 +2,41 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/fold
 cpu: Apple M2 Pro
-BenchmarkApplyEnroll-4           	    9012	    113316 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnroll-4           	   10000	    112389 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnroll-4           	   10000	    113506 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnroll-4           	   10000	    112514 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnroll-4           	   10000	    112712 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnroll-4           	   10000	    115999 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  938018	      1290 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  966193	      1233 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  965587	      1230 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  975556	      1223 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  995925	      1218 ns/op	       0 B/op	       0 allocs/op
-BenchmarkApplyEnrollNoVerify-4   	  999174	      1194 ns/op	       0 B/op	       0 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5248	    268371 ns/op	  390170 B/op	       5 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5259	    263117 ns/op	  389365 B/op	       5 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5331	    263082 ns/op	  388074 B/op	       5 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5409	    264500 ns/op	  399645 B/op	       5 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5436	    261542 ns/op	  397660 B/op	       4 allocs/op
-BenchmarkBlockOf100Enrolls-4     	    5500	    264779 ns/op	  397035 B/op	       4 allocs/op
+BenchmarkAccessBuild256-4        	   38206	     30756 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessBuild256-4        	   39302	     30553 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessBuild256-4        	   38913	     30687 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessBuild256-4        	   39273	     30816 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessBuild256-4        	   39058	     30694 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessBuild256-4        	   39266	     30605 ns/op	   12472 B/op	       8 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.62 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.71 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.69 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.61 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.60 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermitted-4       	100000000	        10.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	84629964	        14.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	84403273	        14.19 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	84662056	        14.15 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	84797161	        14.16 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	84084151	        14.31 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAccessPermittedVia-4    	82928286	        14.20 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    110445 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    110263 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    110480 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    111292 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    110500 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnroll-4           	   10000	    110537 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	 1000000	      1191 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  986095	      1229 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	  991824	      1187 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	 1000000	      1182 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	 1000000	      1184 ns/op	       0 B/op	       0 allocs/op
+BenchmarkApplyEnrollNoVerify-4   	 1000000	      1198 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5332	    254202 ns/op	  388001 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5472	    241687 ns/op	  396045 B/op	       4 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5370	    244162 ns/op	  385257 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5571	    243654 ns/op	  391977 B/op	       4 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5419	    309705 ns/op	  398907 B/op	       5 allocs/op
+BenchmarkBlockOf100Enrolls-4     	    5422	    244123 ns/op	  398687 B/op	       4 allocs/op
 PASS
-ok  	github.com/crn4/writ/fold	25.070s
+ok  	github.com/crn4/writ/fold	45.894s

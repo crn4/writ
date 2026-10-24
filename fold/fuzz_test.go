@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -32,6 +33,8 @@ func (s *fuzzSource) Uint64() uint64 {
 type history struct {
 	closed  []bool
 	deadInv []bool
+	flows   map[flowKey]bool
+	access  *access.Builder
 }
 
 func FuzzSequence(f *testing.F) {
@@ -57,23 +60,21 @@ func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 		return [32]byte{}
 	}
 	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
-	d := &diff{n: newNet(t), rng: rand.New(src)}
+	d := &diff{n: newNet(t), rng: rand.New(src), gateways: true}
 	d.n.strict = check
 	d.prelude(int(data[0]))
 	d.fuzz = true
-	h := &history{}
+	h := &history{access: access.NewBuilder()}
 	for i := range fuzzSteps + 1 {
-		if i > 0 {
-			d.step()
-		}
+		narrow := i > 0 && d.step()
 		if check {
-			checkState(t, d.n, h, i%derivedEvery == 0 || i == fuzzSteps)
+			checkState(t, d.n, h, i%derivedEvery == 0 || i == fuzzSteps, narrow)
 		}
 	}
 	return d.n.s.Commit()
 }
 
-func checkState(t *testing.T, n *net, h *history, derived bool) {
+func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 	t.Helper()
 	s, now := n.s, n.now
 	s.Commit()
@@ -93,6 +94,16 @@ func checkState(t *testing.T, n *net, h *history, derived bool) {
 			t.Fatal(err)
 		}
 	}
+	flows, err := invFlows(s, now, h.access.Build(s, now))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if narrow {
+		if err := invAntitone(h.flows, flows); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.flows = flows
 }
 
 func ownDeath(s *state.State, e state.EID) uint64 {
