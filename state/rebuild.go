@@ -34,8 +34,10 @@ func (s *State) Rebuilt() *State {
 			r.subjects[uint64(r.labelID(r.Bytes(key.Label)))] = KID(k)
 		}
 	}
-	for e := range r.eras {
+	for range r.eras {
 		r.eraSlots()
+	}
+	for e := range r.eras {
 		r.linkEra(EID(e))
 	}
 	var lifetimes []FID
@@ -84,7 +86,6 @@ func (r *State) rebuildFact(f FID) {
 		if n.HasIPv4 {
 			r.ipv4[uint64(ipv4Key(n.IPv4))] = f
 		}
-
 	case FactTag, FactRoute:
 		r.push(slotNodeFactHead, slotFactNextOnNode, uint32(r.attached[fact.Ext].Node), uint32(f))
 	case FactInvite:
@@ -151,6 +152,10 @@ func (s *State) CheckDerived(t uint64) error {
 			}
 		}
 	}
+	return s.CheckHash()
+}
+
+func (s *State) CheckHash() error {
 	if s.AppHash() != s.fullHash() {
 		return ErrDerived
 	}

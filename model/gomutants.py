@@ -1,11 +1,13 @@
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = ROOT
 
 MUTANTS = {
     "noCascade": [("state/time.go",
@@ -63,9 +65,15 @@ MUTANTS = {
 
 
 def run(cmd, cwd, timeout, env=None):
-    p = subprocess.run(["/usr/bin/perl", "-e", f"alarm {timeout}; exec @ARGV"] + cmd, cwd=cwd,
-                       env={**os.environ, "GOMAXPROCS": "4", **(env or {})}, capture_output=True, text=True)
-    return p.returncode, p.stdout + p.stderr
+    p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "GOMAXPROCS": "4", **(env or {})},
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, _ = p.communicate()
+        return -signal.SIGKILL, out
 
 
 def generate(work):
@@ -77,28 +85,40 @@ def generate(work):
     return open(out).read(), ""
 
 
-def copy_tree(work):
+def copy_tree(work, src=None):
+    src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold"):
-        shutil.copytree(os.path.join(ROOT, d), os.path.join(work, d))
+        shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
-        shutil.copy(os.path.join(ROOT, "model", f), os.path.join(work, "model", f))
+        shutil.copy(os.path.join(src, "model", f), os.path.join(work, "model", f))
     os.symlink(os.path.join(ROOT, "model", "node_modules"), os.path.join(work, "model", "node_modules"))
     for f in ("go.mod", "go.sum"):
-        shutil.copy(os.path.join(ROOT, f), os.path.join(work, f))
+        shutil.copy(os.path.join(src, f), os.path.join(work, f))
 
 
-def difftest(work):
-    code, out = run(["bash", "model/difftest.sh"], work, 2100)
+def tests(module):
+    return {b for b in module.split("\n\n") if b.startswith(("  run ", "  // "))}
+
+
+def changed_only(module, baseline):
+    known = tests(baseline)
+    blocks = module.split("\n\n")
+    keep = [b for b in blocks if not b.startswith(("  run ", "  // ")) or b not in known]
+    return "\n\n".join(keep), len(tests(module) - known)
+
+
+def difftest(work, generate=True):
+    code, out = run(["bash", "model/difftest.sh"], work, 2100, None if generate else {"WRIT_DIFF_GEN": "0"})
     subprocess.run(["pkill", "-f", work])
     for log in re.findall(r"\(log (\S+)\)$", out, re.M):
         os.remove(log)
-    shards = len(re.findall(r"^shard: (clean|failed)", out, re.M))
+    shards = len(re.findall(r"^shard: (clean|failed|skipped)", out, re.M))
     failed = set(re.findall(r"^\s+\d+\) (\S+) failed after", out, re.M))
     return shards, failed, out
 
 
-def caught(edits, quint, quint_only, baseline):
+def caught(edits, quint, quint_only, baseline, fuzz=0):
     work = tempfile.mkdtemp(prefix="writ-mut-")
     try:
         copy_tree(work)
@@ -111,6 +131,23 @@ def caught(edits, quint, quint_only, baseline):
         code, out = run(["go", "vet", "./..."], work, 120)
         if code != 0:
             return "build failed: " + out[-300:]
+        if fuzz:
+            code, out = run(["go", "test", "./fold/", "-run", "^$", "-fuzz", "FuzzSequence", "-fuzztime", f"{fuzz}s",
+                             "-parallel", "4", "-test.fuzzminimizetime=0", "-test.fuzzcachedir=" + os.path.join(work, "fuzzcache")], work, fuzz + 240)
+            subprocess.run(["pkill", "-f", work])
+            found = re.search(r"^\s+\w+_test\.go:\d+: (.*)$", out, re.M)
+            if code == 0:
+                code, out = run(["go", "test", "-count=1", "./fold/"], work, 200)
+                return "NOT caught by fuzz, caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "NOT caught"
+            if found:
+                return "caught by fuzz: " + found.group(1)
+            if code < 0:
+                return "fuzz did not finish"
+            keep = os.path.join(tempfile.gettempdir(), "writ-fuzz-" + os.path.basename(work))
+            if os.path.isdir(os.path.join(work, "fold", "testdata")):
+                shutil.copytree(os.path.join(work, "fold", "testdata"), keep, dirs_exist_ok=True)
+            crash = re.search(r"^.*(panic:|fatal error|hung or terminated).*(\n.*){0,12}", out, re.M)
+            return f"fuzz crashed (inputs in {keep}): " + (crash.group(0) if crash else out[-600:])
         if not quint_only:
             code, out = run(["go", "test", "-count=1", "./fold/"], work, 200)
             if code != 0:
@@ -122,10 +159,13 @@ def caught(edits, quint, quint_only, baseline):
             return "generation failed: " + err
         if module == baseline:
             return "NOT caught (generated module unchanged)"
-        shards, failed, out = difftest(work)
+        reduced, n = changed_only(module, baseline)
+        open(os.path.join(work, "model", "diff_gen.qnt"), "w").write(reduced)
+        shards, failed, out = difftest(work, generate=False)
         if shards < 4:
             return "differential test did not finish: " + out[-300:]
-        return f"caught by differential test ({len(failed)} failed)" if failed else "NOT caught"
+        verdict = "caught by differential test" if failed else "NOT caught"
+        return f"{verdict} ({len(failed)} of {n} changed tests failed)"
     finally:
         shutil.rmtree(work)
 
@@ -148,9 +188,16 @@ def baseline_module(check):
 
 
 if __name__ == "__main__":
+    fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv
     names = [a for a in sys.argv[1:] if not a.startswith("--")] or list(MUTANTS)
-    baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
-    for name in names:
-        print(f"{name}: {caught(MUTANTS[name], quint, quint_only, baseline)}", flush=True)
+    snapshot = tempfile.mkdtemp(prefix="writ-src-")
+    try:
+        copy_tree(snapshot, ROOT)
+        SRC = snapshot
+        baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
+        for name in names:
+            print(f"{name}: {caught(MUTANTS[name], quint, quint_only, baseline, fuzz)}", flush=True)
+    finally:
+        shutil.rmtree(snapshot)

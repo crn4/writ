@@ -57,6 +57,7 @@ type diff struct {
 	prefix []string
 	fails  []reject
 	seq    int
+	fuzz   bool
 }
 
 type reject struct {
@@ -339,6 +340,20 @@ func (d *diff) orphanPrelude(variant int) {
 	}
 }
 
+func (d *diff) prelude(r int) {
+	switch r % 4 {
+	case 1:
+		d.seed(2)
+		d.enrollAs("U", &d.eras[2], "", "t1", "")
+	case 2:
+		d.seed(1, 5)
+		d.orphanPrelude(r / 4 % 4)
+	case 3:
+		d.seed(1, 2)
+		d.invitePrelude()
+	}
+}
+
 func (d *diff) invitePrelude() {
 	d.inviteAs("U", &d.eras[2], "t1", "t1")
 	d.enrollAs("U", &d.eras[2], "", "t1", "")
@@ -487,8 +502,12 @@ func (d *diff) doGrant(s string, e *modelEra, r string, cs []modelCap, lim, term
 	if _, known := d.n.s.KeyByID(d.n.id(r)); !known {
 		label = []byte(strings.ToLower(r))
 	}
+	devices, facts := uint32(1000), uint32(1000)
+	if d.fuzz {
+		devices, facts = uint32(d.pick(lim+1)), uint32(2+d.pick(6*lim))
+	}
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindGrant, sign: []string{r}, body: func(b *op.Body) {
-		b.Grant = op.Grant{Subject: d.n.pub(r), Label: label, Caps: goCaps(cs), NodeLimit: uint32(lim), DeviceLimit: 1000, FactLimit: 1000,
+		b.Grant = op.Grant{Subject: d.n.pub(r), Label: label, Caps: goCaps(cs), NodeLimit: uint32(lim), DeviceLimit: devices, FactLimit: facts,
 			Term: start + uint64(term)*day, Guards: must(op.NewSubjects(ids...))}
 	}})
 	if err == nil {
@@ -675,9 +694,13 @@ func (d *diff) assertAllow() {
 	src, srcTag := d.tagEnd()
 	dst, dstTag := d.tagEnd()
 	q := fmt.Sprintf("assertAllowP(%s, %s, %s, %s)", modelName(s), eraArg(e), src, dst)
+	prefixes := must(op.NewPrefixes())
+	if d.fuzz && d.pick(3) == 0 {
+		prefixes = must(op.NewPrefixes(op.Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}))
+	}
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindAssert, body: func(b *op.Body) {
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: srcTag, Destination: dstTag,
-			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: prefixes}}
 	}})
 	if err == nil {
 		d.seq++
@@ -804,7 +827,7 @@ func (d *diff) adopt() {
 }
 
 func (d *diff) tick() {
-	if d.t >= modelMaxT {
+	if d.t >= modelMaxT || d.fuzz && d.pick(3) != 0 {
 		return
 	}
 	d.t++
@@ -855,17 +878,7 @@ func TestWriteDifferential(t *testing.T) {
 	b.WriteString(diffHeader)
 	for r := range runs {
 		d := newDiff(t, base+uint64(r))
-		switch r % 4 {
-		case 1:
-			d.seed(2)
-			d.enrollAs("U", &d.eras[2], "", "t1", "")
-		case 2:
-			d.seed(1, 5)
-			d.orphanPrelude(r / 4 % 4)
-		case 3:
-			d.seed(1, 2)
-			d.invitePrelude()
-		}
+		d.prelude(r)
 		pinned := len(d.fails)
 		for range steps {
 			d.step()

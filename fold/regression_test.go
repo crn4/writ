@@ -274,3 +274,16 @@ func TestAdoptEraRespectsNodeLimit(t *testing.T) {
 		t.Fatalf("adopting an era over the node limit: %v", err)
 	}
 }
+
+func TestRebuildAfterAdoptionByNewerEra(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 3, 3)
+	n.okErr(n.grant("A", "a", "U", "u", ownT1(), 2, term(6)))
+	n.admin("B", "b", "t1", 3, 9)
+	n.tick(3)
+	n.okErr(n.adopt("B", "b", []string{"u"}, nil))
+	n.s.Commit()
+	if err := n.s.CheckDerived(n.now); err != nil {
+		t.Fatal(err)
+	}
+}

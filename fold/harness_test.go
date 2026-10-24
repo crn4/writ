@@ -28,6 +28,7 @@ type net struct {
 	eras     map[string]op.EraRef
 	facts    map[string]op.FactRef
 	wg       byte
+	strict   bool
 }
 
 func priv(name string) ed25519.PrivateKey {
@@ -109,7 +110,14 @@ func (n *net) send(c call) error {
 	if err := e.Decode(enc, &lim); err != nil {
 		n.t.Fatalf("encoding: %v", err)
 	}
+	var before [32]byte
+	if n.strict {
+		before = n.s.Commit()
+	}
 	if err := n.f.Apply(&e, n.now); err != nil {
+		if n.strict && n.s.Commit() != before {
+			n.t.Fatalf("rejected kind %d by %s changed the state: %v", c.kind, c.author, err)
+		}
 		return err
 	}
 	if !c.kind.IsRevoke() {
