@@ -1,6 +1,10 @@
 package op
 
-import "bytes"
+import (
+	"bytes"
+
+	"github.com/crn4/writ/codec"
+)
 
 func (p Path) HasPrefix(q Path) bool {
 	pc, qc := p.Labels(), q.Labels()
@@ -91,4 +95,34 @@ func ParsePrefixes(raw []byte) (Prefixes, error) {
 func ParsePortRanges(raw []byte) (PortRanges, error) {
 	l, err := parse(raw, elemPortRange, set)
 	return PortRanges{l}, err
+}
+
+func DecodePath(d *codec.Decoder, lim *Limits) (Path, error) {
+	var p Path
+	err := p.decode(d, lim)
+	return p, err
+}
+
+func DecodeCaps(d *codec.Decoder, lim *Limits) (Caps, error) {
+	var c Caps
+	err := c.decode(d, lim, elemCap, set)
+	return c, err
+}
+
+func DecodePaths(d *codec.Decoder, lim *Limits) (Paths, error) {
+	var p Paths
+	err := p.decode(d, lim, elemPath, set)
+	return p, err
+}
+
+func DecodePrefixes(d *codec.Decoder, lim *Limits) (Prefixes, error) {
+	var p Prefixes
+	err := p.decode(d, lim, elemPrefix, set)
+	return p, err
+}
+
+func DecodePortRanges(d *codec.Decoder, lim *Limits) (PortRanges, error) {
+	var p PortRanges
+	err := p.decode(d, lim, elemPortRange, set)
+	return p, err
 }

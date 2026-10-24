@@ -2,6 +2,7 @@ package state
 
 import (
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 )
 
@@ -66,7 +67,7 @@ type Era struct {
 	FactLimit   uint32
 	Term        uint64
 	ClosedAt    uint64
-	Guards      [3]KID
+	Guards      [params.GuardsCap]KID
 	NGuards     uint8
 }
 

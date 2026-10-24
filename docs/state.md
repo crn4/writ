@@ -103,3 +103,13 @@ After a block the fold builds the access table from the state at the block time 
 ## AppHash
 
 Four Merkle trees (RFC 9162), one per section: control (one leaf), keys, eras, facts. Leaf = `SHA-256(0x00 ‖ section ‖ id ‖ record)`. A rewritten record is re-encoded and its leaf rehashed; parents are recomputed once per block. Tests compare the incremental root after every block with a full rebuild, and snapshot + tail with the full history.
+
+## Snapshot
+
+A snapshot is the records of every section in id order, cut into chunks of 2^k records (k ≤ 14, chosen by the node that takes it). A chunk never spans two sections; the control record is a chunk of its own. A chunk is the CBOR array of its records — the bytes the leaves hash — and its root is the RFC 9162 root of its leaves.
+
+```
+Meta = [k, [count]×4, [chunk root]]
+```
+
+Roots are in section and chunk order. Chunks are aligned subtrees, so a section root is the RFC 9162 root over its chunk roots: the metadata alone gives the AppHash and is checked against it before any chunk is accepted. Chunks apply in order; each is parsed and checked against its root before it counts, and a rejected chunk leaves no trace, so it can be fetched again. Parsing checks the references between records — ids in range, key roles and owners, issuer depth, reference counters already used by their author — so a malformed snapshot is rejected, never trusted. After the last chunk the derived state is rebuilt from the records and the AppHash is recomputed and compared.

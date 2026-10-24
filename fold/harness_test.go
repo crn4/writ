@@ -29,6 +29,14 @@ type net struct {
 	facts    map[string]op.FactRef
 	wg       byte
 	strict   bool
+	mirror   *Fold
+	sent     []sentOp
+	record   bool
+}
+
+type sentOp struct {
+	enc []byte
+	now uint64
 }
 
 func priv(name string) ed25519.PrivateKey {
@@ -110,11 +118,20 @@ func (n *net) send(c call) error {
 	if err := e.Decode(enc, &lim); err != nil {
 		n.t.Fatalf("encoding: %v", err)
 	}
+	if n.record {
+		n.sent = append(n.sent, sentOp{enc, n.now})
+	}
 	var before [32]byte
 	if n.strict {
 		before = n.s.Commit()
 	}
-	if err := n.f.Apply(&e, n.now); err != nil {
+	err := n.f.Apply(&e, n.now)
+	if n.mirror != nil {
+		if m := n.mirror.Apply(&e, n.now); m != err {
+			n.t.Fatalf("kind %d by %s: the restored state says %v, the full history %v", c.kind, c.author, m, err)
+		}
+	}
+	if err != nil {
 		if n.strict && n.s.Commit() != before {
 			n.t.Fatalf("rejected kind %d by %s changed the state: %v", c.kind, c.author, err)
 		}

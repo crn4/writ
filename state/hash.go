@@ -8,20 +8,19 @@ import (
 	"github.com/crn4/writ/merkle"
 )
 
-type section uint8
+type Section uint8
 
 const (
-	sectionControl section = iota
-	sectionKeys
-	sectionEras
-	sectionFacts
-	sectionCount
+	SectionControl Section = iota
+	SectionKeys
+	SectionEras
+	SectionFacts
+	Sections
 )
 
-var (
-	appHashDomain = []byte("writ/apphash/v1")
-	controlLeaf   = [1]uint32{0}
-)
+const appHashDomain = "writ/apphash/v1"
+
+var controlLeaf = [1]uint32{0}
 
 func appendOptKID(dst []byte, k KID) []byte {
 	if k == NoKey {
@@ -168,40 +167,42 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 	return appendOptTime(dst, v.NodeLifetime)
 }
 
-func (s *State) appendRecord(dst []byte, sec section, id uint32) []byte {
+func (s *State) AppendRecord(dst []byte, sec Section, id uint32) []byte {
 	switch sec {
-	case sectionControl:
+	case SectionControl:
 		return s.appendControl(dst)
-	case sectionKeys:
+	case SectionKeys:
 		return s.appendKey(dst, &s.keys[id])
-	case sectionEras:
+	case SectionEras:
 		return s.appendEra(dst, &s.eras[id])
 	}
 	return s.appendFact(dst, FID(id))
 }
 
-func (s *State) leaf(sec section, id uint32) merkle.Hash {
-	s.enc = append(s.enc[:0], 0x00, byte(sec))
-	s.enc = binary.BigEndian.AppendUint32(s.enc, id)
-	s.enc = s.appendRecord(s.enc, sec, id)
+func AppendLeafPrefix(dst []byte, sec Section, id uint32) []byte {
+	return binary.BigEndian.AppendUint32(append(dst, 0x00, byte(sec)), id)
+}
+
+func (s *State) leaf(sec Section, id uint32) merkle.Hash {
+	s.enc = s.AppendRecord(AppendLeafPrefix(s.enc[:0], sec, id), sec, id)
 	return sha256.Sum256(s.enc)
 }
 
-func (s *State) sectionLen(sec section) int {
+func (s *State) SectionLen(sec Section) int {
 	switch sec {
-	case sectionControl:
+	case SectionControl:
 		return 1
-	case sectionKeys:
+	case SectionKeys:
 		return len(s.keys)
-	case sectionEras:
+	case SectionEras:
 		return len(s.eras)
 	}
 	return len(s.facts)
 }
 
-func (s *State) refresh(sec section, dirty []uint32) {
+func (s *State) refresh(sec Section, dirty []uint32) {
 	t := &s.trees[sec]
-	n := uint32(s.sectionLen(sec))
+	n := uint32(s.SectionLen(sec))
 	for _, id := range dirty {
 		if id < uint32(t.Len()) && id < n {
 			t.Set(id, s.leaf(sec, id))
@@ -213,33 +214,41 @@ func (s *State) refresh(sec section, dirty []uint32) {
 }
 
 func (s *State) Commit() [sha256.Size]byte {
-	if s.dirty.control || s.trees[sectionControl].Len() == 0 {
-		s.refresh(sectionControl, controlLeaf[:])
+	if s.dirty.control || s.trees[SectionControl].Len() == 0 {
+		s.refresh(SectionControl, controlLeaf[:])
 	}
-	s.refresh(sectionKeys, s.dirty.keys)
-	s.refresh(sectionEras, s.dirty.eras)
-	s.refresh(sectionFacts, s.dirty.facts)
+	s.refresh(SectionKeys, s.dirty.keys)
+	s.refresh(SectionEras, s.dirty.eras)
+	s.refresh(SectionFacts, s.dirty.facts)
 	s.dirty.keys, s.dirty.eras, s.dirty.facts, s.dirty.control = s.dirty.keys[:0], s.dirty.eras[:0], s.dirty.facts[:0], false
 	s.Release()
 	return s.AppHash()
 }
 
 func (s *State) AppHash() [sha256.Size]byte {
-	buf := make([]byte, 0, 1+len(appHashDomain)+int(sectionCount)*sha256.Size)
-	buf = append(buf, 0x03)
-	buf = append(buf, appHashDomain...)
-	for sec := range sectionCount {
-		r := s.sectionRoot(sec)
-		buf = append(buf, r[:]...)
+	var counts [Sections]uint32
+	var roots [Sections]merkle.Hash
+	for sec := range Sections {
+		counts[sec], roots[sec] = uint32(s.trees[sec].Len()), s.trees[sec].Root()
 	}
-	return sha256.Sum256(buf)
+	return AppHashOf(&counts, &roots)
 }
 
-func (s *State) sectionRoot(sec section) merkle.Hash {
+func AppHashOf(counts *[Sections]uint32, roots *[Sections]merkle.Hash) [sha256.Size]byte {
+	var buf [1 + len(appHashDomain) + int(Sections)*sha256.Size]byte
+	buf[0] = 0x03
+	n := 1 + copy(buf[1:], appHashDomain)
+	for sec := range Sections {
+		r := sectionRoot(sec, counts[sec], &roots[sec])
+		n += copy(buf[n:], r[:])
+	}
+	return sha256.Sum256(buf[:])
+}
+
+func sectionRoot(sec Section, count uint32, root *merkle.Hash) merkle.Hash {
 	var buf [2 + 4 + sha256.Size]byte
 	buf[0], buf[1] = 0x02, byte(sec)
-	binary.BigEndian.PutUint32(buf[2:], uint32(s.trees[sec].Len()))
-	root := s.trees[sec].Root()
+	binary.BigEndian.PutUint32(buf[2:], count)
 	copy(buf[6:], root[:])
 	return sha256.Sum256(buf[:])
 }

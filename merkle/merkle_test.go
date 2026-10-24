@@ -166,3 +166,26 @@ func TestSetOutOfRangePanics(t *testing.T) {
 	tr.Append(leaf(1))
 	tr.Set(1, leaf(2))
 }
+
+func TestCollapseMatchesReference(t *testing.T) {
+	for n := range 300 {
+		leaves := make([]Hash, n)
+		for i := range leaves {
+			leaves[i] = leaf(uint64(i))
+		}
+		want := referenceRoot(leaves)
+		if got := Collapse(append([]Hash(nil), leaves...)); got != want {
+			t.Fatalf("%d leaves: root differs from the reference", n)
+		}
+		for log := range 5 {
+			size := 1 << log
+			var chunks []Hash
+			for lo := 0; lo < n; lo += size {
+				chunks = append(chunks, Collapse(append([]Hash(nil), leaves[lo:min(lo+size, n)]...)))
+			}
+			if got := Collapse(chunks); got != want {
+				t.Fatalf("%d leaves in chunks of %d: root differs from the reference", n, size)
+			}
+		}
+	}
+}

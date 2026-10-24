@@ -85,6 +85,16 @@ MUTANTS = {
                              ("access/build.go",
                               "member{userGroup | uint64(node.Subject), f}",
                               "member{userGroup, f}")],
+    "snapshotSkipsChunkRoot": [("snapshot/snapshot.go",
+                                "if d.Done() != nil || merkle.Collapse(r.leaves) != r.meta.Roots[i] {",
+                                "if d.Done() != nil {")],
+    "snapshotSkipsMeta": [("snapshot/snapshot.go", "\tif got != appHash {", "\tif got != appHash && false {")],
+    "snapshotKeepsRejectedChunk": [("snapshot/snapshot.go", "\t\tr.loader.Truncate(mark)\n", "\t\t_ = mark\n")],
+    "restoreDropsViaInvite": [("state/restore.go", "if f.ViaInvite, err = d.Bool(); err != nil {",
+                               "if _, err = d.Bool(); err != nil {")],
+    "restoreDropsViaInviteUnchecked": [("state/restore.go", "if f.ViaInvite, err = d.Bool(); err != nil {",
+                                        "if _, err = d.Bool(); err != nil {"),
+                                       ("snapshot/snapshot.go", "\tif s.AppHash() != r.appHash {", "\tif false {")],
 }
 
 
@@ -111,7 +121,7 @@ def generate(work):
 
 def copy_tree(work, src=None):
     src = src or SRC
-    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access"):
+    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

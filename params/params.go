@@ -2,14 +2,16 @@ package params
 
 import (
 	"errors"
+	"math"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
 )
 
 const (
-	Day  = 86400
-	Hour = 3600
+	Day       = 86400
+	Hour      = 3600
+	GuardsCap = 3
 )
 
 var ErrInvalid = errors.New("params: invalid network parameters")
@@ -42,7 +44,7 @@ func (p *Params) Validate() error {
 	switch {
 	case p.Limits.MaxList < 1, p.Limits.MaxPathDepth < 1,
 		p.NotAfterWindow == 0, p.OrphanWindow == 0, p.Quarantine == 0, p.DailyOps == 0,
-		p.InviteMaxExpiry == 0, p.NodeLifetimeMax == 0, p.MaxGuards < 0:
+		p.InviteMaxExpiry == 0, p.NodeLifetimeMax == 0, p.MaxGuards < 0, p.MaxGuards > GuardsCap:
 		return ErrInvalid
 	}
 	return nil
@@ -59,4 +61,28 @@ func (p *Params) Append(dst []byte) []byte {
 	dst = codec.AppendUint(dst, p.InviteMaxExpiry)
 	dst = codec.AppendUint(dst, p.NodeLifetimeMax)
 	return codec.AppendUint(dst, uint64(p.MaxGuards))
+}
+
+func Decode(d *codec.Decoder) (Params, error) {
+	var p Params
+	if err := d.ArrayOf(9); err != nil {
+		return p, err
+	}
+	var v [9]uint64
+	for i := range v {
+		x, err := d.Uint()
+		if err != nil {
+			return p, err
+		}
+		v[i] = x
+	}
+	if v[0] > math.MaxInt32 || v[1] > math.MaxInt32 || v[5] > math.MaxUint32 || v[8] > math.MaxInt32 {
+		return p, ErrInvalid
+	}
+	p = Params{
+		Limits:         op.Limits{MaxList: int(v[0]), MaxPathDepth: int(v[1])},
+		NotAfterWindow: v[2], OrphanWindow: v[3], Quarantine: v[4], DailyOps: uint32(v[5]),
+		InviteMaxExpiry: v[6], NodeLifetimeMax: v[7], MaxGuards: int(v[8]),
+	}
+	return p, p.Validate()
 }

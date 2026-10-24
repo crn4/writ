@@ -65,13 +65,34 @@ func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 	d.prelude(int(data[0]))
 	d.fuzz = true
 	h := &history{access: access.NewBuilder()}
+	cut := int(data[0]) * 7 % fuzzSteps
 	for i := range fuzzSteps + 1 {
 		narrow := i > 0 && d.step()
 		if check {
 			checkState(t, d.n, h, i%derivedEvery == 0 || i == fuzzSteps, narrow)
+			if i == cut {
+				d.n.mirror = New(restore(t, d.n.s, data[0]%4), d.n.f.verify)
+			}
 		}
 	}
+	if check {
+		checkTail(t, d.n)
+	}
 	return d.n.s.Commit()
+}
+
+func checkTail(t *testing.T, n *net) {
+	t.Helper()
+	r := n.mirror.s
+	if r.Commit() != n.s.Commit() {
+		t.Fatal("snapshot and tail differ from the full history")
+	}
+	if err := r.CheckDerived(n.now); err != nil {
+		t.Fatalf("snapshot and tail: derived state: %v", err)
+	}
+	if k, ok := sameFlows(tableFlowsAt(n.s, n.now), tableFlowsAt(r, n.now)); !ok {
+		t.Fatalf("snapshot and tail: %v differs", k)
+	}
 }
 
 func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {

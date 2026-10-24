@@ -16,6 +16,11 @@ func (s *State) Rebuilt() *State {
 	r.keys, r.eras, r.facts = slices.Clone(s.keys), slices.Clone(s.eras), slices.Clone(s.facts)
 	r.nodes, r.attached, r.allows, r.invites = slices.Clone(s.nodes), slices.Clone(s.attached), slices.Clone(s.allows), slices.Clone(s.invites)
 	r.arena = slices.Clone(s.arena)
+	r.derive()
+	return r
+}
+
+func (r *State) derive() {
 	for i := range r.slots {
 		if slot(i) != slotGlobal {
 			r.slots[i] = r.slots[i][:0]
@@ -56,7 +61,6 @@ func (s *State) Rebuilt() *State {
 	r.slots[slotGlobal][lifetimeHead] = uint32(next)
 	r.Release()
 	r.dirty.control = true
-	return r
 }
 
 func (r *State) rebuildFact(f FID) {

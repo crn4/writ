@@ -54,7 +54,7 @@ type State struct {
 
 	j     journal
 	dirty dirty
-	trees [sectionCount]merkle.Tree
+	trees [Sections]merkle.Tree
 	enc   []byte
 }
 

@@ -2,6 +2,7 @@ package fold
 
 import (
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
 )
 
@@ -105,8 +106,8 @@ func (f *Fold) grant(x *ctx, g *op.Grant) error {
 		}
 		issuer = x.era
 	}
-	var guards [3]state.KID
-	if g.Guards.Len() > min(len(guards), s.Params().MaxGuards) {
+	var guards [params.GuardsCap]state.KID
+	if g.Guards.Len() > s.Params().MaxGuards {
 		return ErrRight
 	}
 	n := 0

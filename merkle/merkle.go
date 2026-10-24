@@ -103,3 +103,18 @@ func hashNode(l, r *Hash) Hash {
 	copy(buf[1+sha256.Size:], r[:])
 	return sha256.Sum256(buf[:])
 }
+
+func Collapse(level []Hash) Hash {
+	if len(level) == 0 {
+		return emptyRoot
+	}
+	for n := len(level); n > 1; n = (n + 1) / 2 {
+		for i := 0; i+1 < n; i += 2 {
+			level[i/2] = hashNode(&level[i], &level[i+1])
+		}
+		if n%2 == 1 {
+			level[n/2] = level[n-1]
+		}
+	}
+	return level[0]
+}
