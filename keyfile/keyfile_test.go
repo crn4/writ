@@ -169,25 +169,10 @@ func TestFiles(t *testing.T) {
 	if err != nil || string(got) != string(b) {
 		t.Fatalf("read back: %v", err)
 	}
-	if err := os.Chmod(path, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Read(path); err != ErrPermissions {
-		t.Fatalf("group-readable: got %v", err)
-	}
 	if _, err := Read(filepath.Dir(path)); err != ErrFormat {
 		t.Fatalf("directory: got %v", err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	link := path + ".link"
-	if err := os.Symlink(path, link); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Read(link); err != ErrFormat {
-		t.Fatalf("symlink: got %v", err)
-	}
+	privateChecks(t, path)
 	big := filepath.Join(filepath.Dir(path), "big.key")
 	if err := os.WriteFile(big, make([]byte, 4<<10), 0o600); err != nil {
 		t.Fatal(err)

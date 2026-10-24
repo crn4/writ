@@ -62,8 +62,17 @@ func Run(e *Env, args []string) error {
 	return ErrUsage
 }
 
+var deviceNames = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}
+
+func reserved(name string) bool {
+	if deviceNames[name] {
+		return true
+	}
+	return len(name) == 4 && (name[:3] == "com" || name[:3] == "lpt") && name[3] >= '0' && name[3] <= '9'
+}
+
 func validName(name string) bool {
-	if name == "" || len(name) > 32 || name == "root" {
+	if name == "" || len(name) > 32 || name == "root" || reserved(name) {
 		return false
 	}
 	for _, c := range name {

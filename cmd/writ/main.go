@@ -58,20 +58,23 @@ func passphrase(name string, confirm bool) ([]byte, error) {
 		}
 		return bytes.TrimRight(b, "\r\n"), nil
 	}
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+	in, out, err := openTTY()
 	if err != nil {
 		return nil, fmt.Errorf("no terminal for the passphrase of %s; set WRIT_PASSPHRASE_FILE", name)
 	}
-	defer tty.Close()
-	fmt.Fprintf(tty, "passphrase for %s: ", name)
-	p, err := term.ReadPassword(int(tty.Fd()))
-	fmt.Fprintln(tty)
+	defer in.Close()
+	if out != in {
+		defer out.Close()
+	}
+	fmt.Fprintf(out, "passphrase for %s: ", name)
+	p, err := term.ReadPassword(int(in.Fd()))
+	fmt.Fprintln(out)
 	if err != nil || !confirm {
 		return p, err
 	}
-	fmt.Fprintf(tty, "again: ")
-	again, err := term.ReadPassword(int(tty.Fd()))
-	fmt.Fprintln(tty)
+	fmt.Fprintf(out, "again: ")
+	again, err := term.ReadPassword(int(in.Fd()))
+	fmt.Fprintln(out)
 	if err != nil {
 		return nil, err
 	}

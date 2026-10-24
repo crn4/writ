@@ -15,7 +15,7 @@ The passphrase is read from the terminal, or from the file named by `WRIT_PASSPH
 
 ## Key file
 
-`keys/NAME.key`, mode 0600, created exclusively, refused when it is not a regular file or is readable by others:
+`keys/NAME.key`, created exclusively and readable only by its owner, refused when it is not a regular file or other users can read it. On Unix that is mode 0600; on Windows the file is created with a protected DACL granting only the current user, and a DACL that allows anyone other than the current user, SYSTEM and Administrators is refused, so keys and the passphrase file must live on NTFS or ReFS. Key names are 1–32 of `a-z`, `0-9` and `-`, except `root` and the Windows device names (`con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`):
 
 ```
 [1, alg, public key, [time, memory KiB, threads], salt(16), nonce(24), box]

@@ -3,6 +3,7 @@ package keyfile
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 )
@@ -192,7 +194,7 @@ func Open(b []byte, passphrase []byte) (sig.PrivateKey, error) {
 }
 
 func Write(path string, b []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := osfile.CreatePrivate(path)
 	if err != nil {
 		return err
 	}
@@ -209,19 +211,7 @@ func Write(path string, b []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(path))
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return osfile.SyncDir(filepath.Dir(path))
 }
 
 func Read(path string) ([]byte, error) {
@@ -242,8 +232,10 @@ func Read(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, ErrFormat
 	}
-	if info.Mode().Perm()&0o077 != 0 {
-		return nil, ErrPermissions
+	if err := osfile.CheckPrivate(path, info); errors.Is(err, osfile.ErrShared) {
+		return nil, fmt.Errorf("%w: %w", ErrPermissions, err)
+	} else if err != nil {
+		return nil, err
 	}
 	if info.Size() > maxFileSize {
 		return nil, ErrFormat

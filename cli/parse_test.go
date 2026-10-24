@@ -127,6 +127,9 @@ func TestCLIRefusals(t *testing.T) {
 		"op nope",
 		"key new Bad_Name",
 		"key new root",
+		"key new nul",
+		"key new com1",
+		"key new lpt9",
 	} {
 		if _, err := s.exec(cmd); err == nil {
 			t.Fatalf("%s: accepted", cmd)

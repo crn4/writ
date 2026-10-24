@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
 )
 
@@ -255,17 +256,5 @@ func write(path string, b []byte, mode int) error {
 	if err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(path))
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return osfile.SyncDir(filepath.Dir(path))
 }
