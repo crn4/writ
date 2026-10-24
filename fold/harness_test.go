@@ -146,10 +146,28 @@ func (n *net) send(c call) error {
 		}
 		return err
 	}
+	n.sameSigners(&o, signers)
 	if !c.kind.IsRevoke() {
 		n.counters[c.author] = o.Counter
 	}
 	return nil
+}
+
+func (n *net) sameSigners(o *op.Op, signers []string) {
+	n.t.Helper()
+	var replaced op.KeyID
+	if o.Kind == op.KindEnroll && o.Body.Enroll.HasReplace && o.Body.Enroll.Replace.Transfer {
+		replaced = n.id(signers[len(signers)-1])
+	}
+	got := o.AppendSigners(nil, replaced)
+	if len(got) != len(signers) || len(got) != o.Roles() {
+		n.t.Fatalf("kind %d: %d signer slots, %d signers, %d roles", o.Kind, len(got), len(signers), o.Roles())
+	}
+	for i, name := range signers {
+		if got[i] != n.id(name) {
+			n.t.Fatalf("kind %d: slot %d is not %s", o.Kind, i, name)
+		}
+	}
 }
 
 func (n *net) signature(name string, msg []byte) *sig.Signature {

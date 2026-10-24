@@ -1,0 +1,253 @@
+package cli
+
+import (
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/keyfile"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/queue"
+	"github.com/crn4/writ/sig"
+)
+
+var (
+	ErrUsage = errors.New("usage")
+	ErrName  = errors.New("invalid key name: use 1-32 of a-z, 0-9 and -")
+)
+
+type Env struct {
+	Config     config.Config
+	Out        io.Writer
+	Rand       io.Reader
+	Now        func() uint64
+	Passphrase func(name string, confirm bool) ([]byte, error)
+	names      map[op.KeyID]string
+}
+
+const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
+writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-time UNIX]
+writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
+writ op KIND -as NAME [-era REF] ...   (writ op help for kinds)
+writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
+writ queue | queue drop DRAFT [-later]`
+
+func Run(e *Env, args []string) error {
+	if len(args) == 0 {
+		fmt.Fprintln(e.Out, usage)
+		return ErrUsage
+	}
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "key":
+		return e.key(rest)
+	case "dev":
+		return e.dev(rest)
+	case "op":
+		return e.op(rest)
+	case "sign":
+		return e.sign(rest)
+	case "queue":
+		return e.queueCmd(rest)
+	}
+	fmt.Fprintln(e.Out, usage)
+	return ErrUsage
+}
+
+func validName(name string) bool {
+	if name == "" || len(name) > 32 || name == "root" {
+		return false
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Env) keyPath(name string) string {
+	return filepath.Join(e.Config.Keys(), name+".key")
+}
+
+func (e *Env) public(name string) (op.PubKey, error) {
+	if !validName(name) {
+		return op.PubKey{}, ErrName
+	}
+	b, err := keyfile.Read(e.keyPath(name))
+	if err != nil {
+		return op.PubKey{}, fmt.Errorf("key %s: %w", name, err)
+	}
+	return keyfile.Public(b)
+}
+
+func (e *Env) private(name string) (sig.PrivateKey, error) {
+	if !validName(name) {
+		return sig.PrivateKey{}, ErrName
+	}
+	b, err := keyfile.Read(e.keyPath(name))
+	if err != nil {
+		return sig.PrivateKey{}, fmt.Errorf("key %s: %w", name, err)
+	}
+	pass, err := e.Passphrase(name, false)
+	if err != nil {
+		return sig.PrivateKey{}, err
+	}
+	defer clear(pass)
+	return keyfile.Open(b, pass)
+}
+
+func (e *Env) id(name string) (op.KeyID, error) {
+	if name == "root" {
+		return op.KeyID{}, nil
+	}
+	if len(name) == 2*op.KeyIDSize {
+		var id op.KeyID
+		if _, err := hex.Decode(id[:], []byte(name)); err == nil {
+			return id, nil
+		}
+	}
+	p, err := e.public(name)
+	if err != nil {
+		return op.KeyID{}, err
+	}
+	return p.ID(), nil
+}
+
+func (e *Env) nameOf(id op.KeyID) string {
+	if id.IsRoot() {
+		return "root"
+	}
+	if e.names == nil {
+		e.names = map[op.KeyID]string{}
+		entries, _ := os.ReadDir(e.Config.Keys())
+		for _, en := range entries {
+			name, ok := strings.CutSuffix(en.Name(), ".key")
+			if !ok {
+				continue
+			}
+			if p, err := e.public(name); err == nil {
+				e.names[p.ID()] = name
+			}
+		}
+	}
+	if n, ok := e.names[id]; ok {
+		return n
+	}
+	return hex.EncodeToString(id[:4])
+}
+
+func (e *Env) key(args []string) error {
+	if len(args) == 0 {
+		return ErrUsage
+	}
+	switch args[0] {
+	case "new":
+		fs := newFlags("key new")
+		alg := fs.String("alg", "ed25519", "ed25519 or p256")
+		name, err := parseNamed(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		return e.newKey(name, *alg)
+	case "show":
+		if len(args) != 2 {
+			return ErrUsage
+		}
+		p, err := e.public(args[1])
+		if err != nil {
+			return err
+		}
+		id := p.ID()
+		fmt.Fprintf(e.Out, "%s %s %x\nid %x\n", args[1], ledger.AlgName(p.Alg), p.Bytes, id[:])
+		return nil
+	case "list":
+		entries, err := os.ReadDir(e.Config.Keys())
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		var names []string
+		for _, en := range entries {
+			if name, ok := strings.CutSuffix(en.Name(), ".key"); ok {
+				names = append(names, name)
+			}
+		}
+		slices.Sort(names)
+		for _, n := range names {
+			if p, err := e.public(n); err == nil {
+				id := p.ID()
+				fmt.Fprintf(e.Out, "%-16s %-7s %x\n", n, ledger.AlgName(p.Alg), id[:8])
+			}
+		}
+		return nil
+	}
+	return ErrUsage
+}
+
+func (e *Env) newKey(name, algName string) error {
+	if !validName(name) {
+		return ErrName
+	}
+	var alg sig.Alg
+	switch algName {
+	case "ed25519":
+		alg = sig.Ed25519
+	case "p256":
+		alg = sig.P256
+	default:
+		return fmt.Errorf("unknown algorithm %q", algName)
+	}
+	k, err := sig.GenerateKey(alg, e.Rand)
+	if err != nil {
+		return err
+	}
+	pass, err := e.Passphrase(name, true)
+	if err != nil {
+		return err
+	}
+	defer clear(pass)
+	b, err := keyfile.Seal(&k, pass, e.Config.KDF, e.Rand)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(e.Config.Keys(), 0o700); err != nil {
+		return err
+	}
+	if err := keyfile.Write(e.keyPath(name), b); err != nil {
+		return err
+	}
+	p := k.Public()
+	pub, _ := op.NewPubKey(alg, p.AppendBytes(nil))
+	id := pub.ID()
+	e.names = nil
+	fmt.Fprintf(e.Out, "%s %s id %x\n", name, algName, id[:8])
+	return nil
+}
+
+func (e *Env) verifier() (fold.Verifier, error) {
+	return fold.NewSigCache(fold.Ed25519P256{}, e.Config.SigCacheLog)
+}
+
+func (e *Env) ledger() (*ledger.Ledger, error) {
+	v, err := e.verifier()
+	if err != nil {
+		return nil, err
+	}
+	l, err := ledger.Open(e.Config.Dev(), v)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("no dev chain: run writ dev init")
+	}
+	return l, err
+}
+
+func (e *Env) queue() *queue.Queue {
+	return queue.New(e.Config.Queue())
+}

@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/crn4/writ/draft"
+)
+
+func TestAfterRotate(t *testing.T) {
+	s := newShell(t, "a", "u", "u2", "phone", "web")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
+	s.block("dev block")
+	s.grant("a", "root:1", "u", "enroll-own:t1/*,rule:t1/*", 2, "5d")
+	s.enroll("a", "root:1", "web", "t1", "t1")
+	s.block("dev block")
+	s.op("rotate -as u -era a:1 -new u2", "u", "u2")
+	s.block("dev block")
+	s.enroll("u2", "a:1", "phone", "", "t1")
+	s.op("allow -as u2 -era a:1 -from t1 -to @u2 -ports tcp:22", "u2")
+	s.block("dev block")
+	l := s.ledger()
+	if !ssh(l, s.fact(l, "a:2.0"), s.fact(l, "u2:1.0")) {
+		t.Fatal("@u2 must name the subject after Rotate")
+	}
+	s.op("revoke-subject -as root -subject u2", "root-key")
+	s.block("dev block")
+	if l := s.ledger(); s.inForce(l, "u2:1.0") {
+		t.Fatal("revoking the subject by its new key must end its device")
+	}
+}
+
+func TestHandoverInOneBlock(t *testing.T) {
+	s := newShell(t, "a", "b", "n1")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
+	s.grant("root", "", "b", adminCaps, 2, "6d")
+	s.block("dev block")
+	s.enroll("a", "root:1", "n1", "t1", "t1")
+	s.block("dev block")
+	s.op("revoke-era -as a -target root:1", "a")
+	out := s.run("op adopt -as b -era root:2 -facts a:1.0,a:1.1")
+	if !strings.Contains(out, "after the 1 revokes ready") || !strings.Contains(out, "node key") {
+		t.Fatalf("adopt display:\n%s", out)
+	}
+	s.run("sign b:1 -key b")
+	out = s.block("dev block")
+	if strings.Count(out, " applied\n") != 2 {
+		t.Fatalf("revoke and adopt must land in one block:\n%s", out)
+	}
+	if l := s.ledger(); !s.inForce(l, "a:1.0") {
+		t.Fatal("the adopted node must stay in force")
+	}
+	if _, err := s.exec("op adopt -as b -era root:2 -eras root:2"); err == nil || !strings.Contains(err.Error(), "not an orphan") {
+		t.Fatalf("adopt of a live era: %v", err)
+	}
+}
+
+func TestStrandedQueue(t *testing.T) {
+	s := newShell(t, "a", "n1", "n2", "n3")
+	s.grant("root", "", "a", adminCaps, 1, "6d")
+	s.block("dev block")
+	s.enroll("a", "root:1", "n1", "t1", "")
+	s.enroll("a", "root:1", "n2", "t1", "")
+	s.op("enroll -as a -era root:1 -node n3 -wg "+s.wgKey()+" -name n3 -area t1", "a")
+	out := s.run("dev block")
+	if !strings.Contains(out, "a:1 applied") || !strings.Contains(out, "a:2 rejected") || !strings.Contains(out, "a:3 waits for signatures") {
+		t.Fatalf("first block:\n%s", out)
+	}
+	s.run("sign a:3 -key n3")
+	out = s.run("dev block")
+	if !strings.Contains(out, "a:2 rejected") || !strings.Contains(out, "a:3 not applied: a:2 was rejected") {
+		t.Fatalf("second block:\n%s", out)
+	}
+	if _, err := s.exec("queue drop a:2"); err == nil || !strings.Contains(err.Error(), "-later") {
+		t.Fatalf("drop in the middle: %v", err)
+	}
+	out = s.run("queue drop a:2 -later")
+	if !strings.Contains(out, "dropped a:2") || !strings.Contains(out, "dropped a:3") {
+		t.Fatalf("drop -later:\n%s", out)
+	}
+	if ref := s.op("retire -as a -era root:1 -node a:1.0", "a"); ref != "a:2" {
+		t.Fatalf("the counter after the drop: %s", ref)
+	}
+	id, _ := s.e.id("a")
+	dir := filepath.Join(s.e.Config.Queue(), fmt.Sprintf("%x", id[:]))
+	stale := filepath.Join(dir, "1.draft")
+	b, _ := os.ReadFile(filepath.Join(dir, "2.draft"))
+	if err := os.WriteFile(stale, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := s.run("queue"); !strings.Contains(out, "a:1 unreadable") {
+		t.Fatalf("a draft under a wrong name:\n%s", out)
+	}
+	os.Remove(stale)
+	out = s.run("dev block")
+	if !strings.Contains(out, "a:2 applied") {
+		t.Fatalf("after the repair:\n%s", out)
+	}
+}
+
+func TestRangesAreChecked(t *testing.T) {
+	s := newShell(t, "a", "b")
+	for _, cmd := range []string{
+		"op grant -as root -subject a -label a -caps grant:t1 -limit 4294967296 -term 1d",
+		"op grant -as root -subject a -label a -caps grant:t1 -limit 1 -facts 4294967296 -term 1d",
+		"op grant -as root -subject a -label a -caps grant:t1 -limit 429496730 -term 1d",
+		"op root-keys -as root -keys a,b -threshold 256",
+	} {
+		if _, err := s.exec(cmd); !errors.Is(err, ErrValue) {
+			t.Fatalf("%s: %v", cmd, err)
+		}
+	}
+	c := s.e.Config
+	c.Home = t.TempDir()
+	s.e.Config = c
+	s.run("key new r")
+	if _, err := s.exec("dev init -root r -anchor r -threshold 257"); !errors.Is(err, ErrValue) {
+		t.Fatalf("threshold 257: %v", err)
+	}
+}
+
+func TestReplaceAndOtherKinds(t *testing.T) {
+	s := newShell(t, "a", "old", "new", "gw")
+	s.grant("root", "", "a", adminCaps, 3, "6d")
+	s.block("dev block")
+	s.enroll("a", "root:1", "old", "t1", "t1")
+	s.enroll("a", "root:1", "gw", "t1", "")
+	s.block("dev block")
+	out := s.run(fmt.Sprintf("op enroll -as a -era root:1 -node new -wg %s -name old -area t1 -replace a:1.0 -transfer", s.wgKey()))
+	if !strings.Contains(out, "replaces a:1.0, transfer of the name and address true") || !strings.Contains(out, "old              missing") {
+		t.Fatalf("replacement draft:\n%s", out)
+	}
+	for _, k := range []string{"a", "new", "old"} {
+		s.run("sign a:3 -key " + k)
+	}
+	s.block("dev block")
+	s.op("tag -as a -era root:1 -node a:3.0 -tag t1", "a")
+	s.op("route -as a -era root:1 -node a:2.0 -prefixes 10.1.0.0/16", "a")
+	s.op("extend -as root -target root:1 -term 9d", "root-key")
+	s.block("dev block")
+	l := s.ledger()
+	if !s.inForce(l, "a:3.0") || s.inForce(l, "a:1.0") || !s.inForce(l, "a:4.0") || !s.inForce(l, "a:5.0") {
+		t.Fatal("replacement, tag or route")
+	}
+	s.op("retract -as a -era root:1 -facts a:4.0", "a")
+	s.op("retire -as a -era root:1 -node a:2.0", "a")
+	s.block("dev block")
+	if l := s.ledger(); s.inForce(l, "a:4.0") || s.inForce(l, "a:2.0") || s.inForce(l, "a:5.0") {
+		t.Fatal("retract or retire")
+	}
+	id, _ := s.e.id("a")
+	s.op(fmt.Sprintf("tag -as a -era root:1 -node %x:3.0 -tag t2/x", id[:]), "a")
+}
+
+func TestSignShowsBeforeThePassphrase(t *testing.T) {
+	s := newShell(t, "a", "b")
+	asked := 0
+	s.e.Passphrase = func(string, bool) ([]byte, error) { asked++; return []byte("pw"), nil }
+	s.run("op grant -as root -subject a -label alice -caps enroll:t1/* -limit 2 -term 6d")
+	if _, err := s.exec("sign root:1 -key b"); !errors.Is(err, draft.ErrNotSlot) || asked != 0 {
+		t.Fatalf("a stranger was asked for the passphrase: %v, %d", err, asked)
+	}
+	s.e.Passphrase = func(string, bool) ([]byte, error) {
+		asked++
+		if !strings.Contains(s.out.String(), "subject a (new subject alice)") || !strings.Contains(s.out.String(), "caps enroll:t1/*") {
+			t.Fatalf("passphrase asked before the operation was shown:\n%s", s.out.String())
+		}
+		return []byte("pw"), nil
+	}
+	s.run("sign root:1 -key a")
+	if asked != 1 {
+		t.Fatal("no passphrase asked")
+	}
+}
+
+func TestRootCeremony(t *testing.T) {
+	s := newShell(t, "r2", "r3", "r4", "r5", "r6", "r7")
+	s.op("root-keys -as root -keys r2,r3,r4 -threshold 2", "root-key", "r2", "r3", "r4")
+	s.block("dev block")
+	ref := s.op("root-keys -as root -keys r5,r6,r7 -threshold 2", "r5", "r6", "r7", "r2")
+	if out := s.run("sign " + ref + " -key r4"); !strings.Contains(out, "root signatures 2 of 2") {
+		t.Fatalf("two root signatures:\n%s", out)
+	}
+	if _, err := s.exec("sign " + ref + " -key r3"); !errors.Is(err, draft.ErrEnough) {
+		t.Fatalf("a third root signature: %v", err)
+	}
+	s.block("dev block")
+	roots, threshold := s.ledger().State().Root()
+	if len(roots) != 3 || threshold != 2 {
+		t.Fatalf("root keys %d, threshold %d", len(roots), threshold)
+	}
+	s.op("root-keys -as root -keys r2,r3,r4 -threshold 2", "r2", "r3", "r4")
+	if _, err := s.exec("sign root:3 -key root-key"); !errors.Is(err, draft.ErrNotSlot) {
+		t.Fatalf("the retired root key signs: %v", err)
+	}
+}

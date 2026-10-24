@@ -352,3 +352,30 @@ func TestDerivedStateMatchesRebuild(t *testing.T) {
 	n.tick(3)
 	check("after the orphan window")
 }
+
+func TestRotate(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.okErr(n.grant("A", "a", "U", "u", ownT1(), 1, term(5)))
+	n.okErr(n.send(call{author: "U", era: "u", kind: op.KindRotate, sign: []string{"U2"}, body: func(b *op.Body) {
+		b.Rotate = op.Rotate{New: n.pub("U2")}
+	}}))
+	if err := n.enroll("U", "u", "old-key", "", "t1"); err != ErrAuthor {
+		t.Fatalf("the rotated key still acts: %v", err)
+	}
+	personal := func(owner string) error {
+		return n.send(call{author: "U2", era: "u", kind: op.KindEnroll, sign: []string{"phone"}, body: func(b *op.Body) {
+			b.Enroll = op.Enroll{Node: n.pub("phone"), WireGuard: [32]byte{77}, Owner: op.Owner{Personal: true, Subject: n.id(owner)},
+				Name: []byte("phone"), Tags: must(op.NewPaths(path("t1")))}
+		}})
+	}
+	if err := personal("U2"); err != ErrRight {
+		t.Fatalf("a device owned by the new key instead of the subject: %v", err)
+	}
+	n.okErr(personal("U"))
+	a, c := n.lastRef("U2")
+	n.facts["phone"] = op.FactRef{Author: a, Counter: c}
+	if f := n.s.Node(n.fid("phone")); !f.Personal || n.s.Key(f.Subject).ID != n.id("U") {
+		t.Fatal("a device after Rotate belongs to the subject's first key")
+	}
+}

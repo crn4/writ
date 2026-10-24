@@ -152,6 +152,45 @@ func (o *Op) Roles() int {
 	return n
 }
 
+func (o *Op) AppendSigners(dst []KeyID, replaced KeyID) []KeyID {
+	if !o.Author.IsRoot() {
+		dst = append(dst, o.Author)
+	}
+	b := &o.Body
+	switch o.Kind {
+	case KindGrant:
+		dst = append(dst, b.Grant.Subject.ID())
+	case KindRotate:
+		dst = append(dst, b.Rotate.New.ID())
+	case KindInvite:
+		dst = append(dst, b.Invite.Key.ID())
+	case KindEnroll:
+		dst = append(dst, b.Enroll.Node.ID())
+		if b.Enroll.HasReplace && b.Enroll.Replace.Transfer {
+			dst = append(dst, replaced)
+		}
+	case KindAnchorSet:
+		for c := b.AnchorSet.Add.Cursor(); c.Next(); {
+			a := c.Anchor()
+			dst = append(dst, a.Freshness.ID())
+		}
+	case KindRootKeys:
+		for c := b.RootKeys.Keys.Cursor(); c.Next(); {
+			k := c.PubKey()
+			dst = append(dst, k.ID())
+		}
+	}
+	return dst
+}
+
+func (o *Op) Decode(b []byte, lim *Limits) error {
+	d := codec.NewDecoder(b)
+	if err := o.decode(&d, lim); err != nil {
+		return err
+	}
+	return d.Done()
+}
+
 func AppendSigned(dst []byte, o *Op) []byte {
 	return o.Append(append(dst, signDomain[:]...))
 }

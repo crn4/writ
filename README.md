@@ -2,12 +2,14 @@
 
 A WireGuard network where authority is held by signatures, not by a server. A few permanent anchors (CometBFT) order changes, and every node checks for itself that each change was authorized. Every fact in the network — node, tag, Allow, Route, invite — is in force only while the signed era it rests on is alive.
 
-Status: architecture 2.12 is verified with a Quint + TLC model; the Go core is in progress.
+Status: architecture 2.19; the fold is checked against a Quint + TLC model; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is in progress, anchors and agents are next.
 
-- `docs/architecture.md` — current architecture (2.12).
+- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files.
 - `model/` — the fold model and its checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
-- `sig/` — signature verification: Ed25519 (ZIP215) and P-256 (low-s).
+- `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
+- `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
+- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `cmd/writ/` — key files, config, operation drafts, offline queue, local chain and the CLI.
 - `bench/` — benchmark baselines and the comparison script.
 
 ## Model
@@ -32,3 +34,16 @@ go test ./...
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
 ```
+
+## CLI
+
+```sh
+go build -o writ ./cmd/writ
+./writ key new root-key && ./writ key new anchor && ./writ key new alice
+./writ dev init -root root-key -anchor anchor
+./writ op grant -as root -subject alice -label alice -caps 'enroll:t1/*' -limit 2 -term 30d
+./writ sign root:1 -key root-key && ./writ sign root:1 -key alice
+./writ dev block && ./writ dev show
+```
+
+See `docs/cli.md` for the files and the commands.

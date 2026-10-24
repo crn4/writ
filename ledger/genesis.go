@@ -1,0 +1,110 @@
+package ledger
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
+)
+
+var ErrGenesis = errors.New("ledger: invalid genesis file")
+
+type Key struct {
+	Alg    string `json:"alg"`
+	Public string `json:"public"`
+}
+
+type Anchor struct {
+	Validator string `json:"validator"`
+	Freshness Key    `json:"freshness"`
+}
+
+type Genesis struct {
+	ChainID   string        `json:"chain_id"`
+	Time      uint64        `json:"time"`
+	Params    params.Params `json:"params"`
+	RootKeys  []Key         `json:"root_keys"`
+	Threshold uint8         `json:"threshold"`
+	Anchors   []Anchor      `json:"anchors"`
+}
+
+var algNames = map[string]sig.Alg{"ed25519": sig.Ed25519, "p256": sig.P256}
+
+func AlgName(a sig.Alg) string {
+	for name, alg := range algNames {
+		if alg == a {
+			return name
+		}
+	}
+	return ""
+}
+
+func KeyOf(k op.PubKey) Key {
+	return Key{Alg: AlgName(k.Alg), Public: hex.EncodeToString(k.Bytes)}
+}
+
+func (k Key) PubKey() (op.PubKey, error) {
+	alg, ok := algNames[k.Alg]
+	if !ok {
+		return op.PubKey{}, ErrGenesis
+	}
+	raw, err := hex.DecodeString(k.Public)
+	if err != nil {
+		return op.PubKey{}, ErrGenesis
+	}
+	if _, err := sig.ParsePublicKey(alg, raw); err != nil {
+		return op.PubKey{}, ErrGenesis
+	}
+	return op.NewPubKey(alg, raw)
+}
+
+func ParseGenesis(b []byte) (Genesis, error) {
+	g := Genesis{Params: params.Default()}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&g); err != nil || d.More() {
+		return g, ErrGenesis
+	}
+	return g, nil
+}
+
+func (g *Genesis) State() (*state.State, error) {
+	if g.Time == 0 {
+		return nil, ErrGenesis
+	}
+	sg := &state.Genesis{ChainID: []byte(g.ChainID), Params: g.Params, Threshold: g.Threshold}
+	for _, k := range g.RootKeys {
+		p, err := k.PubKey()
+		if err != nil {
+			return nil, err
+		}
+		sg.RootKeys = append(sg.RootKeys, p)
+	}
+	for _, a := range g.Anchors {
+		var v op.ValidatorKey
+		raw, err := hex.DecodeString(a.Validator)
+		if err != nil || len(raw) != len(v) {
+			return nil, ErrGenesis
+		}
+		copy(v[:], raw)
+		p, err := a.Freshness.PubKey()
+		if err != nil {
+			return nil, err
+		}
+		sg.Anchors = append(sg.Anchors, op.Anchor{Validator: v, Freshness: p})
+	}
+	return state.New(sg)
+}
+
+func marshalGenesis(g *Genesis) ([]byte, error) {
+	b, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}

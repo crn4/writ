@@ -1,0 +1,477 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/queue"
+	"github.com/crn4/writ/state"
+)
+
+func (e *Env) dev(args []string) error {
+	if len(args) == 0 {
+		return ErrUsage
+	}
+	switch args[0] {
+	case "init":
+		return e.devInit(args[1:])
+	case "block":
+		fs := newFlags("dev block")
+		after := fs.String("after", "1s", "time since the last block")
+		if err := parseFlags(fs, args[1:]); err != nil {
+			return err
+		}
+		d, err := parseDuration(*after)
+		if err != nil {
+			return err
+		}
+		return e.block(max(d, 1), true)
+	case "tick":
+		if len(args) != 2 {
+			return ErrUsage
+		}
+		d, err := parseDuration(args[1])
+		if err != nil {
+			return err
+		}
+		return e.block(max(d, 1), false)
+	case "show":
+		return e.show()
+	case "orphans":
+		l, err := e.ledger()
+		if err != nil {
+			return err
+		}
+		for _, o := range l.Orphans() {
+			what := "era"
+			if !o.Era {
+				what = fmt.Sprintf("%s .%d", kindName(o.Kind), o.Index)
+			}
+			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s\n", what, e.refString(o.Author, o.Counter),
+				string(o.Subject), stamp(o.OrphanAt), stamp(o.RemovedAt))
+		}
+		return nil
+	}
+	return ErrUsage
+}
+
+func (e *Env) devInit(args []string) error {
+	fs := newFlags("dev init")
+	chain := fs.String("chain", "writ-dev", "chain id")
+	roots := fs.String("root", "", "root key names")
+	threshold := fs.Uint("threshold", 1, "root threshold")
+	anchors := fs.String("anchor", "", "anchor freshness key names")
+	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if *threshold > 255 {
+		return fmt.Errorf("dev init: threshold %d: %w", *threshold, ErrValue)
+	}
+	g := &ledger.Genesis{ChainID: *chain, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	if g.Time == 0 {
+		g.Time = e.Now()
+	}
+	for _, name := range split(*roots) {
+		p, err := e.public(name)
+		if err != nil {
+			return err
+		}
+		g.RootKeys = append(g.RootKeys, ledger.KeyOf(p))
+	}
+	for i, name := range split(*anchors) {
+		p, err := e.public(name)
+		if err != nil {
+			return err
+		}
+		var v op.ValidatorKey
+		if _, err := e.Rand.Read(v[:]); err != nil {
+			return err
+		}
+		v[0] = byte(i)
+		g.Anchors = append(g.Anchors, ledger.Anchor{Validator: fmt.Sprintf("%x", v[:]), Freshness: ledger.KeyOf(p)})
+	}
+	if err := ledger.Init(e.Config.Dev(), g); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Out, "dev chain %s at %s\n", *chain, stamp(g.Time))
+	return nil
+}
+
+type pending struct {
+	d    *draft.Draft
+	name string
+}
+
+func (e *Env) last(s *state.State, author op.KeyID) uint64 {
+	if author.IsRoot() {
+		return s.LastCounter(state.NoKey)
+	}
+	if k, ok := s.KeyByID(author); ok {
+		return s.LastCounter(k)
+	}
+	return 0
+}
+
+func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pending, error) {
+	s := l.State()
+	_, threshold := s.Root()
+	authors, err := q.Authors()
+	if err != nil {
+		return nil, err
+	}
+	lim := s.Params().Limits
+	note := func(author op.KeyID, name, format string, args ...any) {
+		if !revokesOnly {
+			fmt.Fprintf(e.Out, "%s:%s %s\n", e.nameOf(author), name, fmt.Sprintf(format, args...))
+		}
+	}
+	var out []pending
+	for _, a := range authors {
+		revokes, err := q.Revokes(a)
+		if err != nil {
+			return nil, err
+		}
+		for _, name := range revokes {
+			d, err := q.Get(a, name, &lim)
+			switch {
+			case err != nil:
+				note(a, name, "unreadable: %v", err)
+			case !d.Complete(int(threshold)):
+				note(a, name, "waits for signatures")
+			default:
+				out = append(out, pending{d, name})
+			}
+		}
+		if revokesOnly {
+			continue
+		}
+		counters, err := q.Counters(a)
+		if err != nil {
+			return nil, err
+		}
+		last := e.last(s, a)
+		next := last + 1
+		for _, c := range counters {
+			name := fmt.Sprint(c)
+			if c <= last {
+				note(a, name, "is stale: counter %d is already used on the chain; drop it", c)
+				continue
+			}
+			if c != next {
+				note(a, name, "waits for %s:%d", e.nameOf(a), next)
+				break
+			}
+			d, err := q.Get(a, name, &lim)
+			if err != nil {
+				note(a, name, "unreadable: %v", err)
+				break
+			}
+			if !d.Complete(int(threshold)) {
+				note(a, name, "waits for signatures")
+				break
+			}
+			out = append(out, pending{d, name})
+			next++
+		}
+	}
+	return out, nil
+}
+
+func (e *Env) block(after uint64, submit bool) error {
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	q := e.queue()
+	var ps []pending
+	if submit {
+		if ps, err = e.collect(l, q, false); err != nil {
+			return err
+		}
+	}
+	_, threshold := l.State().Root()
+	txs := make([][]byte, len(ps))
+	for i, p := range ps {
+		if txs[i], err = p.d.AppendEnvelope(nil, int(threshold)); err != nil {
+			return err
+		}
+	}
+	t := l.Time() + after
+	errs, err := l.Block(txs, t)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Out, "block %d at %s\n", l.Height(), stamp(t))
+	failed := map[op.KeyID]string{}
+	for i, p := range ps {
+		author := p.d.Op.Author
+		ref := e.nameOf(author) + ":" + p.name
+		if first, ok := failed[author]; ok && !p.d.Op.Kind.IsRevoke() {
+			fmt.Fprintf(e.Out, "  %s not applied: %s was rejected\n", ref, first)
+			continue
+		}
+		if errs[i] != nil {
+			fmt.Fprintf(e.Out, "  %s rejected: %v\n", ref, errs[i])
+			if !p.d.Op.Kind.IsRevoke() {
+				failed[author] = ref
+				if errors.Is(errs[i], fold.ErrDaily) {
+					fmt.Fprintln(e.Out, "  the daily limit passes with the next day; the drafts stay queued")
+				} else {
+					fmt.Fprintf(e.Out, "  the counter is signed: writ queue drop %s -later, then create the operations again\n", ref)
+				}
+			}
+			continue
+		}
+		fmt.Fprintf(e.Out, "  %s applied\n", ref)
+		if err := q.Done(author, p.name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Env) queuedRevokes(l *ledger.Ledger) ([][]byte, error) {
+	ps, err := e.collect(l, e.queue(), true)
+	if err != nil {
+		return nil, err
+	}
+	_, threshold := l.State().Root()
+	var txs [][]byte
+	for _, p := range ps {
+		tx, err := p.d.AppendEnvelope(nil, int(threshold))
+		if err != nil {
+			return nil, err
+		}
+		txs = append(txs, tx)
+	}
+	return txs, nil
+}
+
+func (e *Env) splitRef(ref string) (op.KeyID, string, error) {
+	author, name, ok := strings.Cut(ref, ":")
+	if !ok {
+		return op.KeyID{}, "", fmt.Errorf("draft %q: want NAME:COUNTER or NAME:revoke-ID: %w", ref, ErrValue)
+	}
+	id, err := e.id(author)
+	return id, name, err
+}
+
+func (e *Env) sign(args []string) error {
+	fs := newFlags("sign")
+	key := fs.String("key", "", "signing key name")
+	ref, err := parseNamed(fs, args)
+	if err != nil {
+		return err
+	}
+	author, name, err := e.splitRef(ref)
+	if err != nil {
+		return err
+	}
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	q := e.queue()
+	s := l.State()
+	lim := s.Params().Limits
+	d, err := q.Get(author, name, &lim)
+	if err != nil {
+		return err
+	}
+	pub, err := e.public(*key)
+	if err != nil {
+		return err
+	}
+	roots, threshold := s.Root()
+	index := slices.IndexFunc(roots, func(r state.KID) bool { return s.Key(r).ID == pub.ID() })
+	root := d.Op.Author.IsRoot() && index >= 0 && !slices.Contains(d.Slots(), pub.ID())
+	if !root && !slices.Contains(d.Slots(), pub.ID()) {
+		return draft.ErrNotSlot
+	}
+	if root && len(d.RootSigs()) >= int(threshold) {
+		return draft.ErrEnough
+	}
+	fmt.Fprint(e.Out, e.describe(d))
+	k, err := e.private(*key)
+	if err != nil {
+		return err
+	}
+	if root {
+		err = d.SignRoot(&k, uint8(index), int(threshold), e.Rand)
+	} else {
+		_, err = d.Sign(&k, e.Rand)
+	}
+	if err != nil {
+		return err
+	}
+	if err := q.Update(d); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Out, "signed %s with %s\n", ref, *key)
+	e.printSlots(d, l)
+	return nil
+}
+
+func (e *Env) queueCmd(args []string) error {
+	q := e.queue()
+	if len(args) > 0 && args[0] == "drop" {
+		fs := newFlags("queue drop")
+		later := fs.Bool("later", false, "also drop the later counters of the author")
+		ref, err := parseNamed(fs, args[1:])
+		if err != nil {
+			return err
+		}
+		author, name, err := e.splitRef(ref)
+		if err != nil {
+			return err
+		}
+		dropped, err := q.Drop(author, name, *later)
+		if errors.Is(err, queue.ErrLater) {
+			return fmt.Errorf("%w: their counters follow %s; add -later to drop them too", err, ref)
+		}
+		if err != nil {
+			return err
+		}
+		for _, n := range dropped {
+			fmt.Fprintf(e.Out, "dropped %s:%s\n", e.nameOf(author), n)
+		}
+		return nil
+	}
+	if len(args) != 0 {
+		return ErrUsage
+	}
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	lim := l.State().Params().Limits
+	authors, err := q.Authors()
+	if err != nil {
+		return err
+	}
+	for _, a := range authors {
+		names, err := q.Revokes(a)
+		if err != nil {
+			return err
+		}
+		counters, err := q.Counters(a)
+		if err != nil {
+			return err
+		}
+		for _, c := range counters {
+			names = append(names, fmt.Sprint(c))
+		}
+		for _, name := range names {
+			d, err := q.Get(a, name, &lim)
+			if err != nil {
+				fmt.Fprintf(e.Out, "%s:%s unreadable: %v\n", e.nameOf(a), name, err)
+				continue
+			}
+			fmt.Fprintf(e.Out, "%s:%s ", e.nameOf(a), name)
+			fmt.Fprint(e.Out, e.describe(d))
+			e.printSlots(d, l)
+		}
+	}
+	e.collect(l, q, false)
+	return nil
+}
+
+func (e *Env) show() error {
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	s, t := l.State(), l.Time()
+	fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(t))
+	for k := range state.KID(s.Keys()) {
+		key := s.Key(k)
+		if key.Role == state.RoleSubject && s.Subject(k) == k {
+			status := "active"
+			if key.RevokedAt != 0 {
+				status = "revoked at " + stamp(key.RevokedAt)
+			}
+			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(s.Key(s.Current(k)).ID), status)
+		}
+	}
+	for x := range state.EID(s.Eras()) {
+		era := s.Era(x)
+		status := "alive"
+		switch {
+		case s.EraOrphan(x, t):
+			status = "orphan"
+		case !s.Alive(x, t):
+			status = "dead"
+		}
+		issuer := "root"
+		if era.Issuer != state.NoEra {
+			ie := s.Era(era.Issuer)
+			issuer = e.refString(s.Key(ie.RefAuthor).ID, ie.RefCounter)
+		}
+		fmt.Fprintf(e.Out, "era %s subject %s issuer %s term %s %s\n", e.refString(e.keyID(s, era.RefAuthor), era.RefCounter),
+			string(s.Bytes(s.Key(era.Subject).Label)), issuer, stamp(era.Term), status)
+	}
+	for f := range state.FID(s.Facts()) {
+		fact := s.Fact(f)
+		status := "gone"
+		switch {
+		case s.FactInForce(f, t):
+			status = "in force"
+		case s.FactOrphan(f, t):
+			status = "orphan"
+		case fact.GoneAt == 0:
+			status = "not in force"
+		}
+		detail := ""
+		switch fact.Kind {
+		case state.FactNode:
+			detail = " " + string(s.Bytes(s.Node(f).Name))
+		case state.FactTag:
+			detail = " " + pathString(s.Bytes(s.Attached(f).Path))
+		}
+		fmt.Fprintf(e.Out, "%s %s.%d%s %s\n", kindName(fact.Kind), e.refString(e.keyID(s, fact.RefAuthor), fact.RefCounter),
+			fact.RefIndex, detail, status)
+	}
+	return nil
+}
+
+func (e *Env) keyID(s *state.State, k state.KID) op.KeyID {
+	if k == state.NoKey {
+		return op.KeyID{}
+	}
+	return s.Key(k).ID
+}
+
+func pathString(raw []byte) string {
+	p, err := op.ParsePath(raw)
+	if err != nil {
+		return "?"
+	}
+	var labels []string
+	for c := p.Labels(); ; {
+		l, ok := c.Next()
+		if !ok {
+			break
+		}
+		labels = append(labels, string(l))
+	}
+	return strings.Join(labels, "/")
+}
+
+func opName(k op.Kind) string {
+	names := [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.KindRevokeEra: "revoke-era",
+		op.KindRevokeSubject: "revoke-subject", op.KindRotate: "rotate", op.KindEnroll: "enroll", op.KindInvite: "invite",
+		op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
+		op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys"}
+	if int(k) < len(names) && names[k] != "" {
+		return names[k]
+	}
+	return fmt.Sprintf("kind %d", k)
+}
