@@ -50,6 +50,7 @@ type mapUndo struct {
 }
 
 type Mark struct {
+	gen                              uint64
 	keys, eras, facts                int
 	nodes, attached, allows, invites int
 	arena, labelArena, trie          int
@@ -74,6 +75,7 @@ type journal struct {
 
 func (s *State) Mark() Mark {
 	return Mark{
+		gen:  s.gen,
 		keys: len(s.keys), eras: len(s.eras), facts: len(s.facts),
 		nodes: len(s.nodes), attached: len(s.attached), allows: len(s.allows), invites: len(s.invites),
 		arena: len(s.arena), labelArena: len(s.labels.arena), trie: len(s.trie.parent),
@@ -86,6 +88,9 @@ func (s *State) Mark() Mark {
 }
 
 func (s *State) Rollback(m Mark) {
+	if !s.reaches(m) {
+		panic("state: rollback to a mark of another journal")
+	}
 	for _, k := range s.keys[m.keys:] {
 		delete(s.keyIndex, k.ID)
 	}
@@ -122,7 +127,18 @@ func (s *State) Rollback(m Mark) {
 	s.dirty.control = m.dirtyControl
 }
 
+func (s *State) reaches(m Mark) bool {
+	return m.gen == s.gen &&
+		m.keys <= len(s.keys) && m.eras <= len(s.eras) && m.facts <= len(s.facts) &&
+		m.nodes <= len(s.nodes) && m.attached <= len(s.attached) && m.allows <= len(s.allows) && m.invites <= len(s.invites) &&
+		m.arena <= len(s.arena) && m.labelArena <= len(s.labels.arena) && m.trie <= len(s.trie.parent) &&
+		m.keyUndo <= len(s.j.keys) && m.eraUndo <= len(s.j.eras) && m.factUndo <= len(s.j.facts) && m.inviteUndo <= len(s.j.invites) &&
+		m.controlUndo <= len(s.j.control) && m.slotUndo <= len(s.j.slots) && m.mapUndo <= len(s.j.maps) && m.refUndo <= len(s.j.refs) &&
+		m.dirtyKeys <= len(s.dirty.keys) && m.dirtyEras <= len(s.dirty.eras) && m.dirtyFacts <= len(s.dirty.facts)
+}
+
 func (s *State) Release() {
+	s.gen++
 	s.j.keys, s.j.eras, s.j.facts = s.j.keys[:0], s.j.eras[:0], s.j.facts[:0]
 	s.j.invites = s.j.invites[:0]
 	s.j.control, s.j.slots, s.j.maps, s.j.refs = s.j.control[:0], s.j.slots[:0], s.j.maps[:0], s.j.refs[:0]

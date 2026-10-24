@@ -95,6 +95,21 @@ MUTANTS = {
     "restoreDropsViaInviteUnchecked": [("state/restore.go", "if f.ViaInvite, err = d.Bool(); err != nil {",
                                         "if _, err = d.Bool(); err != nil {"),
                                        ("snapshot/snapshot.go", "\tif s.AppHash() != r.appHash {", "\tif false {")],
+    "blockNoRevokeFirst": [("fold/block.go", "\t\tif !e.Op.Kind.IsRevoke() {", "\t\tif true {")],
+    "blockTimeUnchecked": [("fold/block.go", "\tif t < f.last {", "\tif false {")],
+    "proposeKeepsBlock": [("fold/check.go", "\tc.f.s.Rollback(c.base)\n\tc.f.last = last\n", "\tc.f.last = last\n")],
+    "proposeDropsPool": [("fold/check.go", "\tc.replay()\n", "")],
+    "chainSkipsPublish": [("fold/chain.go", "\tc.table.Store(c.build.Build(c.f.s, t))\n\tif ch", "\tif ch")],
+    "cacheIgnoresSignature": [("fold/cache.go", "\tc.h.Write(s[:])\n", "")],
+    "cacheIgnoresKey": [("fold/cache.go", "\tc.h.Write(key)\n", "")],
+    "cacheIgnoresMessage": [("fold/cache.go", "\tc.h.Write(msg)\n", "")],
+    "cacheKeepsFailures": [("fold/cache.go", "\tif !c.v.Verify(alg, key, msg, s) {\n\t\treturn false",
+                            "\tif !c.v.Verify(alg, key, msg, s) {\n\t\tslot.key, slot.used = c.sum, true\n\t\treturn false")],
+    "proposeKeepsTime": [("fold/check.go", "\tc.f.last = last\n\tc.replay()", "\t_ = last\n\tc.replay()")],
+    "blockAppliesUndecodable": [("fold/block.go", "\t\tif errs[i] = e.Decode(tx, &lim); errs[i] != nil {\n\t\t\tcontinue\n\t\t}\n\t\tif !e",
+                                 "\t\terrs[i] = e.Decode(tx, &lim)\n\t\tif !e")],
+    "chainIgnoresDivergence": [("fold/chain.go", "err != nil || ch != h {", "false && (err != nil || ch != h) {")],
+    "rollbackAcceptsForeignMark": [("state/journal.go", "\treturn m.gen == s.gen &&", "\treturn m.gen == m.gen &&")],
 }
 
 

@@ -32,6 +32,8 @@ type Fold struct {
 	verify Verifier
 	msg    []byte
 	x      ctx
+	env    op.Envelope
+	last   uint64
 }
 
 func New(s *state.State, v Verifier) *Fold {

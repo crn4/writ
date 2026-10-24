@@ -53,6 +53,7 @@ type State struct {
 	slots    [slotCount][]uint32
 
 	j     journal
+	gen   uint64
 	dirty dirty
 	trees [Sections]merkle.Tree
 	enc   []byte

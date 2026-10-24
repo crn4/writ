@@ -85,7 +85,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 
 ## Fold
 
-`Block(txs, t)`: apply all Revokes in order, then the other operations. `Apply(envelope, t)`:
+`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole. `Apply(envelope, t)`:
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`; `Advance(t)`.
@@ -94,7 +94,11 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 5. Verify every signature against the key of its role; root signatures against the root keys before the operation.
 6. Apply the writes above through the mutators.
 
-CheckTx and PrepareProposal run on a second state; after Commit it rolls back its journal and replays the block.
+CheckTx, PrepareProposal and ProcessProposal run on a second state whose journal starts at the last committed block. CheckTx applies an operation at the last block time on top of the operations it accepted since (the pool). PrepareProposal and ProcessProposal roll back to the block, run the proposed block at its time, roll back again and replay the pool; a pool that does not replay is a fault. After a block the second state rolls back, applies the block, commits and drops the pool; CometBFT rechecks the rest of the mempool. Its AppHash must equal the committed one; a mismatch stops the node.
+
+A journal mark belongs to one generation of the journal; Commit starts the next one. Rolling back to a mark of another generation, or to one ahead of the journal, is a fault, not a no-op.
+
+Verified signatures are cached by SHA-256 of (algorithm, key, signature, message), in a table of 2^k entries set by the node configuration. Only successful checks are cached, so the cache changes no result; both states share it, so FinalizeBlock and replays verify a signature once. One goroutine owns both states and the cache, so ABCI calls are serialized (the synchronized local client of CometBFT).
 
 ## Publication
 

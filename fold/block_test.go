@@ -1,0 +1,376 @@
+package fold
+
+import (
+	"errors"
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
+)
+
+func (n *net) take() [][]byte {
+	txs := n.held
+	n.held, n.hold = nil, false
+	return txs
+}
+
+func noErrors(t *testing.T, errs []error) {
+	t.Helper()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("operation %d: %v", i, err)
+		}
+	}
+}
+
+func TestBlockAppliesRevokesFirst(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.admin("B", "b", "t1", 2, 6)
+	n.okErr(n.enroll("A", "a", "n2", "t1", "t1"))
+	c := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.okErr(n.adopt("B", "b", nil, []string{"n2", "n2#t1"}))
+	n.okErr(n.revokeEra("A", "", "a"))
+	txs := n.take()
+	errs := make([]error, len(txs))
+	if _, err := c.Finalize(txs, n.now, errs); err != nil {
+		t.Fatal(err)
+	}
+	noErrors(t, errs)
+	if !n.inForce("n2") || !c.Table().InForce(n.fid("n2")) {
+		t.Fatal("the adopted node must stay in force")
+	}
+}
+
+func TestBlockTimeGoesForward(t *testing.T) {
+	n := newNet(t)
+	c := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.admin("A", "a", "t1", 2, 6)
+	txs := n.take()
+	before := n.s.Commit()
+	if _, err := c.Finalize(txs, n.now-1, make([]error, 1)); err != ErrTime {
+		t.Fatalf("got %v, want %v", err, ErrTime)
+	}
+	if n.s.Commit() != before {
+		t.Fatal("a block from the past changed the state")
+	}
+}
+
+func TestCheckerKeepsThePool(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 4, 6)
+	c := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	n.okErr(n.enroll("A", "a", "n2", "t1"))
+	n.okErr(n.enroll("A", "a", "n3", "t1"))
+	txs := n.take()
+	for i, tx := range txs[:2] {
+		if err := c.Check(tx); err != nil {
+			t.Fatalf("check %d: %v", i, err)
+		}
+	}
+	if err := c.Check(txs[1]); err != ErrCounter {
+		t.Fatalf("repeat: got %v, want %v", err, ErrCounter)
+	}
+	before := c.check.f.s.Mark()
+	errs := make([]error, 2)
+	if err := c.Propose(txs[:2], n.now, errs); err != nil {
+		t.Fatal(err)
+	}
+	noErrors(t, errs)
+	if c.check.f.s.Mark() != before {
+		t.Fatal("the proposal left a trace in the check state")
+	}
+	if err := c.Check(txs[2]); err != nil {
+		t.Fatalf("the pool was lost: %v", err)
+	}
+	if _, err := c.Finalize(txs[:2], n.now, errs); err != nil {
+		t.Fatal(err)
+	}
+	noErrors(t, errs)
+	if err := c.Check(txs[0]); err != ErrCounter {
+		t.Fatalf("committed: got %v, want %v", err, ErrCounter)
+	}
+	if err := c.Check(txs[2]); err != nil {
+		t.Fatalf("recheck after the block: %v", err)
+	}
+}
+
+func TestRollbackRejectsForeignMarks(t *testing.T) {
+	for name, stale := range map[string]func(n *net) state.Mark{
+		"released": func(n *net) state.Mark {
+			m := n.s.Mark()
+			n.s.Commit()
+			return m
+		},
+		"ahead": func(n *net) state.Mark {
+			m := n.s.Mark()
+			n.okErr(n.enroll("A", "a", "n1", "t1"))
+			ahead := n.s.Mark()
+			n.s.Rollback(m)
+			return ahead
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNet(t)
+			n.admin("A", "a", "t1", 2, 6)
+			n.s.Commit()
+			m := stale(n)
+			defer func() {
+				if recover() == nil {
+					t.Fatal("rollback to a foreign mark must panic")
+				}
+			}()
+			n.s.Rollback(m)
+		})
+	}
+}
+
+type countingVerifier struct {
+	calls int
+}
+
+func (c *countingVerifier) Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool {
+	c.calls++
+	return Ed25519P256{}.Verify(alg, key, msg, s)
+}
+
+func TestSigCache(t *testing.T) {
+	if _, err := NewSigCache(acceptAll{}, MaxCacheLog+1); err != ErrCacheSize {
+		t.Fatalf("got %v, want %v", err, ErrCacheSize)
+	}
+	n := newNet(t)
+	key := n.pub("k")
+	msg, other := []byte("message"), []byte("messagf")
+	good := n.signature("k", msg)
+	bad := *good
+	bad[0] ^= 1
+	for _, log := range []uint8{0, 4} {
+		inner := &countingVerifier{}
+		c := must(NewSigCache(inner, log))
+		for _, step := range []struct {
+			msg   []byte
+			s     *sig.Signature
+			ok    bool
+			calls int
+		}{
+			{msg, good, true, 1},
+			{msg, good, true, 1},
+			{msg, &bad, false, 2},
+			{msg, &bad, false, 3},
+			{other, good, false, 4},
+			{msg, good, true, 4},
+		} {
+			if got := c.Verify(key.Alg, key.Bytes, step.msg, step.s); got != step.ok || inner.calls != step.calls {
+				t.Fatalf("log %d: got %v after %d calls, want %v after %d", log, got, inner.calls, step.ok, step.calls)
+			}
+		}
+		other := n.pub("other")
+		if c.Verify(other.Alg, other.Bytes, msg, good) {
+			t.Fatal("a signature passed under another key")
+		}
+	}
+}
+
+func FuzzBlocks(f *testing.F) {
+	for r := range 32 {
+		seed := make([]byte, 1+6*fuzzSteps)
+		seed[0] = byte(r)
+		rng := rand.NewPCG(uint64(r), 2)
+		for i := 1; i < len(seed); i++ {
+			seed[i] = byte(rng.Uint64() >> 56)
+		}
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) == 0 {
+			return
+		}
+		src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
+		d := &diff{n: newNet(t), rng: rand.New(src), gateways: true}
+		d.n.record = true
+		d.prelude(int(data[0]))
+		d.fuzz = true
+		for range fuzzSteps {
+			d.step()
+		}
+		runBlocks(t, d.n.sent, rand.New(rand.NewPCG(uint64(data[0]), 3)))
+	})
+}
+
+func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
+	cache := must(NewSigCache(Ed25519P256{}, 10))
+	ref, main, perm := newNet(t), newNet(t), newNet(t)
+	ref.f.verify, perm.f.verify = cache, cache
+	chain := NewChain(main.s, cache, start)
+	lim := ref.s.Control().Params.Limits
+	var e op.Envelope
+	for len(sent) > 0 {
+		now, size := sent[0].now, 1
+		for size < len(sent) && sent[size].now == now && rng.IntN(6) != 0 {
+			size++
+		}
+		txs := make([][]byte, size)
+		for i := range txs {
+			txs[i] = sent[i].enc
+		}
+		sent = sent[size:]
+		want := make([]error, size)
+		for _, revoke := range []bool{true, false} {
+			for i, tx := range txs {
+				if must(0, e.Decode(tx, &lim)); e.Op.Kind.IsRevoke() == revoke {
+					want[i] = ref.f.Apply(&e, now)
+				}
+			}
+		}
+		for _, tx := range txs {
+			_ = chain.Check(tx)
+		}
+		before := chain.check.f.s.Mark()
+		got := make([]error, size)
+		if err := chain.Propose(txs, now, got); err != nil {
+			t.Fatal(err)
+		}
+		sameErrors(t, "proposal", got, want)
+		if chain.check.f.s.Mark() != before {
+			t.Fatal("the proposal left a trace in the check state")
+		}
+		h, err := chain.Finalize(txs, now, got)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sameErrors(t, "block", got, want)
+		if h != ref.s.Commit() {
+			t.Fatal("the block differs from the operations applied one by one")
+		}
+		order := shuffleRevokes(txs, rng, &e, &lim)
+		shuffled := make([][]byte, size)
+		for i, j := range order {
+			shuffled[i] = txs[j]
+		}
+		if err := perm.f.Block(shuffled, now, got); err != nil {
+			t.Fatal(err)
+		}
+		for i, j := range order {
+			if !errors.Is(got[i], want[j]) {
+				t.Fatalf("moved revokes: operation %d: got %v, want %v", j, got[i], want[j])
+			}
+		}
+		if perm.s.Commit() != h {
+			t.Fatal("moving revokes inside the block changed the AppHash")
+		}
+		if k, ok := sameFlows(tableFlows(chain.Table(), main.s), tableFlowsAt(ref.s, now)); !ok {
+			t.Fatalf("published table: %v differs", k)
+		}
+	}
+	if err := main.s.CheckDerived(main.f.last); err != nil {
+		t.Fatalf("derived state: %v", err)
+	}
+}
+
+func sameErrors(t *testing.T, what string, got, want []error) {
+	t.Helper()
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%s: operation %d: got %v, want %v", what, i, got[i], want[i])
+		}
+	}
+}
+
+func shuffleRevokes(txs [][]byte, rng *rand.Rand, e *op.Envelope, lim *op.Limits) []int {
+	var revokes, rest []int
+	for i, tx := range txs {
+		if must(0, e.Decode(tx, lim)); e.Op.Kind.IsRevoke() {
+			revokes = append(revokes, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	at := 0
+	for _, r := range revokes {
+		at += rng.IntN(len(rest) + 1 - at)
+		rest = slices.Insert(rest, at, r)
+		at++
+	}
+	return rest
+}
+
+func TestBlockRejectsUndecodable(t *testing.T) {
+	n := newNet(t)
+	c := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.admin("A", "a", "t1", 2, 6)
+	n.okErr(n.revokeEra("root", "", "a"))
+	held := n.take()
+	valid, revoke := held[0], held[1]
+	garbage := []byte{0x83, 0x01}
+	if err := c.Check(garbage); err == nil {
+		t.Fatal("check accepted garbage")
+	}
+	txs := [][]byte{garbage, valid, valid[:len(valid)-1], revoke[:len(revoke)-1]}
+	errs := make([]error, len(txs))
+	if _, err := c.Finalize(txs, n.now, errs); err != nil {
+		t.Fatal(err)
+	}
+	var e op.Envelope
+	lim := n.s.Control().Params.Limits
+	for i, tx := range txs {
+		if want := e.Decode(tx, &lim); i != 1 && (want == nil || errs[i] != want) {
+			t.Fatalf("operation %d: got %v, want the decode error %v", i, errs[i], want)
+		}
+	}
+	if errs[1] != nil || n.s.Keys() != 3 {
+		t.Fatalf("the valid operation must apply alone: %v, %d keys", errs[1], n.s.Keys())
+	}
+}
+
+func TestProposalAtALaterTime(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 4, 6)
+	c := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	txs := n.take()
+	errs := make([]error, 1)
+	if err := c.Propose(txs, n.now+100, errs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Finalize(txs, n.now+10, errs); err != nil {
+		t.Fatal(err)
+	}
+	noErrors(t, errs)
+}
+
+type failOnce struct {
+	v     Verifier
+	calls int
+	fail  int
+}
+
+func (f *failOnce) Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool {
+	f.calls++
+	return f.calls != f.fail && f.v.Verify(alg, key, msg, s)
+}
+
+func TestDivergedCheckStateStops(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 4, 6)
+	v := &failOnce{v: Ed25519P256{}}
+	c := NewChain(n.s, v, n.now)
+	n.hold = true
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	txs := n.take()
+	v.fail = v.calls + 3
+	defer func() {
+		if r := recover(); r != "fold: the check state diverged from the committed state" {
+			t.Fatalf("a diverged check state must stop the node, got %v", r)
+		}
+	}()
+	c.Finalize(txs, n.now, make([]error, 1))
+}

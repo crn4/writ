@@ -91,3 +91,70 @@ func BenchmarkBlockOf100Enrolls(b *testing.B) {
 		n.s.Commit()
 	}
 }
+
+func BenchmarkSigCacheHit(b *testing.B) {
+	n := newNet(b)
+	key := n.pub("k")
+	msg := make([]byte, 300)
+	s := n.signature("k", msg)
+	c := must(NewSigCache(Ed25519P256{}, 16))
+	c.Verify(key.Alg, key.Bytes, msg, s)
+	b.ReportAllocs()
+	for b.Loop() {
+		if !c.Verify(key.Alg, key.Bytes, msg, s) {
+			b.Fatal("miss")
+		}
+	}
+}
+
+func BenchmarkApplyEnrollCached(b *testing.B) {
+	benchmarkEnroll(b, must(NewSigCache(Ed25519P256{}, 16)))
+}
+
+func BenchmarkFinalize100Enrolls(b *testing.B) {
+	const block, reset = 100, 50
+	var n *net
+	var c *Chain
+	errs := make([]error, block)
+	encs := make([][]byte, block)
+	i, blocks := 0, 0
+	b.ReportAllocs()
+	for b.Loop() {
+		b.StopTimer()
+		if blocks%reset == 0 {
+			n = newNet(b)
+			n.admin("A", "a", "t1", 1_000_000, 100_000)
+			c = NewChain(n.s, acceptAll{}, n.now)
+		}
+		blocks++
+		if i/999 != (i+block)/999 {
+			n.tick(1)
+		}
+		for j := range encs {
+			i++
+			o := op.Op{ChainID: testChain, Author: n.id("A"), HasEra: true, Era: n.eras["a"], Counter: n.counters["A"] + 1,
+				NotAfter: n.now + day, Kind: op.KindEnroll}
+			key := op.PubKey{Alg: sig.Ed25519, Bytes: make([]byte, 32)}
+			key.Bytes[0], key.Bytes[1], key.Bytes[2], key.Bytes[3] = byte(i), byte(i>>8), byte(i>>16), byte(i>>24)
+			name := []byte{'n', 0, 0, 0, 0, 0, 0}
+			for k, v := 1, i; k < len(name); k, v = k+1, v/26 {
+				name[k] = byte('a' + v%26)
+			}
+			o.Body.Enroll = op.Enroll{Node: key, WireGuard: [32]byte{byte(i), byte(i >> 8), byte(i >> 16), byte(i >> 24), 1},
+				Owner: op.Owner{Area: path("t1")}, Name: name, Tags: must(op.NewPaths())}
+			encs[j] = op.AppendEnvelope(encs[j][:0], &o, nil, []*sig.Signature{{}, {}})
+			n.counters["A"]++
+		}
+		b.StartTimer()
+		if _, err := c.Finalize(encs, n.now, errs); err != nil {
+			b.Fatal(err)
+		}
+		b.StopTimer()
+		for _, err := range errs {
+			if err != nil {
+				b.Fatal(err)
+			}
+		}
+		b.StartTimer()
+	}
+}

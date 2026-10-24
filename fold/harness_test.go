@@ -32,6 +32,8 @@ type net struct {
 	mirror   *Fold
 	sent     []sentOp
 	record   bool
+	hold     bool
+	held     [][]byte
 }
 
 type sentOp struct {
@@ -120,6 +122,13 @@ func (n *net) send(c call) error {
 	}
 	if n.record {
 		n.sent = append(n.sent, sentOp{enc, n.now})
+	}
+	if n.hold {
+		n.held = append(n.held, enc)
+		if !c.kind.IsRevoke() {
+			n.counters[c.author] = o.Counter
+		}
+		return nil
 	}
 	var before [32]byte
 	if n.strict {
