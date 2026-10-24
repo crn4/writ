@@ -14,7 +14,7 @@ EXTENDS $M
 Antitone == [][${P}narrowing' => ${P}flows' \\subseteq ${P}flows]_<<$V>>
 ====
 T
-{ printf 'INIT q_init\nNEXT q_step\nPROPERTY Antitone\nINVARIANT'; for i in invInviteGone invRevoke invIrreversible invRevokedNoEras invPersonal invAuthority invDepth invLimits $EXTRA; do printf ' %s' ${P}$i; done; echo; } > tla/MS_$M.cfg
+{ printf 'INIT q_init\nNEXT q_step\nPROPERTY Antitone\nINVARIANT'; for i in invInviteGone invRevoke invIrreversible invRevokedNoEras invPersonal invAuthority invDepth invLimits invRetired $EXTRA; do printf ' %s' ${P}$i; done; echo; } > tla/MS_$M.cfg
 cd tla
 /usr/bin/perl -e "alarm $SEC; exec @ARGV" java -XX:+UseParallelGC -Xmx4g -cp tla2tools.jar tlc2.TLC -simulate -depth $D -workers 4 -deadlock -metadir meta/tlcs-$M MS_$M.tla > sim-$M-$D-$INIT.log 2>&1
 echo "exit=$?"

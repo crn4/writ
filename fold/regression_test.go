@@ -221,3 +221,56 @@ func TestTagOnExpiredCINodeIsNotAdoptable(t *testing.T) {
 		t.Fatalf("adopting a tag on an expired CI node: %v", err)
 	}
 }
+
+func TestOwnerRetiresPersonalDeviceWithoutEra(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.admin("B", "b", "t1", 2, 6)
+	n.okErr(n.grant("A", "a", "U", "u", caps("t1", op.ActEnrollOwn), 2, term(5)))
+	n.okErr(n.grant("B", "b", "U", "u2", caps("t1", op.ActEnrollOwn), 2, term(5)))
+	n.okErr(n.enroll("U", "u", "phone", ""))
+	if err := n.send(call{author: "U", era: "u2", kind: op.KindRetire, body: func(b *op.Body) {
+		b.Retire = op.Retire{Node: n.facts["phone"]}
+	}}); err != ErrRight {
+		t.Fatalf("owner retire under an unrelated era: %v", err)
+	}
+	n.okErr(n.send(call{author: "U", kind: op.KindRetire, body: func(b *op.Body) {
+		b.Retire = op.Retire{Node: n.facts["phone"]}
+	}}))
+}
+
+func TestAuthorCannotUseSomeoneElsesEra(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.admin("B", "b", "t1", 2, 6)
+	if err := n.enroll("B", "a", "srv", "t1"); err != ErrAuthor {
+		t.Fatalf("enroll under someone else's era: %v", err)
+	}
+}
+
+func TestRetireTakesDownNodeFacts(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.okErr(n.enroll("A", "a", "srv", "t1"))
+	n.okErr(n.assertTag("A", "a", "srv", "t1"))
+	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindRetire, body: func(b *op.Body) {
+		b.Retire = op.Retire{Node: n.facts["srv"]}
+	}}))
+	if n.s.Fact(n.fid("srv+t1")).GoneAt == 0 {
+		t.Fatal("a tag of a retired node stays")
+	}
+}
+
+func TestAdoptEraRespectsNodeLimit(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 2, 6)
+	n.admin("B", "b", "t1", 2, 6)
+	n.okErr(n.grant("A", "a", "U", "u", caps("t1", op.ActEnroll), 2, term(5)))
+	n.okErr(n.enroll("B", "b", "own", "t1"))
+	n.okErr(n.enroll("U", "u", "n1", "t1"))
+	n.okErr(n.enroll("U", "u", "n2", "t1"))
+	n.okErr(n.revokeEra("root", "", "a"))
+	if err := n.adopt("B", "b", []string{"u"}, nil); err != ErrLimit {
+		t.Fatalf("adopting an era over the node limit: %v", err)
+	}
+}

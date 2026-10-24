@@ -27,8 +27,8 @@ def build(s):
       '  pure val SUBMENU = subMenu("t1").union(subMenu("t2"))\n')
     r("    prevFlows' = if (narrow) flows else prevFlows, narrowing' = narrow, lastOp' = op,\n",
       "    narrowing' = narrow, lastOp' = \"\",\n")
-    r("  val allInv: bool = invInviteGone and invRevoke and invAntitone and",
-      "  val antitoneStep: bool = flows.subseteq(prevFlows)\n  val allInvS: bool = invInviteGone and invRevoke and")
+    r("  val allInv: bool = invRetired and invInviteGone and invRevoke and invAntitone and",
+      "  val antitoneStep: bool = flows.subseteq(prevFlows)\n  val allInvS: bool = invRetired and invInviteGone and invRevoke and")
     r('  action tick: bool = all { t < MAXT, finish(eras, facts, nextId, t + 1, revoked, "tick", true) }',
       '  action tick: bool = all { t < MAXT, nondet d = oneOf(Set(1, 2)) finish(eras, facts, nextId, imin(t + d, MAXT), revoked, "tick", true) }')
     i = s.index("  // ---------- nondeterministic step ----------")

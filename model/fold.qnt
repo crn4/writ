@@ -21,7 +21,7 @@ module fold {
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
-    Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("invite", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)))
+    Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("invite", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)), cap("routeOwn", Set()))
   pure val ROOTMENU = Set(adminCaps("t1"), adminCaps("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
   pure def tagset(tag: str): Set[str] = if (tag == "") Set() else Set(tag)
@@ -55,6 +55,8 @@ module fold {
   def hasAct(x: int, a: str): bool = isEra(x) and era(x).caps.exists(c => c.act == a)
   def capsSub(c1: Set[Cap], c2: Set[Cap]): bool =
     c1.forall(c => c2.exists(d => d.act == c.act and c.area.subseteq(d.area)))
+  // A subject exists once it has been granted an era.
+  def known(s: str): bool = eras.keys().exists(x => era(x).subj == s)
   def canUse(s: str, e: int): bool =
     not(revoked.contains(s)) and (if (s == ROOT) e == NOERA else (e != NOERA and isEra(e) and era(e).subj == s and alive(e)))
   def chain(e: int): Set[int] =
@@ -92,7 +94,7 @@ module fold {
         (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst))) or (f.dst == s and hasAct(e, "enrollOwn"))
       else if (f.kind == "route")
         (if (fact(f.node).owner == "") covers(e, "route", Set(fact(f.node).area))
-         else (s == fact(f.node).owner and covers(e, "route", Set(s))))
+         else (s == fact(f.node).owner and hasAct(e, "routeOwn")))
       else if (f.kind == "invite")
         covers(e, "invite", Set(f.area).union(tagset(f.tag)))
       else false)
@@ -149,10 +151,14 @@ module fold {
   // 9. Node limits are exact.
   val invLimits: bool = eras.keys().forall(x => alive(x) implies activeNodesUnder(x) <= era(x).lim)
 
+  // Retire takes down a node's tags and Routes with it.
+  val invRetired: bool = facts.keys().forall(i =>
+    (fact(i).kind.in(Set("tag", "route")) and isFact(fact(i).node) and fact(fact(i).node).gone) implies fact(i).gone)
+
   // An invite whose basis chain died is no longer in force.
   val invInviteGone: bool = deadInv.forall(i => not(factActive(i)))
 
-  val allInv: bool = invInviteGone and invRevoke and invAntitone and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
+  val allInv: bool = invRetired and invInviteGone and invRevoke and invAntitone and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
 
   // ---------- actions ----------
   def deadInvites: Set[int] = facts.keys().filter(i => fact(i).kind == "invite" and not(alive(fact(i).basis)))
@@ -174,7 +180,7 @@ module fold {
   }
 
   action grantP(s: str, e: int, r: str, caps: Set[Cap], lim: int, term: int, g: Set[str]): bool = all {
-    canUse(s, e), s != r, not(revoked.contains(r)),
+    canUse(s, e), s != r, not(revoked.contains(r)), g.forall(x => known(x) and not(revoked.contains(x))),
     s == ROOT or (era(e).issuer == NOERA and hasAct(e, "grant") and capsSub(caps, era(e).caps) and lim <= era(e).lim and g == Set()),
     finish(eras.put(nextId, { subj: r, issuer: e, author: s, caps: caps, lim: lim, term: term, closedAt: -1, guards: g }),
            facts, nextId + 1, t, revoked, "grant", false),
@@ -189,12 +195,12 @@ module fold {
 
   action revokeEraP(s: str, e: int, x: int): bool = all {
     isEra(x), ownAlive(x), not(revoked.contains(s)),
-    (s == ROOT) or era(x).subj == s or era(x).guards.contains(s) or (canUse(s, e) and era(x).issuer == e),
+    (s == ROOT and e == NOERA) or (e == NOERA and (era(x).subj == s or era(x).guards.contains(s))) or (canUse(s, e) and era(x).issuer == e),
     finish(eras.set(x, { ...era(x), closedAt: t }), facts, nextId, t, revoked, "revokeEra", true),
   }
 
   action revokeSubjP(s: str, target: str): bool = all {
-    s == ROOT or (s == target and eras.keys().exists(x => era(x).subj == s)), not(revoked.contains(s)), not(revoked.contains(target)), target != ROOT,
+    s == ROOT or s == target, known(target), not(revoked.contains(s)), not(revoked.contains(target)), target != ROOT,
     finish(eras.keys().mapBy(x =>
              if (era(x).subj == target and era(x).closedAt < 0 and (not(mut("adoptRevokedEra")) or alive(x))) { ...era(x), closedAt: t }
              else era(x)),
@@ -243,7 +249,11 @@ module fold {
   }
   action assertTagP(s: str, e: int, n: int, tag: str): bool =
     assertP(s, e, { ...NOFACT, kind: "tag", basis: e, author: s, node: n, tag: tag, holder: s })
-  action assertAllowP(s: str, e: int, src: str, dst: str): bool =
+  action assertAllowP(s: str, e: int, src: str, dst: str): bool = all {
+    src.in(AREAS) or known(src),
+    assertAllowFact(s, e, src, dst),
+  }
+  action assertAllowFact(s: str, e: int, src: str, dst: str): bool =
     assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst, holder: s })
   action assertRouteP(s: str, e: int, n: int): bool =
     assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n, holder: s })
@@ -259,10 +269,16 @@ module fold {
     finish(eras, facts.set(i, { ...fact(i), gone: true }), nextId, t, revoked, "retract", true),
   }
 
+  // Retire takes down the node together with its tags and Routes.
+  def retireNode(n: int): int -> Fact =
+    if (mut("retireKeepsFacts")) facts.set(n, { ...fact(n), gone: true })
+    else facts.keys().mapBy(i =>
+      if (i == n or (fact(i).kind.in(Set("tag", "route")) and fact(i).node == n)) { ...fact(i), gone: true } else fact(i))
   action retireP(s: str, e: int, n: int): bool = all {
     isFact(n), fact(n).kind == "node", not(fact(n).gone),
-    entitledOver(s, e, fact(n).basis) or (fact(n).owner == s and not(revoked.contains(s))),
-    finish(eras, facts.set(n, { ...fact(n), gone: true }), nextId, t, revoked, "retire", true),
+    entitledOver(s, e, fact(n).basis)
+      or ((e == NOERA or (mut("ownerRetireAnyEra") and canUse(s, e))) and fact(n).owner == s and not(revoked.contains(s))),
+    finish(eras, retireNode(n), nextId, t, revoked, "retire", true),
   }
 
   action adoptFactP(s: str, e: int, i: int): bool = {
@@ -430,6 +446,26 @@ module fold {
     .then(revokeEraP(ROOT, NOERA, 0))
     .then(adoptFactP("B", 1, 2))
 
+  // The owner retires a personal device under an era that is not its basis.
+  run sOwnerRetirePrefix =
+    init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set()))   // era 0
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 6, Set()))   // era 1
+    .then(grantP("A", 0, "U", OWN_T1, 1, 5, Set()))                  // era 2
+    .then(grantP("B", 1, "U", OWN_T1, 1, 5, Set()))                  // era 3
+    .then(enrollP("U", 2, "U", "t1", ""))                             // personal 4
+
+  // An admin adopts an orphaned era whose nodes exceed the admin's remaining node limit.
+  run sAdoptEraLimitPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set()))   // era 0
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 6, Set()))   // era 1
+    .then(grantP("A", 0, "U", Set(cap("enroll", Set("t1"))), 2, 5, Set()))  // era 2
+    .then(enrollP("B", 1, "", "t1", ""))                              // node 3
+    .then(enrollP("U", 2, "", "t1", ""))                              // node 4
+    .then(enrollP("U", 2, "", "t1", ""))                              // node 5
+    .then(revokeEraP(ROOT, NOERA, 0))
+
   // ---------- operator scenarios ----------
   // Planned admin handover: Revoke then Adopt, flows are preserved.
   run sHandover =
@@ -439,7 +475,7 @@ module fold {
     .then(enrollP("A", 0, "", "t1", "t1"))                            // node 2, tag 3
     .then(enrollP("A", 0, "", "t1", "t1"))                            // node 4, tag 5
     .then(assertAllowP("A", 0, "t1", "t1"))                           // allow 6
-    .then(revokeEraP("A", 0, 0))
+    .then(revokeEraP("A", NOERA, 0))
     .then(adoptFactP("B", 1, 2)).then(adoptFactP("B", 1, 3))
     .then(adoptFactP("B", 1, 4)).then(adoptFactP("B", 1, 5))
     .then(adoptFactP("B", 1, 6))
@@ -505,6 +541,13 @@ module fold {
     .then(inviteP("U", 2, "t1", "t1", 2))                             // invite 3
     .then(tick).then(tick).then(tick)
 
+  // Retire takes down the node's tags: retracting one afterwards is inadmissible.
+  run sRetireTagsPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set()))   // era 0
+    .then(enrollP("A", 0, "", "t1", "t1"))                            // node 1, tag 2
+    .then(retireP("A", 0, 1))
+
   // invite only: direct enrollment and tagging are inadmissible.
   run sInviteOnlyPrefix =
     init
@@ -522,17 +565,27 @@ module clean {
   run revokedEraTest = sRevokedEraPrefix.then(adoptEraP("B", 1, 2).fail())
   run expiredTest = sExpiredPrefix.then(extendP(ROOT, NOERA, 0, 6).fail())
   run ownRouteTest = sOwnRoutePrefix.then(assertRouteP("U", 1, 2).fail())
+  run routeOwnTest = init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set()))
+    .then(grantP("A", 0, "U", OWN_T1.union(Set(cap("routeOwn", Set()))), 1, 5, Set()))
+    .then(enrollP("U", 1, "U", "t1", ""))
+    .then(assertRouteP("U", 1, 2))
+    .expect(allInv)
   run personalTest = sPersonal.expect(allInv and not(flows.contains((4, 2))) and flows.contains((2, 4)))
   run inviteLimitTest = sInviteLimitPrefix.then(enrollByInviteP(1).fail())
   run adoptRightTest = sAdoptRightPrefix.then(adoptFactP("B", 1, 2).fail())
   run adoptPersonalTest = sAdoptPersonalPrefix.then(adoptFactP("B", 1, 3).fail())
   run noEraRetireTest = sNoEraRetirePrefix.then(retireP("A", 0, 2).fail())
+  run adoptEraLimitTest = sAdoptEraLimitPrefix.then(adoptEraP("B", 1, 2).fail())
+  run ownerRetireEraTest = sOwnerRetirePrefix.then(retireP("U", 3, 4).fail())
+  run ownerRetireTest = sOwnerRetirePrefix.then(retireP("U", NOERA, 4)).expect(allInv and fact(4).gone)
   run handoverTest = sHandover.expect(allInv and flows == Set((2, 4), (4, 2)))
   run guardTest = sGuard.expect(allInv and flows == Set() and nodeActive(2) and not(nodeActive(4)))
   run forgottenTest = sForgotten.expect(allInv and nodeActive(2) and nodeTagSet(2) == Set("U", "t1"))
   run ciTest = sCI.expect(allInv and not(nodeActive(2))).then(enrollByInviteP(1).fail())
   run forgottenAdminTest = sForgottenAdminPrefix.then(adoptEraP("A", 7, 1)).then(adoptFactP("A", 7, 4)).then(adoptFactP("A", 7, 5))
     .expect(allInv and nodeActive(2) and flows == Set((4, 2)))
+  run retireTagsTest = sRetireTagsPrefix.expect(allInv and fact(2).gone).then(retractP("A", 0, 2).fail())
   run inviteOrphanTest = sInviteOrphanPrefix.expect(allInv and fact(3).gone).then(enrollByInviteP(3).fail())
   run inviteTermOrphanTest =
     sInviteTermOrphanPrefix.expect(allInv and not(fact(3).gone) and not(factActive(3)))
@@ -595,4 +648,18 @@ module mInviteRevives {
   import fold(MUTANTS = Set("inviteRevives")).*
   run caughtTest = sInviteOrphanPrefix.expect(not(allInv))
   run caughtByTermTest = sInviteTermOrphanPrefix.then(adoptEraP("B", 1, 2)).expect(not(allInv))
+}
+module mOwnerRetireAnyEra {
+  import fold(MUTANTS = Set("ownerRetireAnyEra")).*
+  run caughtTest = sOwnerRetirePrefix.then(retireP("U", 3, 4))
+}
+
+module mRetireKeepsFacts {
+  import fold(MUTANTS = Set("retireKeepsFacts")).*
+  run caughtTest = sRetireTagsPrefix.expect(not(allInv))
+}
+
+module mAdoptEraNoLimit {
+  import fold(MUTANTS = Set("adoptEraNoLimit")).*
+  run caughtTest = sAdoptEraLimitPrefix.then(adoptEraP("B", 1, 2)).expect(not(allInv))
 }

@@ -331,7 +331,7 @@ func (f *Fold) retire(x *ctx, b *op.Retire) error {
 		if !n.Personal || n.Subject != x.subject {
 			return ErrRight
 		}
-	case !f.entitled(x, s.Fact(id).Basis) && !(n.Personal && n.Subject == x.subject):
+	case !f.entitled(x, s.Fact(id).Basis):
 		return ErrRight
 	}
 	s.Retire(id, x.t)
