@@ -85,7 +85,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 
 ## Fold
 
-`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole. `Apply(envelope, t)`:
+`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole. The AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. `Apply(envelope, t)`:
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`; `Advance(t)`.
@@ -93,7 +93,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 4. Check the kind's right against the state before the operation (`architecture.md`, Rights) and apply the writes above through the mutators.
 5. Verify every signature against the key of its role, the keys the operation introduces included; root signatures against the root keys before the operation. A failure rolls the writes back, so the state is as if the operation had never been applied.
 
-CheckTx, PrepareProposal and ProcessProposal run on a second state whose journal starts at the last committed block. CheckTx applies an operation at the last block time on top of the operations it accepted since (the pool). PrepareProposal and ProcessProposal roll back to the block, run the proposed block at its time, roll back again and replay the pool; a pool that does not replay is a fault. After a block the second state rolls back, applies the block, commits and drops the pool; CometBFT rechecks the rest of the mempool. Its AppHash must equal the committed one; a mismatch stops the node.
+CheckTx, PrepareProposal and ProcessProposal run on a second state whose journal starts at the last committed block. CheckTx applies an operation at the last block time on top of the operations it accepted since (the pool). PrepareProposal and ProcessProposal roll back to the block, run the proposed block at its time, roll back again and replay the pool; a pool that does not replay is a fault. After a block the second state rolls back, applies the block, commits and drops the pool; CometBFT rechecks the rest of the mempool, and the first recheck after a block also drops what CheckTx accepted between the block and its commit, so the rechecks rebuild the pool in mempool order. Its AppHash must equal the committed one; a mismatch stops the node.
 
 A journal mark belongs to one generation of the journal; Commit starts the next one. Rolling back to a mark of another generation, or to one ahead of the journal, is a fault, not a no-op.
 

@@ -17,6 +17,7 @@ func NewChecker(committed *state.State, v Verifier, t uint64) *Checker {
 	s.Commit()
 	f := New(s, v)
 	f.last = t
+	f.startBlock()
 	return &Checker{f: f, base: s.Mark()}
 }
 
@@ -58,6 +59,7 @@ func (c *Checker) replay() {
 
 func (c *Checker) Reset() {
 	c.f.s.Rollback(c.base)
+	c.f.startBlock()
 	c.pool, c.ends = c.pool[:0], c.ends[:0]
 }
 
@@ -69,5 +71,6 @@ func (c *Checker) Committed(txs [][]byte, t uint64) ([32]byte, error) {
 	err := c.f.Block(txs, t, c.errs[:len(txs)])
 	h := c.f.s.Commit()
 	c.base = c.f.s.Mark()
+	c.f.startBlock()
 	return h, err
 }

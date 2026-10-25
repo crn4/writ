@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.23)
+# Private WireGuard network: distributed ordering, decentralized authority (2.24)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -118,7 +118,7 @@ Every key — subject, node, WireGuard, invite, root — is introduced into the 
 | Retract | subject of the basis era or issuer along the chain | — |
 | Retire | node, owner, subject of the basis era or issuer along the chain | — |
 | Adopt | author | orphans only; as for introducing each fact and Granting each era now |
-| AnchorSet, RootKeys | root threshold, keys being introduced (except validator keys) | changes less than a third of the voting power at a time |
+| AnchorSet, RootKeys | root threshold, keys being introduced (except validator keys) | with the other AnchorSets of its block, changes less than a third of the voting power of the set at the block start |
 | Regenesis (outside the log) | root threshold | see "Anchors and root" |
 
 ## Freshness
@@ -133,7 +133,7 @@ A stale node tears down tunnels to peers and keeps only the log and freshness pr
 
 ## Anchors and root
 
-- The anchor set is part of the state: for each anchor, the validator key and the freshness response key. AnchorSet changes less than a third of the voting power at a time; FinalizeBlock passes the validator update to CometBFT, and it takes effect at H + 2. A removed anchor erases both keys after H + 2 is committed. Anchors keep blocks, headers, commits and anchor sets for at least P.
+- The anchor set is part of the state: for each anchor, the validator key and the freshness response key. The AnchorSets of one block together change less than a third of the voting power of the set at the block start: an AnchorSet is refused when its removals and additions, with the net change of the set so far in the block, reach a third; FinalizeBlock passes the validator update to CometBFT, and it takes effect at H + 2. A removed anchor erases both keys after H + 2 is committed. Anchors keep blocks, headers, commits and anchor sets for at least P.
 - A new node receives out of band the root key hash, ChainID, and the height and hash of the trusted header; it takes the header and the anchor set from an anchor and checks them against the hash.
 - **Regenesis** is the only procedure for the loss of a third or more of the anchors, a change of the rules version, and a large anchor set change. The Regenesis number is part of the state (0 before the first). The surviving anchors stop the old chain and hand out its last header. The root, by threshold, signs `{number + 1, new ChainID, anchor set, app_version, hash of header H, AppHash after H}`; a node accepts only a number equal to its own + 1. AppHash after H is checked against the old chain's state; the new chain's genesis AppHash is computed after applying the Regenesis record. The new chain starts at H + 1, with genesis_time no earlier than the time of H. A node that applied the old chain up to H (catching up, if needed, with the light client of the old anchor set) with a matching AppHash switches over on its own; a node that went past H on the old ChainID, or has a mismatch, gets a trusted header from a human. Anchors keep the old chain up to H for at least P after Regenesis. An anchor of the old set that has received Regenesis no longer participates in the old ChainID. Operations of the old chain after H are invalid (different ChainID) and are re-signed, Revoke first.
 - Anchors that refuse to commit operations (censorship) are a denial of service; fewer than a third of the anchors cannot cause it.

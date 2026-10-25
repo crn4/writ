@@ -417,3 +417,38 @@ func TestValidatorDiff(t *testing.T) {
 		}
 	}
 }
+
+func TestAnchorSetLimitPerBlock(t *testing.T) {
+	w := newNet(t, 7)
+	v := func(i int) op.ValidatorKey { return validatorOf(&w.anchors[i]) }
+	two := w.anchorSet([]op.ValidatorKey{v(0), v(1)}, nil, 1)
+	one := w.anchorSet([]op.ValidatorKey{v(2)}, nil, 2)
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: two}); !r.IsOK() {
+		t.Fatalf("two of seven: %s", r.Log)
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: one}); r.IsOK() {
+		t.Fatal("a third of the set changed by two operations of one block passed CheckTx")
+	}
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{two, one}, Time: time.Unix(start+10, 0), Height: 1})
+	if err != nil || !res.TxResults[0].IsOK() || res.TxResults[1].IsOK() || len(res.ValidatorUpdates) != 2 {
+		t.Fatalf("one block: %v %v", res, err)
+	}
+	w.time = start + 10
+	if res := w.block(one); len(res.TxResults) != 1 || !res.TxResults[0].IsOK() || len(res.ValidatorUpdates) != 1 {
+		t.Fatalf("the next block: %v", res)
+	}
+}
+
+func TestResponsesOwnTheirHash(t *testing.T) {
+	w := newNet(t, 4)
+	a, b := key(t, "a"), key(t, "b")
+	first := w.block(w.grant(&a, 1))
+	info, _ := w.app.Info(ctx, &abci.RequestInfo{})
+	kept, keptInfo := string(first.AppHash), string(info.LastBlockAppHash)
+	if second := w.block(w.grant(&b, 2)); string(second.AppHash) == kept {
+		t.Fatal("the second block did not change the state")
+	}
+	if string(first.AppHash) != kept || string(info.LastBlockAppHash) != keptInfo {
+		t.Fatal("a later block changed the AppHash of an earlier response")
+	}
+}

@@ -39,10 +39,15 @@ type Fold struct {
 	keys     []op.PubKey
 	pend     []pendingSig
 	items    []batchItem
+	anchors  []state.Anchor
 }
 
 func New(s *state.State, v Verifier) *Fold {
-	return &Fold{s: s, verify: v}
+	return &Fold{s: s, verify: v, anchors: s.Control().Anchors}
+}
+
+func (f *Fold) startBlock() {
+	f.anchors = f.s.Control().Anchors
 }
 
 type ctx struct {

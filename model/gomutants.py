@@ -129,10 +129,15 @@ MUTANTS = {
     "eraRevokedBySubject": [("ledger/orphans.go", "RevokedAt: revokedAt(s, era.Author)}", "RevokedAt: revokedAt(s, era.Subject)}")],
     "showNoAnchors": [("cli/dev.go", "\tfor _, a := range s.Control().Anchors {", "\tfor _, a := range s.Control().Anchors[:0] {")],
     "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
+    "anchorSetPerOp": [("fold/control.go", "3*(changed(f.anchors, cur)+b.Remove.Len()", "3*(b.Remove.Len()")],
+    "anchorsNotReset": [("fold/block.go", "\terrs = errs[:len(txs)]\n\tf.startBlock()\n", "\terrs = errs[:len(txs)]\n")],
+    "recheckKeepsPool": [("anchor/app.go", "\t\ta.chain.ResetPool()\n", "")],
+    "appHashAliased": [("anchor/app.go", "AppHash:          slices.Clone(a.hash[:]),", "AppHash:          a.hash[:],")],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames")}
+PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased")})
 
 
 def run(cmd, cwd, timeout, env=None):
@@ -159,7 +164,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -221,7 +226,11 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             crash = re.search(r"^.*(panic:|fatal error|hung or terminated).*(\n.*){0,12}", out, re.M)
             return f"fuzz crashed (inputs in {keep}): " + (crash.group(0) if crash else out[-600:])
         if not quint_only:
-            code, out = run(["go", "test", "-count=1", pkg], work, 200)
+            module = os.path.join(work, pkg)
+            if os.path.exists(os.path.join(module, "go.mod")):
+                code, out = run(["go", "test", "-count=1", "./..."], module, 200)
+            else:
+                code, out = run(["go", "test", "-count=1", pkg], work, 200)
             if code != 0:
                 return "caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "Go tests did not finish: " + out[-300:]
             if not quint:

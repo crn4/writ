@@ -16,6 +16,7 @@ func (f *Fold) Block(txs [][]byte, t uint64, errs []error) error {
 		return ErrTime
 	}
 	errs = errs[:len(txs)]
+	f.startBlock()
 	lim := f.s.Params().Limits
 	e := &f.env
 	for i, tx := range txs {
