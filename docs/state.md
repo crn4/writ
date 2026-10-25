@@ -98,11 +98,11 @@ CheckTx, PrepareProposal and ProcessProposal run on a second state whose journal
 
 A journal mark belongs to one generation of the journal; Commit starts the next one. Rolling back to a mark of another generation, or to one ahead of the journal, is a fault, not a no-op.
 
-Verified signatures are cached by SHA-256 of (algorithm, key, signature, message), in a table of 2^k entries set by the node configuration. Only successful checks are cached, so the cache changes no result; both states share it, so FinalizeBlock and replays verify a signature once. One goroutine owns both states and the cache, so ABCI calls are serialized (the synchronized local client of CometBFT).
+Verified signatures are cached by SHA-256 of (algorithm, key, signature, message), in a table of 2^k entries set by the node configuration. Only successful checks are cached, so the cache changes no result; both states share it, so FinalizeBlock and replays verify a signature once. A node replaying its block log (and, later, one catching up with the chain) first checks the block's Ed25519 signatures whose keys are known at the block start in one batch, after refusing small-order keys as a single check does; on success they enter the cache, on failure every signature is checked alone. One goroutine owns both states and the cache, so ABCI calls are serialized (the synchronized local client of CometBFT).
 
 ## Publication
 
-After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
+After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. Without operations a fact can only leave force, at the death of its basis or of its node's basis, or at the end of its node's lifetime, so the table records the earliest such time; a block that leaves the AppHash unchanged before that time republishes the same table with the new block time. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
 
 ## AppHash
 
