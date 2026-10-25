@@ -105,6 +105,9 @@ func (s *State) CheckDerived(t uint64) error {
 	s.Advance(t)
 	r.Advance(t)
 	for k := range s.keys {
+		if s.keys[k].ID != s.keys[k].derivedID() {
+			return ErrDerived
+		}
 		id := s.keys[k].ID
 		a, _ := s.KeyByID(id)
 		b, _ := r.KeyByID(id)
@@ -171,4 +174,8 @@ func (s *State) fullHash() [32]byte {
 		attached: s.attached, allows: s.allows, invites: s.invites, arena: s.arena}
 	c.dirty.control = true
 	return c.Commit()
+}
+
+func (k *Key) derivedID() op.KeyID {
+	return op.PubKey{Alg: k.Alg, Bytes: k.Raw()}.ID()
 }

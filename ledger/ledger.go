@@ -87,7 +87,7 @@ func Open(dir string, v fold.Verifier) (*Ledger, error) {
 			return nil, ErrLog
 		}
 		errs := make([]error, len(txs))
-		got, err := l.apply(txs, t, errs)
+		got, err := l.apply(txs, t, errs, true)
 		if err != nil || got != want {
 			return nil, ErrLog
 		}
@@ -95,8 +95,12 @@ func Open(dir string, v fold.Verifier) (*Ledger, error) {
 	return l, nil
 }
 
-func (l *Ledger) apply(txs [][]byte, t uint64, errs []error) ([32]byte, error) {
-	h, err := l.chain.Finalize(txs, t, errs)
+func (l *Ledger) apply(txs [][]byte, t uint64, errs []error, replay bool) ([32]byte, error) {
+	finalize := l.chain.Finalize
+	if replay {
+		finalize = l.chain.Replay
+	}
+	h, err := finalize(txs, t, errs)
 	if err != nil {
 		return h, err
 	}
@@ -117,7 +121,7 @@ func (l *Ledger) Block(txs [][]byte, t uint64) ([]error, error) {
 		return nil, ErrBroken
 	}
 	errs := make([]error, len(txs))
-	h, err := l.apply(txs, t, errs)
+	h, err := l.apply(txs, t, errs, false)
 	if err != nil {
 		return nil, err
 	}

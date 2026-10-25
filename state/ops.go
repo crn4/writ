@@ -5,13 +5,17 @@ import (
 )
 
 func newKey(pub op.PubKey, role Role, owner uint32) Key {
-	k := Key{ID: pub.ID(), Alg: pub.Alg, Role: role, Owner: owner}
+	return keyWithID(pub, pub.ID(), role, owner)
+}
+
+func keyWithID(pub op.PubKey, id op.KeyID, role Role, owner uint32) Key {
+	k := Key{ID: id, Alg: pub.Alg, Role: role, Owner: owner}
 	copy(k.Bytes[:], pub.Bytes)
 	return k
 }
 
-func wireGuardKey(b *[op.WireGuardKeySize]byte, node FID) Key {
-	k := Key{ID: op.WireGuardID(b), Alg: op.X25519, Role: RoleWireGuard, Owner: uint32(node)}
+func wireGuardKey(b *[op.WireGuardKeySize]byte, id op.KeyID, node FID) Key {
+	k := Key{ID: id, Alg: op.X25519, Role: RoleWireGuard, Owner: uint32(node)}
 	copy(k.Bytes[:], b[:])
 	return k
 }
@@ -147,7 +151,9 @@ func (s *State) retractInvites(e EID, t uint64) {
 
 type NodeSpec struct {
 	Key         op.PubKey
+	KeyID       op.KeyID
 	WireGuard   [op.WireGuardKeySize]byte
+	WireGuardID op.KeyID
 	Personal    bool
 	Subject     KID
 	Area        op.Path
@@ -167,8 +173,11 @@ func nameKey(personal bool, scope uint32, label uint32) uint64 {
 func (s *State) AddNode(f Fact, spec *NodeSpec) FID {
 	fid := FID(len(s.facts))
 	n := Node{Personal: spec.Personal, Subject: spec.Subject, HasIPv4: spec.HasIPv4, IPv4: spec.IPv4, LifetimeEnd: spec.LifetimeEnd}
-	n.Key = s.addKey(newKey(spec.Key, RoleNode, uint32(fid)))
-	n.WireGuard = s.addKey(wireGuardKey(&spec.WireGuard, fid))
+	if spec.KeyID.IsRoot() || spec.WireGuardID.IsRoot() {
+		panic("state: node key ids are required")
+	}
+	n.Key = s.addKey(keyWithID(spec.Key, spec.KeyID, RoleNode, uint32(fid)))
+	n.WireGuard = s.addKey(wireGuardKey(&spec.WireGuard, spec.WireGuardID, fid))
 	if !spec.Personal {
 		n.Area = s.store(spec.Area.Bytes())
 	}

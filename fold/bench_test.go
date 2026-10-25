@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/crn4/writ/op"
@@ -156,5 +157,32 @@ func BenchmarkFinalize100Enrolls(b *testing.B) {
 			}
 		}
 		b.StartTimer()
+	}
+}
+
+func BenchmarkColdBlock100(b *testing.B) {
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1000, 30)
+	n.hold = true
+	for i := range 100 {
+		n.okErr(n.enroll("A", "a", fmt.Sprint("cold", i), "t1"))
+	}
+	txs := n.take()
+	errs := make([]error, len(txs))
+	for _, mode := range []string{"finalize", "replay"} {
+		b.Run(mode, func(b *testing.B) {
+			for b.Loop() {
+				b.StopTimer()
+				c := NewChain(n.s.Rebuilt(), must(NewSigCache(Ed25519P256{}, 12)), n.now)
+				run := c.Finalize
+				if mode == "replay" {
+					run = c.Replay
+				}
+				b.StartTimer()
+				if _, err := run(txs, n.now, errs); err != nil || errs[99] != nil {
+					b.Fatal(err, errs[99])
+				}
+			}
+		})
 	}
 }

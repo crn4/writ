@@ -19,6 +19,9 @@ func accessNetwork(b *testing.B, nodes int) (*net, []state.FID) {
 	n.f.verify = acceptAll{}
 	fids := make([]state.FID, nodes)
 	for i := range nodes {
+		if i > 0 && i%900 == 0 {
+			n.tick(1)
+		}
 		name := fmt.Sprintf("n%d", i)
 		n.wg++
 		n.okErr(n.send(call{author: "A", era: "a", kind: op.KindEnroll, sign: []string{name}, body: func(o *op.Body) {
@@ -78,5 +81,17 @@ func BenchmarkAccessPermittedVia(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		tb.PermittedVia(src, gw, &addr, 4, op.ProtoTCP, 443)
+	}
+}
+
+func BenchmarkFinalizeEmpty256(b *testing.B) {
+	n, _ := accessNetwork(b, 256)
+	c := NewChain(n.s, acceptAll{}, n.now)
+	b.ReportAllocs()
+	for b.Loop() {
+		n.now++
+		if _, err := c.Finalize(nil, n.now, nil); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

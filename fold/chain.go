@@ -12,13 +12,14 @@ type Chain struct {
 	check *Checker
 	build *access.Builder
 	table atomic.Pointer[access.Table]
+	hash  [32]byte
 }
 
 func NewChain(s *state.State, v Verifier, t uint64) *Chain {
 	f := New(s, v)
 	f.last = t
 	c := &Chain{f: f, check: NewChecker(s, v, t), build: access.NewBuilder()}
-	s.Commit()
+	c.hash = s.Commit()
 	c.table.Store(c.build.Build(s, t))
 	return c
 }
@@ -36,11 +37,21 @@ func (c *Chain) Finalize(txs [][]byte, t uint64, errs []error) ([32]byte, error)
 		return [32]byte{}, err
 	}
 	h := c.f.s.Commit()
-	c.table.Store(c.build.Build(c.f.s, t))
+	if old := c.table.Load(); h == c.hash && t < old.ValidUntil() {
+		c.table.Store(old.At(t))
+	} else {
+		c.table.Store(c.build.Build(c.f.s, t))
+	}
+	c.hash = h
 	if ch, err := c.check.Committed(txs, t); err != nil || ch != h {
 		panic("fold: the check state diverged from the committed state")
 	}
 	return h, nil
+}
+
+func (c *Chain) Replay(txs [][]byte, t uint64, errs []error) ([32]byte, error) {
+	c.f.prime(txs)
+	return c.Finalize(txs, t, errs)
 }
 
 func (c *Chain) Table() *access.Table {

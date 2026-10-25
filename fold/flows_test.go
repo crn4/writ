@@ -177,7 +177,31 @@ func sameFlows(a, b map[flowKey]bool) (flowKey, bool) {
 	return flowKey{}, true
 }
 
+func tableShape(tb *access.Table, s *state.State) error {
+	for i := range s.Facts() {
+		rules := tb.Rules(state.FID(i))
+		seen := map[state.FID]bool{}
+		for j := range rules {
+			r := &rules[j]
+			if r.Dst != state.FID(i) || seen[r.Allow] {
+				return fmt.Errorf("node %d: rule %d of allow %d repeated or misplaced", i, j, r.Allow)
+			}
+			seen[r.Allow] = true
+			srcs := tb.Sources(r)
+			for k := 1; k < len(srcs); k++ {
+				if srcs[k] <= srcs[k-1] {
+					return fmt.Errorf("allow %d: sources not strictly ascending", r.Allow)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func invFlows(s *state.State, t uint64, tb *access.Table) (map[flowKey]bool, error) {
+	if err := tableShape(tb, s); err != nil {
+		return nil, err
+	}
 	got := tableFlows(tb, s)
 	want := reference{s: s, t: t}.flows()
 	if k, ok := sameFlows(got, want); !ok {

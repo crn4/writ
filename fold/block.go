@@ -2,6 +2,8 @@ package fold
 
 import (
 	"errors"
+
+	"github.com/crn4/writ/op"
 )
 
 var (
@@ -17,6 +19,10 @@ func (f *Fold) Block(txs [][]byte, t uint64, errs []error) error {
 	lim := f.s.Params().Limits
 	e := &f.env
 	for i, tx := range txs {
+		if revoke, err := op.PeekRevoke(tx); err == nil && !revoke {
+			errs[i] = errDeferred
+			continue
+		}
 		if errs[i] = e.Decode(tx, &lim); errs[i] != nil {
 			continue
 		}

@@ -28,12 +28,17 @@ type Verifier interface {
 }
 
 type Fold struct {
-	s      *state.State
-	verify Verifier
-	msg    []byte
-	x      ctx
-	env    op.Envelope
-	last   uint64
+	s        *state.State
+	verify   Verifier
+	msg      []byte
+	x        ctx
+	env      op.Envelope
+	last     uint64
+	capCache []parsedCaps
+	buf      []byte
+	keys     []op.PubKey
+	pend     []pendingSig
+	items    []batchItem
 }
 
 func New(s *state.State, v Verifier) *Fold {

@@ -152,6 +152,29 @@ func (o *Op) Roles() int {
 	return n
 }
 
+func (o *Op) AppendIntroduced(dst []PubKey) []PubKey {
+	b := &o.Body
+	switch o.Kind {
+	case KindGrant:
+		dst = append(dst, b.Grant.Subject)
+	case KindRotate:
+		dst = append(dst, b.Rotate.New)
+	case KindInvite:
+		dst = append(dst, b.Invite.Key)
+	case KindEnroll:
+		dst = append(dst, b.Enroll.Node)
+	case KindAnchorSet:
+		for c := b.AnchorSet.Add.Cursor(); c.Next(); {
+			dst = append(dst, c.Anchor().Freshness)
+		}
+	case KindRootKeys:
+		for c := b.RootKeys.Keys.Cursor(); c.Next(); {
+			dst = append(dst, c.PubKey())
+		}
+	}
+	return dst
+}
+
 func (o *Op) AppendSigners(dst []KeyID, replaced KeyID) []KeyID {
 	if !o.Author.IsRoot() {
 		dst = append(dst, o.Author)
@@ -181,6 +204,30 @@ func (o *Op) AppendSigners(dst []KeyID, replaced KeyID) []KeyID {
 		}
 	}
 	return dst
+}
+
+func PeekRevoke(b []byte) (bool, error) {
+	d := codec.NewDecoder(b)
+	if err := d.ArrayOf(3); err != nil {
+		return false, err
+	}
+	if err := d.ArrayOf(7); err != nil {
+		return false, err
+	}
+	if _, err := d.Bytes(); err != nil {
+		return false, err
+	}
+	var author KeyID
+	if err := decodeAuthor(&d, &author); err != nil {
+		return false, err
+	}
+	if !d.Null() {
+		var era EraRef
+		if err := era.decode(&d, &unlimited); err != nil {
+			return false, err
+		}
+	}
+	return d.Null(), nil
 }
 
 func (o *Op) Decode(b []byte, lim *Limits) error {

@@ -287,3 +287,51 @@ func TestRebuildAfterAdoptionByNewerEra(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCapsCacheFollowsRollback(t *testing.T) {
+	n := newNet(t)
+	n.s.Commit()
+	m := n.s.Mark()
+	saved := n.counters["root"]
+	n.admin("A", "a", "t1", 4, 6)
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	n.s.Rollback(m)
+	n.counters["root"], n.counters["A"] = saved, 0
+	n.admin("A", "a", "t2", 4, 6)
+	if err := n.enroll("A", "a", "n2", "t1"); err != ErrRight {
+		t.Fatalf("the rolled back era's caps are still used: %v", err)
+	}
+	n.okErr(n.enroll("A", "a", "n3", "t2"))
+}
+
+func TestCapsCacheFollowsRollbackShrink(t *testing.T) {
+	n := newNet(t)
+	n.s.Commit()
+	m := n.s.Mark()
+	saved := n.counters["root"]
+	n.admin("A", "a", "team-one", 4, 6)
+	n.okErr(n.enroll("A", "a", "n1", "team-one"))
+	n.okErr(n.enroll("A", "a", "d1", ""))
+	n.s.Rollback(m)
+	n.counters["root"], n.counters["A"] = saved, 0
+	if err := n.grant("root", "", "A", "a", caps("t2", op.ActEnroll), 4, term(6)); err != nil {
+		t.Fatal(err)
+	}
+	if err := n.enroll("A", "a", "n2", "team-one"); err != ErrRight {
+		t.Fatalf("old area still covered: %v", err)
+	}
+	if err := n.enroll("A", "a", "d2", ""); err != ErrRight {
+		t.Fatalf("old EnrollOwn still held: %v", err)
+	}
+	n.okErr(n.enroll("A", "a", "n3", "t2"))
+}
+
+func TestNodeNeedsKeyIDs(t *testing.T) {
+	n := newNet(t)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a node without key ids was added")
+		}
+	}()
+	n.s.AddNode(state.Fact{}, &state.NodeSpec{Key: n.pub("x")})
+}

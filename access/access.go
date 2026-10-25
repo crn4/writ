@@ -21,6 +21,7 @@ type bounds struct{ lo, hi uint32 }
 
 type Table struct {
 	t        uint64
+	until    uint64
 	inForce  []bool
 	members  []state.FID
 	groups   []bounds
@@ -31,6 +32,14 @@ type Table struct {
 }
 
 func (t *Table) Time() uint64 { return t.t }
+
+func (t *Table) ValidUntil() uint64 { return t.until }
+
+func (t *Table) At(now uint64) *Table {
+	c := *t
+	c.t = now
+	return &c
+}
 
 func (t *Table) InForce(n state.FID) bool {
 	return int(n) < len(t.inForce) && t.inForce[n]

@@ -478,7 +478,23 @@ func FuzzEnvelope(f *testing.F) {
 		if got := AppendEnvelope(nil, &e.Op, e.RootSigs(), e.Sigs()); !bytes.Equal(got, in) {
 			t.Fatalf("accepted input that does not re-encode to itself:\n in %x\nout %x", in, got)
 		}
+		if revoke, err := PeekRevoke(in); err != nil || revoke != e.Op.Kind.IsRevoke() {
+			t.Fatalf("peek says revoke %v (%v), the operation is kind %d", revoke, err, e.Op.Kind)
+		}
 	})
+}
+
+func TestPeekRevoke(t *testing.T) {
+	for i, o := range sampleOps(t) {
+		if revoke, err := PeekRevoke(envelopeFor(&o)); err != nil || revoke != o.Kind.IsRevoke() {
+			t.Fatalf("sample %d kind %d: peek %v %v", i, o.Kind, revoke, err)
+		}
+	}
+	for _, b := range [][]byte{nil, {0x83}, {0x83, 0x87, 0x40}} {
+		if _, err := PeekRevoke(b); err == nil {
+			t.Fatalf("%x: peeked", b)
+		}
+	}
 }
 
 func TestGrantWithoutLabelRoundTrip(t *testing.T) {

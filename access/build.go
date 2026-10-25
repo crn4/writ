@@ -2,17 +2,17 @@ package access
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
-const userGroup = 1 << 32
+const userGroup = 1 << 31
 
-type member struct {
-	key  uint64
-	node state.FID
+func member(key uint32, node state.FID) uint64 {
+	return uint64(key)<<32 | uint64(node)
 }
 
 type route struct {
@@ -22,54 +22,72 @@ type route struct {
 
 type Builder struct {
 	paths   map[string]uint32
-	pairs   []member
+	pairs   []uint64
 	routes  []route
-	keys    []uint64
+	keys    []uint32
 	scratch []op.Prefix
-	sizes   [4]int
+	unsort  []Rule
+	at      []uint32
+	sizes   [3]int
 }
 
 func NewBuilder() *Builder {
 	return &Builder{paths: map[string]uint32{}}
 }
 
-func (b *Builder) pathKey(p []byte) uint64 {
+func (b *Builder) pathKey(p []byte) (uint32, bool) {
 	id, ok := b.paths[string(p)]
 	if !ok {
+		if len(b.paths) >= userGroup {
+			return 0, false
+		}
 		id = uint32(len(b.paths))
 		b.paths[string(p)] = id
 	}
-	return uint64(id)
+	return id, true
 }
 
-func (b *Builder) endKey(s *state.State, e *state.TagEnd) (uint64, bool) {
+func userKey(subject state.KID) (uint32, bool) {
+	return userGroup | uint32(subject), subject < userGroup
+}
+
+func (b *Builder) endKey(s *state.State, e *state.TagEnd) (uint32, bool) {
 	if e.User {
-		return userGroup | uint64(e.Subject), true
+		return userKey(e.Subject)
 	}
 	id, ok := b.paths[string(s.Bytes(e.Path))]
-	return uint64(id), ok
+	return id, ok
 }
 
 func (b *Builder) Build(s *state.State, t uint64) *Table {
 	n := s.Facts()
-	tb := &Table{t: t, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
-		groups: make([]bounds, 0, b.sizes[0]), rules: make([]Rule, 0, b.sizes[1]),
-		ports: make([]op.PortRange, 0, b.sizes[2]), prefixes: make([]op.Prefix, 0, b.sizes[3])}
+	tb := &Table{t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
+		groups: make([]bounds, 0, b.sizes[0]),
+		ports:  make([]op.PortRange, 0, b.sizes[1]), prefixes: make([]op.Prefix, 0, b.sizes[2])}
+	b.unsort = b.unsort[:0]
 	b.pairs, b.routes = b.pairs[:0], b.routes[:0]
 	for i := range n {
 		f := state.FID(i)
 		if !s.FactInForce(f, t) {
 			continue
 		}
+		tb.until = min(tb.until, s.Death(s.Fact(f).Basis))
 		switch s.Fact(f).Kind {
 		case state.FactNode:
 			tb.inForce[f] = true
+			if end := s.Node(f).LifetimeEnd; end != 0 {
+				tb.until = min(tb.until, end)
+			}
 			if node := s.Node(f); node.Personal {
-				b.pairs = append(b.pairs, member{userGroup | uint64(node.Subject), f})
+				if key, ok := userKey(node.Subject); ok {
+					b.pairs = append(b.pairs, member(key, f))
+				}
 			}
 		case state.FactTag:
 			a := s.Attached(f)
-			b.pairs = append(b.pairs, member{b.pathKey(s.Bytes(a.Path)), a.Node})
+			if key, ok := b.pathKey(s.Bytes(a.Path)); ok {
+				b.pairs = append(b.pairs, member(key, a.Node))
+			}
 		case state.FactRoute:
 			b.routes = append(b.routes, route{s.Attached(f).Node, f})
 		}
@@ -82,38 +100,39 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 			b.allow(s, tb, f)
 		}
 	}
-	slices.SortStableFunc(tb.rules, func(x, y Rule) int { return cmp.Compare(x.Dst, y.Dst) })
-	for i := range tb.rules {
-		tb.ruleAt[tb.rules[i].Dst+1]++
+	for i := range b.unsort {
+		tb.ruleAt[b.unsort[i].Dst+1]++
 	}
 	for i := range n {
 		tb.ruleAt[i+1] += tb.ruleAt[i]
 	}
-	b.sizes = [4]int{len(tb.groups), len(tb.rules), len(tb.ports), len(tb.prefixes)}
+	b.at = append(b.at[:0], tb.ruleAt[:n]...)
+	tb.rules = make([]Rule, len(b.unsort))
+	for _, r := range b.unsort {
+		tb.rules[b.at[r.Dst]] = r
+		b.at[r.Dst]++
+	}
+	b.sizes = [3]int{len(tb.groups), len(tb.ports), len(tb.prefixes)}
 	return tb
 }
 
 func (b *Builder) groups(tb *Table) {
-	slices.SortFunc(b.pairs, func(x, y member) int {
-		if c := cmp.Compare(x.key, y.key); c != 0 {
-			return c
-		}
-		return cmp.Compare(x.node, y.node)
-	})
+	slices.Sort(b.pairs)
 	b.pairs = slices.Compact(b.pairs)
 	b.keys = b.keys[:0]
 	tb.members = make([]state.FID, len(b.pairs))
 	for i, p := range b.pairs {
-		tb.members[i] = p.node
-		if len(b.keys) == 0 || b.keys[len(b.keys)-1] != p.key {
-			b.keys = append(b.keys, p.key)
+		key := uint32(p >> 32)
+		tb.members[i] = state.FID(p)
+		if len(b.keys) == 0 || b.keys[len(b.keys)-1] != key {
+			b.keys = append(b.keys, key)
 			tb.groups = append(tb.groups, bounds{uint32(i), uint32(i)})
 		}
 		tb.groups[len(tb.groups)-1].hi++
 	}
 }
 
-func (b *Builder) group(key uint64) (uint32, bool) {
+func (b *Builder) group(key uint32) (uint32, bool) {
 	g, ok := slices.BinarySearch(b.keys, key)
 	return uint32(g), ok
 }
@@ -150,7 +169,7 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 				continue
 			}
 		}
-		tb.rules = append(tb.rules, r)
+		b.unsort = append(b.unsort, r)
 	}
 }
 

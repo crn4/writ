@@ -2,6 +2,7 @@ package fold
 
 import (
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -209,6 +210,7 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 	ref, main, perm := newNet(t), newNet(t), newNet(t)
 	ref.f.verify, perm.f.verify = cache, cache
 	chain := NewChain(main.s, cache, start)
+	replay := NewChain(newNet(t).s, must(NewSigCache(Ed25519P256{}, 10)), start)
 	lim := ref.s.Control().Params.Limits
 	var e op.Envelope
 	for len(sent) > 0 {
@@ -246,6 +248,11 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 			t.Fatal(err)
 		}
 		sameErrors(t, "block", got, want)
+		replayed := make([]error, size)
+		if hr, err := replay.Replay(txs, now, replayed); err != nil || hr != h {
+			t.Fatalf("replay with batched signatures differs: %v", err)
+		}
+		sameErrors(t, "replay", replayed, want)
 		if h != ref.s.Commit() {
 			t.Fatal("the block differs from the operations applied one by one")
 		}
@@ -373,4 +380,137 @@ func TestDivergedCheckStateStops(t *testing.T) {
 		}
 	}()
 	c.Finalize(txs, n.now, make([]error, 1))
+}
+
+func TestTableFollowsDeadlines(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 4, 2)
+	n.okErr(n.enroll("A", "a", "web", "t1", "t1"))
+	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindInvite, sign: []string{"ci"}, body: func(b *op.Body) {
+		b.Invite = op.Invite{Key: n.pub("ci"), Tags: must(op.NewPaths(path("t1"))), Owner: path("t1"), Enrollments: 1,
+			Expiry: n.now + day, NodeLifetime: 3600}
+	}}))
+	a, cnt := n.lastRef("A")
+	n.facts["ci"] = op.FactRef{Author: a, Counter: cnt}
+	n.okErr(n.enrollByInvite("ci", "runner"))
+	c := NewChain(n.s, n.f.verify, n.now)
+	web, runner := n.fid("web"), n.fid("runner")
+	step := func(dt uint64, wantWeb, wantRunner bool) {
+		t.Helper()
+		n.now += dt
+		if _, err := c.Finalize(nil, n.now, nil); err != nil {
+			t.Fatal(err)
+		}
+		tb := c.Table()
+		if tb.Time() != n.now || tb.InForce(web) != wantWeb || tb.InForce(runner) != wantRunner {
+			t.Fatalf("at +%d: web %v runner %v, time %d", n.now-start, tb.InForce(web), tb.InForce(runner), tb.Time())
+		}
+		if k, ok := sameFlows(tableFlows(tb, n.s), tableFlowsAt(n.s, n.now)); !ok {
+			t.Fatalf("reused table differs: %v", k)
+		}
+	}
+	step(10, true, true)
+	step(3600, true, false)
+	step(day, true, false)
+	step(day, false, false)
+}
+
+func replayPair(t *testing.T) (*net, *Chain, *Chain) {
+	n := newNet(t)
+	a := NewChain(n.s.Rebuilt(), must(NewSigCache(Ed25519P256{}, 10)), n.now)
+	b := NewChain(n.s.Rebuilt(), must(NewSigCache(Ed25519P256{}, 10)), n.now)
+	return n, a, b
+}
+
+func sameBlock(t *testing.T, a, b *Chain, txs [][]byte, now uint64) []error {
+	t.Helper()
+	ea, eb := make([]error, len(txs)), make([]error, len(txs))
+	ha, err := a.Finalize(txs, now, ea)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hb, err := b.Replay(txs, now, eb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameErrors(t, "replay", eb, ea)
+	if ha != hb {
+		t.Fatal("replay and finalize reach different states")
+	}
+	return ea
+}
+
+func TestReplayMatchesFinalize(t *testing.T) {
+	n, a, b := replayPair(t)
+	n.hold = true
+	n.admin("A", "a", "t1", 8, 6)
+	n.admin("B", "b", "t1", 8, 6)
+	sameBlock(t, a, b, n.take(), n.now)
+	n.hold = true
+	for i := range 4 {
+		n.okErr(n.enroll("A", "a", fmt.Sprint("n", i), "t1"))
+	}
+	txs := n.take()
+	bad := append([]byte(nil), txs[2]...)
+	bad[len(bad)-1] ^= 1
+	txs[2] = bad
+	errs := sameBlock(t, a, b, txs, n.now)
+	if errs[0] != nil || errs[1] != nil || errs[2] != ErrSignature || errs[3] != ErrCounter {
+		t.Fatalf("errors %v", errs)
+	}
+}
+
+func TestReplayRefusesSmallOrderKey(t *testing.T) {
+	n, a, b := replayPair(t)
+	identity := op.PubKey{Alg: sig.Ed25519, Bytes: append([]byte{1}, make([]byte, 31)...)}
+	o := op.Op{ChainID: testChain, Counter: 1, NotAfter: n.now + day, Kind: op.KindGrant}
+	o.Body.Grant = op.Grant{Subject: identity, Label: []byte("ghost"), Caps: caps("t1", adminActs...), NodeLimit: 1, DeviceLimit: 1,
+		FactLimit: 10, Term: term(6), Guards: must(op.NewSubjects())}
+	msg := op.AppendSigned(nil, &o)
+	var forged sig.Signature
+	forged[0] = 1
+	enc := op.AppendEnvelope(nil, &o, []op.RootSig{{Index: 0, Sig: n.signature("root", msg)}}, []*sig.Signature{&forged})
+	if errs := sameBlock(t, a, b, [][]byte{enc}, n.now); errs[0] != ErrSignature {
+		t.Fatalf("a signature under a small-order key: %v", errs[0])
+	}
+}
+
+type rejectAll struct{}
+
+func (rejectAll) Verify(sig.Alg, []byte, []byte, *sig.Signature) bool { return false }
+
+func TestReplayKeepsTheInnerVerifier(t *testing.T) {
+	n := newNet(t)
+	c := NewChain(n.s.Rebuilt(), must(NewSigCache(rejectAll{}, 10)), n.now)
+	n.hold = true
+	n.admin("A", "a", "t1", 8, 6)
+	errs := make([]error, 1)
+	if _, err := c.Replay(n.take(), n.now, errs); err != nil || errs[0] != ErrSignature {
+		t.Fatalf("the batch bypassed the cache's verifier: %v %v", err, errs[0])
+	}
+}
+
+func TestReplayPrimesTheCache(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 8, 6)
+	cache := must(NewSigCache(Ed25519P256{}, 12))
+	c := NewChain(n.s.Rebuilt(), cache, n.now)
+	n.hold = true
+	for i := range 4 {
+		n.okErr(n.enroll("A", "a", fmt.Sprint("p", i), "t1"))
+	}
+	txs := n.take()
+	used := func() int {
+		k := 0
+		for _, s := range cache.slots {
+			if s.used {
+				k++
+			}
+		}
+		return k
+	}
+	c.f.prime(txs)
+	if got := used(); got != 8 {
+		t.Fatalf("%d signatures cached by the batch, want 8", got)
+	}
 }

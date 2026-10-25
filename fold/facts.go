@@ -11,12 +11,12 @@ func (f *Fold) caps(e state.EID) op.Caps {
 }
 
 func (f *Fold) covers(e state.EID, act op.Action, paths ...op.Path) bool {
-	c, ok := f.caps(e).Find(act)
-	if !ok {
+	c := f.capsOf(e)
+	if !c.has[act] {
 		return false
 	}
 	for _, p := range paths {
-		if !c.Area.Covers(p) {
+		if !c.covers(act, p) {
 			return false
 		}
 	}
@@ -24,12 +24,12 @@ func (f *Fold) covers(e state.EID, act op.Action, paths ...op.Path) bool {
 }
 
 func (f *Fold) coversAll(e state.EID, act op.Action, area op.Path, tags op.Paths) bool {
-	c, ok := f.caps(e).Find(act)
-	if !ok || !c.Area.Covers(area) {
+	c := f.capsOf(e)
+	if !c.has[act] || !c.covers(act, area) {
 		return false
 	}
 	for t := tags.Cursor(); t.Next(); {
-		if !c.Area.Covers(t.Path()) {
+		if !c.covers(act, t.Path()) {
 			return false
 		}
 	}
@@ -37,8 +37,7 @@ func (f *Fold) coversAll(e state.EID, act op.Action, area op.Path, tags op.Paths
 }
 
 func (f *Fold) has(e state.EID, act op.Action) bool {
-	_, ok := f.caps(e).Find(act)
-	return ok
+	return f.capsOf(e).has[act]
 }
 
 type need struct {
@@ -79,16 +78,17 @@ func inNetworkRange(a [4]byte) bool {
 
 func (f *Fold) enroll(x *ctx, b *op.Enroll) error {
 	s := f.s
-	if !f.newKey(b.Node) {
+	nodeID, wgID := b.Node.ID(), op.WireGuardID(&b.WireGuard)
+	if _, taken := s.KeyByID(nodeID); taken {
 		return ErrTaken
 	}
-	if _, taken := s.KeyByID(op.WireGuardID(&b.WireGuard)); taken {
+	if _, taken := s.KeyByID(wgID); taken {
 		return ErrTaken
 	}
 	if b.HasIPv4 && !inNetworkRange(b.IPv4) {
 		return ErrState
 	}
-	spec := state.NodeSpec{Key: b.Node, WireGuard: b.WireGuard, Name: b.Name, HasIPv4: b.HasIPv4, IPv4: b.IPv4}
+	spec := state.NodeSpec{Key: b.Node, KeyID: nodeID, WireGuard: b.WireGuard, WireGuardID: wgID, Name: b.Name, HasIPv4: b.HasIPv4, IPv4: b.IPv4}
 	base := state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter}
 	var tags op.Paths
 	if b.ByInvite {
