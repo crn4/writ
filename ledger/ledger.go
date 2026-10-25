@@ -18,8 +18,9 @@ const (
 )
 
 var (
-	ErrLog    = errors.New("ledger: block log does not replay")
-	ErrBroken = errors.New("ledger: a block was applied but not written; reopen the ledger")
+	ErrLog      = errors.New("ledger: block log does not replay")
+	ErrBroken   = errors.New("ledger: a block was applied but not written; reopen the ledger")
+	ErrDiverged = errors.New("ledger: the AppHash after a block differs from the next header")
 )
 
 type opKey struct {
@@ -132,6 +133,26 @@ func (l *Ledger) Block(txs [][]byte, t uint64) ([]error, error) {
 		return errs, ErrBroken
 	}
 	return errs, nil
+}
+
+func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
+	if l.broken {
+		return ErrBroken
+	}
+	h, err := l.apply(txs, t, make([]error, len(txs)), true)
+	if err != nil {
+		l.broken = true
+		return err
+	}
+	if h != want {
+		l.broken = true
+		return ErrDiverged
+	}
+	if err := appendSync(filepath.Join(l.dir, BlocksFile), appendBlock(nil, t, txs, h)); err != nil {
+		l.broken = true
+		return ErrBroken
+	}
+	return nil
 }
 
 func (l *Ledger) State() *state.State      { return l.s }

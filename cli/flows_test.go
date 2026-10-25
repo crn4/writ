@@ -303,3 +303,14 @@ func TestRecentIssueByInvite(t *testing.T) {
 		t.Fatalf("adopt display:\n%s", out)
 	}
 }
+
+func TestShowEraIssuedByRootEra(t *testing.T) {
+	s := newShell(t, "a", "u")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
+	s.block("dev block")
+	s.grant("a", "root:1", "u", "enroll-own:t1/*", 1, "5d")
+	s.block("dev block")
+	if out := s.run("dev show"); !strings.Contains(out, "era a:1 subject u issuer root:1 ") {
+		t.Fatalf("dev show:\n%s", out)
+	}
+}

@@ -1,0 +1,241 @@
+package anchor
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/libs/log"
+	"github.com/cometbft/cometbft/node"
+	"github.com/cometbft/cometbft/p2p"
+	"github.com/cometbft/cometbft/privval"
+	"github.com/cometbft/cometbft/proxy"
+	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
+)
+
+const NodeFile = "node.json"
+
+type StateSync struct {
+	RPCServers         []string `json:"rpc_servers"`
+	TrustHeight        int64    `json:"trust_height"`
+	TrustHash          string   `json:"trust_hash"`
+	TrustPeriodSeconds int64    `json:"trust_period_seconds"`
+	DiscoverySeconds   int64    `json:"discovery_seconds"`
+}
+
+type NodeConfig struct {
+	App                Config     `json:"app"`
+	Moniker            string     `json:"moniker"`
+	P2P                string     `json:"p2p"`
+	RPC                string     `json:"rpc"`
+	Fresh              string     `json:"fresh"`
+	Peers              []string   `json:"peers"`
+	LocalPeers         bool       `json:"local_peers"`
+	EmptyBlocksSeconds int64      `json:"empty_blocks_seconds"`
+	CommitTimeoutMS    int64      `json:"commit_timeout_ms"`
+	SigCacheLog        uint8      `json:"sig_cache_log"`
+	ClockAlarmSeconds  int64      `json:"clock_alarm_seconds"`
+	StateSync          *StateSync `json:"state_sync,omitempty"`
+}
+
+func DefaultNodeConfig(home string) NodeConfig {
+	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
+		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660",
+		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30}
+}
+
+func (c *NodeConfig) Validate() error {
+	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.SigCacheLog > fold.MaxCacheLog {
+		return ErrConfig
+	}
+	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
+		return ErrConfig
+	}
+	return c.App.Validate()
+}
+
+func LoadNodeConfig(home string) (NodeConfig, error) {
+	c := DefaultNodeConfig(home)
+	b, err := os.ReadFile(filepath.Join(home, NodeFile))
+	if err != nil {
+		return c, err
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return c, err
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return c, ErrConfig
+	}
+	return c, c.Validate()
+}
+
+func SaveNodeConfig(home string, c *NodeConfig) error {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(home, NodeFile), append(b, '\n'))
+}
+
+func (c *NodeConfig) comet(home string) *cmtcfg.Config {
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(home)
+	cfg.Moniker = c.Moniker
+	cfg.P2P.ListenAddress = c.P2P
+	cfg.P2P.PersistentPeers = joinPeers(c.Peers)
+	cfg.P2P.AllowDuplicateIP = c.LocalPeers
+	cfg.P2P.AddrBookStrict = !c.LocalPeers
+	cfg.RPC.ListenAddress = c.RPC
+	cfg.Consensus.TimeoutCommit = time.Duration(c.CommitTimeoutMS) * time.Millisecond
+	cfg.Consensus.CreateEmptyBlocks = true
+	cfg.Consensus.CreateEmptyBlocksInterval = time.Duration(c.EmptyBlocksSeconds) * time.Second
+	cfg.Mempool.Recheck = true
+	cfg.TxIndex.Indexer = "null"
+	if s := c.StateSync; s != nil {
+		cfg.StateSync.Enable = true
+		cfg.StateSync.RPCServers = s.RPCServers
+		cfg.StateSync.TrustHeight = s.TrustHeight
+		cfg.StateSync.TrustHash = s.TrustHash
+		cfg.StateSync.TrustPeriod = time.Duration(s.TrustPeriodSeconds) * time.Second
+		cfg.StateSync.DiscoveryTime = time.Duration(s.DiscoverySeconds) * time.Second
+	}
+	return cfg
+}
+
+func joinPeers(peers []string) string {
+	var b bytes.Buffer
+	for i, p := range peers {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(p)
+	}
+	return b.String()
+}
+
+type Node struct {
+	App   *App
+	Comet *node.Node
+	cfg   NodeConfig
+	fresh *http.Server
+	resp  *responder
+}
+
+func (n *Node) Start() error {
+	if n.resp == nil {
+		return n.Comet.Start()
+	}
+	l, err := listen(n.cfg.Fresh)
+	if err != nil {
+		return err
+	}
+	if err := n.Comet.Start(); err != nil {
+		l.Close()
+		return err
+	}
+	n.fresh = serveFresh(l, n.resp)
+	return nil
+}
+
+func (n *Node) Stop() error {
+	if n.fresh != nil {
+		n.fresh.Close()
+	}
+	if err := n.Comet.Stop(); err != nil {
+		return err
+	}
+	n.Comet.Wait()
+	return nil
+}
+
+func OpenNode(home string, logger log.Logger) (*Node, error) {
+	c, err := LoadNodeConfig(home)
+	if err != nil {
+		return nil, err
+	}
+	cache, err := fold.NewSigCache(fold.Ed25519P256{}, c.SigCacheLog)
+	if err != nil {
+		return nil, err
+	}
+	app, err := New(cache, c.App)
+	if err != nil {
+		return nil, err
+	}
+	cfg := c.comet(home)
+	nodeKey, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
+	if err != nil {
+		return nil, err
+	}
+	pv := privval.LoadFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
+	key, err := LoadFreshness(filepath.Join(home, FreshnessFile))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	answers := err == nil
+	if !answers && isAnchor(app, pv, cfg) {
+		return nil, ErrFreshnessKey
+	}
+	var n *node.Node
+	alarm := time.Duration(c.ClockAlarmSeconds) * time.Second
+	var last time.Time
+	app.alarm = func(block time.Time) {
+		if n == nil || n.ConsensusReactor().WaitSync() || time.Since(last) < alarm {
+			return
+		}
+		if d := time.Since(block); d > alarm || d < -alarm {
+			last = time.Now()
+			logger.Error("clock alarm: block time and the anchor's clock diverge", "block_time", block, "offset", d)
+		}
+	}
+	n, err = node.NewNode(cfg, pv, nodeKey, proxy.NewLocalClientCreator(app),
+		node.DefaultGenesisDocProviderFunc(cfg), cmtcfg.DefaultDBProvider, node.DefaultMetricsProvider(cfg.Instrumentation), logger)
+	if err != nil {
+		return nil, err
+	}
+	nd := &Node{App: app, Comet: n, cfg: c}
+	if answers {
+		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
+			return nil, err
+		}
+	}
+	return nd, nil
+}
+
+func isAnchor(app *App, pv *privval.FilePV, cfg *cmtcfg.Config) bool {
+	key := pv.Key.PubKey.Bytes()
+	if app.s != nil {
+		for _, a := range app.s.Control().Anchors {
+			if bytes.Equal(a.Validator[:], key) {
+				return true
+			}
+		}
+		return false
+	}
+	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
+	if err != nil {
+		return true
+	}
+	g, err := genesis.Parse(doc.AppState)
+	if err != nil {
+		return true
+	}
+	for _, a := range g.Anchors {
+		if raw, err := hex.DecodeString(a.Validator); err != nil || bytes.Equal(raw, key) {
+			return true
+		}
+	}
+	return false
+}

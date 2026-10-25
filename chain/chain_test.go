@@ -1,0 +1,104 @@
+package chain
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func server(t *testing.T, routes map[string]string) *Client {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := routes[r.URL.Path+"?"+r.URL.RawQuery]
+		if !ok {
+			body, ok = routes[r.URL.Path]
+		}
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(s.Close)
+	c, err := New(s.URL, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+var hash = strings.Repeat("ab", 32)
+
+func block(height, hash string) string {
+	return `{"result":{"block":{"header":{"height":"` + height + `","time":"2027-01-15T08:00:01.5Z","app_hash":"` + hash +
+		`"},"data":{"txs":["AQI="]}}}}`
+}
+
+func TestNew(t *testing.T) {
+	for addr, ok := range map[string]bool{"tcp://127.0.0.1:26657": true, "http://a:1": true, "https://a": true,
+		"ftp://a": false, "127.0.0.1:26657": false, "http://": false} {
+		if _, err := New(addr, time.Second); (err == nil) != ok {
+			t.Fatalf("%s: %v", addr, err)
+		}
+	}
+}
+
+func TestHeightAndBlock(t *testing.T) {
+	c := server(t, map[string]string{
+		"/status":          `{"result":{"sync_info":{"latest_block_height":"42"}}}`,
+		"/block?height=7":  block("7", hash),
+		"/block?height=8":  block("9", hash),
+		"/block?height=10": block("10", "zz"),
+		"/block?height=11": block("11", hash[:10]),
+		"/block?height=12": `{"error":{"code":-32603,"message":"height 12 is not available","data":""}}`,
+		"/block?height=13": `not json`,
+	})
+	ctx := context.Background()
+	if h, err := c.Height(ctx); err != nil || h != 42 {
+		t.Fatalf("height: %d %v", h, err)
+	}
+	b, err := c.Block(ctx, 7)
+	if err != nil || b.Time != 1800000001 || hex.EncodeToString(b.AppHash[:]) != hash || len(b.Txs) != 1 || b.Txs[0][1] != 2 {
+		t.Fatalf("block: %+v %v", b, err)
+	}
+	for _, h := range []int64{8, 10, 11, 12, 13, 14} {
+		if _, err := c.Block(ctx, h); err == nil {
+			t.Fatalf("block %d accepted", h)
+		} else if h != 14 && !errors.Is(err, ErrRPC) {
+			t.Fatalf("block %d: %v", h, err)
+		}
+	}
+}
+
+func TestCommit(t *testing.T) {
+	c := server(t, map[string]string{
+		"/broadcast_tx_commit?tx=0x0102": `{"result":{"check_tx":{"code":0},"tx_result":{"code":0},"height":"5"}}`,
+		"/broadcast_tx_commit?tx=0x0103": `{"result":{"check_tx":{"code":1,"log":"fold: wrong counter"},"tx_result":{},"height":"0"}}`,
+		"/broadcast_tx_commit?tx=0x0104": `{"result":{"check_tx":{"code":0},"tx_result":{"code":1,"log":"fold: no right"},"height":"6"}}`,
+	})
+	ctx := context.Background()
+	for tx, want := range map[byte]Result{2: {Height: 5, OK: true}, 3: {CheckLog: "fold: wrong counter"}, 4: {Height: 6, Log: "fold: no right"}} {
+		got, err := c.Commit(ctx, []byte{1, tx})
+		if err != nil || got != want {
+			t.Fatalf("tx %d: %+v %v", tx, got, err)
+		}
+	}
+}
+
+func TestAppState(t *testing.T) {
+	id, st, err := AppState([]byte(`{"chain_id":"writ","app_state":{"chain_id":"writ"}}`))
+	if err != nil || id != "writ" || string(st) != `{"chain_id":"writ"}` {
+		t.Fatalf("%s %s %v", id, st, err)
+	}
+	for _, b := range []string{`{"chain_id":"writ"}`, `{"app_state":{}}`, `nope`} {
+		if _, _, err := AppState([]byte(b)); err == nil {
+			t.Fatalf("%s accepted", b)
+		}
+	}
+}

@@ -57,3 +57,4 @@ func (c *Config) Validate() error {
 func (c *Config) Keys() string  { return filepath.Join(c.Home, "keys") }
 func (c *Config) Queue() string { return filepath.Join(c.Home, "queue") }
 func (c *Config) Dev() string   { return filepath.Join(c.Home, "dev") }
+func (c *Config) Chain() string { return filepath.Join(c.Home, "chain") }

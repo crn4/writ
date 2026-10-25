@@ -33,7 +33,7 @@ const (
 
 var ctx = context.Background()
 
-type net struct {
+type testNet struct {
 	t       testing.TB
 	root    sig.PrivateKey
 	anchors []sig.PrivateKey
@@ -67,9 +67,9 @@ func validatorOf(k *sig.PrivateKey) op.ValidatorKey {
 	return v
 }
 
-func newNet(t testing.TB, n int) *net {
+func newNet(t testing.TB, n int) *testNet {
 	t.Helper()
-	w := &net{t: t, root: key(t, "root"), time: start}
+	w := &testNet{t: t, root: key(t, "root"), time: start}
 	w.g = genesis.Genesis{ChainID: chainID, Time: start, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(pub(&w.root))}}
 	for i := range n {
@@ -102,7 +102,7 @@ func newApp(t testing.TB, dir string, v fold.Verifier) *App {
 	return a
 }
 
-func (w *net) initRequest() *abci.RequestInitChain {
+func (w *testNet) initRequest() *abci.RequestInitChain {
 	w.t.Helper()
 	state, err := genesis.Marshal(&w.g)
 	if err != nil {
@@ -116,9 +116,9 @@ func (w *net) initRequest() *abci.RequestInitChain {
 	return req
 }
 
-func (w *net) sign(o *op.Op, keys ...*sig.PrivateKey) []byte {
+func (w *testNet) sign(o *op.Op, keys ...*sig.PrivateKey) []byte {
 	w.t.Helper()
-	lim := w.app.s.Params().Limits
+	lim := params.Default().Limits
 	d, err := draft.New(o, op.KeyID{}, &lim)
 	if err != nil {
 		w.t.Fatal(err)
@@ -140,7 +140,7 @@ func (w *net) sign(o *op.Op, keys ...*sig.PrivateKey) []byte {
 	return b
 }
 
-func (w *net) grant(subject *sig.PrivateKey, counter uint64) []byte {
+func (w *testNet) grant(subject *sig.PrivateKey, counter uint64) []byte {
 	w.t.Helper()
 	p, _ := op.NewPath("t1")
 	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
@@ -152,7 +152,7 @@ func (w *net) grant(subject *sig.PrivateKey, counter uint64) []byte {
 	return w.sign(&o, subject)
 }
 
-func (w *net) anchorSet(remove []op.ValidatorKey, add []op.Anchor, counter uint64, keys ...*sig.PrivateKey) []byte {
+func (w *testNet) anchorSet(remove []op.ValidatorKey, add []op.Anchor, counter uint64, keys ...*sig.PrivateKey) []byte {
 	w.t.Helper()
 	rm, err := op.NewValidators(remove...)
 	if err != nil {
@@ -167,7 +167,7 @@ func (w *net) anchorSet(remove []op.ValidatorKey, add []op.Anchor, counter uint6
 	return w.sign(&o, keys...)
 }
 
-func (w *net) block(txs ...[]byte) *abci.ResponseFinalizeBlock {
+func (w *testNet) block(txs ...[]byte) *abci.ResponseFinalizeBlock {
 	w.t.Helper()
 	w.time += 10
 	at := time.Unix(int64(w.time), 0)

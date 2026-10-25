@@ -10,7 +10,7 @@ import (
 	"github.com/crn4/writ/fold"
 )
 
-func grants(w *net, n int) [][]byte {
+func grants(w *testNet, n int) [][]byte {
 	txs := make([][]byte, n)
 	for i := range n {
 		k := key(w.t, fmt.Sprintf("subject %d", i))

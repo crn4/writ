@@ -1,0 +1,180 @@
+package chain
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var (
+	ErrRPC    = errors.New("chain: bad RPC response")
+	ErrURL    = errors.New("chain: RPC address must be http://, https:// or tcp://")
+	maxAnswer = int64(64 << 20)
+)
+
+type Client struct {
+	base string
+	http *http.Client
+}
+
+func New(addr string, timeout time.Duration) (*Client, error) {
+	switch {
+	case strings.HasPrefix(addr, "tcp://"):
+		addr = "http://" + strings.TrimPrefix(addr, "tcp://")
+	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):
+	default:
+		return nil, ErrURL
+	}
+	u, err := url.Parse(addr)
+	if err != nil || u.Host == "" {
+		return nil, ErrURL
+	}
+	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout}}, nil
+}
+
+func (c *Client) Timeout() time.Duration { return c.http.Timeout }
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    string `json:"data"`
+}
+
+func (c *Client) call(ctx context.Context, method string, q url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/"+method+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	if err != nil {
+		return err
+	}
+	var env struct {
+		Result json.RawMessage `json:"result"`
+		Error  *rpcError       `json:"error"`
+	}
+	if err := json.Unmarshal(b, &env); err != nil {
+		return fmt.Errorf("%w: %s", ErrRPC, err)
+	}
+	if env.Error != nil {
+		return fmt.Errorf("%w: %s %s", ErrRPC, env.Error.Message, env.Error.Data)
+	}
+	return json.Unmarshal(env.Result, out)
+}
+
+type int64s string
+
+func (s int64s) value() (int64, error) {
+	return strconv.ParseInt(string(s), 10, 64)
+}
+
+func (c *Client) Height(ctx context.Context) (int64, error) {
+	var st struct {
+		SyncInfo struct {
+			LatestBlockHeight int64s `json:"latest_block_height"`
+		} `json:"sync_info"`
+	}
+	if err := c.call(ctx, "status", nil, &st); err != nil {
+		return 0, err
+	}
+	return st.SyncInfo.LatestBlockHeight.value()
+}
+
+type Block struct {
+	Height  int64
+	Time    uint64
+	AppHash [32]byte
+	Txs     [][]byte
+}
+
+func (c *Client) Block(ctx context.Context, height int64) (Block, error) {
+	var r struct {
+		Block struct {
+			Header struct {
+				Height  int64s    `json:"height"`
+				Time    time.Time `json:"time"`
+				AppHash string    `json:"app_hash"`
+			} `json:"header"`
+			Data struct {
+				Txs [][]byte `json:"txs"`
+			} `json:"data"`
+		} `json:"block"`
+	}
+	b := Block{Height: height}
+	if err := c.call(ctx, "block", url.Values{"height": {strconv.FormatInt(height, 10)}}, &r); err != nil {
+		return b, err
+	}
+	h := r.Block.Header
+	got, err := h.Height.value()
+	if err != nil || got != height || h.Time.Unix() <= 0 {
+		return b, ErrRPC
+	}
+	raw, err := hex.DecodeString(h.AppHash)
+	if err != nil || len(raw) != len(b.AppHash) {
+		return b, ErrRPC
+	}
+	copy(b.AppHash[:], raw)
+	b.Time, b.Txs = uint64(h.Time.Unix()), r.Block.Data.Txs
+	return b, nil
+}
+
+type Result struct {
+	Height   int64
+	CheckLog string
+	Log      string
+	OK       bool
+}
+
+func (c *Client) Commit(ctx context.Context, tx []byte) (Result, error) {
+	var r struct {
+		CheckTx struct {
+			Code uint32 `json:"code"`
+			Log  string `json:"log"`
+		} `json:"check_tx"`
+		TxResult struct {
+			Code uint32 `json:"code"`
+			Log  string `json:"log"`
+		} `json:"tx_result"`
+		Height int64s `json:"height"`
+	}
+	if err := c.call(ctx, "broadcast_tx_commit", url.Values{"tx": {"0x" + hex.EncodeToString(tx)}}, &r); err != nil {
+		return Result{}, err
+	}
+	res := Result{CheckLog: r.CheckTx.Log, Log: r.TxResult.Log, OK: r.CheckTx.Code == 0 && r.TxResult.Code == 0}
+	if r.CheckTx.Code == 0 {
+		h, err := r.Height.value()
+		if err != nil {
+			return res, ErrRPC
+		}
+		res.Height = h
+	}
+	return res, nil
+}
+
+func AppState(cometGenesis []byte) (chainID string, appState []byte, err error) {
+	var doc struct {
+		ChainID  string          `json:"chain_id"`
+		AppState json.RawMessage `json:"app_state"`
+	}
+	if err := json.Unmarshal(cometGenesis, &doc); err != nil {
+		return "", nil, err
+	}
+	if doc.ChainID == "" || len(bytes.TrimSpace(doc.AppState)) == 0 {
+		return "", nil, ErrRPC
+	}
+	return doc.ChainID, doc.AppState, nil
+}

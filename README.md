@@ -4,14 +4,16 @@ A WireGuard network where authority is held by signatures, not by a server. A fe
 
 Status: architecture 2.25; the fold is checked against a Quint + TLC model, freshness and Regenesis against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor (ABCI application on CometBFT v0.38) is in progress, agents are next.
 
-- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files.
+- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages.
 - `model/` — the fold, freshness and Regenesis models and their checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
 - `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `cmd/writ/`, `internal/osfile/` — key files, config, operation drafts, offline queue, local chain, the CLI and owner-only files on Unix and Windows.
 - `genesis/` — the genesis file.
-- `anchor/` — the ABCI application of an anchor, a module of its own that depends on CometBFT.
+- `anchor/` — the anchor: ABCI application, snapshots and state sync, the `writ-anchor` command (`docs/anchor.md`); a module of its own that depends on CometBFT.
+- `chain/` — RPC client the CLI uses to follow a chain and submit operations.
+- `fresh/` — the freshness round: saved round, time check, messages and quorum.
 - `bench/` — benchmark baselines and the comparison script.
 
 ## Model
@@ -36,6 +38,7 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 
 ```sh
 go test ./...
+(cd anchor && go test ./...)  # anchor; -short skips the tests that run CometBFT networks
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
 ```
@@ -52,3 +55,17 @@ go build -o writ ./cmd/writ
 ```
 
 See `docs/cli.md` for the files and the commands.
+
+## Local network
+
+```sh
+(cd anchor && go build -o ../writ-anchor ./cmd/writ-anchor)
+./writ key new root-key
+./writ chain genesis -root root-key -out genesis.json
+./writ-anchor testnet -genesis genesis.json -dir net -n 4
+for i in 0 1 2 3; do ./writ-anchor run net/anchor-$i & done
+./writ chain init -genesis net/anchor-0/config/genesis.json -rpc tcp://127.0.0.1:26657
+./writ chain submit && ./writ chain show
+```
+
+See `docs/anchor.md` for the anchor's files and settings.

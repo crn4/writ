@@ -141,14 +141,30 @@ MUTANTS = {
     "offerSkipsChunkCount": [("anchor/statesync.go", "if err != nil || int(sn.Chunks) != len(m.Roots) {", "if err != nil {")],
     "restoreNotSaved": [("anchor/statesync.go", "\tif err := a.store.Save(rs.height, 0, nil, s, a.cfg.ChunkLog); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
     "chunksIgnoreLimit": [("anchor/store.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
+    "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
+    "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
+    "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
+    "freshNoTimeCheck": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "")],
+    "freshNoHeightCheck": [("fresh/fresh.go", "(!n.saved.OK || h.Height > n.saved.Head.Height)", "true")],
+    "freshDenyPasses": [("fresh/fresh.go", "pass := quorum && ", "pass := ")],
+    "chainTimeIgnored": [("cli/chain.go", "\tif t > now+lag || now > t+lag {", "\tif lag > 1<<62 {")],
+    "followSwallowsAll": [("cli/cli.go", "\t\t\tif !errors.Is(err, errUnreachable) {", "\t\t\tif false {")],
+    "collectNoSignature": [("fresh/wire.go", "\t\tif !anchors[a].Key.Verify(msg, &r.Sig) {", "\t\tif false {")],
+    "collectAnyQuorum": [("fresh/wire.go", "return best, 3*n > 2*len(anchors)", "return best, n > 0")],
+    "collectNoHeaderCheck": [("fresh/wire.go", "\t\tif err != nil || h.Height != r.Height {", "\t\tif err != nil && false {")],
+    "anchorWithoutKey": [("anchor/node.go", "\tif !answers && isAnchor(app, pv, cfg) {", "\tif !answers && false {")],
     "keepAll": [("anchor/store.go", "\tfor len(heights) > s.keep {", "\tfor len(heights) > s.keep+100 {")],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames")}
+PACKAGES["followIgnoresHash"] = "./ledger/"
+PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll")})
+PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})
+PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses")})
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
                                           "retainIgnoresSnapshot", "retainIgnoresTime", "startIgnoresSnapshot", "openSkipsVerify",
-                                          "keepAll", "marksNotSaved", "offerSkipsChunkCount", "restoreNotSaved",
+                                          "keepAll", "marksNotSaved", "offerSkipsChunkCount", "restoreNotSaved", "anchorWithoutKey",
                                           "chunksIgnoreLimit")})
 
 
@@ -176,7 +192,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -240,7 +256,7 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
         if not quint_only:
             module = os.path.join(work, pkg)
             if os.path.exists(os.path.join(module, "go.mod")):
-                code, out = run(["go", "test", "-count=1", "./..."], module, 200)
+                code, out = run(["go", "test", "-short", "-count=1", "./..."], module, 200)
             else:
                 code, out = run(["go", "test", "-count=1", pkg], work, 200)
             if code != 0:

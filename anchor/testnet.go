@@ -1,0 +1,187 @@
+package anchor
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/p2p"
+	"github.com/cometbft/cometbft/privval"
+	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
+)
+
+const FreshnessFile = "freshness.key"
+
+type Testnet struct {
+	Dir         string
+	Anchors     int
+	Host        string
+	BasePort    int
+	EmptyBlocks int64
+	CommitMS    int64
+	Snapshots   int64
+	Keep        int
+	ids         []p2p.ID
+}
+
+func (tn *Testnet) Home(i int) string {
+	return filepath.Join(tn.Dir, fmt.Sprintf("anchor-%d", i))
+}
+
+func (tn *Testnet) port(i, k int) int {
+	return tn.BasePort + 3*i + k
+}
+
+func (tn *Testnet) RPC(i int) string {
+	return fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 1))
+}
+
+func (tn *Testnet) Fresh(i int) string {
+	return fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 2))
+}
+
+func (tn *Testnet) Generate(g *genesis.Genesis) error {
+	if tn.Anchors < 1 || g.Time == 0 || !filepath.IsAbs(tn.Dir) {
+		return ErrConfig
+	}
+	g.Anchors = nil
+	tn.ids = make([]p2p.ID, tn.Anchors)
+	ids := tn.ids
+	var validators []types.GenesisValidator
+	for i := range tn.Anchors {
+		home := tn.Home(i)
+		cfg := cmtcfg.DefaultConfig()
+		cfg.SetRoot(home)
+		for _, d := range []string{filepath.Dir(cfg.GenesisFile()), filepath.Dir(cfg.PrivValidatorStateFile())} {
+			if err := os.MkdirAll(d, 0o700); err != nil {
+				return err
+			}
+		}
+		pv := privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
+		pv.Save()
+		nk, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile())
+		if err != nil {
+			return err
+		}
+		ids[i] = nk.ID()
+		fresh, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+		if err != nil {
+			return err
+		}
+		if err := saveFreshness(filepath.Join(home, FreshnessFile), &fresh); err != nil {
+			return err
+		}
+		pub := fresh.Public()
+		fp, err := op.NewPubKey(pub.Alg(), pub.AppendBytes(nil))
+		if err != nil {
+			return err
+		}
+		g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(pv.Key.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)})
+		validators = append(validators, types.GenesisValidator{Address: pv.Key.Address, PubKey: pv.Key.PubKey, Power: 1, Name: filepath.Base(home)})
+	}
+	if _, err := g.State(); err != nil {
+		return err
+	}
+	appState, err := genesis.Marshal(g)
+	if err != nil {
+		return err
+	}
+	doc := &types.GenesisDoc{GenesisTime: time.Unix(int64(g.Time), 0).UTC(), ChainID: g.ChainID, InitialHeight: 1,
+		ConsensusParams: types.DefaultConsensusParams(), Validators: validators, AppState: appState}
+	if err := doc.ValidateAndComplete(); err != nil {
+		return err
+	}
+	for i := range tn.Anchors {
+		home := tn.Home(i)
+		cfg := cmtcfg.DefaultConfig()
+		cfg.SetRoot(home)
+		if err := doc.SaveAs(cfg.GenesisFile()); err != nil {
+			return err
+		}
+		nc := DefaultNodeConfig(home)
+		tn.tune(&nc, i)
+		if err := SaveNodeConfig(home, &nc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (tn *Testnet) tune(nc *NodeConfig, i int) {
+	nc.P2P = fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 0))
+	nc.RPC = tn.RPC(i)
+	nc.Fresh = tn.Fresh(i)
+	nc.LocalPeers = true
+	nc.EmptyBlocksSeconds = tn.EmptyBlocks
+	if tn.CommitMS > 0 {
+		nc.CommitTimeoutMS = tn.CommitMS
+	}
+	if tn.Snapshots > 0 {
+		nc.App.SnapshotInterval = tn.Snapshots
+	}
+	if tn.Keep > 0 {
+		nc.App.SnapshotKeep = tn.Keep
+	}
+	for j := range tn.Anchors {
+		if j != i {
+			nc.Peers = append(nc.Peers, fmt.Sprintf("%s@%s:%d", tn.ids[j], tn.Host, tn.port(j, 0)))
+		}
+	}
+}
+
+func (tn *Testnet) Follower(i int, sync *StateSync) error {
+	home := tn.Home(i)
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(home)
+	for _, d := range []string{filepath.Dir(cfg.GenesisFile()), filepath.Dir(cfg.PrivValidatorStateFile())} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			return err
+		}
+	}
+	src := cmtcfg.DefaultConfig()
+	src.SetRoot(tn.Home(0))
+	doc, err := types.GenesisDocFromFile(src.GenesisFile())
+	if err != nil {
+		return err
+	}
+	if err := doc.SaveAs(cfg.GenesisFile()); err != nil {
+		return err
+	}
+	privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile()).Save()
+	if _, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile()); err != nil {
+		return err
+	}
+	nc := DefaultNodeConfig(home)
+	tn.tune(&nc, i)
+	nc.StateSync = sync
+	return SaveNodeConfig(home, &nc)
+}
+
+func saveFreshness(path string, k *sig.PrivateKey) error {
+	f, err := osfile.CreatePrivate(path)
+	if err != nil {
+		return err
+	}
+	secret := k.AppendSecret(nil)
+	b := codec.AppendBytes(codec.AppendUint(codec.AppendArray(nil, 2), uint64(k.Alg())), secret)
+	clear(secret)
+	_, err = f.Write(b)
+	clear(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

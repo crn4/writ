@@ -68,6 +68,9 @@ func (e *Env) dev(args []string) error {
 }
 
 func (e *Env) devInit(args []string) error {
+	if e.chainMode() {
+		return errors.New("dev init: this home follows a chain")
+	}
 	fs := newFlags("dev init")
 	chain := fs.String("chain", "writ-dev", "chain id")
 	roots := fs.String("root", "", "root key names")
@@ -191,6 +194,9 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pen
 }
 
 func (e *Env) block(after uint64, submit bool) error {
+	if e.chainMode() {
+		return errors.New("dev block: this home follows a chain; use writ chain submit")
+	}
 	l, err := e.ledger()
 	if err != nil {
 		return err
@@ -421,7 +427,7 @@ func (e *Env) show() error {
 		issuer := "root"
 		if era.Issuer != state.NoEra {
 			ie := s.Era(era.Issuer)
-			issuer = e.refString(s.Key(ie.RefAuthor).ID, ie.RefCounter)
+			issuer = e.refString(e.keyID(s, ie.RefAuthor), ie.RefCounter)
 		}
 		fmt.Fprintf(e.Out, "era %s subject %s issuer %s term %s %s\n", e.refString(e.keyID(s, era.RefAuthor), era.RefCounter),
 			string(s.Bytes(s.Key(era.Subject).Label)), issuer, stamp(era.Term), status)

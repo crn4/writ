@@ -11,7 +11,7 @@ import (
 	"github.com/crn4/writ/fold"
 )
 
-func (w *net) blocks(n int) {
+func (w *testNet) blocks(n int) {
 	w.t.Helper()
 	for range n {
 		k := key(w.t, fmt.Sprintf("restart %d", len(w.log)))
@@ -21,7 +21,7 @@ func (w *net) blocks(n int) {
 	}
 }
 
-func (w *net) replayOn(a *App) {
+func (w *testNet) replayOn(a *App) {
 	w.t.Helper()
 	info, _ := a.Info(ctx, &abci.RequestInfo{})
 	for h := info.LastBlockHeight + 1; h <= int64(len(w.log)); h++ {

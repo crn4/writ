@@ -88,6 +88,9 @@ func (b *builder) now() uint64 {
 }
 
 func (b *builder) header() error {
+	if err := b.e.current(b.l); err != nil {
+		return err
+	}
 	s := b.l.State()
 	b.o.ChainID = s.ChainID()
 	b.o.NotAfter = b.now() + s.Params().NotAfterWindow

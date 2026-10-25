@@ -1,0 +1,311 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+)
+
+const chainFile = "chain.json"
+
+type chainConfig struct {
+	RPC            string `json:"rpc"`
+	TimeoutSeconds int64  `json:"timeout_seconds"`
+	MaxLagSeconds  int64  `json:"max_lag_seconds"`
+	PollMS         int64  `json:"poll_ms"`
+}
+
+var errUnreachable = errors.New("chain not reachable")
+
+func defaultChainConfig(rpc string) chainConfig {
+	return chainConfig{RPC: rpc, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200}
+}
+
+func (e *Env) chainMode() bool {
+	_, err := os.Stat(filepath.Join(e.Config.Chain(), chainFile))
+	return err == nil
+}
+
+func (e *Env) chainConfig() (chainConfig, error) {
+	c := defaultChainConfig("")
+	b, err := os.ReadFile(filepath.Join(e.Config.Chain(), chainFile))
+	if err != nil {
+		return c, err
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil {
+		return c, err
+	}
+	if _, err := d.Token(); err != io.EOF || c.TimeoutSeconds < 1 || c.MaxLagSeconds < 1 || c.PollMS < 1 {
+		return c, ErrValue
+	}
+	return c, nil
+}
+
+func (e *Env) chainClient() (*chain.Client, chainConfig, error) {
+	c, err := e.chainConfig()
+	if err != nil {
+		return nil, c, err
+	}
+	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second)
+	return cl, c, err
+}
+
+func (e *Env) current(l *ledger.Ledger) error {
+	if !e.chainMode() {
+		return nil
+	}
+	c, err := e.chainConfig()
+	if err != nil {
+		return err
+	}
+	now, t, lag := e.Now(), l.Time(), uint64(c.MaxLagSeconds)
+	if t > now+lag || now > t+lag {
+		return fmt.Errorf("the chain's time %s differs from the clock %s by more than %d s: the anchor lags, lies or the chain halted",
+			stamp(t), stamp(now), c.MaxLagSeconds)
+	}
+	return nil
+}
+
+func (e *Env) chain(args []string) error {
+	if len(args) == 0 {
+		return ErrUsage
+	}
+	switch args[0] {
+	case "init":
+		return e.chainInit(args[1:])
+	case "genesis":
+		return e.chainGenesis(args[1:])
+	case "sync":
+		l, err := e.ledger()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(l.Time()))
+		return nil
+	case "submit":
+		return e.submit()
+	case "show":
+		return e.show()
+	}
+	return ErrUsage
+}
+
+func (e *Env) chainGenesis(args []string) error {
+	fs := newFlags("chain genesis")
+	id := fs.String("chain", "writ", "chain id")
+	roots := fs.String("root", "", "root key names")
+	threshold := fs.Uint("threshold", 1, "root threshold")
+	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
+	out := fs.String("out", "", "file to write")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if *out == "" || *threshold > 255 {
+		return ErrValue
+	}
+	g := genesis.Genesis{ChainID: *id, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	if g.Time == 0 {
+		g.Time = e.Now()
+	}
+	for _, name := range split(*roots) {
+		p, err := e.public(name)
+		if err != nil {
+			return err
+		}
+		g.RootKeys = append(g.RootKeys, genesis.KeyOf(p))
+	}
+	if len(g.RootKeys) == 0 || int(g.Threshold)*2 <= len(g.RootKeys) {
+		return fmt.Errorf("chain genesis: the threshold must be above half of the root keys: %w", ErrValue)
+	}
+	b, err := genesis.Marshal(&g)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Out, "genesis of %s at %s, without anchors, in %s\n", g.ChainID, stamp(g.Time), *out)
+	return nil
+}
+
+func (e *Env) chainInit(args []string) error {
+	fs := newFlags("chain init")
+	file := fs.String("genesis", "", "genesis.json of an anchor")
+	rpc := fs.String("rpc", "", "RPC address of an anchor")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if _, err := os.Stat(e.Config.Dev()); err == nil {
+		return errors.New("chain init: a dev chain exists in this home")
+	}
+	if _, err := chain.New(*rpc, time.Second); err != nil {
+		return err
+	}
+	if _, err := os.Stat(e.Config.Chain()); err == nil {
+		return errors.New("chain init: a chain exists in this home")
+	}
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	chainID, appState, err := chain.AppState(b)
+	if err != nil {
+		return err
+	}
+	g, err := genesis.Parse(appState)
+	if err != nil {
+		return err
+	}
+	if g.ChainID != chainID {
+		return genesis.ErrInvalid
+	}
+	if err := ledger.Init(e.Config.Chain(), &g); err != nil {
+		return err
+	}
+	cfg, err := json.MarshalIndent(defaultChainConfig(*rpc), "", "  ")
+	if err == nil {
+		err = os.WriteFile(filepath.Join(e.Config.Chain(), chainFile), append(cfg, '\n'), 0o600)
+	}
+	if err != nil {
+		os.RemoveAll(e.Config.Chain())
+		return err
+	}
+	fmt.Fprintf(e.Out, "chain %s via %s\n", chainID, *rpc)
+	return nil
+}
+
+func (e *Env) follow(l *ledger.Ledger) error {
+	return e.followTo(l, 0)
+}
+
+func (e *Env) followTo(l *ledger.Ledger, need int64) error {
+	c, cfg, err := e.chainClient()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	deadline := time.Now().Add(c.Timeout())
+	top, err := c.Height(ctx)
+	for err == nil && top <= need && time.Now().Before(deadline) {
+		time.Sleep(time.Duration(cfg.PollMS) * time.Millisecond)
+		top, err = c.Height(ctx)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnreachable, err)
+	}
+	if top <= need {
+		return fmt.Errorf("%w: no block after %d", errUnreachable, need)
+	}
+	if top < 0 || l.Height() >= uint64(top) {
+		return nil
+	}
+	cur, err := c.Block(ctx, int64(l.Height())+1)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errUnreachable, err)
+	}
+	if l.Height() == 0 && cur.AppHash != l.State().AppHash() {
+		return ledger.ErrDiverged
+	}
+	for h := int64(l.Height()) + 1; h < top; h++ {
+		next, err := c.Block(ctx, h+1)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errUnreachable, err)
+		}
+		if err := l.Follow(cur.Txs, cur.Time, next.AppHash); err != nil {
+			return fmt.Errorf("block %d: %w", h, err)
+		}
+		cur = next
+	}
+	return nil
+}
+
+func (e *Env) submit() error {
+	if !e.chainMode() {
+		return errors.New("chain submit: no chain; run writ chain init")
+	}
+	c, _, err := e.chainClient()
+	if err != nil {
+		return err
+	}
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	if err := e.current(l); err != nil {
+		return err
+	}
+	q := e.queue()
+	ps, err := e.collect(l, q, false)
+	if err != nil {
+		return err
+	}
+	slices.SortStableFunc(ps, func(a, b pending) int {
+		ra, rb := a.d.Op.Kind.IsRevoke(), b.d.Op.Kind.IsRevoke()
+		switch {
+		case ra && !rb:
+			return -1
+		case rb && !ra:
+			return 1
+		}
+		return 0
+	})
+	_, threshold := l.State().Root()
+	failed := map[op.KeyID]string{}
+	var last int64
+	for _, p := range ps {
+		author := p.d.Op.Author
+		ref := e.nameOf(author) + ":" + p.name
+		if first, ok := failed[author]; ok && !p.d.Op.Kind.IsRevoke() {
+			fmt.Fprintf(e.Out, "  %s not sent: %s was rejected\n", ref, first)
+			continue
+		}
+		tx, err := p.d.AppendEnvelope(nil, int(threshold))
+		if err != nil {
+			return err
+		}
+		res, err := c.Commit(context.Background(), tx)
+		if err != nil {
+			return fmt.Errorf("%s: %w", ref, err)
+		}
+		if !res.OK {
+			reason := res.CheckLog
+			if reason == "" {
+				reason = res.Log
+			}
+			fmt.Fprintf(e.Out, "  %s rejected: %s\n", ref, reason)
+			if !p.d.Op.Kind.IsRevoke() {
+				failed[author] = ref
+			}
+			continue
+		}
+		fmt.Fprintf(e.Out, "  %s applied in block %d\n", ref, res.Height)
+		last = max(last, res.Height)
+		if err := q.Done(author, p.name); err != nil {
+			return err
+		}
+	}
+	return e.followTo(l, last)
+}

@@ -45,6 +45,21 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 `dev/genesis.json` (chain id, time, parameters, root keys and threshold, anchors) and `dev/blocks`, a sequence of `[time, [transaction], AppHash]` appended with fsync. Opening replays every block and refuses the log if any AppHash differs or a record is cut short, as after a crash in the middle of a write; the dev chain is then started again by removing `dev/` and running `dev init`. Each block is one second or the given duration after the previous one; `dev tick` makes an empty block without submitting the queue. `dev show` lists the anchors with their validator keys, the subjects, eras and facts; `dev orphans` lists the orphans; `writ queue` lists the drafts with their missing signatures and the reasons drafts would be skipped.
 
+## Chain
+
+`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet`. `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis, the blocks applied so far (the format of `dev/blocks`) and `chain.json`:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `rpc` | — | RPC address of the anchor |
+| `timeout_seconds` | 30 | per request, and for waiting for the next block after a submit (CometBFT waits up to 10 s for a commit) |
+| `max_lag_seconds` | 120 | operations are built and submitted only while the chain's time is within this of the clock |
+| `poll_ms` | 200 | how often to ask for the next block |
+
+Every command that reads the state first fetches the new blocks, applies them itself and checks the AppHash after each against the next block's header and the first against the genesis. A mismatch or a block the fold refuses stops the command; an unreachable anchor leaves the last applied block, with a note. The headers are not verified yet: the hash check catches an anchor that diverged, not one that lies — a lying anchor can show a consistent history of its own and claim that an operation was committed. Until the light client checks the headers, the anchor at URL decides what the CLI sees; the time check above refuses to sign or submit while the chain's time is far from the clock, which catches a halted chain and withheld blocks. After a mismatch, remove `chain/` and run `chain init` again.
+
+`writ chain submit` sends the complete drafts, Revokes first, one at a time, waits for each to be committed and leaves rejected ones queued with the reason; `writ chain show` is `dev show` for the chain. A home has either a dev chain or a chain.
+
 ## Commands
 
 ```
@@ -54,6 +69,8 @@ writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                        (writ op help)
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
+writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE
+writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show
 ```
 
 A reference is `NAME:COUNTER` for an era and `NAME:COUNTER.INDEX` for a fact (`root:COUNTER` for the root, or the full 64-digit key id in hex instead of a name, as keys without a local name are printed); `.INDEX` defaults to 0; an Enroll creates the node at index 0 and its tags from 1. Durations are `N`, `Ns`, `Nm`, `Nh` or `Nd` counted from the last block time, not the clock; `-term` and `-expires` also take an absolute `@UNIX`. `op grant -limit` sets both the node and the device limit, `-facts` defaults to ten times it; `op invite` defaults to `-uses 1 -expires 1d`. `op enroll-invite` is signed by the invite key and the node, so it takes `-invite` instead of `-as` and `-era`. A subject named in `-subject` of a Revoke, in `-guards`, in an `@NAME` tag or as the owner of a personal device is the subject of that key, so the names keep working after Rotate. Before an Adopt is queued, every referenced era and fact is shown with its author, the block that introduced it, its orphan time, its removal time and, for a node, its key; orphanhood is judged as after the complete Revokes in the queue, so a Revoke and the Adopt of its orphans go into one block. A reference that would not be an orphan is refused. An orphan whose author belongs to a revoked subject and was introduced less than `recent_issue` before the revocation is highlighted, in the Adopt display and in `dev orphans`: check to whom and when it was issued before adopting it.

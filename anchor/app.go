@@ -45,6 +45,7 @@ type App struct {
 	marks   []Mark
 	skipped []int64
 	restore *restoring
+	alarm   func(time.Time)
 	recheck bool
 	errs    []error
 	keep    [][]byte
@@ -215,6 +216,9 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		return nil, err
 	}
 	a.height, a.time, a.hash, a.recheck = req.Height, t, h, true
+	if a.alarm != nil {
+		a.alarm(req.Time)
+	}
 	results := make([]*abci.ExecTxResult, len(req.Txs))
 	for i, err := range errs {
 		results[i] = &abci.ExecTxResult{}

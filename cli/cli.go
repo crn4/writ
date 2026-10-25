@@ -36,6 +36,8 @@ type Env struct {
 
 const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-time UNIX]
+writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE
+writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                       (writ op help for kinds)
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
@@ -52,6 +54,8 @@ func Run(e *Env, args []string) error {
 		return e.key(rest)
 	case "dev":
 		return e.dev(rest)
+	case "chain":
+		return e.chain(rest)
 	case "op":
 		return e.op(rest)
 	case "sign":
@@ -250,6 +254,19 @@ func (e *Env) ledger() (*ledger.Ledger, error) {
 	v, err := e.verifier()
 	if err != nil {
 		return nil, err
+	}
+	if e.chainMode() {
+		l, err := ledger.Open(e.Config.Chain(), v)
+		if err != nil {
+			return nil, err
+		}
+		if err := e.follow(l); err != nil {
+			if !errors.Is(err, errUnreachable) {
+				return nil, err
+			}
+			fmt.Fprintf(e.Out, "%v; using block %d\n", err, l.Height())
+		}
+		return l, nil
 	}
 	l, err := ledger.Open(e.Config.Dev(), v)
 	if errors.Is(err, os.ErrNotExist) {

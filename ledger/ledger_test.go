@@ -260,3 +260,37 @@ func TestBrokenLedgerStops(t *testing.T) {
 		t.Fatalf("a broken ledger accepted another block: %v", err)
 	}
 }
+
+func TestFollow(t *testing.T) {
+	src := newDev(t)
+	admin := gen(t)
+	g := src.l.Genesis()
+	dir := filepath.Join(t.TempDir(), "chain")
+	if err := Init(dir, &g); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Open(dir, fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := src.grant(&admin, 1)
+	src.block(start+10, tx)
+	want := src.l.State().AppHash()
+	var other [32]byte
+	other[0] = 1
+	if err := l.Follow([][]byte{tx}, start+10, other); err != ErrDiverged {
+		t.Fatalf("a wrong AppHash: %v", err)
+	}
+	if err := l.Follow(nil, start+20, want); err != ErrBroken {
+		t.Fatalf("after a divergence: %v", err)
+	}
+	if l, err = Open(dir, fold.Ed25519P256{}); err != nil || l.Height() != 0 {
+		t.Fatalf("a diverged block was kept: %v", err)
+	}
+	if err := l.Follow([][]byte{tx}, start+10, want); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = Open(dir, fold.Ed25519P256{}); err != nil || l.Height() != 1 || l.State().AppHash() != want {
+		t.Fatalf("reopen: %v", err)
+	}
+}

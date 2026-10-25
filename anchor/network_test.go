@@ -1,0 +1,371 @@
+package anchor
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"flag"
+	"fmt"
+	"io"
+	stdnet "net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cometbft/cometbft/light"
+	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
+
+	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+)
+
+func freeBase(t *testing.T, n int) int {
+	t.Helper()
+	for base := 30000 + int(time.Now().UnixNano()%20000); base < 60000; base += 3 * n {
+		ok := true
+		var ls []stdnet.Listener
+		for p := base; p < base+3*n && ok; p++ {
+			l, err := stdnet.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+			ok = err == nil
+			if ok {
+				ls = append(ls, l)
+			}
+		}
+		for _, l := range ls {
+			l.Close()
+		}
+		if ok {
+			return base
+		}
+	}
+	t.Fatal("no free ports")
+	return 0
+}
+
+type cluster struct {
+	t     *testing.T
+	tn    Testnet
+	g     genesis.Genesis
+	bin   string
+	procs []*exec.Cmd
+	w     *testNet
+}
+
+var anchorBin string
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if !testing.Short() {
+		dir, err := os.MkdirTemp("", "writ-anchor-bin")
+		if err != nil {
+			panic(err)
+		}
+		anchorBin = filepath.Join(dir, "writ-anchor")
+		build := exec.Command("go", "build", "-o", anchorBin, "./cmd/writ-anchor")
+		build.Stdout, build.Stderr = os.Stderr, os.Stderr
+		if err := build.Run(); err != nil {
+			panic(err)
+		}
+		code := m.Run()
+		os.RemoveAll(dir)
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
+
+func newCluster(t *testing.T, n, followers int, snapshots int64) *cluster {
+	root := key(t, "root")
+	return newClusterOf(t, n, followers, snapshots, pub(&root), &root)
+}
+
+func newClusterOf(t *testing.T, n, followers int, snapshots int64, rootKey op.PubKey, root *sig.PrivateKey) *cluster {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	w := &testNet{t: t, time: uint64(time.Now().Unix())}
+	if root != nil {
+		w.root = *root
+	}
+	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1,
+		RootKeys: []genesis.Key{genesis.KeyOf(rootKey)}}
+	c := &cluster{t: t, w: w, bin: anchorBin, tn: Testnet{Dir: t.TempDir(), Anchors: n, Host: "127.0.0.1", BasePort: freeBase(t, n+followers),
+		CommitMS: 300, EmptyBlocks: 1, Snapshots: snapshots, Keep: 20}}
+	if err := c.tn.Generate(&g); err != nil {
+		t.Fatal(err)
+	}
+	c.g = g
+	c.procs = make([]*exec.Cmd, n+followers)
+	for i := range n {
+		c.start(i)
+	}
+	t.Cleanup(func() {
+		for i := range c.procs {
+			c.kill(i)
+		}
+	})
+	return c
+}
+
+func (c *cluster) start(i int) {
+	c.t.Helper()
+	cmd := exec.Command(c.bin, "run", c.tn.Home(i))
+	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	logf, err := os.Create(filepath.Join(c.tn.Home(i), "anchor.log"))
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	cmd.Stdout, cmd.Stderr = logf, logf
+	if err := cmd.Start(); err != nil {
+		c.t.Fatal(err)
+	}
+	c.procs[i] = cmd
+}
+
+func (c *cluster) kill(i int) {
+	if p := c.procs[i]; p != nil {
+		p.Process.Kill()
+		p.Wait()
+		c.procs[i] = nil
+	}
+}
+
+func (c *cluster) client(i int) *rpchttp.HTTP {
+	c.t.Helper()
+	cl, err := rpchttp.New(c.tn.RPC(i), "/websocket")
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return cl
+}
+
+func (c *cluster) status(i int) (int64, int64) {
+	st, err := c.client(i).Status(context.Background())
+	if err != nil {
+		return 0, 0
+	}
+	return st.SyncInfo.LatestBlockHeight, st.SyncInfo.EarliestBlockHeight
+}
+
+func (c *cluster) height(i int) int64 {
+	h, _ := c.status(i)
+	return h
+}
+
+func (c *cluster) waitHeight(i int, h int64) {
+	c.t.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for c.height(i) < h {
+		if time.Now().After(deadline) {
+			log, _ := os.ReadFile(filepath.Join(c.tn.Home(i), "anchor.log"))
+			var keep []string
+			for _, line := range strings.Split(string(log), "\n") {
+				if strings.HasPrefix(line, "I[") || strings.HasPrefix(line, "E[") {
+					keep = append(keep, line)
+				}
+			}
+			os.WriteFile(filepath.Join(os.TempDir(), fmt.Sprintf("writ-stuck-%d.log", i)), log, 0o600)
+			if len(keep) > 40 {
+				keep = keep[len(keep)-40:]
+			}
+			c.t.Fatalf("anchor %d stuck at height %d, want %d:\n%s", i, c.height(i), h, strings.Join(keep, "\n"))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (c *cluster) appHash(i int, h int64) string {
+	c.t.Helper()
+	b, err := c.client(i).Block(context.Background(), &h)
+	if err != nil {
+		c.t.Fatalf("anchor %d block %d: %v", i, h, err)
+	}
+	return b.Block.Header.AppHash.String()
+}
+
+func (c *cluster) blockHash(i int, h int64) string {
+	c.t.Helper()
+	b, err := c.client(i).Block(context.Background(), &h)
+	if err != nil {
+		c.t.Fatalf("anchor %d block %d: %v", i, h, err)
+	}
+	return b.BlockID.Hash.String()
+}
+
+func (c *cluster) blockHashBytes(i int, h int64) []byte {
+	c.t.Helper()
+	b, err := c.client(i).Block(context.Background(), &h)
+	if err != nil {
+		c.t.Fatalf("anchor %d block %d: %v", i, h, err)
+	}
+	return b.BlockID.Hash
+}
+
+func (c *cluster) sameHashes(at int64, live ...int) {
+	c.t.Helper()
+	want := c.appHash(live[0], at)
+	for _, i := range live[1:] {
+		if got := c.appHash(i, at); got != want {
+			c.t.Fatalf("anchor %d AppHash at %d: %s, anchor %d: %s", i, at, got, live[0], want)
+		}
+	}
+}
+
+func (c *cluster) submit(i int, tx []byte) int64 {
+	c.t.Helper()
+	res, err := c.client(i).BroadcastTxCommit(context.Background(), tx)
+	if err != nil || res.CheckTx.Code != 0 || res.TxResult.Code != 0 {
+		c.t.Fatalf("submit: %v %+v", err, res)
+	}
+	return res.Height
+}
+
+func TestNetworkOfFour(t *testing.T) {
+	c := newCluster(t, 4, 0, 0)
+	c.waitHeight(0, 3)
+	k := key(t, "member")
+	h := c.submit(0, c.w.grant(&k, 1))
+	for i := range 4 {
+		c.waitHeight(i, h+1)
+	}
+	c.sameHashes(h+1, 0, 1, 2, 3)
+	c.kill(3)
+	stopped := c.height(0)
+	c.waitHeight(0, stopped+3)
+	k2 := key(t, "member 2")
+	h2 := c.submit(1, c.w.grant(&k2, 2))
+	c.start(3)
+	c.waitHeight(3, h2+1)
+	c.sameHashes(h2+1, 0, 1, 2, 3)
+}
+
+func (c *cluster) validator(i int) op.ValidatorKey {
+	c.t.Helper()
+	var v op.ValidatorKey
+	raw, err := hex.DecodeString(c.g.Anchors[i].Validator)
+	if err != nil || len(raw) != len(v) {
+		c.t.Fatal(err)
+	}
+	copy(v[:], raw)
+	return v
+}
+
+func TestNetworkOfSeven(t *testing.T) {
+	c := newCluster(t, 7, 1, 5)
+	c.waitHeight(0, 3)
+	h := c.submit(0, c.w.anchorSet([]op.ValidatorKey{c.validator(5), c.validator(6)}, nil, 1))
+	c.waitHeight(0, h+3)
+	vals, err := c.client(0).Validators(context.Background(), &[]int64{h + 3}[0], nil, nil)
+	if err != nil || vals.Total != 5 {
+		t.Fatalf("validators after the anchor set: %v %v", vals, err)
+	}
+	c.kill(5)
+	c.kill(6)
+	k := key(t, "member")
+	h2 := c.submit(1, c.w.grant(&k, 2))
+	c.waitHeight(0, max(h2+1, 12))
+	trust := c.height(0) - 1
+	if err := c.tn.Follower(7, &StateSync{RPCServers: []string{c.tn.RPC(0), c.tn.RPC(1)}, TrustHeight: trust,
+		TrustHash: c.blockHash(0, trust), TrustPeriodSeconds: 3600, DiscoverySeconds: 2}); err != nil {
+		t.Fatal(err)
+	}
+	c.start(7)
+	top := c.height(0) + 2
+	c.waitHeight(7, top)
+	c.sameHashes(top, 0, 1, 7)
+	if _, base := c.status(7); base <= 1 {
+		t.Fatal("the follower replayed from genesis instead of state sync")
+	}
+}
+
+func (c *cluster) freshAnchors() []fresh.Anchor {
+	c.t.Helper()
+	var as []fresh.Anchor
+	for _, a := range c.g.Anchors {
+		pk, err := a.Freshness.PubKey()
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		p, err := sig.ParsePublicKey(pk.Alg, pk.Bytes)
+		if err != nil {
+			c.t.Fatal(err)
+		}
+		as = append(as, fresh.Anchor{ID: pk.ID(), Key: p})
+	}
+	return as
+}
+
+func (c *cluster) ask(nonce *fresh.Nonce) []fresh.Response {
+	var out []fresh.Response
+	cl := &http.Client{Timeout: 2 * time.Second}
+	for i := range c.tn.Anchors {
+		res, err := cl.Post("http"+strings.TrimPrefix(c.tn.Fresh(i), "tcp")+"/fresh", "application/cbor",
+			bytes.NewReader(fresh.AppendRequest(nil, nonce)))
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
+		res.Body.Close()
+		if r, err := fresh.DecodeResponse(b); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func TestFreshnessRounds(t *testing.T) {
+	c := newCluster(t, 4, 0, 0)
+	c.waitHeight(0, 3)
+	start := time.Now()
+	clock := func() uint64 { return uint64(time.Since(start) / time.Second) }
+	node, err := fresh.New(fresh.Params{TTL: 8, Slack: 2}, fresh.Saved{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time {
+		s := node.Saved()
+		if !s.OK {
+			return time.Now()
+		}
+		return time.Unix(int64(s.Head.Time+(clock()-s.Clock)+2), 0)
+	}
+	lc, err := NewLightCheck(chainID, light.TrustOptions{Period: time.Hour, Height: 2, Hash: c.blockHashBytes(0, 2)},
+		c.tn.RPC(0), []string{c.tn.RPC(1), c.tn.RPC(2)}, LightConfig{Timeout: 5 * time.Second, ClockDrift: 10 * time.Second}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var boot fresh.BootID
+	round := func() bool {
+		var nonce fresh.Nonce
+		rand.Read(nonce[:])
+		sent := clock()
+		resps := c.ask(&nonce)
+		head, quorum := fresh.Collect([]byte(chainID), &nonce, c.freshAnchors(), resps, lc.Check)
+		t.Logf("round at %d s: %d responses, head %+v, quorum %v", clock(), len(resps), head, quorum)
+		return node.Round(head, quorum, sent, boot)
+	}
+	if !round() || node.Fresh(node.Saved().Clock, boot) {
+		t.Fatal("the first round must pass and only save")
+	}
+	time.Sleep(4500 * time.Millisecond)
+	if !round() || !node.Fresh(node.Saved().Clock, boot) {
+		t.Fatal("the second round must make the node fresh")
+	}
+	c.kill(2)
+	c.kill(3)
+	time.Sleep(4500 * time.Millisecond)
+	if round() {
+		t.Fatal("a round without a quorum passed")
+	}
+	time.Sleep(8 * time.Second)
+	if node.Fresh(clock(), boot) {
+		t.Fatal("still fresh after TTL without a quorum")
+	}
+}
