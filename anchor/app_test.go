@@ -1,0 +1,419 @@
+package anchor
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	abci "github.com/cometbft/cometbft/abci/types"
+
+	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden trace")
+
+const (
+	start   = 1_800_000_000
+	chainID = "writ-test"
+)
+
+var ctx = context.Background()
+
+type net struct {
+	t       testing.TB
+	root    sig.PrivateKey
+	anchors []sig.PrivateKey
+	g       genesis.Genesis
+	app     *App
+	time    uint64
+}
+
+func key(t testing.TB, seed string) sig.PrivateKey {
+	t.Helper()
+	s := sha256.Sum256([]byte(seed))
+	k, err := sig.NewPrivateKey(sig.Ed25519, s[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
+func pub(k *sig.PrivateKey) op.PubKey {
+	p := k.Public()
+	o, _ := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
+	return o
+}
+
+func validatorOf(k *sig.PrivateKey) op.ValidatorKey {
+	var v op.ValidatorKey
+	p := k.Public()
+	copy(v[:], p.AppendBytes(nil))
+	return v
+}
+
+func newNet(t testing.TB, n int) *net {
+	t.Helper()
+	w := &net{t: t, root: key(t, "root"), time: start}
+	w.g = genesis.Genesis{ChainID: chainID, Time: start, Params: params.Default(), Threshold: 1,
+		RootKeys: []genesis.Key{genesis.KeyOf(pub(&w.root))}}
+	for i := range n {
+		v, f := key(t, fmt.Sprintf("validator %d", i)), key(t, fmt.Sprintf("freshness %d", i))
+		w.anchors = append(w.anchors, v)
+		w.g.Anchors = append(w.g.Anchors, genesis.Anchor{Validator: fmt.Sprintf("%x", validatorOf(&v)), Freshness: genesis.KeyOf(pub(&f))})
+	}
+	w.app = New(fold.Ed25519P256{})
+	if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func (w *net) initRequest() *abci.RequestInitChain {
+	w.t.Helper()
+	state, err := genesis.Marshal(&w.g)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	req := &abci.RequestInitChain{ChainId: chainID, Time: time.Unix(start, 0), AppStateBytes: state, InitialHeight: 1}
+	for i := range w.anchors {
+		v := validatorOf(&w.anchors[i])
+		req.Validators = append(req.Validators, abci.Ed25519ValidatorUpdate(v[:], 1))
+	}
+	return req
+}
+
+func (w *net) sign(o *op.Op, keys ...*sig.PrivateKey) []byte {
+	w.t.Helper()
+	lim := w.app.s.Params().Limits
+	d, err := draft.New(o, op.KeyID{}, &lim)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if o.Author.IsRoot() {
+		if err := d.SignRoot(&w.root, 0, 1, rand.Reader); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	for _, k := range keys {
+		if _, err := d.Sign(k, rand.Reader); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	b, err := d.AppendEnvelope(nil, 1)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return b
+}
+
+func (w *net) grant(subject *sig.PrivateKey, counter uint64) []byte {
+	w.t.Helper()
+	p, _ := op.NewPath("t1")
+	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
+	c, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
+	guards, _ := op.NewSubjects()
+	o := op.Op{ChainID: []byte(chainID), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindGrant}
+	o.Body.Grant = op.Grant{Subject: pub(subject), Label: []byte(fmt.Sprintf("admin%d", counter)), Caps: c, NodeLimit: 2, DeviceLimit: 2,
+		FactLimit: 20, Term: start + 30*params.Day, Guards: guards}
+	return w.sign(&o, subject)
+}
+
+func (w *net) anchorSet(remove []op.ValidatorKey, add []op.Anchor, counter uint64, keys ...*sig.PrivateKey) []byte {
+	w.t.Helper()
+	rm, err := op.NewValidators(remove...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ad, err := op.NewAnchors(add...)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	o := op.Op{ChainID: []byte(chainID), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindAnchorSet}
+	o.Body.AnchorSet = op.AnchorSet{Remove: rm, Add: ad}
+	return w.sign(&o, keys...)
+}
+
+func (w *net) block(txs ...[]byte) *abci.ResponseFinalizeBlock {
+	w.t.Helper()
+	w.time += 10
+	at := time.Unix(int64(w.time), 0)
+	prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: txs, MaxTxBytes: 1 << 20, Time: at, Height: w.app.height + 1})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	proc, err := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Txs: prep.Txs, Time: at, Height: w.app.height + 1})
+	if err != nil || !proc.IsAccepted() {
+		w.t.Fatalf("own proposal refused: %v %v", proc, err)
+	}
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: prep.Txs, Time: at, Height: w.app.height + 1})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil {
+		w.t.Fatal(err)
+	}
+	return res
+}
+
+func TestInitChainRefuses(t *testing.T) {
+	w := newNet(t, 4)
+	v := validatorOf(&w.anchors[0])
+	for _, c := range []struct {
+		name string
+		edit func(*abci.RequestInitChain)
+		want error
+	}{
+		{"chain id", func(r *abci.RequestInitChain) { r.ChainId = "other" }, ErrChainID},
+		{"time", func(r *abci.RequestInitChain) { r.Time = time.Unix(start+1, 0) }, ErrTime},
+		{"missing validator", func(r *abci.RequestInitChain) { r.Validators = r.Validators[1:] }, ErrValidators},
+		{"duplicate validator", func(r *abci.RequestInitChain) { r.Validators[1] = r.Validators[0] }, ErrValidators},
+		{"power", func(r *abci.RequestInitChain) { r.Validators[0] = abci.Ed25519ValidatorUpdate(v[:], 2) }, ErrValidators},
+		{"foreign validator", func(r *abci.RequestInitChain) {
+			r.Validators[0] = abci.Ed25519ValidatorUpdate(make([]byte, 32), 1)
+		}, ErrValidators},
+		{"extra validator", func(r *abci.RequestInitChain) {
+			r.Validators = append(r.Validators, abci.Ed25519ValidatorUpdate(make([]byte, 32), 1))
+		}, ErrValidators},
+		{"app state", func(r *abci.RequestInitChain) { r.AppStateBytes = []byte("{}}") }, genesis.ErrInvalid},
+		{"initial height", func(r *abci.RequestInitChain) { r.InitialHeight = 0 }, ErrHeight},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			req := w.initRequest()
+			c.edit(req)
+			if _, err := New(fold.Ed25519P256{}).InitChain(ctx, req); !errors.Is(err, c.want) {
+				t.Fatalf("got %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestNotStarted(t *testing.T) {
+	a := New(fold.Ed25519P256{})
+	if _, err := a.CheckTx(ctx, &abci.RequestCheckTx{}); err != ErrNotStarted {
+		t.Fatal(err)
+	}
+	if _, err := a.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Height: 1}); err != ErrNotStarted {
+		t.Fatal(err)
+	}
+	if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 0 || info.LastBlockAppHash != nil {
+		t.Fatalf("info before InitChain: %v", info)
+	}
+}
+
+func TestBlockFlow(t *testing.T) {
+	w := newNet(t, 4)
+	admin := key(t, "admin")
+	grant := w.grant(&admin, 1)
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: []byte("garbage")}); r.IsOK() {
+		t.Fatal("garbage passed CheckTx")
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant}); !r.IsOK() {
+		t.Fatalf("grant refused: %s", r.Log)
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant}); r.IsOK() {
+		t.Fatal("the same counter passed CheckTx twice")
+	}
+	at := time.Unix(start+10, 0)
+	prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{
+		Txs: [][]byte{[]byte("garbage"), grant, grant}, MaxTxBytes: 1 << 20, Time: at, Height: 1})
+	if err != nil || len(prep.Txs) != 1 || string(prep.Txs[0]) != string(grant) {
+		t.Fatalf("prepare kept %d txs: %v", len(prep.Txs), err)
+	}
+	for _, txs := range [][][]byte{{[]byte("garbage")}, {grant, grant}} {
+		if r, _ := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Txs: txs, Time: at, Height: 1}); r.IsAccepted() {
+			t.Fatal("a proposal with a failing tx was accepted")
+		}
+	}
+	if r, _ := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Txs: prep.Txs, Time: time.Unix(start-1, 0), Height: 1}); r.IsAccepted() {
+		t.Fatal("a proposal before the genesis time was accepted")
+	}
+	if _, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: prep.Txs, Time: at, Height: 2}); err != ErrHeight {
+		t.Fatalf("height gap: %v", err)
+	}
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: prep.Txs, Time: at, Height: 1})
+	if err != nil || len(res.TxResults) != 1 || !res.TxResults[0].IsOK() || len(res.ValidatorUpdates) != 0 {
+		t.Fatalf("finalize: %v %v", res, err)
+	}
+	info, _ := w.app.Info(ctx, &abci.RequestInfo{})
+	if h := w.app.s.AppHash(); info.LastBlockHeight != 1 || string(info.LastBlockAppHash) != string(h[:]) || string(res.AppHash) != string(h[:]) {
+		t.Fatalf("info after the block: %v", info)
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant}); r.IsOK() {
+		t.Fatal("a committed operation passed CheckTx again")
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant, Type: abci.CheckTxType_Recheck}); r.IsOK() {
+		t.Fatal("a committed operation passed the recheck")
+	}
+}
+
+func TestPrepareFitsMaxBytes(t *testing.T) {
+	w := newNet(t, 4)
+	a, b := key(t, "a"), key(t, "b")
+	ga, gb := w.grant(&a, 1), w.grant(&b, 2)
+	at := time.Unix(start+10, 0)
+	prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{ga, gb}, MaxTxBytes: int64(len(ga) + 8), Time: at, Height: 1})
+	if err != nil || len(prep.Txs) != 1 {
+		t.Fatalf("kept %d txs: %v", len(prep.Txs), err)
+	}
+	prep, err = w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{gb, ga}, MaxTxBytes: 1 << 20, Time: at, Height: 1})
+	if err != nil || len(prep.Txs) != 1 || string(prep.Txs[0]) != string(ga) {
+		t.Fatalf("a later counter must go after its predecessor is dropped: %d %v", len(prep.Txs), err)
+	}
+}
+
+func TestValidatorUpdates(t *testing.T) {
+	w := newNet(t, 7)
+	nv, nf := key(t, "new validator"), key(t, "new freshness")
+	gone := validatorOf(&w.anchors[3])
+	res := w.block(w.anchorSet([]op.ValidatorKey{gone}, []op.Anchor{{Validator: validatorOf(&nv), Freshness: pub(&nf)}}, 1, &nf))
+	if len(res.TxResults) != 1 || !res.TxResults[0].IsOK() {
+		t.Fatalf("anchor set: %v", res.TxResults)
+	}
+	want := map[string]int64{fmt.Sprintf("%x", gone[:]): 0, fmt.Sprintf("%x", validatorOf(&nv)): 1}
+	if len(res.ValidatorUpdates) != 2 {
+		t.Fatalf("updates: %v", res.ValidatorUpdates)
+	}
+	for _, u := range res.ValidatorUpdates {
+		if p, ok := want[fmt.Sprintf("%x", u.PubKey.GetEd25519())]; !ok || p != u.Power {
+			t.Fatalf("update %x power %d", u.PubKey.GetEd25519(), u.Power)
+		}
+	}
+	if res := w.block(); len(res.ValidatorUpdates) != 0 {
+		t.Fatalf("an empty block changed validators: %v", res.ValidatorUpdates)
+	}
+}
+
+func TestVoteExtensions(t *testing.T) {
+	a := New(fold.Ed25519P256{})
+	if r, _ := a.VerifyVoteExtension(ctx, &abci.RequestVerifyVoteExtension{VoteExtension: []byte{1}}); r.IsAccepted() {
+		t.Fatal("a vote extension was accepted")
+	}
+	if r, _ := a.VerifyVoteExtension(ctx, &abci.RequestVerifyVoteExtension{}); !r.IsAccepted() {
+		t.Fatal("an empty vote extension was refused")
+	}
+}
+
+func TestGoldenTrace(t *testing.T) {
+	w := newNet(t, 4)
+	var out strings.Builder
+	info, _ := w.app.Info(ctx, &abci.RequestInfo{})
+	fmt.Fprintf(&out, "info %s\n", info.String())
+	admin, member := key(t, "admin"), key(t, "member")
+	for i, txs := range [][][]byte{{w.grant(&admin, 1)}, nil, {w.grant(&member, 2), []byte("garbage")}} {
+		fmt.Fprintf(&out, "block %d %s\n", i+1, w.block(txs...).String())
+	}
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{[]byte("garbage")}, Time: time.Unix(int64(w.time+10), 0), Height: 4})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintf(&out, "block 4 %s\n", res.String())
+	path := filepath.Join("testdata", "trace.golden")
+	if *update {
+		if err := os.MkdirAll("testdata", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(out.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != string(want) {
+		t.Fatalf("trace differs from %s (run with -update after checking the change):\n%s", path, out.String())
+	}
+}
+
+func TestCheckTxBeforeRecheck(t *testing.T) {
+	w := newNet(t, 4)
+	a, b := key(t, "a"), key(t, "b")
+	w.block(w.grant(&a, 1))
+	late := w.grant(&b, 2)
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: late}); !r.IsOK() {
+		t.Fatalf("a tx after the block: %s", r.Log)
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: late, Type: abci.CheckTxType_Recheck}); !r.IsOK() {
+		t.Fatalf("the recheck of a tx checked between the block and its commit: %s", r.Log)
+	}
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: late, Type: abci.CheckTxType_Recheck}); r.IsOK() {
+		t.Fatal("a second recheck in the same pass applied the tx twice")
+	}
+}
+
+func TestFinalizeReportsFailedTxs(t *testing.T) {
+	w := newNet(t, 4)
+	a := key(t, "a")
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{[]byte("garbage"), w.grant(&a, 1)},
+		Time: time.Unix(start+10, 0), Height: 1})
+	if err != nil || len(res.TxResults) != 2 || res.TxResults[0].IsOK() || res.TxResults[0].Codespace != codespace || !res.TxResults[1].IsOK() {
+		t.Fatalf("results: %v %v", res, err)
+	}
+}
+
+func TestSeconds(t *testing.T) {
+	for _, c := range []struct {
+		in   time.Time
+		want uint64
+		err  bool
+	}{
+		{time.Unix(start, 0), start, false},
+		{time.Unix(start, 999_999_999), start, false},
+		{time.Unix(1, 0), 1, false},
+		{time.Unix(0, 0), 0, true},
+		{time.Unix(-5, 0), 0, true},
+	} {
+		got, err := seconds(c.in)
+		if got != c.want || (err != nil) != c.err {
+			t.Fatalf("%v: %d %v", c.in, got, err)
+		}
+	}
+}
+
+func TestSameSecondBlocks(t *testing.T) {
+	w := newNet(t, 4)
+	for i, at := range []time.Time{time.Unix(start+10, 0), time.Unix(start+10, 500_000_000)} {
+		if _, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Time: at, Height: int64(i + 1)}); err != nil {
+			t.Fatalf("block %d: %v", i+1, err)
+		}
+	}
+}
+
+func TestValidatorDiff(t *testing.T) {
+	k := func(b byte) state.Anchor { return state.Anchor{Validator: op.ValidatorKey{b}} }
+	for _, c := range []struct {
+		name          string
+		before, after []state.Anchor
+		want          map[byte]int64
+	}{
+		{"same", []state.Anchor{k(1), k(2)}, []state.Anchor{k(2), k(1)}, map[byte]int64{}},
+		{"remove", []state.Anchor{k(1), k(2)}, []state.Anchor{k(1)}, map[byte]int64{2: 0}},
+		{"add", []state.Anchor{k(1)}, []state.Anchor{k(1), k(3)}, map[byte]int64{3: 1}},
+		{"swap", []state.Anchor{k(1), k(2)}, []state.Anchor{k(1), k(3)}, map[byte]int64{2: 0, 3: 1}},
+	} {
+		got := validatorUpdates(c.before, c.after)
+		if len(got) != len(c.want) {
+			t.Fatalf("%s: %v", c.name, got)
+		}
+		for i, u := range got {
+			key := u.PubKey.GetEd25519()
+			if p, ok := c.want[key[0]]; !ok || p != u.Power || (i > 0 && got[i-1].PubKey.GetEd25519()[0] >= key[0]) {
+				t.Fatalf("%s: %v", c.name, got)
+			}
+		}
+	}
+}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -41,9 +42,9 @@ func pub(k *sig.PrivateKey) op.PubKey {
 func newDev(t *testing.T) *dev {
 	d := &dev{t: t, dir: filepath.Join(t.TempDir(), "dev"), root: gen(t)}
 	anchor := gen(t)
-	g := &Genesis{ChainID: "writ-dev", Time: start, Params: params.Default(), Threshold: 1,
-		RootKeys: []Key{KeyOf(pub(&d.root))},
-		Anchors:  []Anchor{{Validator: "0100000000000000000000000000000000000000000000000000000000000000", Freshness: KeyOf(pub(&anchor))}}}
+	g := &genesis.Genesis{ChainID: "writ-dev", Time: start, Params: params.Default(), Threshold: 1,
+		RootKeys: []genesis.Key{genesis.KeyOf(pub(&d.root))},
+		Anchors:  []genesis.Anchor{{Validator: "0100000000000000000000000000000000000000000000000000000000000000", Freshness: genesis.KeyOf(pub(&anchor))}}}
 	if err := Init(d.dir, g); err != nil {
 		t.Fatal(err)
 	}
@@ -222,31 +223,6 @@ func TestOrphans(t *testing.T) {
 	if o.Era || o.Kind != state.FactNode || o.Author != pub(&admin).ID() || o.Counter != 1 || string(o.Subject) != "admin" ||
 		!o.Known || o.Introduced.Time != start+20 || o.OrphanAt != start+30 || o.RemovedAt != start+30+window || o.Node != pub(&node).ID() {
 		t.Fatalf("orphan: %+v", o)
-	}
-}
-
-func TestGenesisRejects(t *testing.T) {
-	for _, body := range []string{
-		`{"chain_id": "x", "time": 1, "unknown": 1}`,
-		`{"chain_id": "x", "time": 1} {}`,
-		`not json`,
-	} {
-		if _, err := ParseGenesis([]byte(body)); err != ErrGenesis {
-			t.Fatalf("%s: got %v", body, err)
-		}
-	}
-	root := gen(t)
-	good := KeyOf(pub(&root))
-	for _, g := range []Genesis{
-		{ChainID: "x", Time: 0, Params: params.Default(), Threshold: 1, RootKeys: []Key{good}},
-		{ChainID: "x", Time: 1, Params: params.Default(), Threshold: 1, RootKeys: []Key{{Alg: "rsa", Public: good.Public}}},
-		{ChainID: "x", Time: 1, Params: params.Default(), Threshold: 1, RootKeys: []Key{{Alg: "ed25519", Public: "zz"}}},
-		{ChainID: "x", Time: 1, Params: params.Default(), Threshold: 1, RootKeys: []Key{{Alg: "ed25519", Public: "0100000000000000000000000000000000000000000000000000000000000000"}}},
-		{ChainID: "x", Time: 1, Params: params.Default(), Threshold: 2, RootKeys: []Key{good}},
-	} {
-		if _, err := g.State(); err == nil {
-			t.Fatalf("%+v: accepted", g)
-		}
 	}
 }
 

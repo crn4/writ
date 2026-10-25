@@ -7,6 +7,7 @@ import (
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -33,7 +34,7 @@ type Included struct {
 
 type Ledger struct {
 	dir      string
-	genesis  Genesis
+	genesis  genesis.Genesis
 	s        *state.State
 	chain    *fold.Chain
 	height   uint64
@@ -44,11 +45,11 @@ type Ledger struct {
 	v        fold.Verifier
 }
 
-func Init(dir string, g *Genesis) error {
+func Init(dir string, g *genesis.Genesis) error {
 	if _, err := g.State(); err != nil {
 		return err
 	}
-	b, err := marshalGenesis(g)
+	b, err := genesis.Marshal(g)
 	if err != nil {
 		return err
 	}
@@ -66,7 +67,7 @@ func Open(dir string, v fold.Verifier) (*Ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	g, err := ParseGenesis(b)
+	g, err := genesis.Parse(b)
 	if err != nil {
 		return nil, err
 	}
@@ -133,11 +134,11 @@ func (l *Ledger) Block(txs [][]byte, t uint64) ([]error, error) {
 	return errs, nil
 }
 
-func (l *Ledger) State() *state.State { return l.s }
-func (l *Ledger) Chain() *fold.Chain  { return l.chain }
-func (l *Ledger) Time() uint64        { return l.time }
-func (l *Ledger) Height() uint64      { return l.height }
-func (l *Ledger) Genesis() Genesis    { return l.genesis }
+func (l *Ledger) State() *state.State      { return l.s }
+func (l *Ledger) Chain() *fold.Chain       { return l.chain }
+func (l *Ledger) Time() uint64             { return l.time }
+func (l *Ledger) Height() uint64           { return l.height }
+func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }
 
 func (l *Ledger) Included(author op.KeyID, counter uint64) (Included, bool) {
 	i, ok := l.included[opKey{author, counter}]

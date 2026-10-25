@@ -12,6 +12,7 @@ import (
 
 	"github.com/crn4/writ/config"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -176,7 +177,7 @@ func (e *Env) key(args []string) error {
 			return err
 		}
 		id := p.ID()
-		fmt.Fprintf(e.Out, "%s %s %x\nid %x\n", args[1], ledger.AlgName(p.Alg), p.Bytes, id[:])
+		fmt.Fprintf(e.Out, "%s %s %x\nid %x\n", args[1], genesis.AlgName(p.Alg), p.Bytes, id[:])
 		return nil
 	case "list":
 		entries, err := os.ReadDir(e.Config.Keys())
@@ -193,7 +194,7 @@ func (e *Env) key(args []string) error {
 		for _, n := range names {
 			if p, err := e.public(n); err == nil {
 				id := p.ID()
-				fmt.Fprintf(e.Out, "%-16s %-7s %x\n", n, ledger.AlgName(p.Alg), id[:8])
+				fmt.Fprintf(e.Out, "%-16s %-7s %x\n", n, genesis.AlgName(p.Alg), id[:8])
 			}
 		}
 		return nil

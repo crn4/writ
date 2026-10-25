@@ -8,6 +8,7 @@ import (
 
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -79,7 +80,7 @@ func (e *Env) devInit(args []string) error {
 	if *threshold > 255 {
 		return fmt.Errorf("dev init: threshold %d: %w", *threshold, ErrValue)
 	}
-	g := &ledger.Genesis{ChainID: *chain, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	g := &genesis.Genesis{ChainID: *chain, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
 	if g.Time == 0 {
 		g.Time = e.Now()
 	}
@@ -88,7 +89,7 @@ func (e *Env) devInit(args []string) error {
 		if err != nil {
 			return err
 		}
-		g.RootKeys = append(g.RootKeys, ledger.KeyOf(p))
+		g.RootKeys = append(g.RootKeys, genesis.KeyOf(p))
 	}
 	for i, name := range split(*anchors) {
 		p, err := e.public(name)
@@ -100,7 +101,7 @@ func (e *Env) devInit(args []string) error {
 			return err
 		}
 		v[0] = byte(i)
-		g.Anchors = append(g.Anchors, ledger.Anchor{Validator: fmt.Sprintf("%x", v[:]), Freshness: ledger.KeyOf(p)})
+		g.Anchors = append(g.Anchors, genesis.Anchor{Validator: fmt.Sprintf("%x", v[:]), Freshness: genesis.KeyOf(p)})
 	}
 	if err := ledger.Init(e.Config.Dev(), g); err != nil {
 		return err

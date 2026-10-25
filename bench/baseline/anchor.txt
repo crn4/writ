@@ -1,0 +1,18 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/anchor
+cpu: Apple M2 Pro
+BenchmarkFinalizeBlock100-4   	      99	  11679850 ns/op	  469164 B/op	     763 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11240045 ns/op	  469161 B/op	     763 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11144875 ns/op	  469159 B/op	     763 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11129310 ns/op	  469163 B/op	     763 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11258332 ns/op	  469157 B/op	     763 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11156478 ns/op	  469158 B/op	     763 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11616882 ns/op	  453142 B/op	     651 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11749678 ns/op	  453144 B/op	     651 allocs/op
+BenchmarkChainFinalize100-4   	      99	  11762094 ns/op	  453146 B/op	     651 allocs/op
+BenchmarkChainFinalize100-4   	      99	  11666108 ns/op	  453143 B/op	     651 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11234137 ns/op	  453143 B/op	     651 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11175495 ns/op	  453142 B/op	     651 allocs/op
+PASS
+ok  	github.com/crn4/writ/anchor	14.293s

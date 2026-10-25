@@ -7,7 +7,11 @@ out="bench/baseline/$pkg.txt"
 mkdir -p "$(dirname "$out")"
 new="$(mktemp)"
 trap 'rm -f "$new"' EXIT
-GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
+if [[ -f "$pkg/go.mod" ]]; then
+  (cd "$pkg" && GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s . ) > "$new"
+else
+  GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
+fi
 if [[ "${2:-}" == save || ! -f "$out" ]]; then
   cp "$new" "$out"
   benchstat "$out"

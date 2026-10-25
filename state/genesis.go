@@ -51,9 +51,14 @@ func New(g *Genesis) (*State, error) {
 		}
 		c.RootKeys = append(c.RootKeys, s.addKey(newKey(k, RoleRoot, 0)))
 	}
-	for _, a := range g.Anchors {
+	for i, a := range g.Anchors {
 		if _, dup := s.keyIndex[a.Freshness.ID()]; dup {
 			return nil, ErrGenesis
+		}
+		for _, b := range g.Anchors[:i] {
+			if b.Validator == a.Validator {
+				return nil, ErrGenesis
+			}
 		}
 		c.Anchors = append(c.Anchors, Anchor{Validator: a.Validator, Freshness: s.addKey(newKey(a.Freshness, RoleFreshness, 0))})
 	}

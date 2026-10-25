@@ -267,7 +267,7 @@ func TestShowListsAnchors(t *testing.T) {
 	for _, k := range []string{"root-key", "f1", "f2", "f3", "f4"} {
 		s.run("key new " + k)
 	}
-	s.run(fmt.Sprintf("dev init -root root-key -anchor f1,f2,f3,f4 -time %d", genesis))
+	s.run(fmt.Sprintf("dev init -root root-key -anchor f1,f2,f3,f4 -time %d", genesisTime))
 	out := s.run("dev show")
 	if strings.Count(out, "\nanchor ") != 4 || !strings.Contains(out, " freshness f3\n") {
 		t.Fatalf("dev show:\n%s", out)

@@ -56,9 +56,13 @@ func (c *Checker) replay() {
 	}
 }
 
-func (c *Checker) Committed(txs [][]byte, t uint64) ([32]byte, error) {
+func (c *Checker) Reset() {
 	c.f.s.Rollback(c.base)
 	c.pool, c.ends = c.pool[:0], c.ends[:0]
+}
+
+func (c *Checker) Committed(txs [][]byte, t uint64) ([32]byte, error) {
+	c.Reset()
 	if cap(c.errs) < len(txs) {
 		c.errs = make([]error, len(txs))
 	}

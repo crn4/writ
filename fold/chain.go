@@ -28,6 +28,10 @@ func (c *Chain) Check(tx []byte) error {
 	return c.check.Check(tx)
 }
 
+func (c *Chain) ResetPool() {
+	c.check.Reset()
+}
+
 func (c *Chain) Propose(txs [][]byte, t uint64, errs []error) error {
 	return c.check.Propose(txs, t, errs)
 }

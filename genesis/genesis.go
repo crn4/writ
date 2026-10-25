@@ -1,10 +1,11 @@
-package ledger
+package genesis
 
 import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -12,7 +13,7 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-var ErrGenesis = errors.New("ledger: invalid genesis file")
+var ErrInvalid = errors.New("genesis: invalid genesis file")
 
 type Key struct {
 	Alg    string `json:"alg"`
@@ -51,31 +52,34 @@ func KeyOf(k op.PubKey) Key {
 func (k Key) PubKey() (op.PubKey, error) {
 	alg, ok := algNames[k.Alg]
 	if !ok {
-		return op.PubKey{}, ErrGenesis
+		return op.PubKey{}, ErrInvalid
 	}
 	raw, err := hex.DecodeString(k.Public)
 	if err != nil {
-		return op.PubKey{}, ErrGenesis
+		return op.PubKey{}, ErrInvalid
 	}
 	if _, err := sig.ParsePublicKey(alg, raw); err != nil {
-		return op.PubKey{}, ErrGenesis
+		return op.PubKey{}, ErrInvalid
 	}
 	return op.NewPubKey(alg, raw)
 }
 
-func ParseGenesis(b []byte) (Genesis, error) {
+func Parse(b []byte) (Genesis, error) {
 	g := Genesis{Params: params.Default()}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if err := d.Decode(&g); err != nil || d.More() {
-		return g, ErrGenesis
+	if err := d.Decode(&g); err != nil {
+		return g, ErrInvalid
+	}
+	if _, err := d.Token(); err != io.EOF {
+		return g, ErrInvalid
 	}
 	return g, nil
 }
 
 func (g *Genesis) State() (*state.State, error) {
 	if g.Time == 0 {
-		return nil, ErrGenesis
+		return nil, ErrInvalid
 	}
 	sg := &state.Genesis{ChainID: []byte(g.ChainID), Params: g.Params, Threshold: g.Threshold}
 	for _, k := range g.RootKeys {
@@ -89,7 +93,7 @@ func (g *Genesis) State() (*state.State, error) {
 		var v op.ValidatorKey
 		raw, err := hex.DecodeString(a.Validator)
 		if err != nil || len(raw) != len(v) {
-			return nil, ErrGenesis
+			return nil, ErrInvalid
 		}
 		copy(v[:], raw)
 		p, err := a.Freshness.PubKey()
@@ -101,7 +105,7 @@ func (g *Genesis) State() (*state.State, error) {
 	return state.New(sg)
 }
 
-func marshalGenesis(g *Genesis) ([]byte, error) {
+func Marshal(g *Genesis) ([]byte, error) {
 	b, err := json.MarshalIndent(g, "", "  ")
 	if err != nil {
 		return nil, err

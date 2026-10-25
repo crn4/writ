@@ -15,7 +15,7 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-const genesis = 1_800_000_000
+const genesisTime = 1_800_000_000
 
 const adminCaps = "grant:t1/*,enroll:t1/*,invite:t1/*,rule:t1/*,route:t1/*,enroll-own:t1/*,route-own"
 
@@ -30,7 +30,7 @@ func newShell(t *testing.T, keys ...string) *shell {
 	c := config.Default(t.TempDir())
 	c.KDF = keyfile.KDF{Time: 1, MemoryKiB: 8 << 10, Threads: 1}
 	s := &shell{t: t}
-	s.e = &Env{Config: c, Out: &s.out, Rand: rand.Reader, Now: func() uint64 { return genesis },
+	s.e = &Env{Config: c, Out: &s.out, Rand: rand.Reader, Now: func() uint64 { return genesisTime },
 		Passphrase: func(string, bool) ([]byte, error) { return []byte("pw"), nil }}
 	for _, k := range append([]string{"root", "anchor"}, keys...) {
 		name := k
@@ -39,7 +39,7 @@ func newShell(t *testing.T, keys ...string) *shell {
 		}
 		s.run("key new " + name)
 	}
-	s.run(fmt.Sprintf("dev init -root root-key -anchor anchor -time %d", genesis))
+	s.run(fmt.Sprintf("dev init -root root-key -anchor anchor -time %d", genesisTime))
 	return s
 }
 
