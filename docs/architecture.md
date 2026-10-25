@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.24)
+# Private WireGuard network: distributed ordering, decentralized authority (2.25)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 

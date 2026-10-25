@@ -133,11 +133,23 @@ MUTANTS = {
     "anchorsNotReset": [("fold/block.go", "\terrs = errs[:len(txs)]\n\tf.startBlock()\n", "\terrs = errs[:len(txs)]\n")],
     "recheckKeepsPool": [("anchor/app.go", "\t\ta.chain.ResetPool()\n", "")],
     "appHashAliased": [("anchor/app.go", "AppHash:          slices.Clone(a.hash[:]),", "AppHash:          a.hash[:],")],
+    "retainIgnoresSnapshot": [("anchor/app.go", "return min(a.oldest, a.marks[0].Height)", "return a.marks[0].Height")],
+    "retainIgnoresTime": [("anchor/app.go", "\tif len(a.marks) == 0 || a.marks[0].Time > cut {", "\tif len(a.marks) == 0 {")],
+    "startIgnoresSnapshot": [("anchor/app.go", "\tif sv != nil {\n", "\tif sv != nil && false {\n")],
+    "openSkipsVerify": [("anchor/store.go", "\t\t\tif _, err = sv.State(); err == nil {", "\t\t\tif err == nil {")],
+    "marksNotSaved": [("anchor/app.go", "a.store.Save(a.height, a.time, a.marks, a.s, a.cfg.ChunkLog)", "a.store.Save(a.height, a.time, nil, a.s, a.cfg.ChunkLog)")],
+    "offerSkipsChunkCount": [("anchor/statesync.go", "if err != nil || int(sn.Chunks) != len(m.Roots) {", "if err != nil {")],
+    "restoreNotSaved": [("anchor/statesync.go", "\tif err := a.store.Save(rs.height, 0, nil, s, a.cfg.ChunkLog); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
+    "chunksIgnoreLimit": [("anchor/store.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
+    "keepAll": [("anchor/store.go", "\tfor len(heights) > s.keep {", "\tfor len(heights) > s.keep+100 {")],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames")}
-PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased")})
+PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
+                                          "retainIgnoresSnapshot", "retainIgnoresTime", "startIgnoresSnapshot", "openSkipsVerify",
+                                          "keepAll", "marksNotSaved", "offerSkipsChunkCount", "restoreNotSaved",
+                                          "chunksIgnoreLimit")})
 
 
 def run(cmd, cwd, timeout, env=None):

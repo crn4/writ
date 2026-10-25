@@ -28,22 +28,64 @@ var (
 	ErrTime       = errors.New("anchor: the block time is before 1970 or differs from the genesis")
 	ErrValidators = errors.New("anchor: the CometBFT validators differ from the anchors of the genesis")
 	ErrHeight     = errors.New("anchor: the block height does not follow the last one")
+	ErrStarted    = errors.New("anchor: the chain is already initialized")
 )
 
 type App struct {
 	abci.BaseApplication
+	cfg     Config
+	store   *Store
 	verify  fold.Verifier
 	s       *state.State
 	chain   *fold.Chain
 	height  int64
+	time    uint64
 	hash    [32]byte
+	oldest  int64
+	marks   []Mark
+	skipped []int64
+	restore *restoring
 	recheck bool
 	errs    []error
 	keep    [][]byte
 }
 
-func New(v fold.Verifier) *App {
-	return &App{verify: v}
+func New(v fold.Verifier, cfg Config) (*App, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	store, err := OpenStore(cfg.Dir, cfg.SnapshotKeep, cfg.ChunkBytes)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{cfg: cfg, store: store, verify: v}
+	sv, s, skipped, err := store.Latest()
+	if err != nil {
+		return nil, err
+	}
+	a.skipped = skipped
+	if sv != nil {
+		a.s, a.chain, a.height, a.time, a.hash = s, fold.NewChain(s, v, sv.Time), sv.Height, sv.Time, sv.AppHash
+		a.marks = slices.Clone(sv.Marks)
+	}
+	if err := a.findOldest(); err != nil {
+		return nil, err
+	}
+	return a, nil
+}
+
+func (a *App) Skipped() []int64 { return a.skipped }
+
+func (a *App) findOldest() error {
+	heights, err := a.store.Heights()
+	if err != nil {
+		return err
+	}
+	a.oldest = 0
+	if len(heights) > 0 {
+		a.oldest = heights[0]
+	}
+	return nil
 }
 
 func (a *App) Chain() *fold.Chain { return a.chain }
@@ -64,6 +106,9 @@ func (a *App) Query(context.Context, *abci.RequestQuery) (*abci.ResponseQuery, e
 }
 
 func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
+	if a.chain != nil {
+		return nil, ErrStarted
+	}
 	g, err := genesis.Parse(req.AppStateBytes)
 	if err != nil {
 		return nil, err
@@ -84,7 +129,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	if !sameValidators(req.Validators, s.Control().Anchors) {
 		return nil, ErrValidators
 	}
-	a.s, a.chain, a.height = s, fold.NewChain(s, a.verify, g.Time), req.InitialHeight-1
+	a.s, a.chain, a.height, a.time = s, fold.NewChain(s, a.verify, g.Time), req.InitialHeight-1, g.Time
 	a.hash = s.AppHash()
 	return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:])}, nil
 }
@@ -169,7 +214,7 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	if err != nil {
 		return nil, err
 	}
-	a.height, a.hash, a.recheck = req.Height, h, true
+	a.height, a.time, a.hash, a.recheck = req.Height, t, h, true
 	results := make([]*abci.ExecTxResult, len(req.Txs))
 	for i, err := range errs {
 		results[i] = &abci.ExecTxResult{}
@@ -182,6 +227,41 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		ValidatorUpdates: validatorUpdates(before, a.s.Control().Anchors),
 		AppHash:          slices.Clone(a.hash[:]),
 	}, nil
+}
+
+func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit, error) {
+	if a.chain == nil {
+		return nil, ErrNotStarted
+	}
+	if a.height > 0 && a.height%a.cfg.SnapshotInterval == 0 {
+		if n := len(a.marks); n == 0 || a.marks[n-1].Height < a.height {
+			a.marks = append(a.marks, Mark{a.height, a.time})
+		}
+		a.retainHeight()
+		if err := a.store.Save(a.height, a.time, a.marks, a.s, a.cfg.ChunkLog); err != nil {
+			return nil, err
+		}
+		if err := a.findOldest(); err != nil {
+			return nil, err
+		}
+	}
+	return &abci.ResponseCommit{RetainHeight: a.retainHeight()}, nil
+}
+
+func (a *App) retainHeight() int64 {
+	if a.oldest == 0 || a.time < a.cfg.RetainSeconds {
+		return 0
+	}
+	cut := a.time - a.cfg.RetainSeconds
+	n := 0
+	for n+1 < len(a.marks) && a.marks[n+1].Time <= cut {
+		n++
+	}
+	a.marks = a.marks[n:]
+	if len(a.marks) == 0 || a.marks[0].Time > cut {
+		return 0
+	}
+	return min(a.oldest, a.marks[0].Height)
 }
 
 func (a *App) VerifyVoteExtension(_ context.Context, req *abci.RequestVerifyVoteExtension) (*abci.ResponseVerifyVoteExtension, error) {

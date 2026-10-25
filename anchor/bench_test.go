@@ -27,7 +27,7 @@ func BenchmarkFinalizeBlock100(b *testing.B) {
 	for b.Loop() {
 		b.StopTimer()
 		cache, _ := fold.NewSigCache(fold.Ed25519P256{}, 16)
-		w.app = New(cache)
+		w.app = newApp(b, b.TempDir(), cache)
 		if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
 			b.Fatal(err)
 		}
@@ -55,6 +55,31 @@ func BenchmarkChainFinalize100(b *testing.B) {
 		b.StartTimer()
 		if _, err := c.Finalize(txs, start+10, errs); err != nil || errs[99] != nil {
 			b.Fatal(err, errs[99])
+		}
+	}
+}
+
+func BenchmarkSave100(b *testing.B) {
+	w := newNet(b, 4)
+	w.block(grants(w, 100)...)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := w.app.store.Save(1, w.time, nil, w.app.s, 10); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkLoad100(b *testing.B) {
+	w := newNet(b, 4)
+	w.block(grants(w, 100)...)
+	if err := w.app.store.Save(1, w.time, nil, w.app.s, 10); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if sv, s, _, err := w.app.store.Latest(); err != nil || sv == nil || s == nil {
+			b.Fatal(err)
 		}
 	}
 }

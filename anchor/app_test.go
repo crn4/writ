@@ -38,7 +38,9 @@ type net struct {
 	root    sig.PrivateKey
 	anchors []sig.PrivateKey
 	g       genesis.Genesis
+	dir     string
 	app     *App
+	log     []record
 	time    uint64
 }
 
@@ -75,11 +77,29 @@ func newNet(t testing.TB, n int) *net {
 		w.anchors = append(w.anchors, v)
 		w.g.Anchors = append(w.g.Anchors, genesis.Anchor{Validator: fmt.Sprintf("%x", validatorOf(&v)), Freshness: genesis.KeyOf(pub(&f))})
 	}
-	w.app = New(fold.Ed25519P256{})
+	w.dir = t.TempDir()
+	w.app = newApp(t, w.dir, fold.Ed25519P256{})
 	if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
 		t.Fatal(err)
 	}
 	return w
+}
+
+type record struct {
+	txs  [][]byte
+	at   time.Time
+	hash []byte
+}
+
+func newApp(t testing.TB, dir string, v fold.Verifier) *App {
+	t.Helper()
+	cfg := DefaultConfig(dir)
+	cfg.SnapshotInterval, cfg.SnapshotKeep, cfg.ChunkLog, cfg.RetainSeconds = 2, 2, 2, 25
+	a, err := New(v, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }
 
 func (w *net) initRequest() *abci.RequestInitChain {
@@ -166,6 +186,7 @@ func (w *net) block(txs ...[]byte) *abci.ResponseFinalizeBlock {
 	if _, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil {
 		w.t.Fatal(err)
 	}
+	w.log = append(w.log, record{prep.Txs, at, res.AppHash})
 	return res
 }
 
@@ -194,7 +215,7 @@ func TestInitChainRefuses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			req := w.initRequest()
 			c.edit(req)
-			if _, err := New(fold.Ed25519P256{}).InitChain(ctx, req); !errors.Is(err, c.want) {
+			if _, err := newApp(t, t.TempDir(), fold.Ed25519P256{}).InitChain(ctx, req); !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
 		})
@@ -202,7 +223,7 @@ func TestInitChainRefuses(t *testing.T) {
 }
 
 func TestNotStarted(t *testing.T) {
-	a := New(fold.Ed25519P256{})
+	a := newApp(t, t.TempDir(), fold.Ed25519P256{})
 	if _, err := a.CheckTx(ctx, &abci.RequestCheckTx{}); err != ErrNotStarted {
 		t.Fatal(err)
 	}
@@ -298,7 +319,7 @@ func TestValidatorUpdates(t *testing.T) {
 }
 
 func TestVoteExtensions(t *testing.T) {
-	a := New(fold.Ed25519P256{})
+	a := newApp(t, t.TempDir(), fold.Ed25519P256{})
 	if r, _ := a.VerifyVoteExtension(ctx, &abci.RequestVerifyVoteExtension{VoteExtension: []byte{1}}); r.IsAccepted() {
 		t.Fatal("a vote extension was accepted")
 	}
