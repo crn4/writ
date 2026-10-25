@@ -51,7 +51,7 @@ Every operation by a key also rewrites the author's `counter` and the `day`, `da
 | grant | subject key (if new), era | — |
 | extend | — | era `term` |
 | revoke-era | — | era `closedAt` |
-| revoke-subject | — | first key `revokedAt`; every key of the subject `dead`; every era of the subject without `closedAt` gets it |
+| revoke-subject | — | first key `revokedAt`; the current key `dead` (earlier keys already are, by Rotate); every era of the subject without `closedAt` gets it |
 | rotate | new key | old key `dead` |
 | enroll | node key, WireGuard key, node, tags in body order | invite `remaining`; on replacement: old node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
 | invite | invite key, invite | — |
@@ -90,15 +90,14 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`; `Advance(t)`.
 3. Resolve the author: root, or a usable key; check Counter and the daily counter.
-4. Check the kind's right against the state before the operation (`architecture.md`, Rights).
-5. Verify every signature against the key of its role; root signatures against the root keys before the operation.
-6. Apply the writes above through the mutators.
+4. Check the kind's right against the state before the operation (`architecture.md`, Rights) and apply the writes above through the mutators.
+5. Verify every signature against the key of its role, the keys the operation introduces included; root signatures against the root keys before the operation. A failure rolls the writes back, so the state is as if the operation had never been applied.
 
 CheckTx, PrepareProposal and ProcessProposal run on a second state whose journal starts at the last committed block. CheckTx applies an operation at the last block time on top of the operations it accepted since (the pool). PrepareProposal and ProcessProposal roll back to the block, run the proposed block at its time, roll back again and replay the pool; a pool that does not replay is a fault. After a block the second state rolls back, applies the block, commits and drops the pool; CometBFT rechecks the rest of the mempool. Its AppHash must equal the committed one; a mismatch stops the node.
 
 A journal mark belongs to one generation of the journal; Commit starts the next one. Rolling back to a mark of another generation, or to one ahead of the journal, is a fault, not a no-op.
 
-Verified signatures are cached by SHA-256 of (algorithm, key, signature, message), in a table of 2^k entries set by the node configuration. Only successful checks are cached, so the cache changes no result; both states share it, so FinalizeBlock and replays verify a signature once. A node replaying its block log (and, later, one catching up with the chain) first checks the block's Ed25519 signatures whose keys are known at the block start in one batch, after refusing small-order keys as a single check does; on success they enter the cache, on failure every signature is checked alone. One goroutine owns both states and the cache, so ABCI calls are serialized (the synchronized local client of CometBFT).
+Verified signatures are cached by SHA-256 of (algorithm, key, signature, message), in a table of 2^k entries set by the node configuration. Only successful checks are cached, so the cache changes no result; both states share it, so FinalizeBlock and replays verify a signature once. A node replaying its block log (and, later, one catching up with the chain) first checks in one batch the block's Ed25519 signatures whose keys are known at the block start or introduced by the operation itself, after refusing small-order keys as a single check does; on success they enter the cache, on failure every signature is checked alone. One goroutine owns both states and the cache, so ABCI calls are serialized (the synchronized local client of CometBFT).
 
 ## Publication
 
@@ -106,7 +105,7 @@ After a block the fold builds the access table from the state at the block time 
 
 ## AppHash
 
-Four Merkle trees (RFC 9162), one per section: control (one leaf), keys, eras, facts. Leaf = `SHA-256(0x00 ‖ section ‖ id ‖ record)`. A rewritten record is re-encoded and its leaf rehashed; parents are recomputed once per block. Tests compare the incremental root after every block with a full rebuild, and snapshot + tail with the full history.
+Four Merkle trees (RFC 9162), one per section: control (one leaf), keys, eras, facts. Leaf = `SHA-256(0x00 ‖ section ‖ id ‖ record)`, section root = `SHA-256(0x02 ‖ section ‖ count ‖ tree root)`, AppHash = `SHA-256(0x03 ‖ "writ/apphash/v1" ‖ the four section roots in order)`. `section` is one byte (control 0, keys 1, eras 2, facts 3), `id` and `count` are 4 bytes big-endian, and the root of an empty tree is SHA-256 of the empty string. A rewritten record is re-encoded and its leaf rehashed; parents are recomputed once per block. Tests compare the incremental root after every block with a full rebuild, and snapshot + tail with the full history.
 
 ## Snapshot
 

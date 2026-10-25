@@ -54,8 +54,12 @@ func (e *Env) dev(args []string) error {
 			if !o.Era {
 				what = fmt.Sprintf("%s .%d", kindName(o.Kind), o.Index)
 			}
-			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s\n", what, e.refString(o.Author, o.Counter),
-				string(o.Subject), stamp(o.OrphanAt), stamp(o.RemovedAt))
+			mark := ""
+			if e.recent(&o) {
+				mark = ", issued shortly before the revocation"
+			}
+			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s%s\n", what, e.refString(o.Author, o.Counter),
+				string(o.Subject), stamp(o.OrphanAt), stamp(o.RemovedAt), mark)
 		}
 		return nil
 	}
@@ -391,6 +395,9 @@ func (e *Env) show() error {
 	}
 	s, t := l.State(), l.Time()
 	fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(t))
+	for _, a := range s.Control().Anchors {
+		fmt.Fprintf(e.Out, "anchor %x freshness %s\n", a.Validator[:], e.nameOf(s.Key(a.Freshness).ID))
+	}
 	for k := range state.KID(s.Keys()) {
 		key := s.Key(k)
 		if key.Role == state.RoleSubject && s.Subject(k) == k {

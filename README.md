@@ -2,14 +2,14 @@
 
 A WireGuard network where authority is held by signatures, not by a server. A few permanent anchors (CometBFT) order changes, and every node checks for itself that each change was authorized. Every fact in the network — node, tag, Allow, Route, invite — is in force only while the signed era it rests on is alive.
 
-Status: architecture 2.20; the fold is checked against a Quint + TLC model; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is in progress, anchors and agents are next.
+Status: architecture 2.21; the fold is checked against a Quint + TLC model; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is in progress, anchors and agents are next.
 
 - `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files.
 - `model/` — the fold model and its checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
-- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `cmd/writ/` — key files, config, operation drafts, offline queue, local chain and the CLI.
+- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `cmd/writ/`, `internal/osfile/` — key files, config, operation drafts, offline queue, local chain, the CLI and owner-only files on Unix and Windows.
 - `bench/` — benchmark baselines and the comparison script.
 
 ## Model

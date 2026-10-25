@@ -36,7 +36,7 @@ type Env struct {
 const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-time UNIX]
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
-writ op KIND -as NAME [-era REF] ...   (writ op help for kinds)
+writ op KIND ...                       (writ op help for kinds)
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
 writ queue | queue drop DRAFT [-later]`
 
@@ -151,7 +151,7 @@ func (e *Env) nameOf(id op.KeyID) string {
 	if n, ok := e.names[id]; ok {
 		return n
 	}
-	return hex.EncodeToString(id[:4])
+	return hex.EncodeToString(id[:])
 }
 
 func (e *Env) key(args []string) error {
@@ -259,4 +259,8 @@ func (e *Env) ledger() (*ledger.Ledger, error) {
 
 func (e *Env) queue() *queue.Queue {
 	return queue.New(e.Config.Queue())
+}
+
+func (e *Env) recent(o *ledger.Orphan) bool {
+	return o.Known && o.Introduced.Time <= o.RevokedAt && o.RevokedAt-o.Introduced.Time < e.Config.RecentIssue
 }

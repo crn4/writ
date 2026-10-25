@@ -18,6 +18,7 @@ type Orphan struct {
 	Known      bool
 	OrphanAt   uint64
 	RemovedAt  uint64
+	RevokedAt  uint64
 }
 
 func keyID(s *state.State, k state.KID) op.KeyID {
@@ -25,6 +26,13 @@ func keyID(s *state.State, k state.KID) op.KeyID {
 		return op.KeyID{}
 	}
 	return s.Key(k).ID
+}
+
+func revokedAt(s *state.State, subject state.KID) uint64 {
+	if subject == state.NoKey {
+		return 0
+	}
+	return s.Key(subject).RevokedAt
 }
 
 func label(s *state.State, subject state.KID) []byte {
@@ -54,7 +62,8 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 			continue
 		}
 		era := s.Era(e)
-		o := Orphan{Era: true, Author: keyID(s, era.RefAuthor), Counter: era.RefCounter, Subject: label(s, era.Subject)}
+		o := Orphan{Era: true, Author: keyID(s, era.RefAuthor), Counter: era.RefCounter, Subject: label(s, era.Subject),
+			RevokedAt: revokedAt(s, era.Author)}
 		o.OrphanAt = s.Death(e)
 		o.RemovedAt = o.OrphanAt + window
 		o.Introduced, o.Known = l.Included(o.Author, o.Counter)
@@ -66,7 +75,7 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 		}
 		fact := s.Fact(f)
 		o := Orphan{Kind: fact.Kind, Author: keyID(s, fact.RefAuthor), Counter: fact.RefCounter, Index: fact.RefIndex,
-			Subject: label(s, fact.Author)}
+			Subject: label(s, fact.Author), RevokedAt: revokedAt(s, fact.Author)}
 		o.OrphanAt = s.Death(fact.Basis)
 		o.RemovedAt = o.OrphanAt + window
 		switch fact.Kind {

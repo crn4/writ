@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/op"
 )
 
 func TestAfterRotate(t *testing.T) {
@@ -196,5 +197,109 @@ func TestRootCeremony(t *testing.T) {
 	s.op("root-keys -as root -keys r2,r3,r4 -threshold 2", "r2", "r3", "r4")
 	if _, err := s.exec("sign root:3 -key root-key"); !errors.Is(err, draft.ErrNotSlot) {
 		t.Fatalf("the retired root key signs: %v", err)
+	}
+}
+
+func TestRecentIssueIsHighlighted(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		window  uint64
+		rotated bool
+		want    bool
+	}{
+		{"within", 7 * 86400, false, true},
+		{"before", 1800, false, false},
+		{"rotated", 7 * 86400, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newShell(t, "a", "a2", "b", "u")
+			cfg := s.e.Config
+			cfg.RecentIssue = c.window
+			s.e.Config = cfg
+			s.grant("root", "", "a", adminCaps, 2, "6d")
+			s.grant("root", "", "b", adminCaps, 2, "6d")
+			s.block("dev block")
+			issuer := "a"
+			if c.rotated {
+				s.op("rotate -as a -era root:1 -new a2", "a", "a2")
+				s.block("dev block")
+				issuer = "a2"
+			}
+			s.grant(issuer, "root:1", "u", "enroll-own:t1/*,rule:t1/*", 2, "5d")
+			s.block("dev block")
+			s.run("dev tick 1h")
+			s.op("revoke-subject -as root -subject "+issuer, "root-key")
+			era := issuer + ":1"
+			if out := s.run("op adopt -as b -era root:2 -eras " + era); strings.Contains(out, "before its author's subject was revoked") != c.want {
+				t.Fatalf("adopt display before the revoke lands:\n%s", out)
+			}
+			s.run("queue drop b:1")
+			s.block("dev block")
+			if out := s.run("dev orphans"); strings.Contains(out, "shortly before the revocation") != c.want {
+				t.Fatalf("dev orphans:\n%s", out)
+			}
+			if out := s.run("op adopt -as b -era root:2 -eras " + era); strings.Contains(out, "before its author's subject was revoked") != c.want {
+				t.Fatalf("adopt display after the revoke:\n%s", out)
+			}
+			s.run("sign b:1 -key b")
+			if out := s.block("dev block"); !strings.Contains(out, "b:1 applied") {
+				t.Fatalf("adopt:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestUnnamedKeyPrintsAsAReference(t *testing.T) {
+	s := newShell(t, "a")
+	var id op.KeyID
+	id[0], id[31] = 0xab, 0xcd
+	got, err := s.e.id(s.e.nameOf(id))
+	if err != nil || got != id {
+		t.Fatalf("%s: %x %v", s.e.nameOf(id), got, err)
+	}
+}
+
+func TestShowListsAnchors(t *testing.T) {
+	s := newShell(t)
+	c := s.e.Config
+	c.Home = t.TempDir()
+	s.e.Config = c
+	for _, k := range []string{"root-key", "f1", "f2", "f3", "f4"} {
+		s.run("key new " + k)
+	}
+	s.run(fmt.Sprintf("dev init -root root-key -anchor f1,f2,f3,f4 -time %d", genesis))
+	out := s.run("dev show")
+	if strings.Count(out, "\nanchor ") != 4 || !strings.Contains(out, " freshness f3\n") {
+		t.Fatalf("dev show:\n%s", out)
+	}
+	_, rest, _ := strings.Cut(out, "\nanchor ")
+	old, _, _ := strings.Cut(rest, " ")
+	s.op("anchor-set -as root -remove "+old, "root-key")
+	s.block("dev block")
+	if out := s.run("dev show"); strings.Contains(out, old) || strings.Count(out, "\nanchor ") != 3 {
+		t.Fatalf("after the anchor set:\n%s", out)
+	}
+}
+
+func TestRecentIssueByInvite(t *testing.T) {
+	s := newShell(t, "a", "b", "ci", "c1", "f1")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
+	s.grant("root", "", "b", adminCaps, 2, "6d")
+	s.block("dev block")
+	s.op("invite -as a -era root:1 -key ci -owner t1 -tags t1", "a", "ci")
+	s.block("dev block")
+	s.op("enroll-invite -invite ci -node c1 -wg "+s.wgKey()+" -name c1", "ci", "c1")
+	s.block("dev block")
+	s.run("dev tick 1h")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	s.block("dev block")
+	out := s.run("dev orphans")
+	_, line, _ := strings.Cut(out, "node .0 ci:1 ")
+	line, _, _ = strings.Cut(line, "\n")
+	if !strings.Contains(line, "shortly before the revocation") {
+		t.Fatalf("an invite node of the revoked subject:\n%s", out)
+	}
+	if out := s.run("op adopt -as b -era root:2 -facts ci:1.0"); !strings.Contains(out, "before its author's subject was revoked") {
+		t.Fatalf("adopt display:\n%s", out)
 	}
 }

@@ -1,6 +1,6 @@
 # writ CLI
 
-The CLI keeps keys, builds operations, collects their signatures offline and, until the anchors exist, applies them to a local chain. Everything lives under `$WRIT_HOME` (default `~/.writ`): `config.json`, `keys/`, `queue/`, `dev/`.
+The CLI keeps keys, builds operations, collects their signatures offline and, until the anchors exist, applies them to a local chain. `config.json` is read from `$WRIT_HOME` (default `~/.writ`); `keys/`, `queue/` and `dev/` live under `home` from the config, which defaults to `$WRIT_HOME` and must be absolute.
 
 ## Config
 
@@ -8,10 +8,12 @@ The CLI keeps keys, builds operations, collects their signatures offline and, un
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `kdf.time`, `kdf.memory_kib`, `kdf.threads` | 3, 65536, 4 | Argon2id parameters for new key files (bounds 1–16, 8 MiB–4 GiB, 1–16) |
+| `home` | `$WRIT_HOME` | absolute directory of `keys/`, `queue/`, `dev/` |
+| `kdf.time`, `kdf.memory_kib`, `kdf.threads` | 3, 65536, 4 | Argon2id parameters for new key files (bounds 1–16, 8 MiB–4 GiB, 1–16; a key file whose parameters are outside them is refused when opened) |
 | `sig_cache_log` | 16 | signature cache of 2^k entries (k ≤ 24) |
+| `recent_issue` | 604800 | seconds: an orphan issued by a revoked subject's key this long before the revocation is highlighted (≤ 2^32−1, 0 turns it off) |
 
-The passphrase is read from the terminal, or from the file named by `WRIT_PASSPHRASE_FILE` (mode 0600).
+The passphrase is read from the terminal, or from the file named by `WRIT_PASSPHRASE_FILE`: a regular file of at most 1 KiB under the same rules as a key file, with trailing CR and LF removed; with the file, `key new` does not ask twice.
 
 ## Key file
 
@@ -31,15 +33,17 @@ An operation and the signatures collected so far:
 [1, operation, [signer key id], [signature or null], [[root index, signature]]]
 ```
 
+`operation` is the encoded operation as a byte string. Its `notAfter` is the last block time plus the genesis `notAfter` window (7 days by default): a draft not applied by then is rejected.
+
 Signer slots follow the operation's roles: the author (unless the root), then the keys the operation introduces in order (Grant subject, Rotate new key, Invite key, Enroll node, the replaced node when its name is transferred, AnchorSet freshness keys, RootKeys keys). The replaced node's key is taken from the state. `writ sign` shows the whole operation before it asks for the passphrase, refuses a key that has no slot, puts a signature into the slot of the key, and signs with a root key of a root operation at its index in the root keys, up to the threshold. A draft decodes only in canonical form and only if its slots match the operation.
 
 ## Queue
 
-`queue/AUTHOR/COUNTER.draft`, one directory per author key id (`root` for the root). Counters are taken strictly in order after the last counter on the chain; a Revoke has no counter and is stored as `revoke-ID.draft`. `writ dev block` submits, per author, every complete Revoke and the complete drafts from the next counter on, stopping at the first that still waits for signatures, and names the drafts it skipped and why (waiting, stale, unreadable). Applied drafts leave the queue. A rejected draft stays, and the later drafts of its author are not applied after it; since the counter is signed, the repair is `writ queue drop REF -later` and creating the operations again. Dropping a counter with later counters queued needs `-later`.
+`queue/AUTHOR/COUNTER.draft`, one directory per author key id (`root` for the root). Counters are taken strictly in order after the last counter on the chain; a Revoke has no counter and is stored as `revoke-ID.draft`, ID being 16 hex digits of SHA-256 of its signed bytes. `writ dev block` submits, per author, every complete Revoke and the complete drafts from the next counter on, stopping at the first that still waits for signatures, and names the drafts it skipped and why (waiting, stale, unreadable). Applied drafts leave the queue. A rejected draft stays, and the later drafts of its author are not applied after it; since the counter is signed, the repair is `writ queue drop REF -later` and creating the operations again. A draft rejected for the daily limit stays queued with the later ones and goes through on the next day. Dropping a counter with later counters queued needs `-later`.
 
 ## Dev chain
 
-`dev/genesis.json` (chain id, time, parameters, root keys and threshold, anchors) and `dev/blocks`, a sequence of `[time, [transaction], AppHash]` appended with fsync. Opening replays every block and refuses the log if any AppHash differs or a record is cut short, as after a crash in the middle of a write; the dev chain is then started again. Each block is one second or the given duration after the previous one.
+`dev/genesis.json` (chain id, time, parameters, root keys and threshold, anchors) and `dev/blocks`, a sequence of `[time, [transaction], AppHash]` appended with fsync. Opening replays every block and refuses the log if any AppHash differs or a record is cut short, as after a crash in the middle of a write; the dev chain is then started again by removing `dev/` and running `dev init`. Each block is one second or the given duration after the previous one; `dev tick` makes an empty block without submitting the queue. `dev show` lists the anchors with their validator keys, the subjects, eras and facts; `dev orphans` lists the orphans; `writ queue` lists the drafts with their missing signatures and the reasons drafts would be skipped.
 
 ## Commands
 
@@ -47,9 +51,11 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-time UNIX]
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
-writ op KIND -as NAME [-era REF] ...     (writ op help)
+writ op KIND ...                        (writ op help)
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
 ```
 
-A reference is `NAME:COUNTER` for an era and `NAME:COUNTER.INDEX` for a fact (`root:COUNTER` for the root, or a key id in hex instead of a name); an Enroll creates the node at index 0 and its tags from 1. A subject named in `-subject` of a Revoke, in `-guards`, in an `@NAME` tag or as the owner of a personal device is the subject of that key, so the names keep working after Rotate. Before an Adopt is queued, every referenced era and fact is shown with its author, the block that introduced it, its orphan time, its removal time and, for a node, its key; orphanhood is judged as after the complete Revokes in the queue, so a Revoke and the Adopt of its orphans go into one block. A reference that would not be an orphan is refused.
+A reference is `NAME:COUNTER` for an era and `NAME:COUNTER.INDEX` for a fact (`root:COUNTER` for the root, or the full 64-digit key id in hex instead of a name, as keys without a local name are printed); `.INDEX` defaults to 0; an Enroll creates the node at index 0 and its tags from 1. Durations are `N`, `Ns`, `Nm`, `Nh` or `Nd` counted from the last block time, not the clock; `-term` and `-expires` also take an absolute `@UNIX`. `op grant -limit` sets both the node and the device limit, `-facts` defaults to ten times it; `op invite` defaults to `-uses 1 -expires 1d`. `op enroll-invite` is signed by the invite key and the node, so it takes `-invite` instead of `-as` and `-era`. A subject named in `-subject` of a Revoke, in `-guards`, in an `@NAME` tag or as the owner of a personal device is the subject of that key, so the names keep working after Rotate. Before an Adopt is queued, every referenced era and fact is shown with its author, the block that introduced it, its orphan time, its removal time and, for a node, its key; orphanhood is judged as after the complete Revokes in the queue, so a Revoke and the Adopt of its orphans go into one block. A reference that would not be an orphan is refused. An orphan whose author belongs to a revoked subject and was introduced less than `recent_issue` before the revocation is highlighted, in the Adopt display and in `dev orphans`: check to whom and when it was issued before adopting it.
+
+`dev init` needs at least one anchor and a threshold above half of the root keys; it defaults to `-chain writ-dev`, `-threshold 1` and the current time. The anchors get random validator keys whose first byte is the anchor's index, shown by `dev show`, which `op anchor-set -remove` takes.

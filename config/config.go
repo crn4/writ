@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 
@@ -19,10 +20,11 @@ type Config struct {
 	Home        string      `json:"home"`
 	KDF         keyfile.KDF `json:"kdf"`
 	SigCacheLog uint8       `json:"sig_cache_log"`
+	RecentIssue uint64      `json:"recent_issue"`
 }
 
 func Default(home string) Config {
-	return Config{Home: home, KDF: keyfile.DefaultKDF(), SigCacheLog: 16}
+	return Config{Home: home, KDF: keyfile.DefaultKDF(), SigCacheLog: 16, RecentIssue: 7 * 86400}
 }
 
 func Load(path, home string) (Config, error) {
@@ -46,7 +48,7 @@ func Load(path, home string) (Config, error) {
 }
 
 func (c *Config) Validate() error {
-	if !filepath.IsAbs(c.Home) || c.SigCacheLog > fold.MaxCacheLog {
+	if !filepath.IsAbs(c.Home) || c.SigCacheLog > fold.MaxCacheLog || c.RecentIssue > math.MaxUint32 {
 		return ErrInvalid
 	}
 	return c.KDF.Validate()

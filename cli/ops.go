@@ -21,7 +21,7 @@ writ op revoke-subject -as NAME [-era REF] -subject NAME
 writ op rotate -as NAME [-era REF] -new NAME
 writ op enroll -as NAME -era REF -node NAME -wg HEX -name N (-area PATH | -personal) [-tags PATHS] [-ipv4 A] [-replace REF [-transfer]]
 writ op enroll-invite -invite NAME -node NAME -wg HEX -name N
-writ op invite -as NAME -era REF -key NAME -owner PATH [-tags PATHS] -uses N -expires DUR [-lifetime DUR]
+writ op invite -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-uses N] [-expires DUR] [-lifetime DUR]
 writ op tag -as NAME -era REF -node REF -tag PATH
 writ op allow -as NAME -era REF -from TAG -to TAG -ports PORTS [-prefixes CIDRS]
 writ op route -as NAME -era REF -node REF -prefixes CIDRS
@@ -593,6 +593,10 @@ func (b *builder) showOrphans(eras op.EraRefs, facts op.FactRefs) error {
 		}
 		fmt.Fprintf(b.e.Out, "adopt %s by %s (%s): introduced %s, orphan since %s, removed at %s\n",
 			what, b.e.refString(o.Author, o.Counter), string(o.Subject), intro, stamp(o.OrphanAt), stamp(o.RemovedAt))
+		if b.e.recent(o) {
+			fmt.Fprintf(b.e.Out, "  issued less than %s before its author's subject was revoked: check whom and when it was issued\n",
+				time.Duration(b.e.Config.RecentIssue)*time.Second)
+		}
 		if !o.Era && o.Kind == state.FactNode {
 			fmt.Fprintf(b.e.Out, "  node key %x: match the node by its key and enrollment time, not by its name\n", o.Node[:8])
 		}
