@@ -2,23 +2,35 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/sig
 cpu: Apple M2 Pro
-BenchmarkVerifyEd25519-4   	   25496	     46856 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyEd25519-4   	   25834	     46343 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyEd25519-4   	   25640	     46688 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyEd25519-4   	   25683	     46999 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyEd25519-4   	   25586	     46701 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyEd25519-4   	   25593	     46853 ns/op	       0 B/op	       0 allocs/op
-BenchmarkVerifyP256-4      	   21964	     54246 ns/op	     624 B/op	      10 allocs/op
-BenchmarkVerifyP256-4      	   22474	     53749 ns/op	     624 B/op	      10 allocs/op
-BenchmarkVerifyP256-4      	   22057	     54597 ns/op	     624 B/op	      10 allocs/op
-BenchmarkVerifyP256-4      	   22419	     53485 ns/op	     624 B/op	      10 allocs/op
-BenchmarkVerifyP256-4      	   22549	     53442 ns/op	     624 B/op	      10 allocs/op
-BenchmarkVerifyP256-4      	   22569	     53191 ns/op	     624 B/op	      10 allocs/op
-BenchmarkParseP256-4       	  194228	      6129 ns/op	     816 B/op	      14 allocs/op
-BenchmarkParseP256-4       	  195346	      6296 ns/op	     816 B/op	      14 allocs/op
-BenchmarkParseP256-4       	  188605	      6261 ns/op	     816 B/op	      14 allocs/op
-BenchmarkParseP256-4       	  193126	      6157 ns/op	     816 B/op	      14 allocs/op
-BenchmarkParseP256-4       	  195345	      6147 ns/op	     816 B/op	      14 allocs/op
-BenchmarkParseP256-4       	  196974	      6174 ns/op	     816 B/op	      14 allocs/op
+BenchmarkVerifyEd25519-4   	   25254	     47718 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25382	     47041 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25812	     46377 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25894	     46336 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   26181	     45766 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyEd25519-4   	   25880	     46258 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyP256-4      	   22347	     54479 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   21820	     55459 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   21456	     55546 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   21838	     55270 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22072	     53566 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4      	   22131	     53705 ns/op	     624 B/op	      10 allocs/op
+BenchmarkParseP256-4       	  193580	      6120 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  196220	      6131 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  196586	      6130 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  196351	      6334 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  188888	      6488 ns/op	     816 B/op	      14 allocs/op
+BenchmarkParseP256-4       	  183660	      6441 ns/op	     816 B/op	      14 allocs/op
+BenchmarkSign/Ed25519-4    	   18112	     65904 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/Ed25519-4    	   18579	     64802 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/Ed25519-4    	   18586	     64451 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/Ed25519-4    	   18565	     64484 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/Ed25519-4    	   18663	     64464 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/Ed25519-4    	   18657	     64666 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSign/P256-4       	   15340	     78267 ns/op	    6864 B/op	      72 allocs/op
+BenchmarkSign/P256-4       	   14884	     80350 ns/op	    6864 B/op	      72 allocs/op
+BenchmarkSign/P256-4       	   15278	     79122 ns/op	    6864 B/op	      72 allocs/op
+BenchmarkSign/P256-4       	   15378	     77385 ns/op	    6864 B/op	      72 allocs/op
+BenchmarkSign/P256-4       	   15552	     76457 ns/op	    6864 B/op	      72 allocs/op
+BenchmarkSign/P256-4       	   15901	     75326 ns/op	    6864 B/op	      72 allocs/op
 PASS
-ok  	github.com/crn4/writ/sig	21.723s
+ok  	github.com/crn4/writ/sig	36.294s

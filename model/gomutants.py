@@ -80,11 +80,8 @@ MUTANTS = {
                                  "\tlo := uint32(len(tb.ports))",
                                  "\tlo := uint32(0)")],
     "accessUserAnySubject": [("access/build.go",
-                              "return userGroup | uint64(e.Subject), true",
-                              "return userGroup, true"),
-                             ("access/build.go",
-                              "member{userGroup | uint64(node.Subject), f}",
-                              "member{userGroup, f}")],
+                              "return userGroup | uint32(subject), subject < userGroup",
+                              "return userGroup, subject < userGroup")],
     "snapshotSkipsChunkRoot": [("snapshot/snapshot.go",
                                 "if d.Done() != nil || merkle.Collapse(r.leaves) != r.meta.Roots[i] {",
                                 "if d.Done() != nil {")],
@@ -99,7 +96,7 @@ MUTANTS = {
     "blockTimeUnchecked": [("fold/block.go", "\tif t < f.last {", "\tif false {")],
     "proposeKeepsBlock": [("fold/check.go", "\tc.f.s.Rollback(c.base)\n\tc.f.last = last\n", "\tc.f.last = last\n")],
     "proposeDropsPool": [("fold/check.go", "\tc.replay()\n", "")],
-    "chainSkipsPublish": [("fold/chain.go", "\tc.table.Store(c.build.Build(c.f.s, t))\n\tif ch", "\tif ch")],
+    "chainSkipsPublish": [("fold/chain.go", "\t} else {\n\t\tc.table.Store(c.build.Build(c.f.s, t))\n\t}", "\t}")],
     "cacheIgnoresSignature": [("fold/cache.go", "\tc.h.Write(s[:])\n", "")],
     "cacheIgnoresKey": [("fold/cache.go", "\tc.h.Write(key)\n", "")],
     "cacheIgnoresMessage": [("fold/cache.go", "\tc.h.Write(msg)\n", "")],
@@ -127,7 +124,15 @@ MUTANTS = {
     "primeNoBatch": [("fold/replay.go", "\tc.batch(f.items)\n", "\t_ = c\n")],
     "primeNoAuthor": [("fold/replay.go", "\t\t\t\tf.keys = append(f.keys, op.PubKey{Alg: key.Alg, Bytes: key.Raw()})\n\t\t\t} else {", "\t\t\t\t_ = key\n\t\t\t\tf.keys = append(f.keys, op.PubKey{})\n\t\t\t} else {")],
     "rollbackAcceptsForeignMark": [("state/journal.go", "\treturn m.gen == s.gen &&", "\treturn m.gen == m.gen &&")],
+    "recentAnyAge": [("cli/cli.go", " && o.RevokedAt-o.Introduced.Time < e.Config.RecentIssue", "")],
+    "orphanRevokedByRefAuthor": [("ledger/orphans.go", "RevokedAt: revokedAt(s, fact.Author)}", "RevokedAt: revokedAt(s, fact.RefAuthor)}")],
+    "eraRevokedBySubject": [("ledger/orphans.go", "RevokedAt: revokedAt(s, era.Author)}", "RevokedAt: revokedAt(s, era.Subject)}")],
+    "showNoAnchors": [("cli/dev.go", "\tfor _, a := range s.Control().Anchors {", "\tfor _, a := range s.Control().Anchors[:0] {")],
+    "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
 }
+
+PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
+                                         "showNoAnchors", "shortKeyNames")}
 
 
 def run(cmd, cwd, timeout, env=None):
@@ -153,7 +158,8 @@ def generate(work):
 
 def copy_tree(work, src=None):
     src = src or SRC
-    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot"):
+    for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -184,7 +190,7 @@ def difftest(work, generate=True):
     return shards, failed, out
 
 
-def caught(edits, quint, quint_only, baseline, fuzz=0):
+def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
     work = tempfile.mkdtemp(prefix="writ-mut-")
     try:
         copy_tree(work)
@@ -203,7 +209,7 @@ def caught(edits, quint, quint_only, baseline, fuzz=0):
             subprocess.run(["pkill", "-f", work])
             found = re.search(r"^\s+\w+_test\.go:\d+: (.*)$", out, re.M)
             if code == 0:
-                code, out = run(["go", "test", "-count=1", "./fold/"], work, 200)
+                code, out = run(["go", "test", "-count=1", pkg], work, 200)
                 return "NOT caught by fuzz, caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "NOT caught"
             if found:
                 return "caught by fuzz: " + found.group(1)
@@ -215,7 +221,7 @@ def caught(edits, quint, quint_only, baseline, fuzz=0):
             crash = re.search(r"^.*(panic:|fatal error|hung or terminated).*(\n.*){0,12}", out, re.M)
             return f"fuzz crashed (inputs in {keep}): " + (crash.group(0) if crash else out[-600:])
         if not quint_only:
-            code, out = run(["go", "test", "-count=1", "./fold/"], work, 200)
+            code, out = run(["go", "test", "-count=1", pkg], work, 200)
             if code != 0:
                 return "caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "Go tests did not finish: " + out[-300:]
             if not quint:
@@ -257,13 +263,23 @@ if __name__ == "__main__":
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv
-    names = [a for a in sys.argv[1:] if not a.startswith("--")] or list(MUTANTS)
+    names = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if fuzz or quint_only:
+        if any(n in PACKAGES for n in names):
+            sys.exit("--fuzz and --quint-only judge fold mutants only")
+        names = names or [n for n in MUTANTS if n not in PACKAGES]
+    names = names or list(MUTANTS)
     snapshot = tempfile.mkdtemp(prefix="writ-src-")
     try:
         copy_tree(snapshot, ROOT)
         SRC = snapshot
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
+        missed = 0
         for name in names:
-            print(f"{name}: {caught(MUTANTS[name], quint, quint_only, baseline, fuzz)}", flush=True)
+            verdict = caught(MUTANTS[name], quint, quint_only, baseline, fuzz, PACKAGES.get(name, "./fold/"))
+            missed += not verdict.startswith("caught")
+            print(f"{name}: {verdict}", flush=True)
+        print(f"{len(names) - missed} of {len(names)} caught", flush=True)
     finally:
         shutil.rmtree(snapshot)
+    sys.exit(1 if missed else 0)
