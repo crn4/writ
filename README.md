@@ -2,7 +2,7 @@
 
 A WireGuard network where authority is held by signatures, not by a server. A few permanent anchors (CometBFT) order changes, and every node checks for itself that each change was authorized. Every fact in the network — node, tag, Allow, Route, invite — is in force only while the signed era it rests on is alive.
 
-Status: architecture 2.29; the fold is checked against a Quint + TLC model, freshness and Regenesis against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor network (ABCI application on CometBFT v0.38, freshness, Regenesis) is done; agents are next.
+Status: architecture 2.30; the fold is checked against a Quint + TLC model, freshness and Regenesis against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor network (ABCI application on CometBFT v0.38, freshness, Regenesis) is done; agents are next.
 
 - `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages; `docs/regenesis.md` — the Regenesis record and procedure.
 - `model/` — the fold, freshness and Regenesis models and their checks.
