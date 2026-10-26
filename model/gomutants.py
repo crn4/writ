@@ -129,6 +129,15 @@ MUTANTS = {
     "eraRevokedBySubject": [("ledger/orphans.go", "RevokedAt: revokedAt(s, era.Author)}", "RevokedAt: revokedAt(s, era.Subject)}")],
     "showNoAnchors": [("cli/dev.go", "\tfor _, a := range s.Control().Anchors {", "\tfor _, a := range s.Control().Anchors[:0] {")],
     "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
+    "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
+    "haltIgnored": [("anchor/app.go", "return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }", "return false }")],
+    "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
+    "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
+    "exportUnlocked": [("anchor/regenesis.go", "\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(", "\tif _, err := New(fold.Ed25519P256{}, nc.App); err != nil {\n\t\treturn nil, err\n\t}\n\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(")],
+    "anchorSetHalf": [("fold/control.go", ">= len(f.anchors) {", ">= 2*len(f.anchors) {")],
+    "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
+    "rootKeysMinority": [("fold/control.go", "\tif int(b.Threshold)*2 <= b.Keys.Len() {", "\tif int(b.Threshold) < 1 {")],
+    "rootKeysReuse": [("fold/control.go", "\t\tif !f.newKey(k) {\n\t\t\treturn ErrTaken\n\t\t}\n\t\tx.cosigner(k.Alg, k.Bytes)", "\t\tx.cosigner(k.Alg, k.Bytes)")],
     "anchorSetPerOp": [("fold/control.go", "3*(changed(f.anchors, cur)+b.Remove.Len()", "3*(b.Remove.Len()")],
     "anchorsNotReset": [("fold/block.go", "\terrs = errs[:len(txs)]\n\tf.startBlock()\n", "\terrs = errs[:len(txs)]\n")],
     "recheckKeepsPool": [("anchor/app.go", "\t\ta.chain.ResetPool()\n", "")],
@@ -174,6 +183,7 @@ PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAutho
 PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 PACKAGES["regenInitAnyHeight"] = "anchor"
+PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "anchor:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll")})
 PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})

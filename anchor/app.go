@@ -8,6 +8,7 @@ import (
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cmttypes "github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/fold"
@@ -29,6 +30,7 @@ var (
 	ErrTime       = errors.New("anchor: the block time is before 1970 or differs from the genesis")
 	ErrValidators = errors.New("anchor: the CometBFT validators differ from the anchors of the genesis")
 	ErrHeight     = errors.New("anchor: the block height does not follow the last one")
+	ErrHalted     = errors.New("anchor: the block is above the halt height")
 	ErrStarted    = errors.New("anchor: the chain is already initialized")
 )
 
@@ -50,6 +52,7 @@ type App struct {
 	recheck bool
 	errs    []error
 	keep    [][]byte
+	clock   func() time.Time
 }
 
 func New(v fold.Verifier, cfg Config) (*App, error) {
@@ -60,7 +63,7 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, verify: v}
+	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now}
 	sv, s, skipped, err := store.Latest()
 	if err != nil {
 		return nil, err
@@ -92,6 +95,13 @@ func (a *App) findOldest() error {
 
 func (a *App) Chain() *fold.Chain { return a.chain }
 
+func (a *App) halted(height int64) bool { return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }
+
+func (a *App) initResponse() *abci.ResponseInitChain {
+	return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:]),
+		ConsensusParams: &cmtproto.ConsensusParams{Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}}}
+}
+
 func (a *App) Info(context.Context, *abci.RequestInfo) (*abci.ResponseInfo, error) {
 	r := &abci.ResponseInfo{Version: Version, LastBlockHeight: a.height}
 	if a.s != nil {
@@ -120,10 +130,10 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 			return nil, err
 		}
 		if !sameValidators(req.Validators, a.s.Control().Anchors) {
-			a.s, a.chain = nil, nil
+			a.s, a.chain, a.height, a.time, a.hash = nil, nil, 0, 0, [32]byte{}
 			return nil, ErrValidators
 		}
-		return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:])}, nil
+		return a.initResponse(), nil
 	}
 	g, err := genesis.Parse(req.AppStateBytes)
 	if err != nil {
@@ -147,7 +157,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	}
 	a.s, a.chain, a.height, a.time = s, fold.NewChain(s, a.verify, g.Time), req.InitialHeight-1, g.Time
 	a.hash = s.AppHash()
-	return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:])}, nil
+	return a.initResponse(), nil
 }
 
 func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.ResponseCheckTx, error) {
@@ -167,6 +177,9 @@ func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.Respon
 func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposal) (*abci.ResponsePrepareProposal, error) {
 	if a.chain == nil {
 		return nil, ErrNotStarted
+	}
+	if a.halted(req.Height) {
+		return &abci.ResponsePrepareProposal{}, nil
 	}
 	t, err := seconds(req.Time)
 	if err != nil {
@@ -197,6 +210,12 @@ func (a *App) ProcessProposal(_ context.Context, req *abci.RequestProcessProposa
 		return nil, ErrNotStarted
 	}
 	reject := &abci.ResponseProcessProposal{Status: abci.ResponseProcessProposal_REJECT}
+	if a.halted(req.Height) {
+		return reject, nil
+	}
+	if req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {
+		return reject, nil
+	}
 	t, err := seconds(req.Time)
 	if err != nil {
 		return reject, nil
@@ -219,6 +238,9 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	}
 	if req.Height != a.height+1 {
 		return nil, ErrHeight
+	}
+	if a.halted(req.Height) {
+		return nil, ErrHalted
 	}
 	t, err := seconds(req.Time)
 	if err != nil {

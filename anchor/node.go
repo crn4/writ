@@ -22,6 +22,7 @@ import (
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/regen"
 )
 
 const NodeFile = "node.json"
@@ -46,17 +47,18 @@ type NodeConfig struct {
 	CommitTimeoutMS    int64      `json:"commit_timeout_ms"`
 	SigCacheLog        uint8      `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64      `json:"clock_alarm_seconds"`
+	FreshTimeoutMS     int64      `json:"fresh_timeout_ms"`
 	StateSync          *StateSync `json:"state_sync,omitempty"`
 }
 
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660",
-		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30}
+		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, FreshTimeoutMS: 5000}
 }
 
 func (c *NodeConfig) Validate() error {
-	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.FreshTimeoutMS < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -146,7 +148,7 @@ func (n *Node) Start() error {
 		l.Close()
 		return err
 	}
-	n.fresh = serveFresh(l, n.resp)
+	n.fresh = serveFresh(l, n.resp, time.Duration(n.cfg.FreshTimeoutMS)*time.Millisecond)
 	return nil
 }
 
@@ -173,6 +175,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	app, err := New(cache, c.App)
 	if err != nil {
 		return nil, err
+	}
+	if skipped := app.Skipped(); len(skipped) > 0 {
+		logger.Error("damaged snapshots skipped", "heights", skipped)
 	}
 	cfg := c.comet(home)
 	nodeKey, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
@@ -227,6 +232,18 @@ func isAnchor(app *App, pv *privval.FilePV, cfg *cmtcfg.Config) bool {
 	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
 	if err != nil {
 		return true
+	}
+	if rg, ok := regen.ParseGenesis(doc.AppState); ok {
+		_, st, _, err := rg.Open()
+		if err != nil {
+			return true
+		}
+		for _, a := range st.Control().Anchors {
+			if bytes.Equal(a.Validator[:], key) {
+				return true
+			}
+		}
+		return false
 	}
 	g, err := genesis.Parse(doc.AppState)
 	if err != nil {

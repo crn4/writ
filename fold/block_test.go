@@ -194,7 +194,7 @@ func FuzzBlocks(f *testing.F) {
 			return
 		}
 		src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
-		d := &diff{n: newNet(t), rng: rand.New(src), gateways: true}
+		d := &diff{n: newNetAnchors(t, fuzzAnchors), rng: rand.New(src), gateways: true}
 		d.n.record = true
 		d.prelude(int(data[0]))
 		d.fuzz = true
@@ -207,10 +207,10 @@ func FuzzBlocks(f *testing.F) {
 
 func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 	cache := must(NewSigCache(Ed25519P256{}, 10))
-	ref, main, perm := newNet(t), newNet(t), newNet(t)
+	ref, main, perm := newNetAnchors(t, fuzzAnchors), newNetAnchors(t, fuzzAnchors), newNetAnchors(t, fuzzAnchors)
 	ref.f.verify, perm.f.verify = cache, cache
 	chain := NewChain(main.s, cache, start)
-	replay := NewChain(newNet(t).s, must(NewSigCache(Ed25519P256{}, 10)), start)
+	replay := NewChain(newNetAnchors(t, fuzzAnchors).s, must(NewSigCache(Ed25519P256{}, 10)), start)
 	lim := ref.s.Control().Params.Limits
 	var e op.Envelope
 	for len(sent) > 0 {
@@ -224,6 +224,7 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 		}
 		sent = sent[size:]
 		want := make([]error, size)
+		ref.f.startBlock()
 		for _, revoke := range []bool{true, false} {
 			for i, tx := range txs {
 				if must(0, e.Decode(tx, &lim)); e.Op.Kind.IsRevoke() == revoke {

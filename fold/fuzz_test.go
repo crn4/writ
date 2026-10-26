@@ -1,9 +1,11 @@
 package fold
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"slices"
 	"testing"
 
 	"github.com/crn4/writ/access"
@@ -13,6 +15,7 @@ import (
 
 const (
 	fuzzSteps    = 80
+	fuzzAnchors  = 7
 	derivedEvery = 4
 )
 
@@ -55,12 +58,156 @@ func FuzzSequence(f *testing.F) {
 	})
 }
 
+var fuzzOnlySteps = append(slices.Clone(diffSteps), []struct {
+	weight int
+	run    func(*diff)
+	narrow bool
+}{
+	{2, (*diff).anchorSet, false},
+	{1, (*diff).rootKeys, false},
+}...)
+
+func (d *diff) freshName() string {
+	d.keys++
+	return fmt.Sprintf("control-%d", d.keys)
+}
+
+func (d *diff) cosigner(name string) string {
+	if d.pick(10) == 0 {
+		return d.stranger()
+	}
+	return name
+}
+
+func (d *diff) stranger() string {
+	d.n.pub("stranger")
+	return "stranger"
+}
+
+func (d *diff) anchorSet() {
+	cur := d.n.s.Control().Anchors
+	var remove []op.ValidatorKey
+	for _, a := range cur {
+		if d.pick(len(cur)) == 0 {
+			remove = append(remove, a.Validator)
+		}
+	}
+	if d.pick(8) == 0 {
+		remove = append(remove, op.ValidatorKey{0xee, byte(d.keys)})
+	}
+	var add []op.Anchor
+	var sign []string
+	for range d.pick(3) {
+		name := d.freshName()
+		if d.pick(8) == 0 && len(cur) > 0 {
+			k := d.n.s.Key(cur[d.pick(len(cur))].Freshness)
+			add = append(add, op.Anchor{Validator: op.ValidatorKey{0xdd, byte(d.keys)}, Freshness: op.PubKey{Alg: k.Alg, Bytes: k.Raw()}})
+			sign = append(sign, d.n.holder(k.Raw()))
+			continue
+		}
+		v := op.ValidatorKey{0xcc, byte(d.keys), byte(d.keys >> 8)}
+		switch {
+		case d.pick(10) == 0 && len(cur) > 0:
+			v = cur[d.pick(len(cur))].Validator
+		case d.pick(6) == 0 && len(add) > 0:
+			v = add[len(add)-1].Validator
+		}
+		add = append(add, op.Anchor{Validator: v, Freshness: d.n.pub(name)})
+		sign = append(sign, d.cosigner(name))
+	}
+	vs, err1 := op.NewValidators(remove...)
+	as, err2 := op.NewAnchors(add...)
+	if err1 != nil || err2 != nil || vs.Len()+as.Len() == 0 {
+		return
+	}
+	d.n.send(call{author: "root", kind: op.KindAnchorSet, sign: sign, body: func(b *op.Body) {
+		b.AnchorSet = op.AnchorSet{Remove: vs, Add: as}
+	}})
+}
+
+func (d *diff) rootKeys() {
+	size := 1 + d.pick(3)
+	var keys []op.PubKey
+	var sign []string
+	for range size {
+		name := d.freshName()
+		keys = append(keys, d.n.pub(name))
+		sign = append(sign, d.cosigner(name))
+	}
+	if d.pick(10) == 0 {
+		roots, _ := d.n.s.Root()
+		k := d.n.s.Key(roots[0])
+		keys = append(keys, op.PubKey{Alg: k.Alg, Bytes: k.Raw()})
+		sign = append(sign, d.n.holder(k.Raw()))
+	}
+	pks, err := op.NewPubKeys(keys...)
+	if err != nil {
+		return
+	}
+	threshold := uint8(1 + d.pick(pks.Len()))
+	d.n.send(call{author: "root", kind: op.KindRootKeys, sign: sign, body: func(b *op.Body) {
+		b.RootKeys = op.RootKeys{Keys: pks, Threshold: threshold}
+	}})
+}
+
+func invControl(s *state.State, start []state.Anchor) error {
+	cur := s.Control().Anchors
+	if len(cur) == 0 {
+		return errors.New("control: no anchors")
+	}
+	roots, threshold := s.Root()
+	if len(roots) == 0 || threshold == 0 || int(threshold) > len(roots) || 2*int(threshold) <= len(roots) {
+		return fmt.Errorf("control: threshold %d of %d root keys", threshold, len(roots))
+	}
+	seen := map[op.KeyID]bool{}
+	for _, k := range roots {
+		id := op.PubKey{Alg: s.Key(k).Alg, Bytes: s.Key(k).Raw()}.ID()
+		if seen[id] || s.Key(k).Dead {
+			return errors.New("control: a root key repeats or is dead")
+		}
+		seen[id] = true
+	}
+	all := map[op.KeyID]bool{}
+	for k := range s.Keys() {
+		key := s.Key(state.KID(k))
+		id := op.PubKey{Alg: key.Alg, Bytes: key.Raw()}.ID()
+		if all[id] {
+			return errors.New("control: one public key has two key records")
+		}
+		all[id] = true
+	}
+	validators := map[op.ValidatorKey]bool{}
+	for _, a := range cur {
+		id := op.PubKey{Alg: s.Key(a.Freshness).Alg, Bytes: s.Key(a.Freshness).Raw()}.ID()
+		if validators[a.Validator] || seen[id] {
+			return errors.New("control: a validator or freshness key repeats")
+		}
+		validators[a.Validator], seen[id] = true, true
+	}
+	moved := 0
+	for _, pair := range [2][2][]state.Anchor{{start, cur}, {cur, start}} {
+		in := map[op.ValidatorKey]bool{}
+		for _, a := range pair[1] {
+			in[a.Validator] = true
+		}
+		for _, a := range pair[0] {
+			if !in[a.Validator] {
+				moved++
+			}
+		}
+	}
+	if moved > 0 && 3*moved >= len(start) {
+		return fmt.Errorf("control: %d anchors changed in a block of %d", moved, len(start))
+	}
+	return nil
+}
+
 func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 	if len(data) == 0 {
 		return [32]byte{}
 	}
 	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
-	d := &diff{n: newNet(t), rng: rand.New(src), gateways: true}
+	d := &diff{n: newNetAnchors(t, fuzzAnchors), rng: rand.New(src), gateways: true}
 	d.n.strict = check
 	d.prelude(int(data[0]))
 	d.fuzz = true
@@ -72,6 +219,7 @@ func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 			checkState(t, d.n, h, i%derivedEvery == 0 || i == fuzzSteps, narrow)
 			if i == cut {
 				d.n.mirror = New(restore(t, d.n.s, data[0]%4), d.n.f.verify)
+				d.n.mirror.anchors = d.n.f.anchors
 			}
 		}
 	}
@@ -109,7 +257,7 @@ func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 	}
 	for _, err := range []error{
 		agreesWithModel(s, now), invIrreversible(s, now, h), invRevokedNoEras(s, now), invRevokedSigners(s, now), invPersonal(s, now),
-		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invInviteGone(s, now, h),
+		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invInviteGone(s, now, h), invControl(s, n.start),
 	} {
 		if err != nil {
 			t.Fatal(err)

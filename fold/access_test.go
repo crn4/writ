@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/crn4/writ/access"
@@ -125,5 +126,36 @@ func TestAllowOutOfForceLeavesTable(t *testing.T) {
 				t.Fatal("an Allow out of force stayed in the table")
 			}
 		})
+	}
+}
+
+func TestUserAllowReachesOnlyItsSubject(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 10, 30)
+	for _, s := range []string{"U", "V"} {
+		n.okErr(n.grant("A", "a", s, s, caps("t1", op.ActEnrollOwn, op.ActRule), 2, term(10)))
+		n.okErr(n.enroll(s, s, "laptop-"+strings.ToLower(s), "", "t1"))
+	}
+	n.okErr(n.enroll("A", "a", "server", "t1", "t1"))
+	n.okErr(n.send(call{author: "U", era: "U", kind: op.KindAssert, body: func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1")}, Destination: op.Tag{Kind: op.UserTag, Subject: n.id("U")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+	}}))
+	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindAssert, body: func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Kind: op.UserTag, Subject: n.id("U")}, Destination: op.Tag{Path: path("t1")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 443, High: 443})), Prefixes: must(op.NewPrefixes())}}
+	}}))
+	tb := access.NewBuilder().Build(n.s, n.now)
+	if !tb.Permitted(n.fid("laptop-u"), n.fid("server"), op.ProtoTCP, 443) {
+		t.Fatal("an Allow from a user's devices does not reach the server")
+	}
+	if tb.Permitted(n.fid("laptop-v"), n.fid("server"), op.ProtoTCP, 443) {
+		t.Fatal("an Allow from one user's devices let another user's device in")
+	}
+	if !tb.Permitted(n.fid("server"), n.fid("laptop-u"), op.ProtoTCP, 22) {
+		t.Fatal("a user's Allow does not reach the user's device")
+	}
+	if tb.Permitted(n.fid("server"), n.fid("laptop-v"), op.ProtoTCP, 22) {
+		t.Fatal("a user's Allow reached another user's device")
 	}
 }

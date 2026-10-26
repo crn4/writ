@@ -46,16 +46,16 @@ func ExportState(home string) (*regen.Export, error) {
 	if err != nil {
 		return nil, err
 	}
-	app, err := New(fold.Ed25519P256{}, nc.App)
-	if err != nil {
-		return nil, err
-	}
 	cfg := nc.comet(home)
 	db, err := dbm.NewDB("blockstore", dbm.BackendType(cfg.DBBackend), cfg.DBDir())
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
+	app, err := New(fold.Ed25519P256{}, nc.App)
+	if err != nil {
+		return nil, err
+	}
 	bs := store.NewBlockStore(db)
 	ctx := context.Background()
 	if app.chain == nil {
@@ -105,6 +105,7 @@ func RegenesisDoc(r *regen.Record, e *regen.Export) (*types.GenesisDoc, error) {
 	}
 	doc := &types.GenesisDoc{GenesisTime: time.Unix(int64(r.GenesisTime), 0).UTC(), ChainID: string(r.ChainID),
 		InitialHeight: int64(r.Height) + 1, ConsensusParams: types.DefaultConsensusParams(), AppState: state}
+	doc.ConsensusParams.Version.App = r.AppVersion
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
 		pk := ed25519.PubKey(append([]byte(nil), a.Validator[:]...))

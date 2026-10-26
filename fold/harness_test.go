@@ -34,6 +34,7 @@ type net struct {
 	record   bool
 	hold     bool
 	held     [][]byte
+	start    []state.Anchor
 }
 
 type sentOp struct {
@@ -67,7 +68,36 @@ func newNetAnchors(t testing.TB, count int) *net {
 	}
 	s.Commit()
 	n.s, n.f = s, New(s, Ed25519P256{})
+	n.start = s.Control().Anchors
 	return n
+}
+
+func (n *net) newBlock() {
+	n.f.startBlock()
+	if n.mirror != nil {
+		n.mirror.startBlock()
+	}
+	n.start = n.s.Control().Anchors
+}
+
+func (n *net) holder(raw []byte) string {
+	for name, p := range n.privs {
+		if string(p.Public().(ed25519.PublicKey)) == string(raw) {
+			return name
+		}
+	}
+	return ""
+}
+
+func (n *net) rootSigs(msg []byte) []op.RootSig {
+	roots, threshold := n.s.Root()
+	var out []op.RootSig
+	for i, k := range roots {
+		if name := n.holder(n.s.Key(k).Raw()); name != "" && len(out) < int(threshold) {
+			out = append(out, op.RootSig{Index: uint8(i), Sig: n.signature(name, msg)})
+		}
+	}
+	return out
 }
 
 func (n *net) pub(name string) op.PubKey {
@@ -106,7 +136,7 @@ func (n *net) send(c call) error {
 	signers := c.sign
 	var root []op.RootSig
 	if c.author == "root" {
-		root = []op.RootSig{{Index: 0, Sig: n.signature("root", msg)}}
+		root = n.rootSigs(msg)
 	} else {
 		signers = append([]string{c.author}, signers...)
 	}
@@ -118,7 +148,7 @@ func (n *net) send(c call) error {
 	var e op.Envelope
 	lim := n.s.Control().Params.Limits
 	if err := e.Decode(enc, &lim); err != nil {
-		n.t.Fatalf("encoding: %v", err)
+		n.t.Fatalf("encoding kind %d, %d root sigs, %d sigs: %v", c.kind, len(root), len(sigs), err)
 	}
 	if n.record {
 		n.sent = append(n.sent, sentOp{enc, n.now})

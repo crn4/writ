@@ -36,7 +36,8 @@ func (e *Env) regen(args []string) error {
 		if len(args) != 2 {
 			return ErrUsage
 		}
-		r, err := readRecord(args[1])
+		lim := params.Default().Limits
+		r, err := readRecord(args[1], &lim)
 		if err != nil {
 			return err
 		}
@@ -46,13 +47,12 @@ func (e *Env) regen(args []string) error {
 	return ErrUsage
 }
 
-func readRecord(path string) (*regen.Record, error) {
+func readRecord(path string, lim *op.Limits) (*regen.Record, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	lim := params.Default().Limits
-	return regen.Decode(b, &lim)
+	return regen.Decode(b, lim)
 }
 
 func (e *Env) describeRecord(r *regen.Record) {
@@ -150,11 +150,12 @@ func (e *Env) regenSign(args []string) error {
 	if err := parseFlags(fs, args[1:]); err != nil {
 		return err
 	}
-	r, err := readRecord(path)
+	l, err := e.ledger()
 	if err != nil {
 		return err
 	}
-	l, err := e.ledger()
+	lim := l.State().Params().Limits
+	r, err := readRecord(path, &lim)
 	if err != nil {
 		return err
 	}
@@ -198,17 +199,18 @@ func (e *Env) chainRegenesis(args []string) error {
 	if !e.chainMode() {
 		return errors.New("chain regenesis: no chain; run writ chain init")
 	}
-	r, err := readRecord(*file)
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	lim := l.State().Params().Limits
+	r, err := readRecord(*file, &lim)
 	if err != nil {
 		return err
 	}
 	old := e.Config.Chain() + fmt.Sprintf(".%d", r.Number-1)
 	if _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("chain regenesis: %s exists", old)
-	}
-	l, err := e.ledger()
-	if err != nil {
-		return err
 	}
 	if l.Height() > r.Height {
 		return fmt.Errorf("chain regenesis: this home applied block %d past H = %d of the old chain; it needs a trusted header", l.Height(), r.Height)

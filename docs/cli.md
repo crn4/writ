@@ -47,7 +47,7 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet`. `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
+`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -55,6 +55,7 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 | `timeout_seconds` | 30 | per request, and for waiting for the next block after a submit (CometBFT waits up to 10 s for a commit) |
 | `max_lag_seconds` | 120 | operations are built and submitted only while the chain's time is within this of the clock |
 | `poll_ms` | 200 | how often to ask for the next block |
+| `max_answer_bytes` | 67108864 | largest RPC answer read |
 
 Every command that reads the state first fetches the new blocks, applies them itself and checks the AppHash after each against the next block's header and the first against the genesis. A mismatch or a block the fold refuses stops the command; an unreachable anchor leaves the last applied block, with a note. The headers are not verified yet: the hash check catches an anchor that diverged, not one that lies — a lying anchor can show a consistent history of its own and claim that an operation was committed. Until the light client checks the headers, the anchor at URL decides what the CLI sees; the time check above refuses to sign or submit while the chain's time is far from the clock, which catches a halted chain and withheld blocks. After a mismatch, remove `chain/` and run `chain init` again.
 

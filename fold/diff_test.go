@@ -61,6 +61,7 @@ type diff struct {
 	seq      int
 	fuzz     bool
 	gateways bool
+	keys     int
 }
 
 type reject struct {
@@ -488,12 +489,16 @@ var diffSteps = []struct {
 }
 
 func (d *diff) step() bool {
+	steps := diffSteps
+	if d.fuzz {
+		steps = fuzzOnlySteps
+	}
 	total := 0
-	for _, s := range diffSteps {
+	for _, s := range steps {
 		total += s.weight
 	}
 	k := d.pick(total)
-	for _, s := range diffSteps {
+	for _, s := range steps {
 		if k < s.weight {
 			s.run(d)
 			return s.narrow
@@ -919,6 +924,9 @@ func (d *diff) tick() {
 	}
 	d.t++
 	d.n.tick(1)
+	if d.fuzz {
+		d.n.newBlock()
+	}
 	d.steps = append(d.steps, ".then(tick)", d.snapshot())
 	d.prefix = append(d.prefix, ".then(tick)")
 }

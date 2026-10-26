@@ -187,6 +187,16 @@ func TestRegenesis(t *testing.T) {
 func TestExportAtSnapshot(t *testing.T) {
 	c := newCluster(t, 4, 0, 1)
 	c.waitHeight(0, 3)
+	tmp := filepath.Join(c.tn.Home(0), "writ", "9"+snapshotExt+".1.tmp")
+	if err := os.WriteFile(tmp, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ExportState(c.tn.Home(0)); err == nil {
+		t.Fatal("an export opened the block store of a running anchor")
+	}
+	if _, err := os.Stat(tmp); err != nil {
+		t.Fatalf("an export touched the snapshots of a running anchor: %v", err)
+	}
 	for i := range 4 {
 		c.kill(i)
 	}
@@ -226,7 +236,7 @@ func TestRegenesisHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), Anchors: as, Height: e.File.Height, HeaderHash: e.HeaderHash,
-			AppHash: e.File.AppHash, GenesisTime: e.File.Time}
+			AppHash: e.File.AppHash, GenesisTime: e.File.Time, AppVersion: 2}
 		if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 			t.Fatal(err)
 		}
@@ -257,7 +267,16 @@ func TestRegenesisHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
-	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" {
+	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" || doc.ConsensusParams.Version.App != 2 {
 		t.Fatalf("genesis: %v", err)
+	}
+	empty := &App{}
+	if !isAnchor(empty, pv, cfg) {
+		t.Fatal("an anchor of the record is not an anchor of the new chain")
+	}
+	ocfg := cmtcfg.DefaultConfig()
+	ocfg.SetRoot(other.Home(0))
+	if isAnchor(empty, privval.LoadFilePV(ocfg.PrivValidatorKeyFile(), ocfg.PrivValidatorStateFile()), cfg) {
+		t.Fatal("a key outside the record is an anchor of the new chain")
 	}
 }

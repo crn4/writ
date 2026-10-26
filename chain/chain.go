@@ -16,17 +16,20 @@ import (
 )
 
 var (
-	ErrRPC    = errors.New("chain: bad RPC response")
-	ErrURL    = errors.New("chain: RPC address must be http://, https:// or tcp://")
-	maxAnswer = int64(64 << 20)
+	ErrRPC = errors.New("chain: bad RPC response")
+	ErrURL = errors.New("chain: RPC address must be http://, https:// or tcp://")
 )
 
 type Client struct {
 	base string
 	http *http.Client
+	max  int64
 }
 
-func New(addr string, timeout time.Duration) (*Client, error) {
+func New(addr string, timeout time.Duration, maxAnswer int64) (*Client, error) {
+	if maxAnswer < 1 {
+		return nil, ErrURL
+	}
 	switch {
 	case strings.HasPrefix(addr, "tcp://"):
 		addr = "http://" + strings.TrimPrefix(addr, "tcp://")
@@ -38,7 +41,7 @@ func New(addr string, timeout time.Duration) (*Client, error) {
 	if err != nil || u.Host == "" {
 		return nil, ErrURL
 	}
-	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout}}, nil
+	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout}, max: maxAnswer}, nil
 }
 
 func (c *Client) Timeout() time.Duration { return c.http.Timeout }
@@ -59,7 +62,7 @@ func (c *Client) call(ctx context.Context, method string, q url.Values, out any)
 		return err
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	b, err := io.ReadAll(io.LimitReader(res.Body, c.max))
 	if err != nil {
 		return err
 	}

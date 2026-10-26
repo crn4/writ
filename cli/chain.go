@@ -27,12 +27,13 @@ type chainConfig struct {
 	TimeoutSeconds int64  `json:"timeout_seconds"`
 	MaxLagSeconds  int64  `json:"max_lag_seconds"`
 	PollMS         int64  `json:"poll_ms"`
+	MaxAnswerBytes int64  `json:"max_answer_bytes"`
 }
 
 var errUnreachable = errors.New("chain not reachable")
 
 func defaultChainConfig(rpc string) chainConfig {
-	return chainConfig{RPC: rpc, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200}
+	return chainConfig{RPC: rpc, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200, MaxAnswerBytes: 64 << 20}
 }
 
 func (e *Env) chainMode() bool {
@@ -51,7 +52,7 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	if err := d.Decode(&c); err != nil {
 		return c, err
 	}
-	if _, err := d.Token(); err != io.EOF || c.TimeoutSeconds < 1 || c.MaxLagSeconds < 1 || c.PollMS < 1 {
+	if _, err := d.Token(); err != io.EOF || c.TimeoutSeconds < 1 || c.MaxLagSeconds < 1 || c.PollMS < 1 || c.MaxAnswerBytes < 1 {
 		return c, ErrValue
 	}
 	return c, nil
@@ -62,7 +63,7 @@ func (e *Env) chainClient() (*chain.Client, chainConfig, error) {
 	if err != nil {
 		return nil, c, err
 	}
-	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second)
+	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes)
 	return cl, c, err
 }
 
@@ -184,7 +185,7 @@ func (e *Env) chainInit(args []string) error {
 	if _, err := os.Stat(e.Config.Dev()); err == nil {
 		return errors.New("chain init: a dev chain exists in this home")
 	}
-	if _, err := chain.New(*rpc, time.Second); err != nil {
+	if _, err := chain.New(*rpc, time.Second, 1); err != nil {
 		return err
 	}
 	if _, err := os.Stat(e.Config.Chain()); err == nil {

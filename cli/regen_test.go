@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
@@ -41,7 +42,8 @@ func TestRegenDraftAndSign(t *testing.T) {
 		t.Fatalf("a non-root key signed: %v", err)
 	}
 	s.run("regen sign " + record + " -key root-key")
-	r, err := readRecord(record)
+	lim := params.Default().Limits
+	r, err := readRecord(record, &lim)
 	if err != nil || len(r.RootSigs) != 1 {
 		t.Fatalf("record: %v", err)
 	}
@@ -145,7 +147,8 @@ func TestChainInitFromRegenesis(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.run("regen sign " + path + " -key root-key")
-	signed, err := readRecord(path)
+	lim := params.Default().Limits
+	signed, err := readRecord(path, &lim)
 	if err != nil {
 		t.Fatal(err)
 	}

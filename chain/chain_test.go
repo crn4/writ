@@ -26,7 +26,7 @@ func server(t *testing.T, routes map[string]string) *Client {
 		fmt.Fprint(w, body)
 	}))
 	t.Cleanup(s.Close)
-	c, err := New(s.URL, time.Second)
+	c, err := New(s.URL, time.Second, 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func block(height, hash string) string {
 func TestNew(t *testing.T) {
 	for addr, ok := range map[string]bool{"tcp://127.0.0.1:26657": true, "http://a:1": true, "https://a": true,
 		"ftp://a": false, "127.0.0.1:26657": false, "http://": false} {
-		if _, err := New(addr, time.Second); (err == nil) != ok {
+		if _, err := New(addr, time.Second, 1<<20); (err == nil) != ok {
 			t.Fatalf("%s: %v", addr, err)
 		}
 	}

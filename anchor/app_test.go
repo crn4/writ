@@ -107,6 +107,7 @@ func newApp(t testing.TB, dir string, v fold.Verifier) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.clock = func() time.Time { return time.Unix(start+1_000_000, 0) }
 	return a
 }
 
@@ -480,4 +481,41 @@ func TestResponsesOwnTheirHash(t *testing.T) {
 	if string(first.AppHash) != kept || string(info.LastBlockAppHash) != keptInfo {
 		t.Fatal("a later block changed the AppHash of an earlier response")
 	}
+}
+
+func TestProposalBounds(t *testing.T) {
+	w := newNet(t, 4)
+	w.blocks(2)
+	now := w.app.clock()
+	next := w.app.height + 1
+	for _, c := range []struct {
+		name   string
+		at     time.Time
+		height int64
+		halt   int64
+		ok     bool
+	}{
+		{"within tolerance", now.Add(59 * time.Second), next, 0, true},
+		{"ahead of the clock", now.Add(61 * time.Second), next, 0, false},
+		{"at the halt height", now, next, next, true},
+		{"above the halt height", now, next, next - 1, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w.app.cfg.HaltHeight = c.halt
+			res, err := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Time: c.at, Height: c.height})
+			if err != nil || res.IsAccepted() != c.ok {
+				t.Fatalf("accepted %v, want %v: %v", res.IsAccepted(), c.ok, err)
+			}
+		})
+	}
+	w.app.cfg.HaltHeight = next - 1
+	k := key(t, "member")
+	prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{w.grant(&k, 1)}, MaxTxBytes: 1 << 20, Time: now, Height: next})
+	if err != nil || len(prep.Txs) != 0 {
+		t.Fatalf("a proposal above the halt height: %v %d", err, len(prep.Txs))
+	}
+	if _, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Time: now, Height: next}); !errors.Is(err, ErrHalted) {
+		t.Fatalf("a block above the halt height: %v", err)
+	}
+	w.app.cfg.HaltHeight = 0
 }
