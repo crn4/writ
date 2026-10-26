@@ -7,11 +7,14 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/cometbft/cometbft/light"
+	lighthttp "github.com/cometbft/cometbft/light/provider/http"
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/fold"
@@ -307,5 +310,29 @@ func TestWalkResumes(t *testing.T) {
 	}
 	if s.calls != 29+1+30 {
 		t.Fatalf("%d calls: the walk started over", s.calls)
+	}
+}
+
+func TestSlowAnchorFailsFast(t *testing.T) {
+	release := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer s.Close()
+	defer close(release)
+	c, err := NewRPC(s.URL, 200*time.Millisecond, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := lighthttp.NewWithClient("writ-test", c.c)
+	start := time.Now()
+	if _, err := p.LightBlock(context.Background(), 5); err == nil {
+		t.Fatal("a silent anchor answered")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("a silent anchor held the light client for %v", d)
 	}
 }

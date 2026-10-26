@@ -188,19 +188,32 @@ func (c *Cluster) Grant(subject *sig.PrivateKey, counter uint64) []byte {
 	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
 	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
 	guards, _ := op.NewSubjects()
-	o := op.Op{ChainID: []byte(ChainID), Counter: counter, NotAfter: uint64(time.Now().Unix()) + params.Day, Kind: op.KindGrant}
+	o := op.Op{Counter: counter, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: Pub(subject), Label: []byte(fmt.Sprintf("admin%d", counter)), Caps: caps, NodeLimit: 2,
 		DeviceLimit: 2, FactLimit: 20, Term: c.Time + 30*params.Day, Guards: guards}
+	return c.Sign(&o, true, subject)
+}
+
+func (c *Cluster) Sign(o *op.Op, root bool, signers ...*sig.PrivateKey) []byte {
+	c.T.Helper()
+	o.ChainID = []byte(ChainID)
+	if o.NotAfter == 0 {
+		o.NotAfter = uint64(time.Now().Unix()) + params.Day
+	}
 	lim := params.Default().Limits
-	d, err := draft.New(&o, op.KeyID{}, &lim)
+	d, err := draft.New(o, op.KeyID{}, &lim)
 	if err != nil {
 		c.T.Fatal(err)
 	}
-	if err := d.SignRoot(&c.Root, 0, 1, rand.Reader); err != nil {
-		c.T.Fatal(err)
+	if root {
+		if err := d.SignRoot(&c.Root, 0, 1, rand.Reader); err != nil {
+			c.T.Fatal(err)
+		}
 	}
-	if _, err := d.Sign(subject, rand.Reader); err != nil {
-		c.T.Fatal(err)
+	for _, k := range signers {
+		if _, err := d.Sign(k, rand.Reader); err != nil {
+			c.T.Fatal(err)
+		}
 	}
 	b, err := d.AppendEnvelope(nil, 1)
 	if err != nil {

@@ -89,7 +89,7 @@ func TestFollowsAnchors(t *testing.T) {
 		rpcs = append(rpcs, c.RPC(i))
 	}
 	expired, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
 		Dir: t.TempDir(), RPC: rpcs[:2]})
 	if err == nil {
 		_, err = expired.Latest(ctx, time.Now())
@@ -100,7 +100,7 @@ func TestFollowsAnchors(t *testing.T) {
 	}
 	trust := c.Height(0)
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +162,7 @@ func TestFreshnessGate(t *testing.T) {
 		endpoints = append(endpoints, gate.NewHTTP("http"+strings.TrimPrefix(c.TN.Fresh(i), "tcp"), 2*time.Second))
 	}
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
 	if err != nil {
 		t.Fatal(err)
 	}

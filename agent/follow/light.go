@@ -35,6 +35,7 @@ type LightConfig struct {
 	TrustHash   []byte
 	TrustPeriod time.Duration
 	ClockDrift  time.Duration
+	BlockLag    time.Duration
 	Timeout     time.Duration
 	MaxAnswer   int64
 	Stall       time.Duration
@@ -53,7 +54,7 @@ type Light struct {
 }
 
 func (cfg *LightConfig) valid() bool {
-	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 &&
+	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 && cfg.BlockLag > 0 &&
 		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 2
 }
 
@@ -82,7 +83,7 @@ func NewLight(cfg LightConfig) (*Light, error) {
 }
 
 func (l *Light) options() []light.Option {
-	return []light.Option{light.SkippingVerification(trustLevel), light.MaxClockDrift(l.cfg.ClockDrift),
+	return []light.Option{light.SkippingVerification(trustLevel), light.MaxClockDrift(l.cfg.ClockDrift), light.MaxBlockLag(l.cfg.BlockLag),
 		light.ConfirmationFunction(func(string) bool { return false })}
 }
 
@@ -171,8 +172,9 @@ func (l *Light) HeaderCheck(now func() time.Time) fresh.HeaderCheck {
 }
 
 type limited struct {
-	rc io.ReadCloser
-	n  int64
+	rc     io.ReadCloser
+	n      int64
+	cancel context.CancelFunc
 }
 
 func (r *limited) Read(p []byte) (int, error) {
@@ -187,19 +189,25 @@ func (r *limited) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (r *limited) Close() error { return r.rc.Close() }
+func (r *limited) Close() error {
+	defer r.cancel()
+	return r.rc.Close()
+}
 
 type limitTransport struct {
-	rt  http.RoundTripper
-	max int64
+	rt      http.RoundTripper
+	max     int64
+	timeout time.Duration
 }
 
 func (t *limitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	res, err := t.rt.RoundTrip(req)
+	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
+	res, err := t.rt.RoundTrip(req.WithContext(ctx))
 	if err != nil {
+		cancel()
 		return nil, err
 	}
-	res.Body = &limited{rc: res.Body, n: t.max + 1}
+	res.Body = &limited{rc: res.Body, n: t.max + 1, cancel: cancel}
 	return res, nil
 }
 
@@ -212,7 +220,7 @@ func NewRPC(addr string, timeout time.Duration, maxAnswer int64) (*RPC, error) {
 	if timeout <= 0 || maxAnswer <= 0 {
 		return nil, ErrConfig
 	}
-	hc := &http.Client{Timeout: timeout, Transport: &limitTransport{rt: http.DefaultTransport, max: maxAnswer}}
+	hc := &http.Client{Transport: &limitTransport{rt: http.DefaultTransport, max: maxAnswer, timeout: timeout}}
 	c, err := rpchttp.NewWithClient(addr, "/websocket", hc)
 	if err != nil {
 		return nil, err

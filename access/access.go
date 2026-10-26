@@ -20,6 +20,7 @@ type Rule struct {
 type bounds struct{ lo, hi uint32 }
 
 type Table struct {
+	gen      uint64
 	t        uint64
 	until    uint64
 	inForce  []bool
@@ -30,6 +31,8 @@ type Table struct {
 	ports    []op.PortRange
 	prefixes []op.Prefix
 }
+
+func (t *Table) Generation() uint64 { return t.gen }
 
 func (t *Table) Time() uint64 { return t.t }
 

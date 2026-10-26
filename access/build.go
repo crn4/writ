@@ -29,6 +29,7 @@ type Builder struct {
 	unsort  []Rule
 	at      []uint32
 	sizes   [3]int
+	gen     uint64
 }
 
 func NewBuilder() *Builder {
@@ -61,7 +62,8 @@ func (b *Builder) endKey(s *state.State, e *state.TagEnd) (uint32, bool) {
 
 func (b *Builder) Build(s *state.State, t uint64) *Table {
 	n := s.Facts()
-	tb := &Table{t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
+	b.gen++
+	tb := &Table{gen: b.gen, t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
 		groups: make([]bounds, 0, b.sizes[0]),
 		ports:  make([]op.PortRange, 0, b.sizes[1]), prefixes: make([]op.Prefix, 0, b.sizes[2])}
 	b.unsort = b.unsort[:0]

@@ -154,6 +154,16 @@ MUTANTS = {
     "tunnelFailOpen": [("agent/tunnel/tunnel.go", "func (t *Tunnel) fail(err error) error {\n\tt.stale()\n", "func (t *Tunnel) fail(err error) error {\n")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "; ok && e.IsValid() && e.Port() != 0 {", "; ok {")],
     "tunnelNoSortCheck": [("agent/tunnel/tunnel.go", "\tif !slices.IsSortedFunc(", "\tif false && !slices.IsSortedFunc(")],
+    "daemonIgnoresFresh": [("agent/daemon/daemon.go", "\t\tif !d.g.Fresh() {\n", "\t\tif false {\n"), ("agent/daemon/daemon.go", "\tif !d.g.Fresh() {\n\t\td.down()\n\t\treturn nil", "\tif false {\n\t\td.down()\n\t\treturn nil")],
+    "daemonNoCatchupGate": [("agent/daemon/daemon.go", "\t\tif !d.g.Fresh() {\n", "\t\tif false {\n")],
+    "daemonNoFinalGate": [("agent/daemon/daemon.go", "\tif !d.g.Fresh() {\n\t\td.down()\n\t\treturn nil", "\tif false {\n\t\td.down()\n\t\treturn nil")],
+    "daemonAppliesOnce": [("agent/daemon/daemon.go", "\tif d.seen && gen == d.gen {", "\tif d.seen && (gen == d.gen || d.up) {")],
+    "daemonDownKeepsSeen": [("agent/daemon/daemon.go", "\td.stale()\n\td.seen = false\n", "\td.stale()\n")],
+    "daemonOutKeepsTunnel": [("agent/daemon/daemon.go", "\t\t\td.log.Info(\"out of the data plane\", \"err\", err)\n\t\t}\n\t\td.stale()\n", "\t\t\td.log.Info(\"out of the data plane\", \"err\", err)\n\t\t}\n")],
+    "daemonFatalIgnored": [("agent/daemon/daemon.go", "\t\tif follow.Fatal(err) {", "\t\tif false && follow.Fatal(err) {")],
+    "daemonNoWatchdog": [("agent/daemon/daemon.go", "\t\t\tif d.live.Load() && !d.g.Fresh() {", "\t\t\tif false {")],
+    "daemonDropIgnored": [("agent/daemon/daemon.go", "\tif d.drop.Swap(false) {\n\t\td.t.Stale()\n", "\tif d.drop.Swap(false) {\n")],
+    "rpcClientTimeout": [("agent/follow/light.go", "hc := &http.Client{Transport:", "hc := &http.Client{Timeout: timeout, Transport:"), ("agent/follow/light.go", "\tctx, cancel := context.WithTimeout(req.Context(), t.timeout)\n", "\tctx, cancel := context.WithCancel(req.Context())\n")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
@@ -220,6 +230,8 @@ PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNu
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
+PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestAgents"
+PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFinalGate", "daemonAppliesOnce", "daemonDownKeepsSeen", "daemonOutKeepsTunnel", "daemonFatalIgnored", "daemonNoWatchdog", "daemonDropIgnored", "rpcClientTimeout")})
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"

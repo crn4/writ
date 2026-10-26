@@ -396,7 +396,8 @@ func TestTableFollowsDeadlines(t *testing.T) {
 	n.okErr(n.enrollByInvite("ci", "runner"))
 	c := NewChain(n.s, n.f.verify, n.now)
 	web, runner := n.fid("web"), n.fid("runner")
-	step := func(dt uint64, wantWeb, wantRunner bool) {
+	gen := c.Table().Generation()
+	step := func(dt uint64, wantWeb, wantRunner, rebuilt bool) {
 		t.Helper()
 		n.now += dt
 		if _, err := c.Finalize(nil, n.now, nil); err != nil {
@@ -409,11 +410,15 @@ func TestTableFollowsDeadlines(t *testing.T) {
 		if k, ok := sameFlows(tableFlows(tb, n.s), tableFlowsAt(n.s, n.now)); !ok {
 			t.Fatalf("reused table differs: %v", k)
 		}
+		if (tb.Generation() != gen) != rebuilt {
+			t.Fatalf("at +%d: generation %d after %d, rebuilt %v", n.now-start, tb.Generation(), gen, rebuilt)
+		}
+		gen = tb.Generation()
 	}
-	step(10, true, true)
-	step(3600, true, false)
-	step(day, true, false)
-	step(day, false, false)
+	step(10, true, true, false)
+	step(3600, true, false, true)
+	step(day, true, false, false)
+	step(day, false, false, true)
 }
 
 func replayPair(t *testing.T) (*net, *Chain, *Chain) {
