@@ -5,7 +5,12 @@ An anchor is a CometBFT validator running the writ application in the same proce
 ```
 writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
+writ-anchor export HOME -out FILE
+writ-anchor keys -dir DIR [-n 4]
+writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]
 ```
+
+`export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`).
 
 `testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with fresh validator, node and freshness keys, adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (freshness).
 

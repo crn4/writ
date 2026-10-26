@@ -2,9 +2,9 @@
 
 A WireGuard network where authority is held by signatures, not by a server. A few permanent anchors (CometBFT) order changes, and every node checks for itself that each change was authorized. Every fact in the network — node, tag, Allow, Route, invite — is in force only while the signed era it rests on is alive.
 
-Status: architecture 2.25; the fold is checked against a Quint + TLC model, freshness and Regenesis against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor (ABCI application on CometBFT v0.38) is in progress, agents are next.
+Status: architecture 2.26; the fold is checked against a Quint + TLC model, freshness and Regenesis against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor (ABCI application on CometBFT v0.38) is in progress, agents are next.
 
-- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages.
+- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages; `docs/regenesis.md` — the Regenesis record and procedure.
 - `model/` — the fold, freshness and Regenesis models and their checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
@@ -14,6 +14,7 @@ Status: architecture 2.25; the fold is checked against a Quint + TLC model, fres
 - `anchor/` — the anchor: ABCI application, snapshots and state sync, the `writ-anchor` command (`docs/anchor.md`); a module of its own that depends on CometBFT.
 - `chain/` — RPC client the CLI uses to follow a chain and submit operations.
 - `fresh/` — the freshness round: saved round, time check, messages and quorum.
+- `regen/` — the Regenesis record: signing, check, apply; the export of the state at H.
 - `bench/` — benchmark baselines and the comparison script.
 
 ## Model

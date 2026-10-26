@@ -9,12 +9,14 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
 )
 
 const (
 	GenesisFile = "genesis.json"
 	BlocksFile  = "blocks"
+	BaseFile    = "base"
 )
 
 var (
@@ -64,20 +66,12 @@ func Init(dir string, g *genesis.Genesis) error {
 }
 
 func Open(dir string, v fold.Verifier) (*Ledger, error) {
-	b, err := os.ReadFile(filepath.Join(dir, GenesisFile))
+	g, s, height, t, err := startState(dir)
 	if err != nil {
 		return nil, err
 	}
-	g, err := genesis.Parse(b)
-	if err != nil {
-		return nil, err
-	}
-	s, err := g.State()
-	if err != nil {
-		return nil, err
-	}
-	l := &Ledger{dir: dir, genesis: g, s: s, time: g.Time, included: map[opKey]Included{}, lim: s.Params().Limits, v: v}
-	l.chain = fold.NewChain(s, v, g.Time)
+	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, included: map[opKey]Included{}, lim: s.Params().Limits, v: v}
+	l.chain = fold.NewChain(s, v, t)
 	log, err := os.ReadFile(filepath.Join(dir, BlocksFile))
 	if err != nil {
 		return nil, err
@@ -95,6 +89,43 @@ func Open(dir string, v fold.Verifier) (*Ledger, error) {
 		}
 	}
 	return l, nil
+}
+
+func startState(dir string) (genesis.Genesis, *state.State, uint64, uint64, error) {
+	b, err := os.ReadFile(filepath.Join(dir, BaseFile))
+	if errors.Is(err, os.ErrNotExist) {
+		if b, err = os.ReadFile(filepath.Join(dir, GenesisFile)); err != nil {
+			return genesis.Genesis{}, nil, 0, 0, err
+		}
+		g, err := genesis.Parse(b)
+		if err != nil {
+			return genesis.Genesis{}, nil, 0, 0, err
+		}
+		s, err := g.State()
+		return g, s, 0, g.Time, err
+	}
+	if err != nil {
+		return genesis.Genesis{}, nil, 0, 0, err
+	}
+	f, err := snapshot.DecodeFile(b)
+	if err != nil {
+		return genesis.Genesis{}, nil, 0, 0, err
+	}
+	s, err := f.State()
+	if err != nil {
+		return genesis.Genesis{}, nil, 0, 0, err
+	}
+	return genesis.Genesis{}, s, f.Height, f.Time, nil
+}
+
+func InitBase(dir string, base *snapshot.File) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := writeNew(filepath.Join(dir, BaseFile), base.Append(nil)); err != nil {
+		return err
+	}
+	return writeNew(filepath.Join(dir, BlocksFile), nil)
 }
 
 func (l *Ledger) apply(txs [][]byte, t uint64, errs []error, replay bool) ([32]byte, error) {
@@ -155,11 +186,10 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 	return nil
 }
 
-func (l *Ledger) State() *state.State      { return l.s }
-func (l *Ledger) Chain() *fold.Chain       { return l.chain }
-func (l *Ledger) Time() uint64             { return l.time }
-func (l *Ledger) Height() uint64           { return l.height }
-func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }
+func (l *Ledger) State() *state.State { return l.s }
+func (l *Ledger) Chain() *fold.Chain  { return l.chain }
+func (l *Ledger) Time() uint64        { return l.time }
+func (l *Ledger) Height() uint64      { return l.height }
 
 func (l *Ledger) Included(author op.KeyID, counter uint64) (Included, bool) {
 	i, ok := l.included[opKey{author, counter}]
@@ -229,3 +259,5 @@ func appendSync(path string, b []byte) error {
 	}
 	return f.Close()
 }
+
+func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }

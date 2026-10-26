@@ -140,7 +140,7 @@ MUTANTS = {
     "marksNotSaved": [("anchor/app.go", "a.store.Save(a.height, a.time, a.marks, a.s, a.cfg.ChunkLog)", "a.store.Save(a.height, a.time, nil, a.s, a.cfg.ChunkLog)")],
     "offerSkipsChunkCount": [("anchor/statesync.go", "if err != nil || int(sn.Chunks) != len(m.Roots) {", "if err != nil {")],
     "restoreNotSaved": [("anchor/statesync.go", "\tif err := a.store.Save(rs.height, 0, nil, s, a.cfg.ChunkLog); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
-    "chunksIgnoreLimit": [("anchor/store.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
+    "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
     "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
@@ -153,12 +153,28 @@ MUTANTS = {
     "collectAnyQuorum": [("fresh/wire.go", "return best, 3*n > 2*len(anchors)", "return best, n > 0")],
     "collectNoHeaderCheck": [("fresh/wire.go", "\t\tif err != nil || h.Height != r.Height {", "\t\tif err != nil && false {")],
     "anchorWithoutKey": [("anchor/node.go", "\tif !answers && isAnchor(app, pv, cfg) {", "\tif !answers && false {")],
+    "regenAnySignatures": [("regen/regen.go", "\tif valid < int(threshold) {\n\t\treturn ErrSignature", "\tif valid < int(threshold)-int(threshold) {\n\t\treturn ErrSignature")],
+    "regenAnyNumber": [("regen/regen.go", "\tif r.Number != c.Regenesis+1 {", "\tif r.Number == 0 {")],
+    "regenAnyAppHash": [("regen/regen.go", "\tif r.AppHash != s.AppHash() {\n\t\treturn ErrAppHash", "\tif false {\n\t\treturn ErrAppHash")],
+    "regenEarlyGenesis": [("regen/regen.go", "\tif r.GenesisTime < timeH {", "\tif r.GenesisTime+1000 < timeH {")],
+    "regenAnyFreshness": [("regen/regen.go", "\t\tif !same {\n\t\t\treturn ErrAnchors", "\t\tif !same && false {\n\t\t\treturn ErrAnchors")],
+    "regenInitAnyHeight": [("anchor/regenesis.go", "\tif initialHeight != int64(r.Height)+1 {", "\tif initialHeight < 0 {")],
+    "switchNoVerify": [("cli/regen.go", "\tif err := r.Verify(s, l.Time()); err != nil {\n\t\treturn err\n\t}\n\tr.Apply(s)", "\tr.Apply(s)")],
+    "switchTakesOldDir": [("cli/regen.go", "\tif _, err := os.Stat(old); !errors.Is(err, os.ErrNotExist) {", "\tif false {")],
+    "joinAnyChainID": [("cli/chain.go", "\t\tif string(r.ChainID) != chainID {\n\t\t\treturn genesis.ErrInvalid", "\t\tif false {\n\t\t\treturn genesis.ErrInvalid")],
+    "regenOldSignState": [("anchor/regenesis.go", "pv.LastSignState.Height != 0 {", "pv.LastSignState.Height < 0 {")],
+    "regenForeignKeys": [("anchor/regenesis.go", "\t\tif !found {\n", "\t\tif !found && false {\n")],
+    "regenAnyExport": [("anchor/regenesis.go", "\tif e.File.Height != r.Height || e.File.AppHash != r.AppHash || e.HeaderHash != r.HeaderHash {\n\t\treturn fmt.Errorf", "\tif e.File.Height != r.Height {\n\t\treturn fmt.Errorf")],
+    "exportAtSnapshot": [("anchor/regenesis.go", "\tif top < app.height || top < 1 ||", "\tif top <= app.height || top < 1 ||")],
     "keepAll": [("anchor/store.go", "\tfor len(heights) > s.keep {", "\tfor len(heights) > s.keep+100 {")],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
+PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
+PACKAGES["regenInitAnyHeight"] = "anchor"
+PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "anchor:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll")})
 PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})
 PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses")})
@@ -192,7 +208,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -254,8 +270,11 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             crash = re.search(r"^.*(panic:|fatal error|hung or terminated).*(\n.*){0,12}", out, re.M)
             return f"fuzz crashed (inputs in {keep}): " + (crash.group(0) if crash else out[-600:])
         if not quint_only:
+            pkg, _, only = pkg.partition(":")
             module = os.path.join(work, pkg)
-            if os.path.exists(os.path.join(module, "go.mod")):
+            if only:
+                code, out = run(["go", "test", "-count=1", "-run", f"^{only}$", "."], module, 400)
+            elif os.path.exists(os.path.join(module, "go.mod")):
                 code, out = run(["go", "test", "-short", "-count=1", "./..."], module, 200)
             else:
                 code, out = run(["go", "test", "-count=1", pkg], work, 200)

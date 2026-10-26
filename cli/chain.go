@@ -17,6 +17,7 @@ import (
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/regen"
 )
 
 const chainFile = "chain.json"
@@ -101,8 +102,38 @@ func (e *Env) chain(args []string) error {
 		return e.submit()
 	case "show":
 		return e.show()
+	case "regenesis":
+		return e.chainRegenesis(args[1:])
 	}
 	return ErrUsage
+}
+
+func writeChainConfig(path string, c *chainConfig) error {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(b, '\n'), 0o600)
+}
+
+func writeExclusive(path string, b []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(b); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func writeReplace(path string, b []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func (e *Env) chainGenesis(args []string) error {
@@ -136,15 +167,7 @@ func (e *Env) chainGenesis(args []string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
+	if err := writeExclusive(*out, b); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Out, "genesis of %s at %s, without anchors, in %s\n", g.ChainID, stamp(g.Time), *out)
@@ -175,6 +198,21 @@ func (e *Env) chainInit(args []string) error {
 	if err != nil {
 		return err
 	}
+	if rg, ok := regen.ParseGenesis(appState); ok {
+		r, s, _, err := rg.Open()
+		if err != nil {
+			return err
+		}
+		if string(r.ChainID) != chainID {
+			return genesis.ErrInvalid
+		}
+		if err := initBase(e.Config.Chain(), s, r, *rpc); err != nil {
+			os.RemoveAll(e.Config.Chain())
+			return err
+		}
+		fmt.Fprintf(e.Out, "chain %s from block %d via %s\n", chainID, r.Height, *rpc)
+		return nil
+	}
 	g, err := genesis.Parse(appState)
 	if err != nil {
 		return err
@@ -185,11 +223,8 @@ func (e *Env) chainInit(args []string) error {
 	if err := ledger.Init(e.Config.Chain(), &g); err != nil {
 		return err
 	}
-	cfg, err := json.MarshalIndent(defaultChainConfig(*rpc), "", "  ")
-	if err == nil {
-		err = os.WriteFile(filepath.Join(e.Config.Chain(), chainFile), append(cfg, '\n'), 0o600)
-	}
-	if err != nil {
+	cfg := defaultChainConfig(*rpc)
+	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &cfg); err != nil {
 		os.RemoveAll(e.Config.Chain())
 		return err
 	}
@@ -226,7 +261,7 @@ func (e *Env) followTo(l *ledger.Ledger, need int64) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", errUnreachable, err)
 	}
-	if l.Height() == 0 && cur.AppHash != l.State().AppHash() {
+	if cur.AppHash != l.State().AppHash() {
 		return ledger.ErrDiverged
 	}
 	for h := int64(l.Height()) + 1; h < top; h++ {

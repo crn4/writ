@@ -47,7 +47,7 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet`. `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis, the blocks applied so far (the format of `dev/blocks`) and `chain.json`:
+`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet`. `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -70,8 +70,11 @@ writ op KIND ...                        (writ op help)
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
 writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE
-writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show
+writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show | chain regenesis -record FILE -rpc URL
+writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 ```
+
+Regenesis: see `docs/regenesis.md`.
 
 A reference is `NAME:COUNTER` for an era and `NAME:COUNTER.INDEX` for a fact (`root:COUNTER` for the root, or the full 64-digit key id in hex instead of a name, as keys without a local name are printed); `.INDEX` defaults to 0; an Enroll creates the node at index 0 and its tags from 1. Durations are `N`, `Ns`, `Nm`, `Nh` or `Nd` counted from the last block time, not the clock; `-term` and `-expires` also take an absolute `@UNIX`. `op grant -limit` sets both the node and the device limit, `-facts` defaults to ten times it; `op invite` defaults to `-uses 1 -expires 1d`. `op enroll-invite` is signed by the invite key and the node, so it takes `-invite` instead of `-as` and `-era`. A subject named in `-subject` of a Revoke, in `-guards`, in an `@NAME` tag or as the owner of a personal device is the subject of that key, so the names keep working after Rotate. Before an Adopt is queued, every referenced era and fact is shown with its author, the block that introduced it, its orphan time, its removal time and, for a node, its key; orphanhood is judged as after the complete Revokes in the queue, so a Revoke and the Adopt of its orphans go into one block. A reference that would not be an orphan is refused. An orphan whose author belongs to a revoked subject and was introduced less than `recent_issue` before the revocation is highlighted, in the Adopt display and in `dev orphans`: check to whom and when it was issued before adopting it.
 

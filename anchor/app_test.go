@@ -41,6 +41,7 @@ type testNet struct {
 	dir     string
 	app     *App
 	log     []record
+	chain   string
 	time    uint64
 }
 
@@ -83,6 +84,13 @@ func newNet(t testing.TB, n int) *testNet {
 		t.Fatal(err)
 	}
 	return w
+}
+
+func (w *testNet) chainName() string {
+	if w.chain != "" {
+		return w.chain
+	}
+	return chainID
 }
 
 type record struct {
@@ -146,7 +154,7 @@ func (w *testNet) grant(subject *sig.PrivateKey, counter uint64) []byte {
 	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
 	c, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
 	guards, _ := op.NewSubjects()
-	o := op.Op{ChainID: []byte(chainID), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindGrant}
+	o := op.Op{ChainID: []byte(w.chainName()), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: pub(subject), Label: []byte(fmt.Sprintf("admin%d", counter)), Caps: c, NodeLimit: 2, DeviceLimit: 2,
 		FactLimit: 20, Term: start + 30*params.Day, Guards: guards}
 	return w.sign(&o, subject)
@@ -162,7 +170,7 @@ func (w *testNet) anchorSet(remove []op.ValidatorKey, add []op.Anchor, counter u
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	o := op.Op{ChainID: []byte(chainID), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindAnchorSet}
+	o := op.Op{ChainID: []byte(w.chainName()), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindAnchorSet}
 	o.Body.AnchorSet = op.AnchorSet{Remove: rm, Add: ad}
 	return w.sign(&o, keys...)
 }

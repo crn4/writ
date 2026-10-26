@@ -331,3 +331,16 @@ func (s *State) SetRootKeys(keys *op.PubKeys, threshold uint8) {
 	}
 	c.RootKeys, c.Threshold = next, threshold
 }
+
+func (s *State) Regenesis(chainID []byte, appVersion uint64, anchors []op.Anchor) {
+	c := s.editControl()
+	next := make([]Anchor, 0, len(anchors))
+	for _, a := range anchors {
+		kid, ok := s.keyIndex[a.Freshness.ID()]
+		if !ok {
+			kid = s.addKey(newKey(a.Freshness, RoleFreshness, 0))
+		}
+		next = append(next, Anchor{Validator: a.Validator, Freshness: kid})
+	}
+	c.ChainID, c.AppVersion, c.Regenesis, c.Anchors = append([]byte(nil), chainID...), appVersion, c.Regenesis+1, next
+}

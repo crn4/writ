@@ -121,22 +121,14 @@ func (s *Store) Heights() ([]int64, error) {
 }
 
 func (s *Store) Save(height int64, t uint64, marks []Mark, st *state.State, chunkLog uint8) error {
-	m, chunks := s.chunks(st, chunkLog)
-	h := st.AppHash()
-	b := codec.AppendArray(nil, 7)
+	f := s.taker.File(st, uint64(height), t, chunkLog, s.chunkMax)
+	b := codec.AppendArray(nil, 3)
 	b = codec.AppendUint(b, snapshotVersion)
-	b = codec.AppendUint(b, uint64(height))
-	b = codec.AppendUint(b, t)
-	b = codec.AppendBytes(b, h[:])
 	b = codec.AppendArray(b, uint64(len(marks)))
 	for _, k := range marks {
 		b = codec.AppendUint(codec.AppendUint(codec.AppendArray(b, 2), uint64(k.Height)), k.Time)
 	}
-	b = codec.AppendBytes(b, m.Append(nil))
-	b = codec.AppendArray(b, uint64(len(chunks)))
-	for _, c := range chunks {
-		b = codec.AppendBytes(b, c)
-	}
+	b = codec.AppendBytes(b, f.Append(nil))
 	if err := writeFile(s.path(height), b); err != nil {
 		return err
 	}
@@ -160,22 +152,6 @@ func (s *Store) Save(height int64, t uint64, marks []Mark, st *state.State, chun
 	kept = slices.DeleteFunc(kept, func(o *Saved) bool { return !slices.Contains(heights, o.Height) })
 	s.kept.Store(&kept)
 	return nil
-}
-
-func (s *Store) chunks(st *state.State, chunkLog uint8) (snapshot.Meta, [][]byte) {
-	for {
-		m := s.taker.Meta(st, chunkLog)
-		chunks := make([][]byte, len(m.Roots))
-		fits := true
-		for i := range m.Roots {
-			chunks[i] = snapshot.AppendChunk(nil, st, &m, i)
-			fits = fits && len(chunks[i]) <= s.chunkMax
-		}
-		if fits || chunkLog == 0 {
-			return m, chunks
-		}
-		chunkLog--
-	}
 }
 
 func (s *Store) prune() error {
@@ -206,74 +182,49 @@ func (s *Store) Load(height int64) (*Saved, error) {
 
 func decodeSaved(b []byte) (*Saved, error) {
 	d := codec.NewDecoder(b)
-	if err := d.ArrayOf(7); err != nil {
+	if err := d.ArrayOf(3); err != nil {
 		return nil, err
 	}
 	v, err := d.Uint()
 	if err != nil || v != snapshotVersion {
 		return nil, ErrSnapshotFile
 	}
-	sv := &Saved{}
-	h, err := d.Uint()
-	if err != nil || h < 1 || h > 1<<62 {
-		return nil, ErrSnapshotFile
-	}
-	sv.Height = int64(h)
-	if sv.Time, err = d.Uint(); err != nil {
-		return nil, err
-	}
-	if err := d.FixedBytes(sv.AppHash[:]); err != nil {
-		return nil, err
-	}
 	n, err := d.Array()
 	if err != nil {
 		return nil, err
 	}
-	sv.Marks = make([]Mark, n)
-	for i := range sv.Marks {
+	marks := make([]Mark, n)
+	for i := range marks {
 		if err := d.ArrayOf(2); err != nil {
 			return nil, err
 		}
 		mh, err := d.Uint()
-		if err != nil || mh < 1 || mh > uint64(sv.Height) || (i > 0 && int64(mh) <= sv.Marks[i-1].Height) {
+		if err != nil || mh < 1 || mh > 1<<62 || (i > 0 && int64(mh) <= marks[i-1].Height) {
 			return nil, ErrSnapshotFile
 		}
-		if sv.Marks[i].Time, err = d.Uint(); err != nil {
+		if marks[i].Time, err = d.Uint(); err != nil {
 			return nil, err
 		}
-		sv.Marks[i].Height = int64(mh)
+		marks[i].Height = int64(mh)
 	}
-	meta, err := d.Bytes()
-	if err != nil {
-		return nil, err
-	}
-	if sv.Meta, err = snapshot.DecodeMeta(meta); err != nil {
-		return nil, err
-	}
-	n, err = d.Array()
-	if err != nil || n != len(sv.Meta.Roots) {
+	raw, err := d.Bytes()
+	if err != nil || d.Done() != nil {
 		return nil, ErrSnapshotFile
 	}
-	sv.Chunks = make([][]byte, n)
-	for i := range sv.Chunks {
-		if sv.Chunks[i], err = d.Bytes(); err != nil {
-			return nil, err
-		}
+	f, err := snapshot.DecodeFile(raw)
+	if err != nil || f.Height < 1 || (len(marks) > 0 && uint64(marks[len(marks)-1].Height) > f.Height) {
+		return nil, ErrSnapshotFile
 	}
-	return sv, d.Done()
+	return &Saved{Height: int64(f.Height), Time: f.Time, AppHash: f.AppHash, Marks: marks, Meta: f.Meta, Chunks: f.Chunks}, nil
+}
+
+func (sv *Saved) File() snapshot.File {
+	return snapshot.File{Height: uint64(sv.Height), Time: sv.Time, AppHash: sv.AppHash, Meta: sv.Meta, Chunks: sv.Chunks}
 }
 
 func (sv *Saved) State() (*state.State, error) {
-	r, err := snapshot.NewRestorer(sv.Meta, sv.AppHash)
-	if err != nil {
-		return nil, err
-	}
-	for i, c := range sv.Chunks {
-		if err := r.Apply(i, c); err != nil {
-			return nil, err
-		}
-	}
-	return r.Finish()
+	f := sv.File()
+	return f.State()
 }
 
 func (s *Store) Latest() (*Saved, *state.State, []int64, error) {

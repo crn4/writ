@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/state"
 )
 
@@ -109,6 +110,20 @@ func (a *App) Query(context.Context, *abci.RequestQuery) (*abci.ResponseQuery, e
 func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
 	if a.chain != nil {
 		return nil, ErrStarted
+	}
+	if rs, ok := regen.ParseGenesis(req.AppStateBytes); ok {
+		t, err := seconds(req.Time)
+		if err != nil {
+			return nil, ErrTime
+		}
+		if err := a.initRegenesis(rs, req.ChainId, req.InitialHeight, t); err != nil {
+			return nil, err
+		}
+		if !sameValidators(req.Validators, a.s.Control().Anchors) {
+			a.s, a.chain = nil, nil
+			return nil, ErrValidators
+		}
+		return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:])}, nil
 	}
 	g, err := genesis.Parse(req.AppStateBytes)
 	if err != nil {

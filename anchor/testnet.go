@@ -3,7 +3,9 @@ package anchor
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -50,13 +52,12 @@ func (tn *Testnet) Fresh(i int) string {
 	return fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 2))
 }
 
-func (tn *Testnet) Generate(g *genesis.Genesis) error {
-	if tn.Anchors < 1 || g.Time == 0 || !filepath.IsAbs(tn.Dir) {
-		return ErrConfig
+func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
+	if tn.Anchors < 1 || !filepath.IsAbs(tn.Dir) {
+		return nil, nil, ErrConfig
 	}
-	g.Anchors = nil
 	tn.ids = make([]p2p.ID, tn.Anchors)
-	ids := tn.ids
+	var anchors []genesis.Anchor
 	var validators []types.GenesisValidator
 	for i := range tn.Anchors {
 		home := tn.Home(i)
@@ -64,31 +65,59 @@ func (tn *Testnet) Generate(g *genesis.Genesis) error {
 		cfg.SetRoot(home)
 		for _, d := range []string{filepath.Dir(cfg.GenesisFile()), filepath.Dir(cfg.PrivValidatorStateFile())} {
 			if err := os.MkdirAll(d, 0o700); err != nil {
-				return err
+				return nil, nil, err
 			}
 		}
-		pv := privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
-		pv.Save()
+		var pv *privval.FilePV
+		switch _, err := os.Stat(cfg.PrivValidatorKeyFile()); {
+		case errors.Is(err, fs.ErrNotExist):
+			pv = privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
+			pv.Save()
+		case err != nil:
+			return nil, nil, err
+		default:
+			if _, err := os.Stat(cfg.PrivValidatorStateFile()); errors.Is(err, fs.ErrNotExist) {
+				pv = privval.LoadFilePVEmptyState(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
+				pv.Save()
+			} else {
+				pv = privval.LoadFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
+			}
+		}
 		nk, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile())
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		ids[i] = nk.ID()
-		fresh, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+		tn.ids[i] = nk.ID()
+		path := filepath.Join(home, FreshnessFile)
+		fresh, err := LoadFreshness(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			if fresh, err = sig.GenerateKey(sig.Ed25519, rand.Reader); err == nil {
+				err = saveFreshness(path, &fresh)
+			}
+		}
 		if err != nil {
-			return err
-		}
-		if err := saveFreshness(filepath.Join(home, FreshnessFile), &fresh); err != nil {
-			return err
+			return nil, nil, err
 		}
 		pub := fresh.Public()
 		fp, err := op.NewPubKey(pub.Alg(), pub.AppendBytes(nil))
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
-		g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(pv.Key.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)})
+		anchors = append(anchors, genesis.Anchor{Validator: hex.EncodeToString(pv.Key.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)})
 		validators = append(validators, types.GenesisValidator{Address: pv.Key.Address, PubKey: pv.Key.PubKey, Power: 1, Name: filepath.Base(home)})
 	}
+	return anchors, validators, nil
+}
+
+func (tn *Testnet) Generate(g *genesis.Genesis) error {
+	if g.Time == 0 {
+		return ErrConfig
+	}
+	anchors, validators, err := tn.Keys()
+	if err != nil {
+		return err
+	}
+	g.Anchors = anchors
 	if _, err := g.State(); err != nil {
 		return err
 	}
@@ -100,6 +129,13 @@ func (tn *Testnet) Generate(g *genesis.Genesis) error {
 		ConsensusParams: types.DefaultConsensusParams(), Validators: validators, AppState: appState}
 	if err := doc.ValidateAndComplete(); err != nil {
 		return err
+	}
+	return tn.Write(doc)
+}
+
+func (tn *Testnet) Write(doc *types.GenesisDoc) error {
+	if len(tn.ids) != tn.Anchors {
+		return ErrConfig
 	}
 	for i := range tn.Anchors {
 		home := tn.Home(i)

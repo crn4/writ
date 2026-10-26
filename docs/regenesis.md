@@ -1,0 +1,26 @@
+# Regenesis
+
+The rule is in `docs/architecture.md`, "Anchors and root"; the model is `model/regenesis.qnt`; the code is the package `regen` (record, check, apply), `anchor/regenesis.go` (export, genesis of the new chain, InitChain) and `cli/regen.go`.
+
+```
+Record = [[1, number, bytes(ChainID), app_version, [Anchor] set, H, header hash(32), AppHash(32), genesis_time], [[root index, signature]]]
+signed = "writ/regenesis" 0x00 ‖ the first element
+Export = [1, header hash(32), snapshot file]
+app_state of the new chain = {"regenesis": Record, "state": File after H}
+File   = [1, height, block time, AppHash(32), Meta, [chunk]]
+```
+
+A record is valid against the state after H when its number is the state's Regenesis number + 1, its AppHash is the state's, the new ChainID is not empty, not longer than allowed and not the old one, genesis_time is not before the time of H, the anchor set is not empty, has no repeated validator or freshness key, and every freshness key is either new or the key of an anchor of the current set with the same validator, and the root keys sign it by threshold. Applying it sets the ChainID, the app version and the anchor set and adds one to the Regenesis number; the AppHash after that is the genesis AppHash of the new chain.
+
+## Procedure
+
+1. The surviving anchors stop. `writ-anchor export HOME -out FILE` on each replays its blocks from the newest snapshot and writes the state after its last block H with that block's hash; the exports must agree.
+2. The new anchors make their keys: `writ-anchor keys -dir DIR -n N` prints `VALIDATOR:FRESHNESS` for each home; a surviving anchor keeps its validator and freshness keys by copying `config/priv_validator_key.json` and `freshness.key` into its new home first, but not its signing state.
+3. `writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] -out RECORD` builds the record and checks everything but the signatures; each holder of a root key runs `writ regen sign RECORD -key NAME`.
+4. `writ-anchor regenesis -record RECORD -export FILE -dir DIR [-old HOME,...] -n N` checks the record against the export, checks that each surviving home named in `-old` has the same state and header at H, that the keys of every new home are the record's anchor set and that no new home has signed on a chain, and writes the CometBFT genesis of the new chain (initial height H + 1, genesis_time from the record, the anchors as validators, the record and the state after H as `app_state`); InitChain checks the record again, applies it and starts the chain.
+5. The old anchors keep serving the old chain up to H. A home following the old chain switches with `writ chain regenesis -record RECORD -rpc URL`: it checks the root signatures first, applies block H if it is one block short and requires the record's AppHash after it, checks the whole record against its own state and time of H, applies it, builds the new chain directory beside the old one, keeps the old chain in `chain.N` and follows the new chain from H + 1. A home past H is refused: it needs a trusted header from a human, for which there is no command yet.
+6. A new home joins with `writ chain init -genesis genesis.json -rpc URL` on the genesis of the new chain: it checks the record against the state in `app_state` and starts from it.
+
+## Trust
+
+The root keys that check a record are those of the state the record names by its AppHash. A home that has its own state at H (a surviving anchor with `-old`, a home that switches) checks the record against that state; a new anchor or a new home trusts the files it is given, as it trusts a genesis file. The time of H in an export is not authenticated: it only bounds genesis_time for the anchors, and every switching home checks genesis_time against its own time of H.

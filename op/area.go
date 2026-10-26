@@ -126,3 +126,9 @@ func DecodePortRanges(d *codec.Decoder, lim *Limits) (PortRanges, error) {
 	err := p.decode(d, lim, elemPortRange, set)
 	return p, err
 }
+
+func DecodeAnchors(d *codec.Decoder, lim *Limits) (Anchors, error) {
+	var a Anchors
+	err := a.decode(d, lim, elemAnchor, set)
+	return a, err
+}
