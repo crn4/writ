@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.28)
+# Private WireGuard network: distributed ordering, decentralized authority (2.29)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -144,10 +144,12 @@ Everything below is built only from facts in force on nodes in force, according 
 
 - A peer's AllowedIPs are only its own addresses; for a gateway, also the routes selected by the client minus the network's addresses; WireGuard accepts a packet only if its source address belongs to the peer. Addresses: IPv6 from a ULA /48 by the hash of the node key; IPv4 from 100.64.0.0/10 — optional, for legacy applications, set only in Enroll.
 - A node is removed at the earliest of: its Retire or replacement, the end of its node lifetime, and orphan time + 7 days if it was not adopted. Its name and address stay occupied until removal + 7 days of block time (quarantine), unless they were transferred by replacement with the old node's signature.
-- The filter is at the receiver, per flow: a permitted flow is opened, and replies go through it. nftables of the inet family with `addr . proto . port` sets (gateway forward — also with the destination); in wireguard-go — a flow table with a pool. On a state change, only inbound flows are rechecked, in their original direction.
-- Peers are nodes in force with which there is a permitted flow; in wireguard-go they are installed lazily, in kernel WireGuard — immediately.
+- The filter is at the receiver, per flow: a permitted flow is opened, and replies go through it. The agent embeds wireguard-go on every platform; the filter is a flow table with a pool inside the agent, replaced atomically together with the access table, so a dead agent leaves no tunnel. On a state change, only inbound flows are rechecked, in their original direction. Kernel WireGuard with nftables (`addr . proto . port` sets) is a later, replaceable backend for gateways.
+- Peers are nodes in force with which there is a permitted flow, installed immediately.
+- The agent follows the chain with the light client: headers by more than 2/3 of the anchor set, block bodies against DataHash, the AppHash after a block against the next header; an anchor's RPC is only a transport, and the agent rotates between anchors.
+- Endpoints are soft state outside the log: a record of the node's addresses, signed by the node key with a sequence number and a recent height, kept by the anchors (the latest per node) and given only to nodes in force that sign their request. An endpoint never enters an access decision: a forged or replayed record only denies service.
 - Route through a gateway: the gateway forwards along a permitted flow; the client installs a route only by the owner's choice on the device (locally, not in the log). A default route is installed minus the network's addresses. Exit and client routes fail closed: until the owner removes them, traffic to these prefixes goes into the tunnel to the selected gateway or is dropped.
-- Relay — anchors only.
+- Relay — anchors only, over UDP, in a process separate from the validator with its own limits: it forwards opaque WireGuard messages between nodes in force that registered with their node key and have a permitted flow in either direction, and refuses everything else. A TLS/TCP relay on 443 for networks without UDP is stage 5.
 - DNS: `<node>.<area label>.<network>.internal` only for nodes in force. The area label is the path components in reverse order, separated by dots; the mapping is one-to-one. Names are unique within an area. A personal device is `<device>.<subject label>.user.<network>.internal`; its name is unique among the owner's devices.
 - Services and TLS (network CA with Name Constraints) are outside the core, stage 5; they will enter as facts with a basis.
 
@@ -253,6 +255,6 @@ A phone is not a CometBFT node. It verifies headers with the `light` package, ge
 1. A manually configured WireGuard prototype.
 2. Core: the Quint fold model with mutants and scenarios, then the operation format, fold and CLI as a transcription of the model.
 3. Anchors: ABCI application on CometBFT, validators from the state, state sync, freshness, Regenesis.
-4. Agent: light client, WireGuard configuration and filter from the state, peers, NAT, relay.
+4. Agent on Linux and macOS (Windows later): light client, WireGuard configuration and filter from the state, peers, endpoints, NAT, UDP relay.
 5. Gateways and exit, DNS, services and TLS.
 6. Light node on iOS.
