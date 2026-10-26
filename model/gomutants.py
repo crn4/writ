@@ -148,6 +148,19 @@ MUTANTS = {
     "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
+    "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
+    "filterOutboundUnchecked": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p)) {", "\tif p.reply {")],
+    "filterUnsolicitedReply": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
+    "filterAnyPeer": [("filter/filter.go", "\tif !ok || node != peer {", "\tif !ok {")],
+    "filterNotSelf": [("filter/filter.go", "\tif v == nil || !self(v, &p.dst) {", "\tif v == nil {")],
+    "filterStaleKeeps": [("filter/filter.go", "\t\tif v == nil {\n\t\t\treturn false\n\t\t}", "\t\tif v == nil {\n\t\t\treturn true\n\t\t}")],
+    "filterFragments": [("filter/packet.go", " || binary.BigEndian.Uint16(b[6:8])&0x3fff != 0 {", " {")],
+    "filterReplyOpens": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {", "\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {")],
+    "filterV4Mapped": [("filter/packet.go", "\t\tif v4mapped(&p.src) || v4mapped(&p.dst) {\n\t\t\treturn false\n\t\t}\n", "")],
+    "filterEchoAny": [("filter/filter.go", "\treturn p.request == (out == sending)", "\treturn true")],
+    "filterRecheckReverse": [("filter/filter.go", "\t\tif fl.out && !v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true)) ||\n\t\t\t!fl.out && !v.Policy.Permitted(node, v.Self,", "\t\tif !fl.out && !v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true)) ||\n\t\t\tfl.out && !v.Policy.Permitted(node, v.Self,")],
+    "filterNoPerPeer": [("filter/filter.go", "\tif c.Add(1) > int32(f.cfg.PerPeer) || !s.insert(fl, h) {", "\tif c.Add(1) < 0 || !s.insert(fl, h) {")],
+    "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("fold/control.go", ">= len(f.anchors) {", ">= 2*len(f.anchors) {")],
     "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
     "rootKeysMinority": [("fold/control.go", "\tif int(b.Threshold)*2 <= b.Keys.Len() {", "\tif int(b.Threshold) < 1 {")],
@@ -198,6 +211,7 @@ PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
+PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
 PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
@@ -235,7 +249,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

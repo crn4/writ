@@ -8,6 +8,7 @@ import (
 
 	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -55,8 +56,12 @@ func TestDataPlanePeers(t *testing.T) {
 		t.Fatalf("lookup of the client: %v %v", f, ok)
 	}
 	stranger := dataplane.Address(n.s.Params().NetworkPrefix, n.pub("other").Bytes)
-	if _, ok := c.Lookup(&stranger); ok {
-		t.Fatal("a node that is not a peer resolved")
+	near := addr
+	near[15] ^= 1
+	for _, a := range [][16]byte{stranger, near} {
+		if _, ok := c.Lookup(&a); ok {
+			t.Fatalf("%x resolved without being a peer's address", a)
+		}
 	}
 	n.okErr(n.retract("B", "b", "allow:B"))
 	if got := peersOf(t, n, server); len(got) != 0 {
@@ -122,7 +127,7 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 			}
 			key := s.Key(s.Node(p.Node).Key)
 			addr := dataplane.Address(s.Params().NetworkPrefix, key.Raw())
-			if f, ok := c.Lookup(&addr); !ok || f != p.Node || p.IPv6 != addr {
+			if f, slot, ok := c.Peer(&addr); !ok || f != p.Node || p.IPv6 != addr || c.Peers[slot].Node != p.Node {
 				return fmt.Errorf("node %d: peer %d address does not resolve", self, p.Node)
 			}
 			node := s.Node(p.Node)
@@ -178,3 +183,6 @@ func BenchmarkDataPlaneLookup(b *testing.B) {
 		}
 	}
 }
+
+var _ filter.Peers = (*dataplane.Config)(nil)
+var _ filter.Policy = (*access.Table)(nil)

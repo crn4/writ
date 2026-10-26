@@ -16,6 +16,7 @@ Status: architecture 2.32; the fold is checked against a Quint + TLC model, fres
 - `fresh/` — the freshness round: saved round, time check, messages and quorum.
 - `regen/` — the Regenesis record: signing, check, apply; the export of the state at H.
 - `dataplane/` — a node's addresses and peers from the state and the access table.
+- `filter/` — the receiver's packet filter: a flow table checked against the access table.
 - `bench/` — benchmark baselines and the comparison script.
 
 ## Model

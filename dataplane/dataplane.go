@@ -26,6 +26,7 @@ type Peer struct {
 type entry struct {
 	addr [16]byte
 	node state.FID
+	slot int
 }
 
 type Config struct {
@@ -90,10 +91,11 @@ func Build(s *state.State, t *access.Table, self state.FID) (*Config, error) {
 		pn := s.Node(f)
 		p := Peer{Node: f, IPv6: Address(prefix, s.Key(pn.Key).Raw()), HasIPv4: pn.HasIPv4, IPv4: pn.IPv4}
 		copy(p.WireGuard[:], s.Key(pn.WireGuard).Raw())
+		slot := len(c.Peers)
 		c.Peers = append(c.Peers, p)
-		c.byAddr = append(c.byAddr, entry{p.IPv6, f})
+		c.byAddr = append(c.byAddr, entry{p.IPv6, f, slot})
 		if p.HasIPv4 {
-			c.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), f})
+			c.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), f, slot})
 		}
 	}
 	slices.SortFunc(c.byAddr, func(a, b entry) int { return bytes.Compare(a.addr[:], b.addr[:]) })
@@ -101,6 +103,13 @@ func Build(s *state.State, t *access.Table, self state.FID) (*Config, error) {
 }
 
 func (c *Config) Lookup(addr *[16]byte) (state.FID, bool) {
+	f, _, ok := c.Peer(addr)
+	return f, ok
+}
+
+func (c *Config) Count() int { return len(c.Peers) }
+
+func (c *Config) Peer(addr *[16]byte) (state.FID, int, bool) {
 	lo, hi := 0, len(c.byAddr)
 	for lo < hi {
 		m := int(uint(lo+hi) >> 1)
@@ -111,7 +120,7 @@ func (c *Config) Lookup(addr *[16]byte) (state.FID, bool) {
 		}
 	}
 	if lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {
-		return 0, false
+		return 0, 0, false
 	}
-	return c.byAddr[lo].node, true
+	return c.byAddr[lo].node, c.byAddr[lo].slot, true
 }
