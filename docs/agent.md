@@ -24,6 +24,12 @@ The filter sits between WireGuard and the node's network stack and decides each 
 
 The flow table is a fixed open-addressing array in 16 locked shards, hashed with a random seed chosen at start; the packet path does not allocate.
 
+## Tunnel (`agent/tunnel`)
+
+The tunnel is a wireguard-go device over a TUN device wrapped by the filter: packets read from the node's stack pass `Outbound`, packets delivered by WireGuard pass `Received`. wireguard-go accepts a decrypted packet only if its source address is in the AllowedIPs of the peer whose key delivered it, and a peer's AllowedIPs are only its own addresses, so the filter takes the peer from the source address. A WireGuard key is taken in the state forever and a node's addresses never change, so a peer is identified by its node.
+
+`Apply` installs a data plane: it first removes the peers that are gone or whose record changed (wireguard-go waits for a removed peer's received packets to drain), then installs the new view in the filter, then adds the new peers with their AllowedIPs and known endpoints. An invalid endpoint is ignored, so a forged one denies only that peer; any error, and peers not sorted by node, leave the tunnel stale. `Stale` drops the view and every peer. `Apply`, `Stale` and `Close` are serialized. The device lives in the agent's process, so a dead agent leaves no tunnel. The end-to-end tests run on the wireguard-go netstack, so gVisor is a dependency of the tests only.
+
 ## Freshness (`agent/gate`)
 
 A round sends a random nonce to the freshness endpoint of every anchor, reads the continuous clock at the send, collects the answers (`fresh.Collect`) for the anchor set of the node's own state, and passes only if more than 2/3 answered with headers the light client verified and the log is applied up to the highest of them; `fresh.Node` then applies the rule. The saved round is written atomically whenever it changes and rewritten on the next round if a write failed; a damaged file is treated as no saved round. Rounds are serialized. The light client's `now` is the policy in `docs/freshness.md`. The light client verifies freshness heads only at or above its first trusted height.
@@ -38,4 +44,4 @@ A round sends a random nonce to the freshness endpoint of every anchor, reads th
 
 ## Tests
 
-`cd agent && go test -short ./...` runs the unit tests; without `-short` the tests in `agent/follow` build `writ-anchor` and run four anchors (`anchor/anchortest`): a lying anchor's blocks are refused, the agent joins from genesis while trusting only the current head, and it is fresh with a quorum and stale within TTL without one.
+`cd agent && go test -short ./...` runs the unit tests and the tunnel tests on netstack (three nodes: permitted and refused flows in both directions over IPv6 and IPv4, a flow cut when its peer is removed, a stale node without peers, a failed `Apply` leaving the node stale, a forged endpoint, and a dishonest peer whose packets carry another peer's address or open flows it has no right to; the recheck of flows on a new view is tested in `filter`); without `-short` the tests in `agent/follow` build `writ-anchor` and run four anchors (`anchor/anchortest`): a lying anchor's blocks are refused, the agent joins from genesis while trusting only the current head, and it is fresh with a quorum and stale within TTL without one.

@@ -142,9 +142,17 @@ func FuzzFilter(f *testing.F) {
 					peerAddr, meAddr = v4(node), v4(me)
 				}
 				if op == 1 {
-					peer := state.FID(e>>2%3 + 1)
+					pkt := build(proto, peerAddr, meAddr, sport, dport, reply, v6)
+					if e>>2%4 == 3 {
+						want := r.inbound(v6, node, node, proto, sport, dport, reply)
+						if got := flt.Received(pkt); got != want {
+							t.Fatalf("received from %d, proto %d %d→%d: got %v, want %v", node, proto, sport, dport, got, want)
+						}
+						break
+					}
+					peer := state.FID(e>>2%4 + 1)
 					want := r.inbound(v6, peer, node, proto, sport, dport, reply)
-					if got := flt.Inbound(build(proto, peerAddr, meAddr, sport, dport, reply, v6), peer); got != want {
+					if got := flt.Inbound(pkt, peer); got != want {
 						t.Fatalf("inbound from %d via %d, proto %d %d→%d: got %v, want %v", node, peer, proto, sport, dport, got, want)
 					}
 				} else {

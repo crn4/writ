@@ -2,6 +2,7 @@ package dataplane
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"slices"
@@ -91,15 +92,29 @@ func Build(s *state.State, t *access.Table, self state.FID) (*Config, error) {
 		pn := s.Node(f)
 		p := Peer{Node: f, IPv6: Address(prefix, s.Key(pn.Key).Raw()), HasIPv4: pn.HasIPv4, IPv4: pn.IPv4}
 		copy(p.WireGuard[:], s.Key(pn.WireGuard).Raw())
-		slot := len(c.Peers)
 		c.Peers = append(c.Peers, p)
-		c.byAddr = append(c.byAddr, entry{p.IPv6, f, slot})
+	}
+	c.Index()
+	return c, nil
+}
+
+func (c *Config) Index() {
+	slices.SortFunc(c.Peers, func(a, b Peer) int { return cmp.Compare(a.Node, b.Node) })
+	n := len(c.Peers)
+	for i := range c.Peers {
+		if c.Peers[i].HasIPv4 {
+			n++
+		}
+	}
+	c.byAddr = make([]entry, 0, n)
+	for i := range c.Peers {
+		p := &c.Peers[i]
+		c.byAddr = append(c.byAddr, entry{p.IPv6, p.Node, i})
 		if p.HasIPv4 {
-			c.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), f, slot})
+			c.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), p.Node, i})
 		}
 	}
 	slices.SortFunc(c.byAddr, func(a, b entry) int { return bytes.Compare(a.addr[:], b.addr[:]) })
-	return c, nil
 }
 
 func (c *Config) Lookup(addr *[16]byte) (state.FID, bool) {

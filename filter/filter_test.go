@@ -121,6 +121,9 @@ func TestFilterRules(t *testing.T) {
 		{"its reply", true, func() bool { return f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) }},
 		{"reply from another peer key", false, func() bool { return f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 3) }},
 		{"spoofed own address", false, func() bool { return f.Outbound(ip6(addr(1), addr(2), protoTCP, ports(7001, 443))) }},
+		{"received from a peer's address", true, func() bool { return f.Received(ip6(addr(1), addr(me), protoTCP, ports(5100, 22))) }},
+		{"received, not permitted", false, func() bool { return f.Received(ip6(addr(2), addr(me), protoTCP, ports(5100, 22))) }},
+		{"received from no peer", false, func() bool { return f.Received(ip6(addr(7), addr(me), protoTCP, ports(5100, 22))) }},
 		{"ping", true, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMPv6, echo(128, 7)), 3) }},
 		{"its echo reply", true, func() bool { return f.Outbound(ip6(addr(me), addr(3), protoICMPv6, echo(129, 7))) }},
 		{"echo reply without a request", false, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMPv6, echo(129, 8)), 3) }},
@@ -280,6 +283,17 @@ func BenchmarkInboundEstablished(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		f.Inbound(pkt, 1)
+	}
+}
+
+func BenchmarkReceivedEstablished(b *testing.B) {
+	f, _ := newFilter(b, 1<<16)
+	f.Swap(view(policy{{1, me, protoTCP, 22}: true}))
+	pkt := ip6(addr(1), addr(me), protoTCP, ports(5000, 22))
+	f.Received(pkt)
+	b.ReportAllocs()
+	for b.Loop() {
+		f.Received(pkt)
 	}
 }
 

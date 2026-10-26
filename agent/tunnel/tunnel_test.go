@@ -1,0 +1,436 @@
+package tunnel
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"net"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/filter"
+	"github.com/crn4/writ/state"
+	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
+	"golang.zx2c4.com/wireguard/tun/netstack"
+)
+
+const (
+	tcp = 6
+	udp = 17
+)
+
+type grant struct {
+	src, dst state.FID
+	proto    uint8
+	port     uint16
+}
+
+type policy map[grant]bool
+
+func (p policy) Permitted(src, dst state.FID, proto uint8, port uint16) bool {
+	return p[grant{src, dst, proto, port}]
+}
+
+type ends map[[32]byte]netip.AddrPort
+
+func (e ends) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
+	a, ok := e[*key]
+	return a, ok
+}
+
+type open struct{}
+
+func (open) Received([]byte) bool { return true }
+func (open) Outbound([]byte) bool { return true }
+func (open) Swap(*filter.View)    {}
+
+func addr(n state.FID) [16]byte { return [16]byte{0xfd, 1, 2, 3, 4, 5, 15: byte(n)} }
+
+func ip(n state.FID) netip.Addr { return netip.AddrFrom16(addr(n)) }
+
+type node struct {
+	id  state.FID
+	pub [32]byte
+	tun *Tunnel
+	net *netstack.Net
+}
+
+func filterConfig() filter.Config {
+	return filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute}
+}
+
+func newNode(t *testing.T, id state.FID, flt Swapper, e ends, extra ...netip.Addr) *node {
+	t.Helper()
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	td, tnet, err := netstack.CreateNetTUN(append([]netip.Addr{ip(id)}, extra...), nil, 1280)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg Config
+	copy(cfg.PrivateKey[:], key.Bytes())
+	tn, err := New(td, conn.NewStdNetBind(), cfg, flt, e, device.NewLogger(device.LogLevelSilent, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tn.Close)
+	n := &node{id: id, tun: tn, net: tnet}
+	copy(n.pub[:], key.PublicKey().Bytes())
+	get, err := tn.dev.IpcGet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(get) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "listen_port="); ok {
+			port, err := strconv.Atoi(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e[n.pub] = netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port))
+		}
+	}
+	return n
+}
+
+func newFilter(t *testing.T) *filter.Filter {
+	start := time.Now()
+	f, err := filter.New(filterConfig(), func() int64 { return int64(time.Since(start)) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func plan(self *node, peers ...*node) *dataplane.Config {
+	c := &dataplane.Config{Self: self.id, IPv6: addr(self.id)}
+	for _, p := range peers {
+		c.Peers = append(c.Peers, dataplane.Peer{Node: p.id, WireGuard: p.pub, IPv6: addr(p.id)})
+	}
+	c.Index()
+	return c
+}
+
+func serve(t *testing.T, n *node, port uint16) {
+	t.Helper()
+	l, err := n.net.ListenTCPAddrPort(netip.AddrPortFrom(ip(n.id), port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				io.Copy(c, c)
+			}()
+		}
+	}()
+}
+
+func dial(from, to *node, port uint16, wait time.Duration) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	return from.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(ip(to.id), port))
+}
+
+func echoes(c net.Conn) bool {
+	msg := []byte("writ")
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c.Write(msg); err != nil {
+		return false
+	}
+	got := make([]byte, len(msg))
+	_, err := io.ReadFull(c, got)
+	return err == nil && bytes.Equal(got, msg)
+}
+
+func reaches(t *testing.T, from, to *node, port uint16) bool {
+	t.Helper()
+	return connects(from, to, port, 5*time.Second)
+}
+
+func refused(t *testing.T, from, to *node, port uint16) bool {
+	t.Helper()
+	return !connects(from, to, port, time.Second)
+}
+
+func connects(from, to *node, port uint16, wait time.Duration) bool {
+	c, err := dial(from, to, port, wait)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	return echoes(c)
+}
+
+func installed(t *testing.T, n *node, want ...*node) {
+	t.Helper()
+	get, err := n.tun.dev.IpcGet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for line := range strings.Lines(get) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "public_key="); ok {
+			keys = append(keys, v)
+		}
+	}
+	if len(keys) != len(want) {
+		t.Fatalf("node %d has %d peers, want %d", n.id, len(keys), len(want))
+	}
+	for _, w := range want {
+		if !slices.Contains(keys, hex.EncodeToString(w.pub[:])) {
+			t.Fatalf("node %d lacks peer %d", n.id, w.id)
+		}
+	}
+}
+
+func TestTunnel(t *testing.T) {
+	e := ends{}
+	me, n2, n3 := newNode(t, 1, newFilter(t), e), newNode(t, 2, newFilter(t), e), newNode(t, 3, newFilter(t), e)
+	pol := policy{{2, 1, tcp, 22}: true, {1, 3, tcp, 443}: true}
+	apply := func(n *node, p policy, peers ...*node) {
+		t.Helper()
+		if err := n.tun.Apply(plan(n, peers...), p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(me, pol, n2, n3)
+	apply(n2, pol, me)
+	apply(n3, pol, me)
+	installed(t, me, n2, n3)
+	serve(t, me, 22)
+	serve(t, me, 23)
+	serve(t, n2, 22)
+	serve(t, n3, 443)
+	held, err := dial(n2, me, 22, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	for _, c := range []struct {
+		name     string
+		from, to *node
+		port     uint16
+		ok       bool
+	}{
+		{"permitted inbound", n2, me, 22, true},
+		{"other port", n2, me, 23, false},
+		{"not permitted the other way", me, n2, 22, false},
+		{"permitted outbound", me, n3, 443, true},
+		{"another source", n3, me, 22, false},
+	} {
+		if got := c.ok && reaches(t, c.from, c.to, c.port) || !c.ok && !refused(t, c.from, c.to, c.port); got != c.ok {
+			t.Fatalf("%s: got %v, want %v", c.name, got, c.ok)
+		}
+	}
+	if !echoes(held) {
+		t.Fatal("open flow broken")
+	}
+	revoked := policy{{1, 3, tcp, 443}: true}
+	apply(me, revoked, n3)
+	apply(n2, revoked)
+	installed(t, me, n3)
+	if echoes(held) {
+		t.Fatal("flow survived the revocation")
+	}
+	if !reaches(t, me, n3, 443) {
+		t.Fatal("unrelated flow broken")
+	}
+	me.tun.Stale()
+	installed(t, me)
+	if !refused(t, me, n3, 443) {
+		t.Fatal("stale node reached a peer")
+	}
+}
+
+func TestDishonestPeer(t *testing.T) {
+	e := ends{}
+	me := newNode(t, 1, newFilter(t), e)
+	n2 := newNode(t, 2, newFilter(t), e)
+	liar := newNode(t, 3, open{}, e, ip(2))
+	pol := policy{{2, 1, udp, 53}: true, {3, 1, udp, 53}: true}
+	if err := me.tun.Apply(plan(me, n2, liar), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := liar.tun.Apply(plan(liar, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	l, err := me.net.ListenUDPAddrPort(netip.AddrPortFrom(ip(1), 53))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	send := func(from netip.Addr) bool {
+		c, err := liar.net.DialUDPAddrPort(netip.AddrPortFrom(from, 4000), netip.AddrPortFrom(ip(1), 53))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		buf := make([]byte, 64)
+		for range 3 {
+			if _, err := c.Write([]byte(from.String())); err != nil {
+				t.Fatal(err)
+			}
+			l.SetReadDeadline(time.Now().Add(time.Second))
+			n, err := l.Read(buf)
+			if err == nil {
+				return string(buf[:n]) == from.String()
+			}
+		}
+		return false
+	}
+	if !send(ip(3)) {
+		t.Fatal("own address refused")
+	}
+	if send(ip(2)) {
+		t.Fatal("a peer's packet with another peer's source address delivered")
+	}
+	serve(t, me, 22)
+	serve(t, liar, 80)
+	if !refused(t, liar, me, 22) {
+		t.Fatal("a peer opened a flow it has no right to")
+	}
+	if !refused(t, me, liar, 80) {
+		t.Fatal("the node opened a flow it has no right to")
+	}
+}
+
+type forged struct{ ends }
+
+func (forged) Endpoint(*[32]byte) (netip.AddrPort, bool) { return netip.AddrPort{}, true }
+
+func TestForgedEndpointDeniesOnlyThatPeer(t *testing.T) {
+	e := ends{}
+	me, n3 := newNode(t, 1, newFilter(t), e), newNode(t, 3, newFilter(t), e)
+	pol := policy{{1, 3, tcp, 443}: true, {1, 4, tcp, 443}: true}
+	if err := n3.tun.Apply(plan(n3, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := me.tun.Apply(plan(me, n3), pol); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, n3, 443)
+	if !reaches(t, me, n3, 443) {
+		t.Fatal("permitted flow refused")
+	}
+	n4 := newNode(t, 4, newFilter(t), e)
+	me.tun.ends = forged{e}
+	if err := me.tun.Apply(plan(me, n3, n4), pol); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, me, n3, n4)
+	if !reaches(t, me, n3, 443) {
+		t.Fatal("a forged endpoint of one peer cut another")
+	}
+}
+
+func TestUnsortedPlanFailsClosed(t *testing.T) {
+	e := ends{}
+	me, n2, n3 := newNode(t, 1, newFilter(t), e), newNode(t, 2, newFilter(t), e), newNode(t, 3, newFilter(t), e)
+	pol := policy{{1, 3, tcp, 443}: true, {1, 2, tcp, 443}: true}
+	if err := n3.tun.Apply(plan(n3, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := me.tun.Apply(plan(me, n2, n3), pol); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, n3, 443)
+	if !reaches(t, me, n3, 443) {
+		t.Fatal("permitted flow refused")
+	}
+	c := plan(me, n2, n3)
+	c.Peers[0], c.Peers[1] = c.Peers[1], c.Peers[0]
+	if err := me.tun.Apply(c, pol); !errors.Is(err, ErrUnsorted) {
+		t.Fatalf("got %v, want ErrUnsorted", err)
+	}
+	installed(t, me)
+	if !refused(t, me, n3, 443) {
+		t.Fatal("tunnel not stale after a failed Apply")
+	}
+}
+
+func v4(n state.FID) [4]byte { return [4]byte{100, 64, 0, byte(n)} }
+
+func plan4(self *node, peers ...*node) *dataplane.Config {
+	c := &dataplane.Config{Self: self.id, IPv6: addr(self.id), HasIPv4: true, IPv4: v4(self.id)}
+	for _, p := range peers {
+		c.Peers = append(c.Peers, dataplane.Peer{Node: p.id, WireGuard: p.pub, IPv6: addr(p.id), HasIPv4: true, IPv4: v4(p.id)})
+	}
+	c.Index()
+	return c
+}
+
+func TestIPv4(t *testing.T) {
+	e := ends{}
+	ip4 := func(n state.FID) netip.Addr { return netip.AddrFrom4(v4(n)) }
+	me := newNode(t, 1, newFilter(t), e, ip4(1))
+	n2 := newNode(t, 2, newFilter(t), e, ip4(2))
+	liar := newNode(t, 3, open{}, e, ip4(3), ip4(2))
+	pol := policy{{2, 1, udp, 53}: true, {3, 1, udp, 54}: true}
+	for _, a := range []struct {
+		n     *node
+		peers []*node
+	}{{me, []*node{n2, liar}}, {n2, []*node{me}}, {liar, []*node{me}}} {
+		if err := a.n.tun.Apply(plan4(a.n, a.peers...), pol); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listen := func(port uint16) func(from *node, src netip.Addr) bool {
+		l, err := me.net.ListenUDPAddrPort(netip.AddrPortFrom(ip4(1), port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		return func(from *node, src netip.Addr) bool {
+			c, err := from.net.DialUDPAddrPort(netip.AddrPortFrom(src, 4000), netip.AddrPortFrom(ip4(1), port))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			buf := make([]byte, 64)
+			for range 3 {
+				if _, err := c.Write([]byte(src.String())); err != nil {
+					t.Fatal(err)
+				}
+				l.SetReadDeadline(time.Now().Add(time.Second))
+				if n, err := l.Read(buf); err == nil {
+					return string(buf[:n]) == src.String()
+				}
+			}
+			return false
+		}
+	}
+	s53, s54 := listen(53), listen(54)
+	for _, c := range []struct {
+		name string
+		got  bool
+		want bool
+	}{
+		{"permitted", s53(n2, ip4(2)), true},
+		{"other port", s54(n2, ip4(2)), false},
+		{"dishonest peer's own permitted flow", s54(liar, ip4(3)), true},
+		{"another peer's source", s53(liar, ip4(2)), false},
+		{"flow without a right", s53(liar, ip4(3)), false},
+	} {
+		if c.got != c.want {
+			t.Fatalf("%s: got %v, want %v", c.name, c.got, c.want)
+		}
+	}
+}

@@ -146,12 +146,20 @@ MUTANTS = {
     "dpNoOutbound": [("dataplane/dataplane.go", "\t\tif peer[f] || f == self || !t.InForce(f) {\n\t\t\tcontinue", "\t\tif true {\n\t\t\tcontinue")],
     "dpSelfNotInForce": [("dataplane/dataplane.go", "\tif !t.InForce(self) {\n\t\treturn nil, ErrNotInForce", "\tif false {\n\t\treturn nil, ErrNotInForce")],
     "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
+    "dpIndexNoIPv4": [("dataplane/dataplane.go", "\t\tif p.HasIPv4 {\n\t\t\tc.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), p.Node, i})\n\t\t}\n", "")],
+    "tunnelOutboundOpen": [("agent/tunnel/guard.go", "\t\tif sizes[i] > 0 && !g.f.Outbound(", "\t\tif sizes[i] > 0 && false && !g.f.Outbound(")],
+    "tunnelReceivedOpen": [("agent/tunnel/guard.go", "\t\tif g.f.Received(bufs[i][offset:]) {", "\t\tif true || g.f.Received(bufs[i][offset:]) {")],
+    "tunnelKeepsGone": [("agent/tunnel/tunnel.go", "\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n\t\t\ti++\n", "\t\t\ti++\n")],
+    "tunnelStaleKeepsPeers": [("agent/tunnel/tunnel.go", "\tt.dev.RemoveAllPeers()\n", "")],
+    "tunnelFailOpen": [("agent/tunnel/tunnel.go", "func (t *Tunnel) fail(err error) error {\n\tt.stale()\n", "func (t *Tunnel) fail(err error) error {\n")],
+    "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "; ok && e.IsValid() && e.Port() != 0 {", "; ok {")],
+    "tunnelNoSortCheck": [("agent/tunnel/tunnel.go", "\tif !slices.IsSortedFunc(", "\tif false && !slices.IsSortedFunc(")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
     "filterOutboundUnchecked": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p)) {", "\tif p.reply {")],
     "filterUnsolicitedReply": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
-    "filterAnyPeer": [("filter/filter.go", "\tif !ok || node != peer {", "\tif !ok {")],
+    "filterAnyPeer": [("filter/filter.go", "\tif !ok || check && node != peer {", "\tif !ok {")],
     "filterNotSelf": [("filter/filter.go", "\tif v == nil || !self(v, &p.dst) {", "\tif v == nil {")],
     "filterStaleKeeps": [("filter/filter.go", "\t\tif v == nil {\n\t\t\treturn false\n\t\t}", "\t\tif v == nil {\n\t\t\treturn true\n\t\t}")],
     "filterFragments": [("filter/packet.go", " || binary.BigEndian.Uint16(b[6:8])&0x3fff != 0 {", " {")],
@@ -211,6 +219,8 @@ PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
+PACKAGES["dpIndexNoIPv4"] = "./fold/"
+PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
 PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})

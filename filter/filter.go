@@ -163,6 +163,14 @@ func port(p *packet) uint16 {
 }
 
 func (f *Filter) Inbound(b []byte, peer state.FID) bool {
+	return f.receive(b, peer, true)
+}
+
+func (f *Filter) Received(b []byte) bool {
+	return f.receive(b, 0, false)
+}
+
+func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
 	var p packet
 	if !parse(b, &p) {
 		return false
@@ -171,19 +179,19 @@ func (f *Filter) Inbound(b []byte, peer state.FID) bool {
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	ok := f.inbound(s, &p, &k, h, peer)
+	ok := f.inbound(s, &p, &k, h, peer, check)
 	s.mu.Unlock()
 	return ok
 }
 
-func (f *Filter) inbound(s *shard, p *packet, k *key, h uint64, peer state.FID) bool {
+func (f *Filter) inbound(s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) bool {
 	v := f.view.Load()
 	if v == nil || !self(v, &p.dst) {
 		return false
 	}
 	s.addr = p.src
 	node, slot, ok := v.Peers.Peer(&s.addr)
-	if !ok || node != peer {
+	if !ok || check && node != peer {
 		return false
 	}
 	if i := s.find(k, h); i >= 0 {

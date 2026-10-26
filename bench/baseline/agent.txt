@@ -1,12 +1,30 @@
+PASS
+ok  	github.com/crn4/writ/agent/clock	0.197s
+PASS
+ok  	github.com/crn4/writ/agent/daemon	0.272s
 goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/agent/follow
 cpu: Apple M2 Pro
-BenchmarkStep-4   	     747	   2195883 ns/op	    8824 B/op	     167 allocs/op
-BenchmarkStep-4   	     775	   2440981 ns/op	    8832 B/op	     167 allocs/op
-BenchmarkStep-4   	     770	   2321635 ns/op	    8833 B/op	     167 allocs/op
-BenchmarkStep-4   	     823	   2385465 ns/op	    8828 B/op	     167 allocs/op
-BenchmarkStep-4   	     813	   2420140 ns/op	    8829 B/op	     167 allocs/op
-BenchmarkStep-4   	     747	   2250025 ns/op	    8824 B/op	     167 allocs/op
+BenchmarkStep-4   	     688	   2363020 ns/op	    8830 B/op	     167 allocs/op
+BenchmarkStep-4   	     879	   2558823 ns/op	    8823 B/op	     167 allocs/op
+BenchmarkStep-4   	     697	   2367123 ns/op	    8829 B/op	     167 allocs/op
+BenchmarkStep-4   	     466	   2682455 ns/op	    8831 B/op	     167 allocs/op
+BenchmarkStep-4   	     642	   2299990 ns/op	    8836 B/op	     167 allocs/op
+BenchmarkStep-4   	     500	   2550350 ns/op	    8826 B/op	     167 allocs/op
 PASS
-ok  	github.com/crn4/writ/agent/follow	36.978s
+ok  	github.com/crn4/writ/agent/follow	33.191s
+PASS
+ok  	github.com/crn4/writ/agent/gate	0.234s
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/agent/tunnel
+cpu: Apple M2 Pro
+BenchmarkGuard-4   	 8175493	       125.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	 9800074	       123.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	 9695330	       124.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	 9722929	       124.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	 9131539	       125.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	 9568690	       127.4 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/agent/tunnel	7.306s
