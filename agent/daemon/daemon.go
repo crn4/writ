@@ -44,6 +44,13 @@ type Source interface {
 	Plan() (*dataplane.Config, filter.Policy, error)
 }
 
+type Status struct {
+	Height uint64
+	Fresh  bool
+	Up     bool
+	Peers  int
+}
+
 type Config struct {
 	Tick  time.Duration
 	Sweep time.Duration
@@ -51,18 +58,21 @@ type Config struct {
 }
 
 type Daemon struct {
-	cfg  Config
-	src  Source
-	f    Follower
-	g    Gate
-	t    Tunnel
-	sw   Sweeper
-	log  *slog.Logger
-	seen bool
-	gen  uint64
-	up   bool
-	live atomic.Bool
-	drop atomic.Bool
+	cfg    Config
+	src    Source
+	f      Follower
+	g      Gate
+	t      Tunnel
+	sw     Sweeper
+	log    *slog.Logger
+	seen   bool
+	gen    uint64
+	up     bool
+	live   atomic.Bool
+	drop   atomic.Bool
+	peers  int
+	status atomic.Pointer[Status]
+	calls  chan func()
 }
 
 func New(cfg Config, src Source, f Follower, g Gate, t Tunnel, sw Sweeper, log *slog.Logger) (*Daemon, error) {
@@ -70,7 +80,26 @@ func New(cfg Config, src Source, f Follower, g Gate, t Tunnel, sw Sweeper, log *
 		return nil, ErrConfig
 	}
 	t.Stale()
-	return &Daemon{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log}, nil
+	d := &Daemon{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func())}
+	d.status.Store(&Status{})
+	return d, nil
+}
+
+func (d *Daemon) Status() Status { return *d.status.Load() }
+
+func (d *Daemon) Do(ctx context.Context, f func()) error {
+	done := make(chan struct{})
+	select {
+	case d.calls <- func() { f(); close(done) }:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
@@ -85,16 +114,21 @@ func (d *Daemon) Run(ctx context.Context) error {
 		cancel()
 		<-done
 	}()
+	if err := d.Tick(ctx); err != nil {
+		return err
+	}
 	for {
-		if err := d.Tick(ctx); err != nil {
-			return err
-		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-sweep.C:
 			d.sw.Sweep()
+		case f := <-d.calls:
+			f()
 		case <-tick.C:
+			if err := d.Tick(ctx); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -119,6 +153,16 @@ func (d *Daemon) watch(ctx context.Context, done chan struct{}) {
 }
 
 func (d *Daemon) Tick(ctx context.Context) error {
+	err := d.tick(ctx)
+	st := &Status{Height: d.src.Height(), Fresh: d.g.Fresh(), Up: d.up}
+	if d.up {
+		st.Peers = d.peers
+	}
+	d.status.Store(st)
+	return err
+}
+
+func (d *Daemon) tick(ctx context.Context) error {
 	if d.drop.Swap(false) {
 		d.t.Stale()
 		d.live.Store(false)
@@ -177,7 +221,7 @@ func (d *Daemon) Tick(ctx context.Context) error {
 	if !d.up {
 		d.log.Info("tunnel up", "peers", len(c.Peers))
 	}
-	d.up = true
+	d.up, d.peers = true, len(c.Peers)
 	d.live.Store(true)
 	return nil
 }

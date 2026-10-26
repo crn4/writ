@@ -4,6 +4,7 @@ package osfile
 
 import (
 	"os"
+	"syscall"
 )
 
 const dirSync = true
@@ -15,6 +16,9 @@ func CreatePrivate(path string) (*os.File, error) {
 func CheckPrivate(_ string, info os.FileInfo) error {
 	if info.Mode().Perm()&0o077 != 0 {
 		return ErrShared
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Uid != uint32(os.Geteuid()) {
+		return ErrOwner
 	}
 	return nil
 }

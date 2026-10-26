@@ -1,0 +1,384 @@
+package run
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"io"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/control"
+	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/anchor/anchortest"
+	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/tun/netstack"
+)
+
+var anchorBin string
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if testing.Short() {
+		os.Exit(m.Run())
+	}
+	dir, err := os.MkdirTemp("", "writ-anchor-bin")
+	if err != nil {
+		panic(err)
+	}
+	if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+type node struct {
+	t      *testing.T
+	cfg    config.Config
+	keys   *keys.Keys
+	addr   netip.Addr
+	net    *netstack.Net
+	cancel context.CancelFunc
+	done   chan error
+}
+
+func freePort(t *testing.T) uint16 {
+	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	return uint16(c.LocalAddr().(*net.UDPAddr).Port)
+}
+
+func writeGenesis(t *testing.T, g *genesis.Genesis) string {
+	b, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "genesis.json")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
+	k, err := keys.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sock, err := os.MkdirTemp("", "wa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sock) })
+	cfg := config.Default()
+	cfg.Dir, cfg.Genesis = t.TempDir(), gen
+	for i := range 4 {
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp")})
+	}
+	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
+	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
+	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
+	cfg.Filter.Capacity, cfg.Filter.PerPeer = 1024, 64
+	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
+	cfg.Tunnel.ListenPort = freePort(t)
+	cfg.Tunnel.Endpoints = map[string]string{}
+	cfg.Control.Socket = filepath.Join(sock, "s")
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	pub := k.NodePublic()
+	return &node{t: t, cfg: cfg, keys: k, addr: netip.AddrFrom16(dataplane.Address(c.G.Params.NetworkPrefix, pub.Bytes))}
+}
+
+func (n *node) endpoint() (string, string) {
+	wg := n.keys.WireGuardPublic()
+	return hex.EncodeToString(wg[:]), netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), n.cfg.Tunnel.ListenPort).String()
+}
+
+func (n *node) start() {
+	td, tnet, err := netstack.CreateNetTUN([]netip.Addr{n.addr}, nil, 1280)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	n.net, n.cancel, n.done = tnet, cancel, make(chan error, 1)
+	go func() { n.done <- a.Run(ctx) }()
+}
+
+func (n *node) stop() {
+	n.cancel()
+	if err := <-n.done; !errors.Is(err, context.Canceled) {
+		n.t.Fatalf("agent stopped with %v", err)
+	}
+}
+
+func (n *node) status() control.Status {
+	s, err := control.GetStatus(n.cfg.Control.Socket, 5*time.Second)
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	return s
+}
+
+func (n *node) serve(port uint16) {
+	l, err := n.net.ListenTCPAddrPort(netip.AddrPortFrom(n.addr, port))
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				io.Copy(c, c)
+			}()
+		}
+	}()
+}
+
+func (n *node) reaches(to *node, port uint16) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	c, err := n.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(to.addr, port))
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(2 * time.Second))
+	msg := []byte("writ")
+	if _, err := c.Write(msg); err != nil {
+		return false
+	}
+	got := make([]byte, len(msg))
+	_, err = io.ReadFull(c, got)
+	return err == nil && bytes.Equal(got, msg)
+}
+
+func within(t *testing.T, limit time.Duration, what string, ok func() bool) {
+	t.Helper()
+	for start := time.Now(); !ok(); time.Sleep(200 * time.Millisecond) {
+		if time.Since(start) > limit {
+			t.Fatalf("%s: not within %v", what, limit)
+		}
+	}
+}
+
+func path(labels ...string) op.Path {
+	p, err := op.NewPath(labels...)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+type admin struct {
+	c       *anchortest.Cluster
+	key     sig.PrivateKey
+	counter uint64
+}
+
+func (ad *admin) draft(kind op.Kind, body func(*op.Body)) (*draft.Draft, op.FactRef) {
+	ad.counter++
+	o := op.Op{ChainID: []byte(anchortest.ChainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: anchortest.Pub(&ad.key).ID(),
+		HasEra: true, Era: op.EraRef{Counter: 1}, Counter: ad.counter, Kind: kind}
+	body(&o.Body)
+	lim := params.Default().Limits
+	d, err := draft.New(&o, op.KeyID{}, &lim)
+	if err != nil {
+		ad.c.T.Fatal(err)
+	}
+	if _, err := d.Sign(&ad.key, rand.Reader); err != nil {
+		ad.c.T.Fatal(err)
+	}
+	return d, op.FactRef{Author: o.Author, Counter: ad.counter}
+}
+
+func submit(c *anchortest.Cluster, b []byte) {
+	c.T.Helper()
+	lim := params.Default().Limits
+	d, err := draft.Decode(b, &lim)
+	if err != nil {
+		c.T.Fatal(err)
+	}
+	env, err := d.AppendEnvelope(nil, 1)
+	if err != nil {
+		c.T.Fatal(err)
+	}
+	c.Submit(0, env)
+}
+
+func enrollDraft(ad *admin, n *node, name string) (*draft.Draft, op.FactRef) {
+	return ad.draft(op.KindEnroll, func(b *op.Body) {
+		b.Enroll = op.Enroll{Node: n.keys.NodePublic(), WireGuard: n.keys.WireGuardPublic(), Owner: op.Owner{Area: path("t1")}, Name: []byte(name),
+			Tags: must(op.NewPaths(path("t1", name)))}
+	})
+}
+
+func TestAgentFromConfig(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 3)
+	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
+	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
+	grant := op.Op{Counter: 1, Kind: op.KindGrant}
+	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
+		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 3, DeviceLimit: 3,
+		FactLimit: 20, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+	c.Submit(0, c.Sign(&grant, true, &ad.key))
+
+	gen := writeGenesis(t, &c.G)
+	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
+	k, v := cli.endpoint()
+	srv.cfg.Tunnel.Endpoints[k] = v
+	k, v = srv.endpoint()
+	cli.cfg.Tunnel.Endpoints[k] = v
+	srv.start()
+	defer func() {
+		if srv.cancel != nil {
+			srv.stop()
+		}
+	}()
+	cli.start()
+	defer cli.stop()
+	within(t, 60*time.Second, "fresh", func() bool { return srv.status().Fresh && cli.status().Fresh })
+	if st := srv.status(); st.Up || st.Node == "" {
+		t.Fatalf("an unenrolled node is up: %+v", st)
+	}
+
+	srvEnroll, srvRef := enrollDraft(ad, srv, "srv")
+	cliEnroll, _ := enrollDraft(ad, cli, "cli")
+	if _, err := control.Sign(srv.cfg.Control.Socket, cliEnroll.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed another node's Enroll: %v", err)
+	}
+	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "srv")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+	})
+	stolen, _ := ad.draft(op.KindEnroll, func(b *op.Body) {
+		b.Enroll = op.Enroll{Node: srv.keys.NodePublic(), WireGuard: cli.keys.WireGuardPublic(), Owner: op.Owner{Area: path("t1")}, Name: []byte("srv"),
+			Tags: must(op.NewPaths(path("t1", "srv")))}
+	})
+	ad.counter--
+	if _, err := control.Sign(srv.cfg.Control.Socket, stolen.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed its Enroll with another WireGuard key: %v", err)
+	}
+	asNode := op.Op{ChainID: []byte(anchortest.ChainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: srv.keys.NodePublic().ID(),
+		Counter: 1, Kind: op.KindAssert}
+	asNode.Body.Assert = op.Assert{Fact: op.Fact{Kind: op.FactTag, Node: srvRef, Tag: path("t1", "x")}}
+	lim0 := params.Default().Limits
+	byNode, err := draft.New(&asNode, op.KeyID{}, &lim0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Sign(srv.cfg.Control.Socket, byNode.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed an Assert as the node: %v", err)
+	}
+	foreign := *srvEnroll
+	foreign.Op.ChainID = []byte("another")
+	lim := params.Default().Limits
+	foreignDraft, err := draft.New(&foreign.Op, op.KeyID{}, &lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := control.Sign(srv.cfg.Control.Socket, foreignDraft.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed an Enroll of another chain: %v", err)
+	}
+	if _, err := control.Sign(srv.cfg.Control.Socket, allow.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed an Allow: %v", err)
+	}
+	for _, e := range []struct {
+		n *node
+		d *draft.Draft
+	}{{srv, srvEnroll}, {cli, cliEnroll}} {
+		b, err := control.Sign(e.n.cfg.Control.Socket, e.d.Append(nil), 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		submit(c, b)
+	}
+	submit(c, allow.Append(nil))
+	srv.serve(22)
+	within(t, 60*time.Second, "permitted flow", func() bool { return cli.reaches(srv, 22) })
+	if st := srv.status(); !st.Up || st.Peers != 1 {
+		t.Fatalf("server status %+v", st)
+	}
+	if _, err := control.Sign(srv.cfg.Control.Socket, srvEnroll.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed a second Enroll of an enrolled key: %v", err)
+	}
+
+	retire := func(signer *node, target op.FactRef) []byte {
+		o := op.Op{ChainID: []byte(anchortest.ChainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: signer.keys.NodePublic().ID(),
+			Counter: 1, Kind: op.KindRetire}
+		o.Body.Retire = op.Retire{Node: target}
+		lim := params.Default().Limits
+		d, err := draft.New(&o, op.KeyID{}, &lim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Append(nil)
+	}
+	if _, err := control.Sign(cli.cfg.Control.Socket, retire(cli, srvRef), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+		t.Fatalf("signed a Retire of another node: %v", err)
+	}
+	b, err := control.Sign(srv.cfg.Control.Socket, retire(srv, srvRef), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit(c, b)
+	within(t, 30*time.Second, "retired node down", func() bool { return !srv.status().Up })
+	if cli.reaches(srv, 22) {
+		t.Fatal("a retired node still serves")
+	}
+	srv.stop()
+	srv.cancel = nil
+
+	other := c.G
+	other.ChainID = "another"
+	srv.cfg.Genesis = writeGenesis(t, &other)
+	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrGenesis) {
+		t.Fatalf("a ledger of another genesis opened: %v", err)
+	}
+	if err := os.Remove(filepath.Join(srv.cfg.Ledger(), "genesis.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrPartial) {
+		t.Fatalf("a ledger without a genesis opened: %v", err)
+	}
+}

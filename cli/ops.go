@@ -19,8 +19,8 @@ writ op extend -as NAME [-era REF] -target REF -term DUR
 writ op revoke-era -as NAME [-era REF] -target REF
 writ op revoke-subject -as NAME [-era REF] -subject NAME
 writ op rotate -as NAME [-era REF] -new NAME
-writ op enroll -as NAME -era REF -node NAME -wg HEX -name N (-area PATH | -personal) [-tags PATHS] [-ipv4 A] [-replace REF [-transfer]]
-writ op enroll-invite -invite NAME -node NAME -wg HEX -name N
+writ op enroll -as NAME -era REF -node NAME|ALG:HEX -wg HEX -name N (-area PATH | -personal) [-tags PATHS] [-ipv4 A] [-replace REF [-transfer]]
+writ op enroll-invite -invite NAME -node NAME|ALG:HEX -wg HEX -name N
 writ op invite -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-uses N] [-expires DUR] [-lifetime DUR]
 writ op tag -as NAME -era REF -node REF -tag PATH
 writ op allow -as NAME -era REF -from TAG -to TAG -ports PORTS [-prefixes CIDRS]
@@ -326,7 +326,7 @@ func parseWireGuard(s string) ([op.WireGuardKeySize]byte, error) {
 }
 
 func (b *builder) enrollFlags() (*string, *string, *string) {
-	return b.fs.String("node", "", "node key name"), b.fs.String("wg", "", "WireGuard public key, hex"),
+	return b.fs.String("node", "", "node key name or ALG:HEX"), b.fs.String("wg", "", "WireGuard public key, hex"),
 		b.fs.String("name", "", "node name")
 }
 
@@ -339,7 +339,7 @@ func (b *builder) enroll() (func() error, error) {
 	replace := b.fs.String("replace", "", "node to replace")
 	transfer := b.fs.Bool("transfer", false, "transfer the name and address, signed by the old node")
 	return func() error {
-		pub, err := b.e.public(*node)
+		pub, err := b.e.nodeKey(*node)
 		if err != nil {
 			return err
 		}
@@ -405,7 +405,7 @@ func (b *builder) enrollInvite() (func() error, error) {
 		if err != nil {
 			return err
 		}
-		pub, err := b.e.public(*node)
+		pub, err := b.e.nodeKey(*node)
 		if err != nil {
 			return err
 		}

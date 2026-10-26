@@ -102,6 +102,11 @@ func (e *Env) portsOf(ps op.PortRanges) string {
 	}, ps.List)
 }
 
+func Describe(d *draft.Draft) string {
+	e := &Env{names: map[op.KeyID]string{}}
+	return e.describe(d)
+}
+
 func (e *Env) describe(d *draft.Draft) string {
 	o := &d.Op
 	var b strings.Builder

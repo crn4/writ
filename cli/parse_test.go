@@ -120,9 +120,16 @@ func TestCLIRefusals(t *testing.T) {
 	if out := s.run("queue"); strings.Contains(out, ref) {
 		t.Fatal("dropped draft still queued")
 	}
+	shown := strings.Fields(s.run("key show n1"))
+	byPub := s.op("enroll -as a -era root:1 -node " + shown[1] + ":" + shown[2] + " -wg " + s.wgKey() + " -name n1 -area t1")
+	s.run("sign " + byPub + " -key n1")
+	s.run("queue drop " + byPub)
 	for _, cmd := range []string{
 		"op enroll -as a -era root:1 -node n1 -wg 00 -name n1 -area t1",
 		"op enroll -as a -era root:1 -node n1 -wg " + s.wgKey() + " -name n1",
+		"op enroll -as a -era root:1 -node ed25519:zz -wg " + s.wgKey() + " -name n1 -area t1",
+		"op enroll -as a -era root:1 -node rsa:00 -wg " + s.wgKey() + " -name n1 -area t1",
+		"op enroll -as a -era root:1 -node ed25519:00 -wg " + s.wgKey() + " -name n1 -area t1",
 		"op grant -as a -era root:1 -subject b -caps grant:t1 -limit 1 -term 1d",
 		"op nope",
 		"key new Bad_Name",

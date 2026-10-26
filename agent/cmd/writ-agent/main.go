@@ -1,0 +1,162 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/control"
+	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/run"
+	"github.com/crn4/writ/cli"
+	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/genesis"
+)
+
+const (
+	usage = `writ-agent init [-config FILE]
+writ-agent status [-config FILE]
+writ-agent sign FILE [-config FILE] [-yes]`
+	defaultConfig = "/etc/writ/agent.json"
+	callTimeout   = 15 * time.Second
+)
+
+var errUsage = errors.New("usage:\n" + usage)
+
+func main() {
+	if err := execute(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent:", err)
+		os.Exit(1)
+	}
+}
+
+func execute(args []string, in io.Reader, out io.Writer) error {
+	if len(args) == 0 {
+		return errUsage
+	}
+	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("config", defaultConfig, "agent config")
+	yes := fs.Bool("yes", false, "sign without asking")
+	var file string
+	rest := args[1:]
+	if args[0] == "sign" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		file, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
+		return errUsage
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	switch args[0] {
+	case "init":
+		return initKeys(&cfg, out)
+	case "status":
+		s, err := control.GetStatus(cfg.Control.Socket, callTimeout)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers)
+		return nil
+	case "sign":
+		if file == "" {
+			return errUsage
+		}
+		return sign(&cfg, file, *yes, in, out)
+	}
+	return errUsage
+}
+
+func count(d *draft.Draft) int {
+	n := len(d.RootSigs())
+	for i := range d.Slots() {
+		if d.Signed(i) {
+			n++
+		}
+	}
+	return n
+}
+
+func initKeys(cfg *config.Config, out io.Writer) error {
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return err
+	}
+	k, err := keys.Load(cfg.Keys())
+	if errors.Is(err, os.ErrNotExist) {
+		if k, err = keys.Generate(rand.Reader); err != nil {
+			return err
+		}
+		if err = keys.Save(cfg.Keys(), k); err != nil {
+			return err
+		}
+	}
+	if err != nil {
+		return err
+	}
+	pub, wg := k.NodePublic(), k.WireGuardPublic()
+	fmt.Fprintf(out, "node %s:%s\nwireguard %s\n", genesis.AlgName(pub.Alg), hex.EncodeToString(pub.Bytes), hex.EncodeToString(wg[:]))
+	return nil
+}
+
+func sign(cfg *config.Config, file string, yes bool, in io.Reader, out io.Writer) error {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	g, err := run.Genesis(cfg.Genesis)
+	if err != nil {
+		return err
+	}
+	lim := g.Params.Limits
+	d, err := draft.Decode(b, &lim)
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(out, cli.Describe(d))
+	if !yes {
+		fmt.Fprint(out, "sign with this node's key? [y/N] ")
+		line, _ := bufio.NewReader(in).ReadString('\n')
+		if strings.TrimSpace(line) != "y" {
+			return errors.New("not signed")
+		}
+	}
+	signed, err := control.Sign(cfg.Control.Socket, b, callTimeout)
+	if err != nil {
+		return err
+	}
+	back, err := draft.Decode(signed, &lim)
+	if err != nil || !bytes.Equal(back.Message(), d.Message()) || count(back) != count(d)+1 {
+		return errors.New("the agent answered with another draft")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".sign-*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(signed); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), file); err != nil {
+		os.Remove(tmp.Name())
+		return err
+	}
+	fmt.Fprintln(out, "signed")
+	return nil
+}

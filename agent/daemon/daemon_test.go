@@ -315,6 +315,43 @@ func TestWatchdogWhileFollowerHangs(t *testing.T) {
 	}
 }
 
+func TestStatusAndCalls(t *testing.T) {
+	w := &world{fresh: true}
+	d := w.daemon(t)
+	if st := d.Status(); st.Up || st.Fresh {
+		t.Fatalf("status before a tick: %+v", st)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	ran := false
+	if err := d.Do(ctx, func() { ran = true }); err != nil || !ran {
+		t.Fatalf("call: %v %v", ran, err)
+	}
+	w.mu.Lock()
+	w.steps = []step{{}}
+	w.mu.Unlock()
+	if err := d.Do(ctx, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	left := len(w.steps)
+	w.mu.Unlock()
+	if left != 1 {
+		t.Fatal("a call made the loop step the follower")
+	}
+	if st := d.Status(); !st.Up || !st.Fresh || st.Height != 1 {
+		t.Fatalf("status after a tick: %+v", st)
+	}
+	cancel()
+	<-done
+	stopped, cancel2 := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel2()
+	if err := d.Do(stopped, func() {}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("call on a stopped daemon: %v", err)
+	}
+}
+
 func TestNewRefuses(t *testing.T) {
 	w := &world{}
 	for _, c := range []Config{{Sweep: time.Second, Step: time.Second}, {Tick: time.Second, Step: time.Second}, {Tick: time.Second, Sweep: time.Second}} {

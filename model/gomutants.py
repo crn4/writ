@@ -164,6 +164,17 @@ MUTANTS = {
     "daemonNoWatchdog": [("agent/daemon/daemon.go", "\t\t\tif d.live.Load() && !d.g.Fresh() {", "\t\t\tif false {")],
     "daemonDropIgnored": [("agent/daemon/daemon.go", "\tif d.drop.Swap(false) {\n\t\td.t.Stale()\n", "\tif d.drop.Swap(false) {\n")],
     "rpcClientTimeout": [("agent/follow/light.go", "hc := &http.Client{Transport:", "hc := &http.Client{Timeout: timeout, Transport:"), ("agent/follow/light.go", "\tctx, cancel := context.WithTimeout(req.Context(), t.timeout)\n", "\tctx, cancel := context.WithCancel(req.Context())\n")],
+    "controlNoAuth": [("agent/control/control.go", "\tif err != nil || !s.allowed(uid) {", "\tif err != nil || false && !s.allowed(uid) {")],
+    "controlNoLimit": [("agent/control/control.go", "\tif n > maxMessage {\n\t\treturn 0, nil, ErrTooLong", "\tif false {\n\t\treturn 0, nil, ErrTooLong")],
+    "signAnyEnroll": [("agent/run/run.go", "\t\tif o.Body.Enroll.Node.ID() != own || o.Body.Enroll.WireGuard != a.keys.WireGuardPublic() {", "\t\tif false {")],
+    "signAnyChain": [("agent/run/run.go", "\tif !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign", "\tif false {\n\t\treturn nil, ErrForeign")],
+    "signAnyKind": [("agent/run/run.go", "\tdefault:\n\t\treturn nil, ErrForeign\n\t}\n\tif _, err := d.Sign(", "\tdefault:\n\t}\n\tif _, err := d.Sign(")],
+    "runAnyGenesis": [("agent/run/run.go", "|| !bytes.Equal(have, want) {", "|| len(have) < 0 && !bytes.Equal(have, want) {")],
+    "controlNoDirCheck": [("agent/control/control.go", "\tif err := checkDir(filepath.Dir(path)); err != nil {", "\tif err := checkDir(filepath.Dir(path)); false && err != nil {")],
+    "controlNoCap": [("agent/control/control.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.serve(c)\n")],
+    "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || slices.Contains(a.cfg.Control.Allow, uid)")],
+    "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
+    "signerAcceptsOtherDraft": [("agent/cmd/writ-agent/main.go", "|| count(back) != count(d)+1 {", "&& false {")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
@@ -231,6 +242,9 @@ PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestAgents"
+PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "agent"})
+PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
+PACKAGES.update({name: "agent/run:TestAgentFromConfig" for name in ("signAnyEnroll", "signAnyChain", "signAnyKind", "runAnyGenesis")})
 PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFinalGate", "daemonAppliesOnce", "daemonDownKeepsSeen", "daemonOutKeepsTunnel", "daemonFatalIgnored", "daemonNoWatchdog", "daemonDropIgnored", "rpcClientTimeout")})
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})

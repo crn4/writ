@@ -106,6 +106,17 @@ func (e *Env) public(name string) (op.PubKey, error) {
 	return keyfile.Public(b)
 }
 
+func (e *Env) nodeKey(s string) (op.PubKey, error) {
+	if alg, raw, ok := strings.Cut(s, ":"); ok {
+		p, err := genesis.Key{Alg: alg, Public: raw}.PubKey()
+		if err != nil {
+			return op.PubKey{}, fmt.Errorf("node key %q: %w", s, ErrValue)
+		}
+		return p, nil
+	}
+	return e.public(s)
+}
+
 func (e *Env) private(name string) (sig.PrivateKey, error) {
 	if !validName(name) {
 		return sig.PrivateKey{}, ErrName
