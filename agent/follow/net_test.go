@@ -88,6 +88,16 @@ func TestFollowsAnchors(t *testing.T) {
 	for i := range 4 {
 		rpcs = append(rpcs, c.RPC(i))
 	}
+	expired, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		Dir: t.TempDir(), RPC: rpcs[:2]})
+	if err == nil {
+		_, err = expired.Latest(ctx, time.Now())
+		expired.Close()
+	}
+	if !Fatal(err) {
+		t.Fatalf("a trusted header older than the trusting period: %v", err)
+	}
 	trust := c.Height(0)
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
 		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
