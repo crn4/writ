@@ -24,6 +24,7 @@ import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/tunnel"
+	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fold"
@@ -103,7 +104,29 @@ func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
 	return l, nil
 }
 
-func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger) (*Agent, error) {
+type addressed struct {
+	daemon.Tunnel
+	assign func(netip.Addr) error
+	v6, v4 bool
+}
+
+func (t *addressed) Apply(c *dataplane.Config, p filter.Policy) error {
+	if t.assign != nil && !t.v6 {
+		if err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {
+			return err
+		}
+		t.v6 = true
+	}
+	if t.assign != nil && c.HasIPv4 && !t.v4 {
+		if err := t.assign(netip.AddrFrom4(c.IPv4)); err != nil {
+			return err
+		}
+		t.v4 = true
+	}
+	return t.Tunnel.Apply(c, p)
+}
+
+func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, assign func(netip.Addr) error) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -170,7 +193,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, follow.New(l, a.light, sources, now), gt, a.tun, flt, log); err != nil {
+		src, follow.New(l, a.light, sources, now), gt, &addressed{Tunnel: a.tun, assign: assign}, flt, log); err != nil {
 		a.close()
 		return nil, err
 	}

@@ -175,6 +175,17 @@ MUTANTS = {
     "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || slices.Contains(a.cfg.Control.Allow, uid)")],
     "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
     "signerAcceptsOtherDraft": [("agent/cmd/writ-agent/main.go", "|| count(back) != count(d)+1 {", "&& false {")],
+    "privsepAnyIPv6": [("agent/privsep/privsep.go", "\t\tif [6]byte(b[:6]) != [6]byte(p.prefix) {", "\t\tif false && [6]byte(b[:6]) != [6]byte(p.prefix) {")],
+    "privsepAnyIPv4": [("agent/privsep/privsep.go", "\t\tif !carrierGrade.Contains(a) {", "\t\tif false && !carrierGrade.Contains(a) {")],
+    "privsepChangeable": [("agent/privsep/privsep.go", "\tif have.IsValid() && *have != a {", "\tif false && have.IsValid() && *have != a {")],
+    "privsepPinAfterAdd": [("agent/privsep/privsep.go", "\t*have = a\n\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n", "\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n\t*have = a\n")],
+    "privsepEmptyStops": [("agent/privsep/privsep.go", "\t\tif n == 0 || n > maxRequest {", "\t\tif n == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif n > maxRequest {")],
+    "spawnGroupRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif uid == 0 {")],
+    "spawnAsRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif gid == 0 {")],
+    "spawnUnsealed": [("agent/privsep/spawn.go", "\tif err := seal(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
+    "assignErrorIgnored": [("agent/run/run.go", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\treturn err", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\t_ = err")],
+    "netcfgMaskShift": [("agent/netcfg/layout.go", "\t\t\tm[i] = byte(0xff << (8 - bits))", "\t\t\tm[i] = byte(0xff >> (8 - bits))")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
@@ -244,6 +255,7 @@ PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestAgents"
 PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "agent"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
+PACKAGES.update({name: "agent" for name in ("privsepAnyIPv6", "privsepAnyIPv4", "privsepChangeable", "privsepPinAfterAdd", "privsepEmptyStops", "spawnGroupRoot", "spawnAsRoot", "spawnUnsealed", "assignSkipped", "assignErrorIgnored", "netcfgMaskShift")})
 PACKAGES.update({name: "agent/run:TestAgentFromConfig" for name in ("signAnyEnroll", "signAnyChain", "signAnyKind", "runAnyGenesis")})
 PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFinalGate", "daemonAppliesOnce", "daemonDownKeepsSeen", "daemonOutKeepsTunnel", "daemonFatalIgnored", "daemonNoWatchdog", "daemonDropIgnored", "rpcClientTimeout")})
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})

@@ -69,6 +69,7 @@ type Loop struct {
 
 type Tunnel struct {
 	Interface  string            `json:"interface"`
+	MTU        int               `json:"mtu"`
 	ListenPort uint16            `json:"listen_port"`
 	Endpoints  map[string]string `json:"endpoints"`
 }
@@ -81,6 +82,7 @@ type Control struct {
 
 type Config struct {
 	Dir       string    `json:"dir"`
+	User      string    `json:"user"`
 	Genesis   string    `json:"genesis"`
 	Anchors   []Anchor  `json:"anchors"`
 	Light     Light     `json:"light"`
@@ -99,7 +101,7 @@ func Default() Config {
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second)},
 		Loop:    Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
-		Tunnel:  Tunnel{Interface: "writ0", ListenPort: 51820},
+		Tunnel:  Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820},
 		Control: Control{MaxClients: 16},
 	}
 }
@@ -139,7 +141,7 @@ func (c *Config) Validate() error {
 		c.Freshness.TTL%Duration(time.Second) != 0, c.Freshness.Slack%Duration(time.Second) != 0,
 		c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
 		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step),
-		c.Tunnel.Interface == "", !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
+		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
 		return ErrInvalid
 	}
 	for _, a := range c.Anchors {

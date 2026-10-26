@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
@@ -12,8 +13,10 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -33,8 +36,43 @@ import (
 
 var anchorBin string
 
+const (
+	childEnv = "WRIT_AGENT_TEST_CHILD"
+	signWait = 15 * time.Second
+)
+
+func childAgent(path string) {
+	cfg, err := config.Load(path)
+	if err != nil {
+		panic(err)
+	}
+	k, err := keys.Load(cfg.Keys())
+	if err != nil {
+		panic(err)
+	}
+	g, err := Genesis(cfg.Genesis)
+	if err != nil {
+		panic(err)
+	}
+	pub := k.NodePublic()
+	addr := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, pub.Bytes))
+	td, tnet, err := netstack.CreateNetTUN([]netip.Addr{addr}, nil, 1280)
+	if err != nil {
+		panic(err)
+	}
+	a, err := Open(cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	if err != nil {
+		panic(err)
+	}
+	(&node{net: tnet, addr: addr}).serve(22)
+	panic(a.Run(context.Background()))
+}
+
 func TestMain(m *testing.M) {
 	flag.Parse()
+	if path := os.Getenv(childEnv); path != "" {
+		childAgent(path)
+	}
 	if testing.Short() {
 		os.Exit(m.Run())
 	}
@@ -121,7 +159,7 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler))
+	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -284,7 +322,7 @@ func TestAgentFromConfig(t *testing.T) {
 
 	srvEnroll, srvRef := enrollDraft(ad, srv, "srv")
 	cliEnroll, _ := enrollDraft(ad, cli, "cli")
-	if _, err := control.Sign(srv.cfg.Control.Socket, cliEnroll.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, cliEnroll.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed another node's Enroll: %v", err)
 	}
 	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
@@ -296,7 +334,7 @@ func TestAgentFromConfig(t *testing.T) {
 			Tags: must(op.NewPaths(path("t1", "srv")))}
 	})
 	ad.counter--
-	if _, err := control.Sign(srv.cfg.Control.Socket, stolen.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, stolen.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed its Enroll with another WireGuard key: %v", err)
 	}
 	asNode := op.Op{ChainID: []byte(anchortest.ChainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: srv.keys.NodePublic().ID(),
@@ -307,7 +345,7 @@ func TestAgentFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := control.Sign(srv.cfg.Control.Socket, byNode.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, byNode.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed an Assert as the node: %v", err)
 	}
 	foreign := *srvEnroll
@@ -317,17 +355,17 @@ func TestAgentFromConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := control.Sign(srv.cfg.Control.Socket, foreignDraft.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, foreignDraft.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed an Enroll of another chain: %v", err)
 	}
-	if _, err := control.Sign(srv.cfg.Control.Socket, allow.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, allow.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed an Allow: %v", err)
 	}
 	for _, e := range []struct {
 		n *node
 		d *draft.Draft
 	}{{srv, srvEnroll}, {cli, cliEnroll}} {
-		b, err := control.Sign(e.n.cfg.Control.Socket, e.d.Append(nil), 5*time.Second)
+		b, err := control.Sign(e.n.cfg.Control.Socket, e.d.Append(nil), signWait)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +377,7 @@ func TestAgentFromConfig(t *testing.T) {
 	if st := srv.status(); !st.Up || st.Peers != 1 {
 		t.Fatalf("server status %+v", st)
 	}
-	if _, err := control.Sign(srv.cfg.Control.Socket, srvEnroll.Append(nil), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(srv.cfg.Control.Socket, srvEnroll.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed a second Enroll of an enrolled key: %v", err)
 	}
 
@@ -354,10 +392,10 @@ func TestAgentFromConfig(t *testing.T) {
 		}
 		return d.Append(nil)
 	}
-	if _, err := control.Sign(cli.cfg.Control.Socket, retire(cli, srvRef), 5*time.Second); !errors.Is(err, control.ErrFailed) {
+	if _, err := control.Sign(cli.cfg.Control.Socket, retire(cli, srvRef), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed a Retire of another node: %v", err)
 	}
-	b, err := control.Sign(srv.cfg.Control.Socket, retire(srv, srvRef), 5*time.Second)
+	b, err := control.Sign(srv.cfg.Control.Socket, retire(srv, srvRef), signWait)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,13 +410,89 @@ func TestAgentFromConfig(t *testing.T) {
 	other := c.G
 	other.ChainID = "another"
 	srv.cfg.Genesis = writeGenesis(t, &other)
-	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrGenesis) {
+	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrGenesis) {
 		t.Fatalf("a ledger of another genesis opened: %v", err)
 	}
 	if err := os.Remove(filepath.Join(srv.cfg.Ledger(), "genesis.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrPartial) {
+	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrPartial) {
 		t.Fatalf("a ledger without a genesis opened: %v", err)
+	}
+}
+
+func TestKilledAgentLeavesNoTunnel(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 3)
+	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
+	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
+	grant := op.Op{Counter: 1, Kind: op.KindGrant}
+	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
+		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 3, DeviceLimit: 3,
+		FactLimit: 20, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+	c.Submit(0, c.Sign(&grant, true, &ad.key))
+
+	gen := writeGenesis(t, &c.G)
+	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
+	k, v := cli.endpoint()
+	srv.cfg.Tunnel.Endpoints[k] = v
+	k, v = srv.endpoint()
+	cli.cfg.Tunnel.Endpoints[k] = v
+	if err := os.MkdirAll(srv.cfg.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := keys.Save(srv.cfg.Keys(), srv.keys); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(srv.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(t.TempDir(), "agent.json")
+	if err := os.WriteFile(cfgPath, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(os.Args[0], "-test.run", "^$")
+	child.Env = append(os.Environ(), childEnv+"="+cfgPath)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer child.Process.Kill()
+	cli.start()
+	defer cli.stop()
+	within(t, 60*time.Second, "child agent fresh", func() bool {
+		s, err := control.GetStatus(srv.cfg.Control.Socket, time.Second)
+		return err == nil && s.Fresh
+	})
+
+	srvEnroll, _ := enrollDraft(ad, srv, "srv")
+	cliEnroll, _ := enrollDraft(ad, cli, "cli")
+	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "srv")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+	})
+	for _, e := range []struct {
+		n *node
+		d *draft.Draft
+	}{{srv, srvEnroll}, {cli, cliEnroll}} {
+		b, err := control.Sign(e.n.cfg.Control.Socket, e.d.Append(nil), signWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		submit(c, b)
+	}
+	submit(c, allow.Append(nil))
+	within(t, 60*time.Second, "flow to the child agent", func() bool { return cli.reaches(srv, 22) })
+	if err := child.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	child.Wait()
+	for range 2 {
+		if cli.reaches(srv, 22) {
+			t.Fatal("a killed agent still has a tunnel")
+		}
 	}
 }

@@ -24,7 +24,8 @@ import (
 )
 
 const (
-	usage = `writ-agent init [-config FILE]
+	usage = `writ-agent run [-config FILE]
+writ-agent init [-config FILE]
 writ-agent status [-config FILE]
 writ-agent sign FILE [-config FILE] [-yes]`
 	defaultConfig = "/etc/writ/agent.json"
@@ -61,6 +62,10 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 		return fmt.Errorf("config: %w", err)
 	}
 	switch args[0] {
+	case "run":
+		return serve(&cfg, *path)
+	case "child":
+		return childMain(&cfg)
 	case "init":
 		return initKeys(&cfg, out)
 	case "status":

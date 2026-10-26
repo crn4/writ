@@ -52,6 +52,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"endpoint key", `"02020202`, `"0202`},
 		{"relative socket", `"/run/writ-agent.sock"`, `"writ-agent.sock"`},
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
+		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},
 		{"trailing data", "\n}", "\n} {}"},
 	} {
 		if !strings.Contains(sample, c.from) {
