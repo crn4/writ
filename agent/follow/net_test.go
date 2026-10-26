@@ -193,10 +193,10 @@ func TestFreshnessGate(t *testing.T) {
 	tick := func() bool {
 		for {
 			ok, err := f.Step(ctx)
-			if err != nil {
+			if Fatal(err) {
 				t.Fatal(err)
 			}
-			if !ok {
+			if !ok || err != nil {
 				break
 			}
 		}
