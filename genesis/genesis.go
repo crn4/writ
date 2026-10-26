@@ -66,6 +66,7 @@ func (k Key) PubKey() (op.PubKey, error) {
 
 func Parse(b []byte) (Genesis, error) {
 	g := Genesis{Params: params.Default()}
+	g.Params.NetworkPrefix = params.ULA{}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&g); err != nil {

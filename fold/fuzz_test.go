@@ -263,9 +263,15 @@ func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 			t.Fatal(err)
 		}
 	}
-	flows, err := invFlows(s, now, h.access.Build(s, now))
+	tb := h.access.Build(s, now)
+	flows, err := invFlows(s, now, tb)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if derived {
+		if err := invDataPlane(s, tb, flows); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if narrow {
 		if err := invAntitone(h.flows, flows); err != nil {

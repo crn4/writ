@@ -47,7 +47,7 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
+`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |

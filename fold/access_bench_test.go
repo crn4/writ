@@ -13,7 +13,7 @@ const benchGroups = 8
 
 func group(i int) op.Path { return path("t1", fmt.Sprintf("g%d", i%benchGroups)) }
 
-func accessNetwork(b *testing.B, nodes int) (*net, []state.FID) {
+func accessNetwork(b testing.TB, nodes int) (*net, []state.FID) {
 	n := newNet(b)
 	n.admin("A", "a", "t1", 1_000_000, 100_000)
 	n.f.verify = acceptAll{}

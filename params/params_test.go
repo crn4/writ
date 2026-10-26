@@ -1,6 +1,8 @@
 package params
 
 import (
+	"bytes"
+	"encoding/json"
 	"testing"
 
 	"github.com/crn4/writ/codec"
@@ -43,5 +45,37 @@ func TestDecodeRejectsInvalid(t *testing.T) {
 	d := codec.NewDecoder(b)
 	if _, err := Decode(&d); err == nil {
 		t.Error("a list limit over int32 was accepted")
+	}
+}
+
+func TestULA(t *testing.T) {
+	u, err := RandomULA(bytes.NewReader([]byte{1, 2, 3, 4, 5}))
+	if err != nil || u != (ULA{0xfd, 1, 2, 3, 4, 5}) {
+		t.Fatalf("random: %x %v", u, err)
+	}
+	text, err := u.MarshalText()
+	if err != nil || string(text) != "fd01:203:405::/48" {
+		t.Fatalf("text: %s %v", text, err)
+	}
+	var back ULA
+	if err := back.UnmarshalText(text); err != nil || back != u {
+		t.Fatalf("back: %x %v", back, err)
+	}
+	for _, bad := range []string{"fc01:203:405::/48", "fd01:203:405::/56", "fd01:203:405::1/48", "10.0.0.0/8", "fd01:203:405::"} {
+		if err := back.UnmarshalText([]byte(bad)); err == nil {
+			t.Errorf("%s accepted", bad)
+		}
+	}
+	if _, err := (ULA{}).MarshalText(); err == nil {
+		t.Error("a zero prefix marshalled")
+	}
+	p := Default()
+	p.NetworkPrefix = ULA{0xfc}
+	if p.Validate() == nil {
+		t.Error("a non-ULA network prefix validated")
+	}
+	b, err := json.Marshal(Default())
+	if err != nil || !bytes.Contains(b, []byte(`"NetworkPrefix":"fd00::/48"`)) {
+		t.Fatalf("json: %s %v", b, err)
 	}
 }

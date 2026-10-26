@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.31)
+# Private WireGuard network: distributed ordering, decentralized authority (2.32)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -142,7 +142,7 @@ A stale node tears down tunnels to peers and keeps only the log and freshness pr
 
 Everything below is built only from facts in force on nodes in force, according to the access definition.
 
-- A peer's AllowedIPs are only its own addresses; for a gateway, also the routes selected by the client minus the network's addresses; WireGuard accepts a packet only if its source address belongs to the peer. Addresses: IPv6 from a ULA /48 by the hash of the node key; IPv4 from 100.64.0.0/10 — optional, for legacy applications, set only in Enroll.
+- A peer's AllowedIPs are only its own addresses; for a gateway, also the routes selected by the client minus the network's addresses; WireGuard accepts a packet only if its source address belongs to the peer. Addresses: IPv6 — the network's ULA /48 (the parameter `network_prefix`, random when the genesis is made, never changed, kept across Regenesis) followed by the first 80 bits of SHA-256("writ/address" 0x00 ‖ node key); the network's addresses are this /48 and 100.64.0.0/10; IPv4 from 100.64.0.0/10 — optional, for legacy applications, set only in Enroll.
 - A node is removed at the earliest of: its Retire or replacement, the end of its node lifetime, and orphan time + 7 days if it was not adopted. Its name and address stay occupied until removal + 7 days of block time (quarantine), unless they were transferred by replacement with the old node's signature.
 - The filter is at the receiver, per flow: a permitted flow is opened, and replies go through it; an outbound flow is opened only if it is permitted in the node's own table, so that a peer cannot answer into a flow the node had no right to start. The agent embeds wireguard-go on every platform; the filter is a flow table with a pool inside the agent, replaced atomically together with the access table, so a dead agent leaves no tunnel. On a state change, every open flow, inbound and outbound, is rechecked in its original direction (model `dataplane.qnt`). Kernel WireGuard with nftables (`addr . proto . port` sets) is a later, replaceable backend for gateways.
 - Peers are nodes in force with which there is a permitted flow, installed immediately.

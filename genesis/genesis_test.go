@@ -1,6 +1,7 @@
 package genesis
 
 import (
+	"encoding/json"
 	"crypto/rand"
 	"testing"
 
@@ -57,4 +58,31 @@ func fresh(t *testing.T) Key {
 	p := k.Public()
 	o, _ := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
 	return KeyOf(o)
+}
+
+func TestNetworkPrefixRequired(t *testing.T) {
+	g := Genesis{ChainID: "writ-x", Time: 1, Params: params.Default(), Threshold: 1}
+	b, err := Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	ps := doc["params"].(map[string]any)
+	if ps["NetworkPrefix"] != "fd00::/48" {
+		t.Fatalf("params: %v", ps)
+	}
+	delete(ps, "NetworkPrefix")
+	without, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed, err := Parse(without); err == nil && parsed.Params.Validate() == nil {
+		t.Fatal("a genesis without a network prefix was accepted")
+	}
+	if back, err := Parse(b); err != nil || back.Params.NetworkPrefix != params.Default().NetworkPrefix {
+		t.Fatalf("a genesis with the prefix: %v", err)
+	}
 }

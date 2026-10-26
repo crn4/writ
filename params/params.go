@@ -25,6 +25,7 @@ type Params struct {
 	InviteMaxExpiry uint64
 	NodeLifetimeMax uint64
 	MaxGuards       int
+	NetworkPrefix   ULA
 }
 
 func Default() Params {
@@ -37,6 +38,7 @@ func Default() Params {
 		InviteMaxExpiry: 7 * Day,
 		NodeLifetimeMax: 24 * Hour,
 		MaxGuards:       3,
+		NetworkPrefix:   ULA{0xfd},
 	}
 }
 
@@ -44,14 +46,14 @@ func (p *Params) Validate() error {
 	switch {
 	case p.Limits.MaxList < 1, p.Limits.MaxPathDepth < 1,
 		p.NotAfterWindow == 0, p.OrphanWindow == 0, p.Quarantine == 0, p.DailyOps == 0,
-		p.InviteMaxExpiry == 0, p.NodeLifetimeMax == 0, p.MaxGuards < 0, p.MaxGuards > GuardsCap:
+		p.InviteMaxExpiry == 0, p.NodeLifetimeMax == 0, p.MaxGuards < 0, p.MaxGuards > GuardsCap, !p.NetworkPrefix.Valid():
 		return ErrInvalid
 	}
 	return nil
 }
 
 func (p *Params) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 9)
+	dst = codec.AppendArray(dst, 10)
 	dst = codec.AppendUint(dst, uint64(p.Limits.MaxList))
 	dst = codec.AppendUint(dst, uint64(p.Limits.MaxPathDepth))
 	dst = codec.AppendUint(dst, p.NotAfterWindow)
@@ -60,12 +62,13 @@ func (p *Params) Append(dst []byte) []byte {
 	dst = codec.AppendUint(dst, uint64(p.DailyOps))
 	dst = codec.AppendUint(dst, p.InviteMaxExpiry)
 	dst = codec.AppendUint(dst, p.NodeLifetimeMax)
-	return codec.AppendUint(dst, uint64(p.MaxGuards))
+	dst = codec.AppendUint(dst, uint64(p.MaxGuards))
+	return codec.AppendBytes(dst, p.NetworkPrefix[:])
 }
 
 func Decode(d *codec.Decoder) (Params, error) {
 	var p Params
-	if err := d.ArrayOf(9); err != nil {
+	if err := d.ArrayOf(10); err != nil {
 		return p, err
 	}
 	var v [9]uint64
@@ -83,6 +86,9 @@ func Decode(d *codec.Decoder) (Params, error) {
 		Limits:         op.Limits{MaxList: int(v[0]), MaxPathDepth: int(v[1])},
 		NotAfterWindow: v[2], OrphanWindow: v[3], Quarantine: v[4], DailyOps: uint32(v[5]),
 		InviteMaxExpiry: v[6], NodeLifetimeMax: v[7], MaxGuards: int(v[8]),
+	}
+	if err := d.FixedBytes(p.NetworkPrefix[:]); err != nil {
+		return p, err
 	}
 	return p, p.Validate()
 }

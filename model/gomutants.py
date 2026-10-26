@@ -143,6 +143,11 @@ MUTANTS = {
     "followNoRotation": [("agent/follow/follow.go", "\t\t\treturn b, nil\n\t\t}\n\t\tf.next = (f.next + 1) % len(f.sources)", "\t\t\treturn b, nil\n\t\t}")],
     "walkNoLink": [("agent/follow/follow.go", "hdr.Height == k && bytes.Equal(hdr.Hash(), next.LastBlockID.Hash) {", "hdr.Height == k {")],
     "walkStartsOver": [("agent/follow/follow.go", "\t\tif f.wCur == nil || f.wFrom != h {", "\t\tif true {")],
+    "dpNoOutbound": [("dataplane/dataplane.go", "\t\tif peer[f] || f == self || !t.InForce(f) {\n\t\t\tcontinue", "\t\tif true {\n\t\t\tcontinue")],
+    "dpSelfNotInForce": [("dataplane/dataplane.go", "\tif !t.InForce(self) {\n\t\treturn nil, ErrNotInForce", "\tif false {\n\t\treturn nil, ErrNotInForce")],
+    "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
+    "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
+    "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "anchorSetHalf": [("fold/control.go", ">= len(f.anchors) {", ">= 2*len(f.anchors) {")],
     "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
     "rootKeysMinority": [("fold/control.go", "\tif int(b.Threshold)*2 <= b.Keys.Len() {", "\tif int(b.Threshold) < 1 {")],
@@ -192,6 +197,8 @@ PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAutho
 PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 PACKAGES["regenInitAnyHeight"] = "anchor"
+PACKAGES["dpAddressNoDomain"] = "./dataplane/"
+PACKAGES["genesisDefaultPrefix"] = "./genesis/"
 PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "anchor:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
@@ -228,7 +235,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

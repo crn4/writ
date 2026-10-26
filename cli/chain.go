@@ -151,6 +151,11 @@ func (e *Env) chainGenesis(args []string) error {
 		return ErrValue
 	}
 	g := genesis.Genesis{ChainID: *id, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	ula, err := params.RandomULA(e.Rand)
+	if err != nil {
+		return err
+	}
+	g.Params.NetworkPrefix = ula
 	if g.Time == 0 {
 		g.Time = e.Now()
 	}

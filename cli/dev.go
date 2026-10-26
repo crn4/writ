@@ -84,6 +84,11 @@ func (e *Env) devInit(args []string) error {
 		return fmt.Errorf("dev init: threshold %d: %w", *threshold, ErrValue)
 	}
 	g := &genesis.Genesis{ChainID: *chain, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	ula, err := params.RandomULA(e.Rand)
+	if err != nil {
+		return err
+	}
+	g.Params.NetworkPrefix = ula
 	if g.Time == 0 {
 		g.Time = e.Now()
 	}
