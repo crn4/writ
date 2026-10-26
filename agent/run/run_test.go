@@ -29,7 +29,7 @@ func TestAllowed(t *testing.T) {
 type applier struct{ applied int }
 
 func (a *applier) Apply(*dataplane.Config, filter.Policy) error { a.applied++; return nil }
-func (a *applier) Stale()                                      {}
+func (a *applier) Stale()                                       {}
 
 func TestAddressed(t *testing.T) {
 	var asked []netip.Addr

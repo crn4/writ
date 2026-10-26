@@ -17,7 +17,10 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
-var ErrUnsorted = errors.New("tunnel: peers not sorted by node")
+var (
+	ErrUnsorted = errors.New("tunnel: peers not sorted by node")
+	ErrPort     = errors.New("tunnel: no listen port")
+)
 
 type Swapper interface {
 	Filter
@@ -117,6 +120,29 @@ func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
 		b.WriteString(e.String())
 		b.WriteString("\n")
 	}
+}
+
+func (t *Tunnel) SetEndpoint(key *[32]byte, a netip.AddrPort) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !slices.ContainsFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key }) {
+		return nil
+	}
+	return t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a.String() + "\n")
+}
+
+func (t *Tunnel) Port() (uint16, error) {
+	cfg, err := t.dev.IpcGet()
+	if err != nil {
+		return 0, err
+	}
+	for line := range strings.SplitSeq(cfg, "\n") {
+		if v, ok := strings.CutPrefix(line, "listen_port="); ok {
+			p, err := strconv.ParseUint(v, 10, 16)
+			return uint16(p), err
+		}
+	}
+	return 0, ErrPort
 }
 
 func (t *Tunnel) Stale() {

@@ -104,6 +104,11 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 			if !errors.Is(err, dataplane.ErrNotInForce) {
 				return fmt.Errorf("data plane of node %d not in force: %v", self, err)
 			}
+			for j := range s.Facts() {
+				if tb.Linked(self, state.FID(j)) || tb.Linked(state.FID(j), self) {
+					return fmt.Errorf("node %d not in force is linked to %d", self, j)
+				}
+			}
 			continue
 		}
 		if err != nil {
@@ -116,6 +121,11 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 				want[k.src] = true
 			case k.src == self && k.dst != self:
 				want[k.dst] = true
+			}
+		}
+		for j := range s.Facts() {
+			if f := state.FID(j); tb.Linked(self, f) != want[f] {
+				return fmt.Errorf("node %d: linked to %d is %v, by the flows %v", self, f, tb.Linked(self, f), want[f])
 			}
 		}
 		if len(c.Peers) != len(want) {

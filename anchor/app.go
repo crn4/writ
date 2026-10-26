@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
@@ -53,6 +54,7 @@ type App struct {
 	errs    []error
 	keep    [][]byte
 	clock   func() time.Time
+	view    atomic.Pointer[directory]
 }
 
 func New(v fold.Verifier, cfg Config) (*App, error) {
@@ -76,7 +78,14 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err := a.findOldest(); err != nil {
 		return nil, err
 	}
+	a.publish()
 	return a, nil
+}
+
+func (a *App) publish() {
+	if a.chain != nil {
+		a.view.Store(buildDirectory(a.s, a.chain, a.view.Load()))
+	}
 }
 
 func (a *App) Skipped() []int64 { return a.skipped }
@@ -286,6 +295,7 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 			return nil, err
 		}
 	}
+	a.publish()
 	return &abci.ResponseCommit{RetainHeight: a.retainHeight()}, nil
 }
 

@@ -1,0 +1,398 @@
+package reach
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+)
+
+var (
+	ErrNoHead   = errors.New("reach: no trusted head yet")
+	ErrSeq      = errors.New("reach: the sequence file is damaged")
+	ErrTooLarge = errors.New("reach: the answer is larger than allowed")
+	ErrNoAnswer = errors.New("reach: no anchor answered the query")
+)
+
+var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
+
+type Policy struct {
+	Discover  bool
+	Skip      []string
+	Own       string
+	Advertise []netip.AddrPort
+	Loopback  bool
+	Network   params.ULA
+}
+
+func (p *Policy) Usable(a netip.AddrPort) bool {
+	ip := a.Addr()
+	if !endpoint.Valid(a) || ip.IsLoopback() && !p.Loopback || carrierGrade.Contains(ip) {
+		return false
+	}
+	return !ip.Is6() || [6]byte(ip.AsSlice()[:6]) != p.Network
+}
+
+type Interface struct {
+	Name  string
+	Up    bool
+	Addrs []netip.Addr
+}
+
+func Interfaces() ([]Interface, error) {
+	ifcs, err := net.Interfaces()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Interface, 0, len(ifcs))
+	for _, ifc := range ifcs {
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		i := Interface{Name: ifc.Name, Up: ifc.Flags&net.FlagUp != 0}
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				if ip, ok := netip.AddrFromSlice(n.IP); ok {
+					i.Addrs = append(i.Addrs, ip.Unmap())
+				}
+			}
+		}
+		out = append(out, i)
+	}
+	return out, nil
+}
+
+func (p *Policy) Candidates(port uint16, ifcs []Interface) []netip.AddrPort {
+	var out []netip.AddrPort
+	add := func(a netip.AddrPort) {
+		if len(out) < endpoint.MaxAddrs && p.Usable(a) && !contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	for _, a := range p.Advertise {
+		add(a)
+	}
+	if !p.Discover {
+		return out
+	}
+	for _, ifc := range ifcs {
+		if !ifc.Up || ifc.Name == p.Own || skipped(ifc.Name, p.Skip) {
+			continue
+		}
+		for _, ip := range ifc.Addrs {
+			add(netip.AddrPortFrom(ip, port))
+		}
+	}
+	return out
+}
+
+func contains(s []netip.AddrPort, a netip.AddrPort) bool {
+	for _, b := range s {
+		if a == b {
+			return true
+		}
+	}
+	return false
+}
+
+func skipped(name string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+type Book struct {
+	m atomic.Pointer[map[[32]byte]netip.AddrPort]
+}
+
+func (b *Book) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
+	m := b.m.Load()
+	if m == nil {
+		return netip.AddrPort{}, false
+	}
+	a, ok := (*m)[*key]
+	return a, ok
+}
+
+type Seq struct {
+	path string
+	next uint64
+}
+
+func OpenSeq(path string) (*Seq, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &Seq{path: path}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	v, err := strconv.ParseUint(strings.TrimSpace(string(b)), 10, 64)
+	if err != nil {
+		return nil, ErrSeq
+	}
+	return &Seq{path: path, next: v}, nil
+}
+
+func (s *Seq) Next() (uint64, error) {
+	s.next++
+	tmp := s.path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return 0, err
+	}
+	_, err = f.WriteString(strconv.FormatUint(s.next, 10))
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, s.path)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if d, err := os.Open(filepath.Dir(s.path)); err == nil {
+		d.Sync()
+		d.Close()
+	}
+	return s.next, nil
+}
+
+type Anchor interface {
+	Publish(ctx context.Context, record []byte) error
+	Query(ctx context.Context, query []byte) ([]byte, error)
+}
+
+type HTTP struct {
+	url       string
+	client    *http.Client
+	maxAnswer int64
+}
+
+func NewHTTP(url string, maxAnswer int64) *HTTP {
+	return &HTTP{url: url, client: &http.Client{}, maxAnswer: maxAnswer}
+}
+
+func (h *HTTP) post(ctx context.Context, path string, body []byte) ([]byte, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Content-Type", "application/cbor")
+	res, err := h.client.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, errors.New("reach: " + res.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(res.Body, h.maxAnswer+1))
+	if err == nil && int64(len(b)) > h.maxAnswer {
+		return nil, ErrTooLarge
+	}
+	return b, err
+}
+
+func (h *HTTP) Publish(ctx context.Context, record []byte) error {
+	_, err := h.post(ctx, "/endpoint", record)
+	return err
+}
+
+func (h *HTTP) Query(ctx context.Context, query []byte) ([]byte, error) {
+	return h.post(ctx, "/endpoints", query)
+}
+
+type Peer struct {
+	ID        op.KeyID
+	Key       sig.PublicKey
+	WireGuard [32]byte
+}
+
+type Snapshot struct {
+	Self   op.PubKey
+	Height uint64
+	Hash   [32]byte
+	Port   uint16
+	Peers  []Peer
+}
+
+type seen struct {
+	seq  uint64
+	addr netip.AddrPort
+}
+
+type Config struct {
+	ChainID    []byte
+	Key        *sig.PrivateKey
+	Policy     Policy
+	Timeout    time.Duration
+	MaxTargets int
+	Anchors    []Anchor
+	Seq        *Seq
+	Book       *Book
+	Set        func(wireGuard *[32]byte, a netip.AddrPort) error
+	Log        *slog.Logger
+}
+
+type Worker struct {
+	cfg    Config
+	best   map[op.KeyID]seen
+	cursor int
+}
+
+func New(cfg Config) *Worker {
+	return &Worker{cfg: cfg, best: map[op.KeyID]seen{}}
+}
+
+func (w *Worker) Round(ctx context.Context, snap *Snapshot, ifcs []Interface) error {
+	if snap.Height == 0 {
+		return ErrNoHead
+	}
+	var errs []error
+	if cands := w.cfg.Policy.Candidates(snap.Port, ifcs); len(cands) > 0 {
+		errs = append(errs, w.publish(ctx, snap, cands))
+	}
+	if len(snap.Peers) > 0 {
+		errs = append(errs, w.query(ctx, snap))
+	}
+	w.apply(snap)
+	return errors.Join(errs...)
+}
+
+func (w *Worker) query(ctx context.Context, snap *Snapshot) error {
+	n := min(len(snap.Peers), max(w.cfg.MaxTargets, 1))
+	q := endpoint.Query{Node: snap.Self, Height: snap.Height, HeaderHash: snap.Hash, Targets: make([]op.KeyID, n)}
+	for i := range n {
+		q.Targets[i] = snap.Peers[(w.cursor+i)%len(snap.Peers)].ID
+	}
+	w.cursor = (w.cursor + n) % len(snap.Peers)
+	if err := q.Sign(w.cfg.Key, w.cfg.ChainID, rand.Reader); err != nil {
+		return err
+	}
+	b := q.Append(nil)
+	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
+	defer cancel()
+	answered := false
+	for _, a := range w.each(ctx, func(ctx context.Context, an Anchor) ([]byte, error) { return an.Query(ctx, b) }) {
+		if a == nil {
+			continue
+		}
+		rs, err := endpoint.DecodeAnswer(a, len(q.Targets))
+		if err != nil {
+			w.cfg.Log.Debug("anchor endpoints", "err", err)
+			continue
+		}
+		answered = true
+		for i := range rs {
+			w.consider(snap, &rs[i])
+		}
+	}
+	if !answered {
+		return ErrNoAnswer
+	}
+	return nil
+}
+
+func (w *Worker) publish(ctx context.Context, snap *Snapshot, cands []netip.AddrPort) error {
+	seq, err := w.cfg.Seq.Next()
+	if err != nil {
+		return err
+	}
+	r := endpoint.Record{Node: snap.Self, Seq: seq, Height: snap.Height, HeaderHash: snap.Hash}
+	if err := r.SetAddrs(cands); err != nil {
+		return err
+	}
+	if err := r.Sign(w.cfg.Key, w.cfg.ChainID, rand.Reader); err != nil {
+		return err
+	}
+	b := r.Append(nil)
+	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
+	defer cancel()
+	w.each(ctx, func(ctx context.Context, a Anchor) ([]byte, error) { return nil, a.Publish(ctx, b) })
+	return nil
+}
+
+func (w *Worker) each(ctx context.Context, f func(context.Context, Anchor) ([]byte, error)) [][]byte {
+	out := make([][]byte, len(w.cfg.Anchors))
+	var wg sync.WaitGroup
+	for i, a := range w.cfg.Anchors {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b, err := f(ctx, a)
+			if err != nil {
+				w.cfg.Log.Debug("anchor endpoints", "anchor", i, "err", err)
+				return
+			}
+			out[i] = b
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
+	id := r.Node.ID()
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		if p.ID != id {
+			continue
+		}
+		if b, ok := w.best[id]; ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {
+			return
+		}
+		for _, a := range r.Addrs() {
+			if w.cfg.Policy.Usable(a) {
+				w.best[id] = seen{r.Seq, a}
+				return
+			}
+		}
+		return
+	}
+}
+
+func (w *Worker) apply(snap *Snapshot) {
+	m := make(map[[32]byte]netip.AddrPort, len(snap.Peers))
+	keep := make(map[op.KeyID]seen, len(snap.Peers))
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		if b, ok := w.best[p.ID]; ok {
+			keep[p.ID] = b
+			m[p.WireGuard] = b.addr
+		}
+	}
+	w.best = keep
+	old := w.cfg.Book.m.Swap(&m)
+	for k, a := range m {
+		if old == nil || (*old)[k] != a {
+			if err := w.cfg.Set(&k, a); err != nil {
+				w.cfg.Log.Warn("peer endpoint", "err", err)
+			}
+		}
+	}
+}

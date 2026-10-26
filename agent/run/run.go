@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
@@ -32,6 +33,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
@@ -52,13 +54,6 @@ type system struct{}
 func (system) Seconds() (uint64, error)    { return clock.Seconds() }
 func (system) Boot() (fresh.BootID, error) { return clock.Boot() }
 
-type ends map[[32]byte]netip.AddrPort
-
-func (e ends) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
-	a, ok := e[*key]
-	return a, ok
-}
-
 type Agent struct {
 	cfg     config.Config
 	keys    *keys.Keys
@@ -69,6 +64,10 @@ type Agent struct {
 	d       *daemon.Daemon
 	ctl     *control.Server
 	log     *slog.Logger
+	src     *daemon.Ledger
+	book    reach.Book
+	reach   *reach.Worker
+	port    uint16
 }
 
 func Genesis(path string) (*genesis.Genesis, error) {
@@ -182,12 +181,17 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort}
-	if a.tun, err = tunnel.New(td, bind, tc, flt, ends(cfg.Endpoints()), device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
+	if a.tun, err = tunnel.New(td, bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
 		a.light.Close()
 		return nil, err
 	}
 	src, err := daemon.NewLedger(l, k.NodePublic().ID())
 	if err != nil {
+		a.close()
+		return nil, err
+	}
+	a.src = src
+	if a.reach, err = a.newReach(g, td); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -202,6 +206,96 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	return a, nil
+}
+
+func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, error) {
+	ec := a.cfg.Endpoints
+	adv, err := a.cfg.Advertised()
+	if err != nil {
+		return nil, err
+	}
+	own, err := td.Name()
+	if err != nil {
+		return nil, err
+	}
+	seq, err := reach.OpenSeq(a.cfg.Seq())
+	if err != nil {
+		return nil, err
+	}
+	policy := reach.Policy{Discover: ec.Discover, Skip: ec.Skip, Own: own, Advertise: adv, Loopback: ec.Loopback, Network: g.Params.NetworkPrefix}
+	anchors := make([]reach.Anchor, len(a.cfg.Anchors))
+	for i, an := range a.cfg.Anchors {
+		anchors[i] = reach.NewHTTP(an.Fresh, ec.MaxAnswer)
+	}
+	for _, ad := range adv {
+		if !policy.Usable(ad) {
+			a.log.Warn("an advertised address is never published", "address", ad.String())
+		}
+	}
+	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Anchors: anchors, Seq: seq,
+		Book: &a.book, Set: a.tun.SetEndpoint, Log: a.log, Policy: policy}), nil
+}
+
+func (a *Agent) snapshot() (reach.Snapshot, bool, error) {
+	c, _, err := a.src.Plan()
+	if errors.Is(err, daemon.ErrNotEnrolled) || errors.Is(err, dataplane.ErrNotInForce) {
+		return reach.Snapshot{}, false, nil
+	}
+	if err != nil {
+		return reach.Snapshot{}, false, err
+	}
+	height, hash, err := a.light.Trusted()
+	if err != nil {
+		return reach.Snapshot{}, false, err
+	}
+	if a.port == 0 {
+		if a.port, err = a.tun.Port(); err != nil {
+			return reach.Snapshot{}, false, err
+		}
+	}
+	s := a.l.State()
+	snap := reach.Snapshot{Self: a.keys.NodePublic(), Height: height, Hash: hash, Port: a.port, Peers: make([]reach.Peer, 0, len(c.Peers))}
+	for i := range c.Peers {
+		k := s.Key(s.Node(c.Peers[i].Node).Key)
+		pk, err := sig.ParsePublicKey(k.Alg, k.Raw())
+		if err != nil {
+			continue
+		}
+		snap.Peers = append(snap.Peers, reach.Peer{ID: k.ID, Key: pk, WireGuard: c.Peers[i].WireGuard})
+	}
+	return snap, true, nil
+}
+
+func (a *Agent) endpoints(ctx context.Context) {
+	t := time.NewTicker(time.Duration(a.cfg.Endpoints.Interval))
+	defer t.Stop()
+	for {
+		var snap reach.Snapshot
+		var ok bool
+		var err error
+		if e := a.d.Do(ctx, func() { snap, ok, err = a.snapshot() }); e != nil {
+			return
+		}
+		if err != nil {
+			a.log.Warn("endpoints", "err", err)
+		}
+		if ok {
+			var ifcs []reach.Interface
+			if a.cfg.Endpoints.Discover {
+				if ifcs, err = reach.Interfaces(); err != nil {
+					a.log.Warn("interfaces", "err", err)
+				}
+			}
+			if err := a.reach.Round(ctx, &snap, ifcs); err != nil {
+				a.log.Warn("endpoints", "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func (a *Agent) allowed(uid uint32) bool {
@@ -223,6 +317,16 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 	}()
 	defer a.close()
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.endpoints(ctx)
+	}()
+	defer func() {
+		cancel()
+		<-done
+	}()
 	return a.d.Run(ctx)
 }
 
@@ -234,7 +338,7 @@ func (a *Agent) Status() control.Status {
 }
 
 func (a *Agent) Sign(b []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout/2)
 	defer cancel()
 	var out []byte
 	var err error

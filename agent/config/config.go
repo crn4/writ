@@ -68,10 +68,20 @@ type Loop struct {
 }
 
 type Tunnel struct {
-	Interface  string            `json:"interface"`
-	MTU        int               `json:"mtu"`
-	ListenPort uint16            `json:"listen_port"`
-	Endpoints  map[string]string `json:"endpoints"`
+	Interface  string `json:"interface"`
+	MTU        int    `json:"mtu"`
+	ListenPort uint16 `json:"listen_port"`
+}
+
+type Endpoints struct {
+	Interval   Duration `json:"interval"`
+	Timeout    Duration `json:"timeout"`
+	Discover   bool     `json:"discover"`
+	Skip       []string `json:"skip_interfaces"`
+	Advertise  []string `json:"advertise"`
+	Loopback   bool     `json:"loopback"`
+	MaxAnswer  int64    `json:"max_answer"`
+	MaxTargets int      `json:"max_targets"`
 }
 
 type Control struct {
@@ -90,6 +100,7 @@ type Config struct {
 	Filter    Filter    `json:"filter"`
 	Loop      Loop      `json:"loop"`
 	Tunnel    Tunnel    `json:"tunnel"`
+	Endpoints Endpoints `json:"endpoints"`
 	Control   Control   `json:"control"`
 }
 
@@ -100,8 +111,10 @@ func Default() Config {
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second)},
-		Loop:    Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
-		Tunnel:  Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820},
+		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
+		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820},
+		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
+			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
 	}
 }
@@ -140,7 +153,7 @@ func (c *Config) Validate() error {
 		!pos(c.Freshness.TTL, c.Freshness.Slack, c.Freshness.Timeout),
 		c.Freshness.TTL%Duration(time.Second) != 0, c.Freshness.Slack%Duration(time.Second) != 0,
 		c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
-		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step),
+		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step), !pos(c.Endpoints.Interval, c.Endpoints.Timeout), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
 		return ErrInvalid
 	}
@@ -149,38 +162,22 @@ func (c *Config) Validate() error {
 			return ErrInvalid
 		}
 	}
-	for k, v := range c.Tunnel.Endpoints {
-		if _, err := c.endpoint(k, v); err != nil {
-			return ErrInvalid
-		}
+	if _, err := c.Advertised(); err != nil {
+		return err
 	}
 	return nil
 }
 
-func (c *Config) endpoint(key, addr string) ([32]byte, error) {
-	var k [32]byte
-	b, err := hex.DecodeString(key)
-	if err != nil || len(b) != 32 {
-		return k, ErrInvalid
-	}
-	copy(k[:], b)
-	ap, err := netip.ParseAddrPort(addr)
-	if err != nil || ap.Port() == 0 {
-		return k, ErrInvalid
-	}
-	return k, nil
-}
-
-func (c *Config) Endpoints() map[[32]byte]netip.AddrPort {
-	out := make(map[[32]byte]netip.AddrPort, len(c.Tunnel.Endpoints))
-	for k, v := range c.Tunnel.Endpoints {
-		key, err := c.endpoint(k, v)
-		if err != nil {
-			continue
+func (c *Config) Advertised() ([]netip.AddrPort, error) {
+	out := make([]netip.AddrPort, 0, len(c.Endpoints.Advertise))
+	for _, s := range c.Endpoints.Advertise {
+		a, err := netip.ParseAddrPort(s)
+		if err != nil || a.Port() == 0 {
+			return nil, ErrInvalid
 		}
-		out[key] = netip.MustParseAddrPort(v)
+		out = append(out, netip.AddrPortFrom(a.Addr().Unmap(), a.Port()))
 	}
-	return out
+	return out, nil
 }
 
 func (c *Config) TrustHash() []byte {
@@ -192,3 +189,4 @@ func (c *Config) Ledger() string   { return filepath.Join(c.Dir, "ledger") }
 func (c *Config) LightDir() string { return filepath.Join(c.Dir, "light") }
 func (c *Config) Fresh() string    { return filepath.Join(c.Dir, "fresh") }
 func (c *Config) Keys() string     { return filepath.Join(c.Dir, "agent.key") }
+func (c *Config) Seq() string      { return filepath.Join(c.Dir, "endpoint.seq") }

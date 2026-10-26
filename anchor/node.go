@@ -36,25 +36,26 @@ type StateSync struct {
 }
 
 type NodeConfig struct {
-	App                Config     `json:"app"`
-	Moniker            string     `json:"moniker"`
-	P2P                string     `json:"p2p"`
-	RPC                string     `json:"rpc"`
-	Fresh              string     `json:"fresh"`
-	Peers              []string   `json:"peers"`
-	LocalPeers         bool       `json:"local_peers"`
-	EmptyBlocksSeconds int64      `json:"empty_blocks_seconds"`
-	CommitTimeoutMS    int64      `json:"commit_timeout_ms"`
-	SigCacheLog        uint8      `json:"sig_cache_log"`
-	ClockAlarmSeconds  int64      `json:"clock_alarm_seconds"`
-	FreshTimeoutMS     int64      `json:"fresh_timeout_ms"`
-	StateSync          *StateSync `json:"state_sync,omitempty"`
+	App                Config         `json:"app"`
+	Moniker            string         `json:"moniker"`
+	P2P                string         `json:"p2p"`
+	RPC                string         `json:"rpc"`
+	Fresh              string         `json:"fresh"`
+	Peers              []string       `json:"peers"`
+	LocalPeers         bool           `json:"local_peers"`
+	EmptyBlocksSeconds int64          `json:"empty_blocks_seconds"`
+	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
+	SigCacheLog        uint8          `json:"sig_cache_log"`
+	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
+	FreshTimeoutMS     int64          `json:"fresh_timeout_ms"`
+	Endpoints          EndpointConfig `json:"endpoints"`
+	StateSync          *StateSync     `json:"state_sync,omitempty"`
 }
 
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660",
-		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, FreshTimeoutMS: 5000}
+		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, FreshTimeoutMS: 5000, Endpoints: DefaultEndpointConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
@@ -64,7 +65,18 @@ func (c *NodeConfig) Validate() error {
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
 		return ErrConfig
 	}
+	if err := c.Endpoints.Validate(); err != nil {
+		return err
+	}
 	return c.App.Validate()
+}
+
+func (n *Node) handler() http.Handler {
+	m := http.NewServeMux()
+	m.Handle("POST /fresh", n.resp)
+	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
+	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
+	return m
 }
 
 func LoadNodeConfig(home string) (NodeConfig, error) {
@@ -134,6 +146,7 @@ type Node struct {
 	cfg   NodeConfig
 	fresh *http.Server
 	resp  *responder
+	ends  *endpoints
 }
 
 func (n *Node) Start() error {
@@ -148,7 +161,7 @@ func (n *Node) Start() error {
 		l.Close()
 		return err
 	}
-	n.fresh = serveFresh(l, n.resp, time.Duration(n.cfg.FreshTimeoutMS)*time.Millisecond)
+	n.fresh = serveFresh(l, n.handler(), time.Duration(n.cfg.FreshTimeoutMS)*time.Millisecond)
 	return nil
 }
 
@@ -215,6 +228,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
 			return nil, err
 		}
+		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
 	}
 	return nd, nil
 }

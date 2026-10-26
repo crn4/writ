@@ -93,6 +93,12 @@ func (k *PubKey) decode(d *codec.Decoder, _ *Limits) error {
 	return nil
 }
 
+func DecodePubKey(d *codec.Decoder) (PubKey, error) {
+	var k PubKey
+	err := k.decode(d, nil)
+	return k, err
+}
+
 func (k PubKey) Append(dst []byte) []byte {
 	dst = codec.AppendArray(dst, 2)
 	dst = codec.AppendUint(dst, uint64(k.Alg))

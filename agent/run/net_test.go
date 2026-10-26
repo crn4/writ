@@ -140,18 +140,14 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 	cfg.Filter.Capacity, cfg.Filter.PerPeer = 1024, 64
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Tunnel.ListenPort = freePort(t)
-	cfg.Tunnel.Endpoints = map[string]string{}
+	cfg.Endpoints.Interval, cfg.Endpoints.Discover, cfg.Endpoints.Loopback = config.Duration(time.Second), false, true
+	cfg.Endpoints.Advertise = []string{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), cfg.Tunnel.ListenPort).String()}
 	cfg.Control.Socket = filepath.Join(sock, "s")
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	pub := k.NodePublic()
 	return &node{t: t, cfg: cfg, keys: k, addr: netip.AddrFrom16(dataplane.Address(c.G.Params.NetworkPrefix, pub.Bytes))}
-}
-
-func (n *node) endpoint() (string, string) {
-	wg := n.keys.WireGuardPublic()
-	return hex.EncodeToString(wg[:]), netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), n.cfg.Tunnel.ListenPort).String()
 }
 
 func (n *node) start() {
@@ -303,10 +299,6 @@ func TestAgentFromConfig(t *testing.T) {
 
 	gen := writeGenesis(t, &c.G)
 	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
-	k, v := cli.endpoint()
-	srv.cfg.Tunnel.Endpoints[k] = v
-	k, v = srv.endpoint()
-	cli.cfg.Tunnel.Endpoints[k] = v
 	srv.start()
 	defer func() {
 		if srv.cancel != nil {
@@ -437,10 +429,6 @@ func TestKilledAgentLeavesNoTunnel(t *testing.T) {
 
 	gen := writeGenesis(t, &c.G)
 	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
-	k, v := cli.endpoint()
-	srv.cfg.Tunnel.Endpoints[k] = v
-	k, v = srv.endpoint()
-	cli.cfg.Tunnel.Endpoints[k] = v
 	if err := os.MkdirAll(srv.cfg.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

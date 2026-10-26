@@ -15,7 +15,8 @@ const sample = `{
 	"anchors": [{"rpc": "tcp://10.0.0.1:26657", "fresh": "http://10.0.0.1:26670"}, {"rpc": "tcp://10.0.0.2:26657", "fresh": "http://10.0.0.2:26670"}],
 	"light": {"trust_height": 7, "trust_hash": "` + "0101010101010101010101010101010101010101010101010101010101010101" + `"},
 	"freshness": {"ttl": "2m"},
-	"tunnel": {"endpoints": {"` + "0202020202020202020202020202020202020202020202020202020202020202" + `": "192.0.2.1:51820"}},
+	"tunnel": {"listen_port": 51820},
+	"endpoints": {"advertise": ["192.0.2.1:51820", "[::ffff:192.0.2.2]:51820"]},
 	"control": {"socket": "/run/writ-agent.sock", "allow": [1000]}
 }`
 
@@ -34,8 +35,12 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if time.Duration(c.Freshness.TTL) != 2*time.Minute || time.Duration(c.Loop.Tick) != time.Second || c.Light.TrustHeight != 7 ||
-		len(c.TrustHash()) != 32 || len(c.Endpoints()) != 1 || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
+		len(c.TrustHash()) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
 		t.Fatalf("%+v", c)
+	}
+	adv, err := c.Advertised()
+	if err != nil || len(adv) != 2 || !adv[1].Addr().Is4() {
+		t.Fatalf("advertised %v %v", adv, err)
 	}
 }
 
@@ -48,8 +53,9 @@ func TestLoadRefuses(t *testing.T) {
 		{"no trust height", `"trust_height": 7`, `"trust_height": 0`},
 		{"bad duration", `"ttl": "2m"`, `"ttl": "soon"`},
 		{"fractional TTL", `"ttl": "2m"`, `"ttl": "2500ms"`},
-		{"endpoint without a port", `"192.0.2.1:51820"`, `"192.0.2.1"`},
-		{"endpoint key", `"02020202`, `"0202`},
+		{"advertised without a port", `"192.0.2.1:51820"`, `"192.0.2.1"`},
+		{"advertised port 0", `"192.0.2.1:51820"`, `"192.0.2.1:0"`},
+		{"no endpoint interval", `"endpoints": {`, `"endpoints": {"interval": "0s", `},
 		{"relative socket", `"/run/writ-agent.sock"`, `"writ-agent.sock"`},
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
 		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},

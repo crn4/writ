@@ -136,6 +136,22 @@ func (l *Light) Latest(ctx context.Context, now time.Time) (*types.LightBlock, e
 	return l.c.TrustedLightBlock(h)
 }
 
+func (l *Light) Trusted() (uint64, [32]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var hash [32]byte
+	h, err := l.c.LastTrustedHeight()
+	if err != nil || h < 1 {
+		return 0, hash, ErrBlock
+	}
+	lb, err := l.c.TrustedLightBlock(h)
+	if err != nil || len(lb.Hash()) != 32 {
+		return 0, hash, ErrBlock
+	}
+	copy(hash[:], lb.Hash())
+	return uint64(h), hash, nil
+}
+
 func (l *Light) verify(height int64, now time.Time) (*types.LightBlock, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -18,6 +18,21 @@ writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] 
 
 An anchor with a `freshness.key` answers freshness requests at `POST /fresh` on the `fresh` address (`docs/freshness.md`): it signs the nonce and the hash of its last committed block. A node that is not an anchor (a state-sync follower) may run without the key and answers none; a node whose validator key is in the anchor set refuses to start without it — the set of its newest snapshot, or of the genesis when it has none (for a chain started by Regenesis, the set of the record in the genesis), so a removed anchor that erased its key starts, and an anchor added after the newest snapshot is checked from its next snapshot on. Once caught up with the chain, the anchor logs a clock alarm, at most once per `clock_alarm_seconds`, when a block's time is more than that away from its clock.
 
+## Endpoints
+
+The same listener serves endpoint records (package `endpoint`; soft state, never part of the log or of an access decision). All messages are deterministic CBOR:
+
+```
+record   = [[1, node key, seq, height, header hash, [address]], signature]
+address  = 16-byte IPv6 (IPv4-mapped for IPv4) ‖ 2-byte port
+signed   = "writ/endpoint" 0x00 ‖ bytes(ChainID) ‖ inner array
+query    = [[1, node key, height, header hash, [key id]], signature]
+signed   = "writ/endpoint-query" 0x00 ‖ bytes(ChainID) ‖ inner array
+answer   = [record]
+```
+
+A record carries at most 8 addresses, none unspecified, multicast, link-local, in 0.0.0.0/8 or 240.0.0.0/4, without a zone or a port, and none twice; key ids in a query are strictly ascending. `POST /endpoint` accepts a record if its node key belongs to a node in force, its block is in the anchor's store with that hash and at most `endpoints.max_age_seconds` older in block time than the anchor's last block, its sequence number is above the stored one, at least `endpoints.publish_interval_ms` passed since the node's last accepted record, and the node key signed it; the anchor keeps the latest record per node in memory. `POST /endpoints` answers a query signed by a node in force with the same block rule, at most once per `endpoints.query_interval_ms` per node and for at most `endpoints.max_targets` key ids: it returns the stored records of the targets that are in force and have a permitted flow with the asking node in either direction (`access.Table.Linked`), leaving out records whose block has left the window. Replays and rate limits are checked before the signature. A malformed body is answered 400, a too frequent one 429, a refused one 403. The anchor knows the in-force node keys from a directory it rebuilds after a block whose access table has a new generation. The transport is plain HTTP, so an observer on the path sees the answers.
+
 ## Home
 
 | Path | Content |
@@ -40,6 +55,9 @@ Unknown fields and trailing data are refused.
 | `p2p`, `rpc`, `fresh` | `tcp://0.0.0.0:26656`, `tcp://127.0.0.1:26657`, `tcp://0.0.0.0:26660` | listen addresses |
 | `clock_alarm_seconds` | 30 | log an alarm when block time and the anchor's clock differ by more |
 | `fresh_timeout_ms` | 5000 | read and write timeout of a freshness request |
+| `endpoints.max_age_seconds` | 600 | oldest block, in block time behind the last one, a record or query may name |
+| `endpoints.publish_interval_ms`, `endpoints.query_interval_ms` | 10000, 1000 | least time between a node's accepted records and between its queries |
+| `endpoints.max_targets` | 256 | key ids in one query |
 | `peers` | — | persistent peers, `ID@host:port` |
 | `local_peers` | false | allow several peers on one IP address (local networks) |
 | `empty_blocks_seconds` | 10 | empty block interval when idle; 0 makes empty blocks without a pause |

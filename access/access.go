@@ -77,6 +77,20 @@ func (t *Table) From(r *Rule, src state.FID) bool {
 	return ok && src != r.Dst
 }
 
+func (t *Table) Linked(a, b state.FID) bool {
+	return a != b && t.InForce(a) && t.InForce(b) && (t.reaches(a, b) || t.reaches(b, a))
+}
+
+func (t *Table) reaches(src, dst state.FID) bool {
+	rules := t.Rules(dst)
+	for i := range rules {
+		if t.From(&rules[i], src) {
+			return true
+		}
+	}
+	return false
+}
+
 func (t *Table) Permitted(src, dst state.FID, proto uint8, port uint16) bool {
 	rules := t.Rules(dst)
 	for i := range rules {

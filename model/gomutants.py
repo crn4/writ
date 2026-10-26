@@ -183,6 +183,35 @@ MUTANTS = {
     "spawnGroupRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif uid == 0 {")],
     "spawnAsRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif gid == 0 {")],
     "spawnUnsealed": [("agent/privsep/spawn.go", "\tif err := seal(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "linkedOneWay": [("access/access.go", "(t.reaches(a, b) || t.reaches(b, a))", "t.reaches(a, b)")],
+    "endpointNoChain": [("endpoint/endpoint.go", "\treturn r.appendBody(codec.AppendBytes(append(dst, recordDomain...), chainID))", "\treturn r.appendBody(append(dst, recordDomain...))")],
+    "endpointAnyPort": [("endpoint/endpoint.go", " || ip.IsLinkLocalUnicast() || a.Port() == 0 {", " || ip.IsLinkLocalUnicast() {")],
+    "endpointLinkLocal": [("endpoint/endpoint.go", " || ip.IsLinkLocalUnicast() || a.Port() == 0 {", " || a.Port() == 0 {")],
+    "endpointReserved": [("endpoint/endpoint.go", "\t\treturn b[0] != 0 && b[0] < 240", "\t\treturn b[0] != 0")],
+    "endpointUnorderedTargets": [("endpoint/endpoint.go", " || t.IsRoot() || i > 0 && bytes.Compare(q.Targets[i-1][:], t[:]) >= 0 {", " || t.IsRoot() {")],
+    "endpointDupAddrs": [("endpoint/endpoint.go", "\t\tif !Valid(a) || has(r.addrs[:i], a) {", "\t\tif !Valid(a) {")],
+    "endpointUnsignedTargets": [("endpoint/endpoint.go", "\tfor i := range q.Targets {\n\t\tdst = codec.AppendBytes(dst, q.Targets[i][:])\n\t}\n\treturn dst", "\treturn dst")],
+    "endpointsAnyTarget": [("anchor/endpoints.go", "ok && d.tb.Linked(from, t.node) {", "ok {")],
+    "endpointsAnyHeight": [("anchor/endpoints.go", "\tif !e.recent(r.Height, &r.HeaderHash) {", "\tif false {")],
+    "endpointsAnyAge": [("anchor/endpoints.go", "\treturn head.Header.Time.Sub(at.Header.Time) <= ", "\treturn true || head.Header.Time.Sub(at.Header.Time) <= ")],
+    "endpointsAnyHash": [("anchor/endpoints.go", "at == nil || !bytes.Equal(at.BlockID.Hash, hash[:])", "at == nil")],
+    "endpointsUnsigned": [("anchor/endpoints.go", "\tif !r.Verify(&n.key, e.chainID, nil) {", "\tif false {")],
+    "endpointsQueryUnsigned": [("anchor/endpoints.go", "\tif !q.Verify(&n.key, e.chainID, nil) {", "\tif false {")],
+    "endpointsServeStale": [("anchor/endpoints.go", " && e.slots[f].record != nil && e.recent(e.slots[f].height, &e.slots[f].hash) {", " && e.slots[f].record != nil {")],
+    "endpointsSameSeq": [("anchor/endpoints.go", "seq <= s.seq", "seq < s.seq")],
+    "endpointsNoRate": [("anchor/endpoints.go", "now.Sub(s.published) < ", "false && now.Sub(s.published) < ")],
+    "endpointsNoQueryRate": [("anchor/endpoints.go", "now.Sub(e.slots[f].queried) < ", "false && now.Sub(e.slots[f].queried) < ")],
+    "reachAnyNode": [("agent/reach/reach.go", "\t\tif p.ID != id {\n\t\t\tcontinue", "\t\tif false && p.ID != id {\n\t\t\tcontinue")],
+    "reachUnverified": [("agent/reach/reach.go", "ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {", "ok && r.Seq <= b.seq {")],
+    "reachOlderSeq": [("agent/reach/reach.go", "ok && r.Seq <= b.seq || ", "false && ok && r.Seq <= b.seq || ")],
+    "reachAnyAddr": [("agent/reach/reach.go", "\t\t\tif w.cfg.Policy.Usable(a) {", "\t\t\tif true {")],
+    "reachLoopback": [("agent/reach/reach.go", " || ip.IsLoopback() && !p.Loopback || ", " || ")],
+    "reachNetworkAddr": [("agent/reach/reach.go", "\treturn !ip.Is6() || [6]byte(ip.AsSlice()[:6]) != p.Network", "\treturn true")],
+    "reachKeepsGone": [("agent/reach/reach.go", "\tw.best = keep\n", "\t_ = keep\n")],
+    "reachOwnInterface": [("agent/reach/reach.go", "!ifc.Up || ifc.Name == p.Own || ", "!ifc.Up || ")],
+    "reachNoRotation": [("agent/reach/reach.go", "\tw.cursor = (w.cursor + n) % len(snap.Peers)\n", "")],
+    "reachPublishBlocks": [("agent/reach/reach.go", "\tb := r.Append(nil)\n\tctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)\n\tdefer cancel()\n", "\tb := r.Append(nil)\n")],
+    "reachSeqVolatile": [("agent/reach/reach.go", "\tif err == nil {\n\t\terr = os.Rename(tmp, s.path)\n\t}", "\tif err == nil {\n\t\terr = os.Remove(tmp)\n\t}")],
     "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
     "assignErrorIgnored": [("agent/run/run.go", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\treturn err", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\t_ = err")],
     "netcfgMaskShift": [("agent/netcfg/layout.go", "\t\t\tm[i] = byte(0xff << (8 - bits))", "\t\t\tm[i] = byte(0xff >> (8 - bits))")],
@@ -261,6 +290,9 @@ PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFina
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
+PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})
+PACKAGES.update({name: "anchor:TestEndpoints.*" for name in ("endpointsAnyTarget", "endpointsAnyHeight", "endpointsAnyAge", "endpointsAnyHash", "endpointsUnsigned", "endpointsQueryUnsigned", "endpointsSameSeq", "endpointsServeStale", "endpointsNoRate", "endpointsNoQueryRate")})
+PACKAGES.update({name: "./endpoint/" for name in ("endpointNoChain", "endpointLinkLocal", "endpointReserved", "endpointUnorderedTargets", "endpointAnyPort", "endpointDupAddrs", "endpointUnsignedTargets")})
 PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "anchor:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
@@ -297,7 +329,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

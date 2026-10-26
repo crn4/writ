@@ -392,6 +392,7 @@ func TestIPv4(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	sent := 0
 	listen := func(port uint16) func(from *node, src netip.Addr) bool {
 		l, err := me.net.ListenUDPAddrPort(netip.AddrPortFrom(ip4(1), port))
 		if err != nil {
@@ -404,14 +405,22 @@ func TestIPv4(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
+			sent++
+			payload := src.String() + "#" + strconv.Itoa(sent)
 			buf := make([]byte, 64)
 			for range 3 {
-				if _, err := c.Write([]byte(src.String())); err != nil {
+				if _, err := c.Write([]byte(payload)); err != nil {
 					t.Fatal(err)
 				}
 				l.SetReadDeadline(time.Now().Add(time.Second))
-				if n, err := l.Read(buf); err == nil {
-					return string(buf[:n]) == src.String()
+				for {
+					n, err := l.Read(buf)
+					if err != nil {
+						break
+					}
+					if string(buf[:n]) == payload {
+						return true
+					}
 				}
 			}
 			return false
@@ -433,4 +442,38 @@ func TestIPv4(t *testing.T) {
 			t.Fatalf("%s: got %v, want %v", c.name, c.got, c.want)
 		}
 	}
+}
+
+func TestSetEndpoint(t *testing.T) {
+	e1, e2 := ends{}, ends{}
+	me, n2 := newNode(t, 1, newFilter(t), e1), newNode(t, 2, newFilter(t), e2)
+	pol := policy{{1, 2, tcp, 22}: true}
+	if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, n2, 22)
+	if connects(me, n2, 22, 2*time.Second) {
+		t.Fatal("reached a peer without an endpoint")
+	}
+	if err := me.tun.SetEndpoint(&[32]byte{9}, e2[n2.pub]); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, me, n2)
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+		t.Fatal(err)
+	}
+	if !reaches(t, me, n2, 22) {
+		t.Fatal("the endpoint set on an installed peer is not used")
+	}
+	if p, err := me.tun.Port(); err != nil || p != e1[me.pub].Port() {
+		t.Fatalf("port %d %v, want %d", p, err, e1[me.pub].Port())
+	}
+	me.tun.Stale()
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+		t.Fatal(err)
+	}
+	installed(t, me)
 }
