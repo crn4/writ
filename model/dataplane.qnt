@@ -5,7 +5,9 @@
 // in force, the gateways' routes and the block time; fold.qnt checks how these arise.
 // Endpoints and the relay belong to the attacker's network: a packet may arrive from anywhere,
 // and only its WireGuard key (authenticated by the handshake) and its source address count.
-// Out of scope: gateway forwarding (stage 5), protocols other than one, source ports.
+// Gateway routes are modelled only on the client side as AllowedIPs (local choice, minus the network's
+// addresses); permission of prefixes through a gateway and its forwarding are stage 5, so no flow has
+// a prefix as an end. One protocol (no protocol field), no source ports.
 module dataplane {
   const MUTANTS: Set[str]
   def mut(x: str): bool = MUTANTS.contains(x)
@@ -43,13 +45,14 @@ module dataplane {
     s.force.contains(f._1), s.force.contains(f._2), s.perm.exists(g => g.f == f and g.until > s.time),
   }
   pure def valid(s: St, f: Flow): bool = and {
-    s.force.contains(f._1), s.force.contains(f._2),
+    mut("ignoresForce") or (s.force.contains(f._1) and s.force.contains(f._2)),
     s.perm.exists(g => g.f == f and (mut("pastUntil") or g.until > s.time)),
   }
   pure def peersOf(s: St, x: str): Set[str] =
-    NODES.filter(n => n != x and s.force.contains(n) and PORTS.exists(p => valid(s, (n, x, p)) or valid(s, (x, n, p))))
+    NODES.filter(n => n != x and PORTS.exists(p => valid(s, (n, x, p)) or valid(s, (x, n, p))))
+  pure def peersMut(s: St, x: str): Set[str] = if (mut("peersWithoutFlow")) NODES.exclude(Set(x)) else peersOf(s, x)
   pure def allowedOf(s: St, x: str, choice: Set[str]): str -> Set[str] = {
-    val peers = if (mut("peerNotInForce")) NODES.exclude(Set(x)) else peersOf(s, x)
+    val peers = peersMut(s, x)
     NODES.mapBy(n =>
       if (not(peers.contains(n))) Set()
       else {
@@ -60,11 +63,11 @@ module dataplane {
   }
   pure def keep(s: St, f: Flow): bool = if (mut("recheckReverse")) valid(s, (f._2, f._1, f._3)) else valid(s, f)
   pure def rebuild(s: St, x: str, g: Agent): Agent = {
-    val peers = if (mut("peerNotInForce")) NODES.exclude(Set(x)) else peersOf(s, x)
+    val peers = peersMut(s, x)
     {
       ...g,
       peers: peers,
-      allowed: allowedOf(s, x, g.choice),
+      allowed: if (mut("allowedNotRebuilt")) g.allowed else allowedOf(s, x, g.choice),
       sessions: if (mut("keepsSessions")) g.sessions else g.sessions.intersect(peers),
       inb: if (mut("noRecheck")) g.inb else g.inb.filter(f => keep(s, f)),
       outb: if (mut("noRecheck") or mut("outboundNoRecheck")) g.outb else g.outb.filter(f => keep(s, f)),
@@ -113,11 +116,11 @@ module dataplane {
   action choose(x: str, r: Set[str]): bool = {
     val g = agents.get(x)
     val chosen = { ...g, choice: r }
-    setAgent(x, if (g.fresh) { ...chosen, allowed: allowedOf(view(x), x, r) } else chosen)
+    setAgent(x, if (g.fresh and not(mut("chooseKeepsAllowed"))) { ...chosen, allowed: allowedOf(view(x), x, r) } else chosen)
   }
   action handshake(x: str, k: str): bool = {
     val g = agents.get(x)
-    all { g.peers.contains(k), setAgent(x, { ...g, sessions: g.sessions.union(Set(k)) }) }
+    all { mut("handshakeAnyKey") or g.peers.contains(k), setAgent(x, { ...g, sessions: g.sessions.union(Set(k)) }) }
   }
   action send(x: str, n: str, p: int): bool = {
     val g = agents.get(x)
@@ -135,6 +138,7 @@ module dataplane {
       any {
         all { g.inb.contains((a, x, p)), agents' = agents },
         all { g.outb.contains((x, a, p)), agents' = agents },
+        all { mut("unsolicitedReply"), valid(s, (x, a, p)), agents' = agents },
         all {
           not(g.inb.contains((a, x, p))), not(g.outb.contains((x, a, p))), valid(s, (a, x, p)),
           agents' = agents.set(x, { ...g, inb: g.inb.union(Set((a, x, p))) }),
@@ -162,7 +166,7 @@ module dataplane {
 
   val d1: bool = last.ok implies {
     val s = view(last.x)
-    inForce(s, (last.a, last.x, last.p)) or inForce(s, (last.x, last.a, last.p))
+    inForce(s, (last.a, last.x, last.p)) or agents.get(last.x).outb.contains((last.x, last.a, last.p))
   }
   val d2: bool = last.ok implies last.a == last.k
   val d3: bool = NODES.forall(x => {
@@ -173,8 +177,9 @@ module dataplane {
   val d4: bool = NODES.forall(x => {
     val g = agents.get(x)
     val s = view(x)
-    g.peers.forall(n => s.force.contains(n) and PORTS.exists(p => inForce(s, (n, x, p)) or inForce(s, (x, n, p))))
+    g.peers.forall(n => PORTS.exists(p => inForce(s, (n, x, p)) or inForce(s, (x, n, p))))
       and g.sessions.subseteq(g.peers)
+      and NODES.forall(n => not(g.peers.contains(n)) implies g.allowed.get(n) == Set())
   }) and (last.ok implies agents.get(last.x).peers.contains(last.k))
   val d5: bool = NODES.forall(x => {
     val g = agents.get(x)
@@ -248,8 +253,8 @@ module mKeepsSessions {
   import dataplane(MUTANTS = Set("keepsSessions")).*
   run caughtTest = pFlow.then(revoke(("a", "b", 1))).then(apply("b")).expect(not(inv))
 }
-module mPeerNotInForce {
-  import dataplane(MUTANTS = Set("peerNotInForce")).*
+module mPeersWithoutFlow {
+  import dataplane(MUTANTS = Set("peersWithoutFlow")).*
   run caughtTest = init.then(refresh("b")).expect(not(inv))
 }
 module mRouteWithoutChoice {
@@ -263,4 +268,26 @@ module mKeepsNetworkAddrs {
 module mAnyAddress {
   import dataplane(MUTANTS = Set("anyAddress")).*
   run caughtTest = pFlow.then(grant(("c", "b", 1), 5)).then(apply("b")).then(deliver("b", "a", "c", 1)).expect(not(inv))
+}
+module mIgnoresForce {
+  import dataplane(MUTANTS = Set("ignoresForce")).*
+  run caughtTest = pFlow.then(deliver("b", "a", "a", 1)).then(retire("a")).then(apply("b")).expect(not(inv))
+}
+module mUnsolicitedReply {
+  import dataplane(MUTANTS = Set("unsolicitedReply")).*
+  run caughtTest = init.then(grant(("b", "a", 1), 5)).then(apply("b")).then(refresh("b")).then(handshake("b", "a"))
+    .then(deliver("b", "a", "a", 1)).expect(not(inv))
+}
+module mAllowedNotRebuilt {
+  import dataplane(MUTANTS = Set("allowedNotRebuilt")).*
+  run caughtTest = pFlow.then(choose("b", Set())).then(revoke(("a", "b", 1))).then(apply("b")).expect(not(inv))
+}
+module mChooseKeepsAllowed {
+  import dataplane(MUTANTS = Set("chooseKeepsAllowed")).*
+  run caughtTest = pFlow.then(route("a", Set("p1"))).then(apply("b")).then(choose("b", Set("p1"))).then(stale("b"))
+    .then(refresh("b")).expect(inv).then(choose("b", Set())).expect(not(inv))
+}
+module mHandshakeAnyKey {
+  import dataplane(MUTANTS = Set("handshakeAnyKey")).*
+  run caughtTest = pFlow.then(handshake("b", "c")).expect(not(inv))
 }
