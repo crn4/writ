@@ -1,0 +1,241 @@
+package follow
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+
+	dbm "github.com/cometbft/cometbft-db"
+	cmtmath "github.com/cometbft/cometbft/libs/math"
+	"github.com/cometbft/cometbft/light"
+	"github.com/cometbft/cometbft/light/provider"
+	lighthttp "github.com/cometbft/cometbft/light/provider/http"
+	lightdb "github.com/cometbft/cometbft/light/store/db"
+	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
+	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/fresh"
+)
+
+var (
+	ErrConfig  = errors.New("follow: invalid light client config")
+	ErrTooLong = errors.New("follow: the RPC answer is too long")
+	ErrBelow   = errors.New("follow: the header is below the light client's first trusted height")
+)
+
+var trustLevel = cmtmath.Fraction{Numerator: 2, Denominator: 3}
+
+type LightConfig struct {
+	ChainID     string
+	TrustHeight int64
+	TrustHash   []byte
+	TrustPeriod time.Duration
+	ClockDrift  time.Duration
+	Timeout     time.Duration
+	MaxAnswer   int64
+	Stall       time.Duration
+	Dir         string
+	RPC         []string
+}
+
+type Light struct {
+	cfg     LightConfig
+	db      dbm.DB
+	mu      sync.Mutex
+	c       *light.Client
+	primary int
+	top     int64
+	moved   time.Time
+}
+
+func (cfg *LightConfig) valid() bool {
+	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 &&
+		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 2
+}
+
+func NewLight(cfg LightConfig) (*Light, error) {
+	if !cfg.valid() {
+		return nil, ErrConfig
+	}
+	db, err := dbm.NewGoLevelDB("light", cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	l := &Light{cfg: cfg, db: db}
+	primary, witnesses, err := l.providers()
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+	defer cancel()
+	trust := light.TrustOptions{Period: cfg.TrustPeriod, Height: cfg.TrustHeight, Hash: cfg.TrustHash}
+	if l.c, err = light.NewClient(ctx, cfg.ChainID, trust, primary, witnesses, lightdb.New(db, cfg.ChainID), l.options()...); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+func (l *Light) options() []light.Option {
+	return []light.Option{light.SkippingVerification(trustLevel), light.MaxClockDrift(l.cfg.ClockDrift),
+		light.ConfirmationFunction(func(string) bool { return false })}
+}
+
+func (l *Light) providers() (provider.Provider, []provider.Provider, error) {
+	var ps []provider.Provider
+	for i := range l.cfg.RPC {
+		c, err := NewRPC(l.cfg.RPC[(l.primary+i)%len(l.cfg.RPC)], l.cfg.Timeout, l.cfg.MaxAnswer)
+		if err != nil {
+			return nil, nil, err
+		}
+		ps = append(ps, lighthttp.NewWithClient(l.cfg.ChainID, c.c))
+	}
+	return ps[0], ps[1:], nil
+}
+
+func (l *Light) rotate() {
+	l.primary = (l.primary + 1) % len(l.cfg.RPC)
+	primary, witnesses, err := l.providers()
+	if err != nil {
+		return
+	}
+	if c, err := light.NewClientFromTrustedStore(l.cfg.ChainID, l.cfg.TrustPeriod, primary, witnesses,
+		lightdb.New(l.db, l.cfg.ChainID), l.options()...); err == nil {
+		l.c = c
+	}
+}
+
+func (l *Light) Close() error { return l.db.Close() }
+
+func (l *Light) Latest(ctx context.Context, now time.Time) (*types.LightBlock, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, l.cfg.Timeout)
+	defer cancel()
+	if _, err := l.c.Update(ctx, now); err != nil {
+		l.rotate()
+		return nil, err
+	}
+	h, err := l.c.LastTrustedHeight()
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case h > l.top:
+		l.top, l.moved = h, time.Now()
+	case time.Since(l.moved) > l.cfg.Stall:
+		l.rotate()
+		l.moved = time.Now()
+	}
+	return l.c.TrustedLightBlock(h)
+}
+
+func (l *Light) verify(height int64, now time.Time) (*types.LightBlock, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	first, err := l.c.FirstTrustedHeight()
+	if err != nil {
+		return nil, err
+	}
+	if height < first {
+		return nil, ErrBelow
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), l.cfg.Timeout)
+	defer cancel()
+	lb, err := l.c.VerifyLightBlockAtHeight(ctx, height, now)
+	if err != nil {
+		l.rotate()
+	}
+	return lb, err
+}
+
+func (l *Light) HeaderCheck(now func() time.Time) fresh.HeaderCheck {
+	return func(height uint64, hash [32]byte) (fresh.Head, error) {
+		if height == 0 || height > 1<<62 {
+			return fresh.Head{}, ErrBlock
+		}
+		lb, err := l.verify(int64(height), now())
+		if err != nil {
+			return fresh.Head{}, err
+		}
+		if !bytes.Equal(lb.Hash(), hash[:]) || lb.Time.Unix() <= 0 {
+			return fresh.Head{}, ErrBlock
+		}
+		return fresh.Head{Height: height, Time: uint64(lb.Time.Unix())}, nil
+	}
+}
+
+type limited struct {
+	rc io.ReadCloser
+	n  int64
+}
+
+func (r *limited) Read(p []byte) (int, error) {
+	if r.n <= 0 {
+		return 0, ErrTooLong
+	}
+	if int64(len(p)) > r.n {
+		p = p[:r.n]
+	}
+	n, err := r.rc.Read(p)
+	r.n -= int64(n)
+	return n, err
+}
+
+func (r *limited) Close() error { return r.rc.Close() }
+
+type limitTransport struct {
+	rt  http.RoundTripper
+	max int64
+}
+
+func (t *limitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := t.rt.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	res.Body = &limited{rc: res.Body, n: t.max + 1}
+	return res, nil
+}
+
+type RPC struct {
+	c       *rpchttp.HTTP
+	timeout time.Duration
+}
+
+func NewRPC(addr string, timeout time.Duration, maxAnswer int64) (*RPC, error) {
+	if timeout <= 0 || maxAnswer <= 0 {
+		return nil, ErrConfig
+	}
+	hc := &http.Client{Timeout: timeout, Transport: &limitTransport{rt: http.DefaultTransport, max: maxAnswer}}
+	c, err := rpchttp.NewWithClient(addr, "/websocket", hc)
+	if err != nil {
+		return nil, err
+	}
+	return &RPC{c: c, timeout: timeout}, nil
+}
+
+func (r *RPC) Block(ctx context.Context, height int64) (*types.Block, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	res, err := r.c.Block(ctx, &height)
+	if err != nil {
+		return nil, err
+	}
+	return res.Block, nil
+}
+
+func (r *RPC) Header(ctx context.Context, height int64) (*types.Header, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	res, err := r.c.Header(ctx, &height)
+	if err != nil {
+		return nil, err
+	}
+	return res.Header, nil
+}

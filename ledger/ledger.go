@@ -186,6 +186,22 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 	return nil
 }
 
+func (l *Ledger) Apply(txs [][]byte, t uint64) error {
+	if l.broken {
+		return ErrBroken
+	}
+	h, err := l.apply(txs, t, make([]error, len(txs)), true)
+	if err != nil {
+		l.broken = true
+		return err
+	}
+	if err := appendSync(filepath.Join(l.dir, BlocksFile), appendBlock(nil, t, txs, h)); err != nil {
+		l.broken = true
+		return ErrBroken
+	}
+	return nil
+}
+
 func (l *Ledger) State() *state.State { return l.s }
 func (l *Ledger) Chain() *fold.Chain  { return l.chain }
 func (l *Ledger) Time() uint64        { return l.time }

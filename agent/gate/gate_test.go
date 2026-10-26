@@ -1,0 +1,223 @@
+package gate
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
+)
+
+var (
+	ctx     = context.Background()
+	chainID = []byte("writ-test")
+	params  = fresh.Params{TTL: 60, Slack: 10}
+)
+
+type clock struct {
+	now  uint64
+	boot fresh.BootID
+}
+
+func (c *clock) Seconds() (uint64, error)    { return c.now, nil }
+func (c *clock) Boot() (fresh.BootID, error) { return c.boot, nil }
+
+type anchor struct {
+	key    sig.PrivateKey
+	id     op.KeyID
+	head   *fresh.Head
+	silent bool
+}
+
+func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
+	if a.silent {
+		return nil, errors.New("down")
+	}
+	nonce, err := fresh.DecodeRequest(req)
+	if err != nil {
+		return nil, err
+	}
+	hash := sha256.Sum256([]byte{byte(a.head.Height)})
+	r := fresh.Response{Anchor: a.id, Height: a.head.Height, HeaderHash: hash}
+	if r.Sig, err = a.key.Sign(rand.Reader, fresh.AppendMessage(nil, chainID, &nonce, &hash)); err != nil {
+		return nil, err
+	}
+	return r.Append(nil), nil
+}
+
+type world struct {
+	head    fresh.Head
+	anchors []*anchor
+	set     []fresh.Anchor
+	clock   *clock
+	path    string
+}
+
+func newWorld(t *testing.T) *world {
+	w := &world{head: fresh.Head{Height: 10, Time: 1_800_000_000}, clock: &clock{now: 100, boot: fresh.BootID{1}},
+		path: filepath.Join(t.TempDir(), "fresh")}
+	for i := range 4 {
+		s := sha256.Sum256([]byte{byte(i)})
+		k, err := sig.NewPrivateKey(sig.Ed25519, s[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := k.Public()
+		pk, _ := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
+		a := &anchor{key: k, id: pk.ID(), head: &w.head}
+		w.anchors = append(w.anchors, a)
+		w.set = append(w.set, fresh.Anchor{ID: a.id, Key: p})
+	}
+	return w
+}
+
+func (w *world) check(height uint64, hash [32]byte) (fresh.Head, error) {
+	if height != w.head.Height || hash != sha256.Sum256([]byte{byte(height)}) {
+		return fresh.Head{}, errors.New("unverified")
+	}
+	return w.head, nil
+}
+
+func (w *world) gate(t *testing.T) *Gate {
+	t.Helper()
+	var es []Endpoint
+	for _, a := range w.anchors {
+		es = append(es, a)
+	}
+	g, err := New(Config{ChainID: chainID, Params: params, Timeout: time.Second, SavePath: w.path}, es, w.check, w.clock,
+		func() time.Time { return time.Unix(42, 0) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func (w *world) advance(seconds uint64) {
+	w.clock.now += seconds
+	w.head.Height++
+	w.head.Time += seconds
+}
+
+func round(t *testing.T, g *Gate, w *world, applied uint64) bool {
+	t.Helper()
+	ok, err := g.Round(ctx, w.set, applied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ok
+}
+
+func TestFreshAfterAReplacingRound(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	if g.Fresh() || !g.Due() {
+		t.Fatal("a new node is fresh")
+	}
+	if !round(t, g, w, w.head.Height) || g.Fresh() {
+		t.Fatal("the first round of a new node only saves")
+	}
+	if g.Now() != time.Unix(int64(w.head.Time), 0) {
+		t.Fatalf("now after the first round: %v", g.Now())
+	}
+	w.advance(params.TTL / 2)
+	if g.Now() != time.Unix(int64(w.head.Time), 0) {
+		t.Fatalf("now follows the continuous clock: %v", g.Now())
+	}
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("a replacing round did not make the node fresh")
+	}
+	w.clock.now += params.TTL
+	if g.Fresh() {
+		t.Fatal("fresh past TTL")
+	}
+}
+
+func (w *world) freshGate(t *testing.T) *Gate {
+	t.Helper()
+	g := w.gate(t)
+	round(t, g, w, w.head.Height)
+	w.advance(params.TTL / 2)
+	round(t, g, w, w.head.Height)
+	if !g.Fresh() {
+		t.Fatal("not fresh")
+	}
+	return g
+}
+
+func TestRoundsThatFail(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(w *world) uint64
+	}{
+		{"no quorum", func(w *world) uint64 {
+			w.anchors[0].silent, w.anchors[1].silent = true, true
+			return w.head.Height
+		}},
+		{"log behind the head", func(w *world) uint64 { return w.head.Height - 1 }},
+		{"chain not advancing", func(w *world) uint64 {
+			w.head.Height--
+			return w.head.Height
+		}},
+		{"block time frozen", func(w *world) uint64 {
+			w.head.Time -= params.TTL / 2
+			return w.head.Height
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			g := w.freshGate(t)
+			w.advance(params.TTL / 2)
+			applied := c.setup(w)
+			if round(t, g, w, applied) {
+				t.Fatal("the round passed")
+			}
+			w.clock.now += params.TTL / 2
+			if g.Fresh() {
+				t.Fatal("fresh a TTL after the last passed round")
+			}
+		})
+	}
+}
+
+func TestRebootAndRestart(t *testing.T) {
+	w := newWorld(t)
+	w.freshGate(t)
+	restarted := w.gate(t)
+	if restarted.Fresh() {
+		t.Fatal("fresh right after a restart")
+	}
+	w.advance(params.TTL / 2)
+	if !round(t, restarted, w, w.head.Height) || !restarted.Fresh() {
+		t.Fatal("the saved round was lost on restart")
+	}
+	w.clock.boot = fresh.BootID{2}
+	if restarted.Fresh() {
+		t.Fatal("fresh after a reboot")
+	}
+	if restarted.Now() != time.Unix(int64(w.head.Time), 0) {
+		t.Fatalf("now after a reboot with the wall clock behind the saved round: %v", restarted.Now())
+	}
+}
+
+func TestDamagedSaveStartsStale(t *testing.T) {
+	w := newWorld(t)
+	w.freshGate(t)
+	if err := os.WriteFile(w.path, []byte{1, 2, 3}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := w.gate(t)
+	if !g.Damaged() || g.Fresh() || g.Now() != time.Unix(42, 0) {
+		t.Fatal("a damaged saved round was used")
+	}
+	w.advance(params.TTL / 2)
+	if !round(t, g, w, w.head.Height) || g.Fresh() {
+		t.Fatal("the first round after a damaged save granted freshness")
+	}
+}

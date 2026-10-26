@@ -134,6 +134,15 @@ MUTANTS = {
     "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
     "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
     "exportUnlocked": [("anchor/regenesis.go", "\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(", "\tif _, err := New(fold.Ed25519P256{}, nc.App); err != nil {\n\t\treturn nil, err\n\t}\n\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(")],
+    "gateIgnoresApplied": [("agent/gate/gate.go", "\tquorum = quorum && applied >= head.Height\n", "")],
+    "gateNowWall": [("agent/gate/gate.go", "if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock {", "if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock && false {")],
+    "gateNeverSaves": [("agent/gate/gate.go", "\tif after := g.node.Saved(); after != before || g.dirty {", "\tif after := g.node.Saved(); (after != before || g.dirty) && false {")],
+    "followNoBodyCheck": [("agent/follow/follow.go", "b.ValidateBasic() == nil && bytes.Equal(b.Data.Txs.Hash(), b.DataHash) &&\n\t\t\tbytes.Equal(b.Hash(), hash[:])", "bytes.Equal(b.Hash(), hash[:])")],
+    "followNoHeaderCheck": [("agent/follow/follow.go", "&&\n\t\t\tbytes.Equal(b.Hash(), hash[:]) {", "{")],
+    "followNoGenesisCheck": [("agent/follow/follow.go", "\tif !bytes.Equal(b.AppHash, before[:]) {\n\t\treturn false, ErrDiverged", "\tif len(before) < 0 {\n\t\treturn false, ErrDiverged")],
+    "followNoRotation": [("agent/follow/follow.go", "\t\t\treturn b, nil\n\t\t}\n\t\tf.next = (f.next + 1) % len(f.sources)", "\t\t\treturn b, nil\n\t\t}")],
+    "walkNoLink": [("agent/follow/follow.go", "hdr.Height == k && bytes.Equal(hdr.Hash(), next.LastBlockID.Hash) {", "hdr.Height == k {")],
+    "walkStartsOver": [("agent/follow/follow.go", "\t\tif f.wCur == nil || f.wFrom != h {", "\t\tif true {")],
     "anchorSetHalf": [("fold/control.go", ">= len(f.anchors) {", ">= 2*len(f.anchors) {")],
     "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
     "rootKeysMinority": [("fold/control.go", "\tif int(b.Threshold)*2 <= b.Keys.Len() {", "\tif int(b.Threshold) < 1 {")],
@@ -183,6 +192,7 @@ PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAutho
 PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 PACKAGES["regenInitAnyHeight"] = "anchor"
+PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "anchor:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll")})
@@ -218,7 +228,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

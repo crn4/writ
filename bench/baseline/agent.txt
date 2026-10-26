@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/agent/follow
+cpu: Apple M2 Pro
+BenchmarkStep-4   	     747	   2195883 ns/op	    8824 B/op	     167 allocs/op
+BenchmarkStep-4   	     775	   2440981 ns/op	    8832 B/op	     167 allocs/op
+BenchmarkStep-4   	     770	   2321635 ns/op	    8833 B/op	     167 allocs/op
+BenchmarkStep-4   	     823	   2385465 ns/op	    8828 B/op	     167 allocs/op
+BenchmarkStep-4   	     813	   2420140 ns/op	    8829 B/op	     167 allocs/op
+BenchmarkStep-4   	     747	   2250025 ns/op	    8824 B/op	     167 allocs/op
+PASS
+ok  	github.com/crn4/writ/agent/follow	36.978s

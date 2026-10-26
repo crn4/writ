@@ -1,0 +1,25 @@
+# Agent
+
+The agent (`agent/`, its own Go module, like `anchor/`) follows the chain with the light client, keeps the node fresh and, from stage 4.4 on, owns the tunnel. This file describes what is built; the rules are in `docs/architecture.md` (Freshness, Data plane) and the model of the data plane is `model/dataplane.qnt`.
+
+## Following the chain (`agent/follow`)
+
+The light client (CometBFT `light`, trust level 2/3, trusting period P, a goleveldb store in the agent's directory) verifies only the head of the chain, forward from its trusted header, with the other anchors as witnesses. Its backward verification is never used: below the head, the follower walks the hash chain itself, accepting the header at height k only if its hash is the `LastBlockID` of the header at k + 1, and keeps the verified hashes by height. Blocks are then applied upward: a block is accepted only if it passes CometBFT's basic validation, the hash of its transactions computed by the follower equals its DataHash, and its hash equals the verified one; its AppHash must equal the state after the previous block (so the genesis or base, and every applied block, is confirmed by the next header). A mismatch stops the follower (`follow.Fatal`); a source that gives a wrong header or block is skipped and the next anchor is asked.
+
+The light client's primary rotates over the anchors, and after any error it is rebuilt from its store with the next primary and all witnesses. Every RPC answer is read through a bound (`MaxAnswer`) and a per-request timeout. The light client never wipes its store on a conflict.
+
+## Freshness (`agent/gate`)
+
+A round sends a random nonce to the freshness endpoint of every anchor, reads the continuous clock at the send, collects the answers (`fresh.Collect`) for the anchor set of the node's own state, and passes only if more than 2/3 answered with headers the light client verified and the log is applied up to the highest of them; `fresh.Node` then applies the rule. The saved round is written atomically whenever it changes and rewritten on the next round if a write failed; a damaged file is treated as no saved round. Rounds are serialized. The light client's `now` is the policy in `docs/freshness.md`. The light client verifies freshness heads only at or above its first trusted height.
+
+## Clock (`agent/clock`)
+
+| Platform | Continuous clock | Boot id |
+| --- | --- | --- |
+| Linux | `CLOCK_BOOTTIME` | `/proc/sys/kernel/random/boot_id` |
+| macOS | `CLOCK_MONOTONIC` (counts sleep on Darwin) | `kern.bootsessionuuid` |
+| other | refused | refused |
+
+## Tests
+
+`cd agent && go test -short ./...` runs the unit tests; without `-short` the tests in `agent/follow` build `writ-anchor` and run four anchors (`anchor/anchortest`): a lying anchor's blocks are refused, the agent joins from genesis while trusting only the current head, and it is fresh with a quorum and stale within TTL without one.
