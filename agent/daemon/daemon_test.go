@@ -22,6 +22,7 @@ type world struct {
 	events  []string
 	fresh   bool
 	due     bool
+	asked   []uint64
 	steps   []step
 	gen     uint64
 	planErr error
@@ -68,7 +69,12 @@ func (w *world) Step(ctx context.Context) (bool, error) {
 	return s.more, s.err
 }
 
-func (w *world) Due() bool { return w.due }
+func (w *world) Due(applied uint64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.asked = append(w.asked, applied)
+	return w.due
+}
 func (w *world) Fresh() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -233,6 +239,15 @@ func TestDaemon(t *testing.T) {
 			w.steps = []step{{}}
 			w.tick(t, d)
 			w.expect(t, "step", "round")
+		}},
+		{"a failed round is retried with the applied height only once caught up", func(t *testing.T, w *world, d *Daemon[Plan]) {
+			w.steps = []step{{more: true, err: errBroken}}
+			w.tick(t, d)
+			w.steps = []step{{}}
+			w.tick(t, d)
+			if len(w.asked) != 2 || w.asked[0] != 0 || w.asked[1] != 1 {
+				t.Fatalf("asked with %v", w.asked)
+			}
 		}},
 		{"unreadable anchors stop the daemon", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh, w.due = true, false

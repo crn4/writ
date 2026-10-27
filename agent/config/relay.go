@@ -31,7 +31,7 @@ type Relay struct {
 func DefaultRelay() Relay {
 	a := Default()
 	return Relay{Light: a.Light, Freshness: a.Freshness, Loop: a.Loop,
-		Relay: RelayLimits{Listen: "0.0.0.0:26662", Epoch: Duration(30 * time.Second), Session: Duration(2 * time.Minute), MaxPacket: 1500,
+		Relay: RelayLimits{Listen: "0.0.0.0:26662", Epoch: Duration(30 * time.Second), Session: Duration(3 * time.Minute), MaxPacket: 1500,
 			NodeRate: 4000, NodeBytes: 4 << 20, HelloRate: 2000, RegisterRate: 500}}
 }
 

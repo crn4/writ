@@ -26,7 +26,9 @@ type fake struct {
 	lies bool
 }
 
-func (f *fake) Status() control.Status { return control.Status{Node: "abcd", Height: 9, Fresh: true} }
+func (f *fake) Status() control.Status {
+	return control.Status{Node: "abcd", Height: 9, Fresh: true, Relayed: 2, Symmetric: true}
+}
 
 func (f *fake) Sign(b []byte) ([]byte, error) {
 	f.got = b
@@ -114,7 +116,7 @@ func TestInitIsIdempotent(t *testing.T) {
 func TestStatusAndSign(t *testing.T) {
 	cfg, f := setup(t)
 	out, err := exec(t, "", "status", "-config", cfg)
-	if err != nil || !strings.Contains(out, "height 9") || !strings.Contains(out, "fresh true") {
+	if err != nil || !strings.Contains(out, "height 9") || !strings.Contains(out, "fresh true") || !strings.Contains(out, "relayed 2") || !strings.Contains(out, "symmetric nat true") {
 		t.Fatalf("%q %v", out, err)
 	}
 	k, err := sig.GenerateKey(sig.Ed25519, rand.Reader)

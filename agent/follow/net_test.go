@@ -200,7 +200,7 @@ func TestFreshnessGate(t *testing.T) {
 				break
 			}
 		}
-		if g.Due() {
+		if g.Due(l.Height()) {
 			anchors, err := gate.Anchors(l.State())
 			if err != nil {
 				t.Fatal(err)

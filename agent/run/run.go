@@ -180,6 +180,9 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 }
 
 func (a *Agent) snapshot() (reach.Snapshot, bool, error) {
+	if !a.d.Status().Fresh {
+		return reach.Snapshot{}, false, nil
+	}
 	v, err := a.src.Plan()
 	c := v.Config
 	if errors.Is(err, daemon.ErrNotEnrolled) || errors.Is(err, dataplane.ErrNotInForce) {
@@ -242,7 +245,9 @@ func (a *Agent) endpoints(ctx context.Context) {
 			return
 		}
 		if have {
-			a.bind.SetPeers(a.pingPeers(&snap))
+			peers := a.pingPeers(&snap)
+			a.bind.SetPeers(peers)
+			a.bind.KeepRelays(peers.Keys)
 			a.register(ctx)
 			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
 			if err := a.reach.Round(ctx, &snap, &local); err != nil {
@@ -256,7 +261,9 @@ func (a *Agent) endpoints(ctx context.Context) {
 			case <-round.C:
 				ifcs, next = a.interfaces(), true
 			case <-hello.C:
-				a.bind.Hello(a.relays)
+				if have {
+					a.bind.Hello(a.relays)
+				}
 			case <-direct.C:
 				if have {
 					a.retryDirect(ctx, &snap)
@@ -270,9 +277,9 @@ func (a *Agent) endpoints(ctx context.Context) {
 				settling = false
 				next = a.changed(&ifcs)
 			case <-check.C:
-				if a.changed(&ifcs) {
+				if a.changed(&ifcs) || !have {
 					next = true
-				} else if have {
+				} else {
 					var err error
 					if raw, err = a.tun.Stats(raw[:0]); err != nil {
 						a.log.Warn("peer statistics", "err", err)

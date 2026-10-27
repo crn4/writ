@@ -70,6 +70,9 @@ func TestLoadRefuses(t *testing.T) {
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
 		{"fractional keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "1500ms", `},
 		{"long keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "19h", `},
+		{"slack of half the TTL", `"ttl": "2m"`, `"ttl": "2m", "slack": "1m"`},
+		{"per peer above capacity", `"tunnel": {`, `"filter": {"capacity": 64, "per_peer": 65}, "tunnel": {`},
+		{"filter capacity not a power of two", `"tunnel": {`, `"filter": {"capacity": 1000, "per_peer": 64}, "tunnel": {`},
 		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},
 		{"trailing data", "\n}", "\n} {}"},
 	} {

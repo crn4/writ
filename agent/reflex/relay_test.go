@@ -310,3 +310,26 @@ func TestRelayAcceptsLargerPeers(t *testing.T) {
 		t.Fatal("a packet above this node's own limit but within its buffer was dropped")
 	}
 }
+
+func TestKeepRelaysForgetsFormerPeers(t *testing.T) {
+	r := startRelay(t, func(n relay.Nonce) relay.Nonce { return n })
+	a, b := newNode(t), newNode(t)
+	a.register(t, r)
+	b.register(t, r)
+	b.endpoint(t, r, a)
+	b.b.KeepRelays(map[op.KeyID]sig.PublicKey{})
+	if err := a.b.Send([][]byte{wgPacket(5, 64)}, a.endpoint(t, r, b)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, ok := b.receive(t); ok {
+		t.Fatalf("a frame from a former peer was delivered: %x", got)
+	}
+	b.b.KeepRelays(map[op.KeyID]sig.PublicKey{a.id: a.pub()})
+	b.endpoint(t, r, a)
+	if err := a.b.Send([][]byte{wgPacket(6, 64)}, a.endpoint(t, r, b)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := b.receive(t); !ok {
+		t.Fatal("a frame from a current peer was dropped")
+	}
+}

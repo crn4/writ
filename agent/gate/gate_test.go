@@ -117,7 +117,7 @@ func round(t *testing.T, g *Gate, w *world, applied uint64) bool {
 func TestFreshAfterAReplacingRound(t *testing.T) {
 	w := newWorld(t)
 	g := w.gate(t)
-	if g.Fresh() || !g.Due() {
+	if g.Fresh() || !g.Due(0) {
 		t.Fatal("a new node is fresh")
 	}
 	if !round(t, g, w, w.head.Height) || g.Fresh() {
@@ -219,5 +219,24 @@ func TestDamagedSaveStartsStale(t *testing.T) {
 	w.advance(params.TTL / 2)
 	if !round(t, g, w, w.head.Height) || g.Fresh() {
 		t.Fatal("the first round after a damaged save granted freshness")
+	}
+}
+
+func TestFailedRoundWaitsForABlock(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	behind := w.head.Height - 1
+	if round(t, g, w, behind) {
+		t.Fatal("a round passed while the node lags the head")
+	}
+	if g.Due(behind) {
+		t.Fatal("a failed round is retried before the next block")
+	}
+	if !g.Due(behind + 1) {
+		t.Fatal("a failed round is not retried after the next block")
+	}
+	w.advance(params.TTL / 2)
+	if !g.Due(behind) {
+		t.Fatal("the scheduled round is not due")
 	}
 }

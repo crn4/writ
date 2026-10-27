@@ -22,7 +22,7 @@ type Follower interface {
 }
 
 type Gate interface {
-	Due() bool
+	Due(applied uint64) bool
 	Fresh() bool
 	Round(ctx context.Context, anchors []fresh.Anchor, applied uint64) (bool, error)
 }
@@ -170,6 +170,7 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return d.fail(err)
 	}
+	caught := false
 	for {
 		if !d.g.Fresh() {
 			d.down()
@@ -182,10 +183,15 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 			d.log.Warn("follow", "err", err)
 		}
 		if !ok || err != nil {
+			caught = !ok && err == nil
 			break
 		}
 	}
-	if d.g.Due() {
+	applied := uint64(0)
+	if caught {
+		applied = d.src.Height()
+	}
+	if d.g.Due(applied) {
 		anchors, err := d.src.Anchors()
 		if err != nil {
 			return d.fail(err)

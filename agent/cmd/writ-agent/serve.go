@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -82,6 +83,8 @@ func serve(cfg *config.Config, path string) error {
 }
 
 func supervise(ifname string, mtu int, uid, gid uint32, prefix params.ULA, exe string, args []string) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	td, err := tun.CreateTUN(ifname, mtu)
 	if err != nil {
 		return err

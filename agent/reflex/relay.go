@@ -10,6 +10,7 @@ import (
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/relay"
+	"github.com/crn4/writ/sig"
 	"golang.zx2c4.com/wireguard/conn"
 )
 
@@ -81,6 +82,22 @@ func (b *Bind) relayEndpoint(k relayKey) (*relayEndpoint, error) {
 	}
 	b.relays.Store(&m)
 	return e, nil
+}
+
+func (b *Bind) KeepRelays(peers map[op.KeyID]sig.PublicKey) {
+	b.made.Lock()
+	defer b.made.Unlock()
+	old := b.relays.Load()
+	if old == nil {
+		return
+	}
+	m := make(map[relayKey]*relayEndpoint, len(*old))
+	for k, e := range *old {
+		if _, ok := peers[k.peer]; ok {
+			m[k] = e
+		}
+	}
+	b.relays.Store(&m)
 }
 
 func (b *Bind) unwrap(buf []byte, size *int, ep *conn.Endpoint) bool {

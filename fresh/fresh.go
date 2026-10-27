@@ -63,9 +63,11 @@ func (n *Node) Fresh(clock uint64, boot BootID) bool {
 	return n.freshUntil > 0 && n.freshBoot == boot && clock < n.freshUntil
 }
 
-func (n *Node) Due(clock uint64) bool {
-	return !n.nonced || n.failed || clock >= n.lastNonce+n.p.TTL/2
-}
+func (n *Node) Due(clock uint64) bool { return n.failed || n.Scheduled(clock) }
+
+func (n *Node) Scheduled(clock uint64) bool { return !n.nonced || clock >= n.lastNonce+n.p.TTL/2 }
+
+func (n *Node) Failed() bool { return n.failed }
 
 func (n *Node) sameClock(boot BootID) bool {
 	return n.saved.OK && n.saved.Boot == boot

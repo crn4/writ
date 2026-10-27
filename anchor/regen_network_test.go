@@ -177,6 +177,11 @@ func TestRegenesis(t *testing.T) {
 	if out := o.run("chain show"); !strings.Contains(out, "era root:2 subject m2") || !strings.Contains(out, "era root:1 subject m1") {
 		t.Fatalf("show after the switch:\n%s", out)
 	}
+	applied := int64(0)
+	for i := range 4 {
+		applied = max(applied, next.height(i))
+	}
+	next.waitHeight(2, applied)
 	joiner := newOperator(t, "j")
 	joiner.run("chain init -genesis " + cfg1.GenesisFile() + " -rpc " + tn.RPC(2))
 	if out := joiner.run("chain show"); !strings.Contains(out, "era root:2 subject m2") || !strings.Contains(out, "era root:1 subject m1") {

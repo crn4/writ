@@ -170,7 +170,7 @@ MUTANTS = {
     "signAnyChain": [("agent/run/run.go", "\tif !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign", "\tif len(o.ChainID) < 0 && !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign")],
     "signAnyKind": [("agent/run/run.go", "\tdefault:\n\t\treturn nil, ErrForeign\n\t}\n\tif _, err := d.Sign(", "\tdefault:\n\t}\n\tif _, err := d.Sign(")],
     "runAnyGenesis": [("agent/chain/chain.go", "|| !bytes.Equal(have, want) {", "|| len(have) < 0 && !bytes.Equal(have, want) {")],
-    "controlNoDirCheck": [("agent/control/control.go", "\tif err := checkDir(filepath.Dir(path)); err != nil {", "\tif err := checkDir(filepath.Dir(path)); false && err != nil {")],
+    "controlNoDirCheck": [("agent/control/control.go", "\tif err := checkDir(dir); err != nil {", "\tif err := checkDir(dir); false && err != nil {")],
     "controlNoCap": [("agent/control/control.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.serve(c)\n")],
     "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)")],
     "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
@@ -208,12 +208,12 @@ MUTANTS = {
     "reachLoopback": [("agent/reach/reach.go", " || ip.IsLoopback() && !p.Loopback || ", " || ")],
     "reachNetworkAddr": [("agent/reach/reach.go", "\treturn !ip.Is6() || [6]byte(ip.AsSlice()[:6]) != p.Network", "\treturn true")],
     "reachKeepsGone": [("agent/reach/reach.go", "\tw.best = keep\n", "\t_ = keep\n")],
-    "reachOwnInterface": [("agent/reach/reach.go", "!ifc.Up || ifc.Name == p.Own || ", "!ifc.Up || ")],
+    "reachOwnInterface": [("agent/reach/reach.go", "ifc.Up && ifc.Name != p.Own && ", "ifc.Up && ")],
     "reachNoRotation": [("agent/reach/reach.go", "\tw.cursor = (w.cursor + n) % len(snap.Peers)\n", "")],
     "probeNoPadding": [("probe/probe.go", "[4]byte(b[:4]) != requestMagic || !zero(b[4+NonceSize:])", "[4]byte(b[:4]) != requestMagic")],
     "probeNoMagic": [("probe/probe.go", "len(b) != Size || [4]byte(b[:4]) != requestMagic ||", "len(b) != Size ||")],
     "reflectNoRate": [("anchor/reflect.go", "\t\tif tokens < 1 {", "\t\tif false {")],
-    "reflexPassesAnswers": [("agent/reflex/reflex.go", "\t\t\tif probe.IsAnswer(bufs[i][:sizes[i]]) {", "\t\t\tif false && probe.IsAnswer(bufs[i][:sizes[i]]) {")],
+    "reflexPassesAnswers": [("agent/reflex/reflex.go", "\t\t\tcase len(m) > 0 && m[0] >= 1 && m[0] <= 4:\n", "\t\t\tcase len(m) > 0 && m[0] >= 1 && m[0] <= 4, probe.IsAnswer(m):\n")],
     "reflexAnySource": [("agent/reflex/reflex.go", "p.nonce == nonce && p.anchor == from &&", "p.nonce == nonce && (p.anchor == from || from.IsValid()) &&")],
     "reflexAnyNonce": [("agent/reflex/reflex.go", "p.nonce == nonce && p.anchor == from &&", "(p.nonce == nonce || len(nonce) > 0) && p.anchor == from &&")],
     "reflexNoCompact": [("agent/reflex/reflex.go", "\t\t\t\tcopy(bufs[j], bufs[i][:sizes[i]])\n", "")],
@@ -223,7 +223,7 @@ MUTANTS = {
     "reflexLastAnswerWins": [("agent/reflex/reflex.go", " && p.anchor == from && !p.got.IsValid() {", " && p.anchor == from {")],
     "reflexNoUnmap": [("agent/reflex/reflex.go", "\tfrom := unmap(source(ep))\n", "\tfrom := source(ep)\n")],
     "reflectorNameAllowed": [("agent/config/config.go", "if err != nil || !endpoint.Valid(a) {", "if err != nil || !endpoint.Valid(netip.AddrPortFrom(a.Addr().WithZone(\"\"), a.Port())) {")],
-    "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = (b.cur+1)%b.n, time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
+    "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = (b.cur+1)%w.targets(&b), time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
     "reachRotatesFresh": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case false:")],
     "reachInheritsSession": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case !b.seen.IsZero() && now.Sub(b.seen) < w.cfg.Session:")],
     "reachForgetsLast": [("agent/reach/reach.go", ", last: b.last, seen: b.seen}", "}")],
@@ -231,7 +231,7 @@ MUTANTS = {
     "reachWallClock": [("agent/reach/reach.go", "\t\t\tb.last, b.seen = st.Last, now\n", "\t\t\tb.last, b.seen = st.Last, st.Last\n")],
     "reachRotatesIdle": [("agent/reach/reach.go", "\t\tcase !sent:\n", "\t\tcase !sent && false:\n")],
     "reachRotatesEarly": [("agent/reach/reach.go", "now.Sub(b.trying) >= w.cfg.Switch", "true")],
-    "reachResetsCursor": [("agent/reach/reach.go", "if ok && a == b.addr() {", "if false && a == b.addr() {")],
+    "reachResetsCursor": [("agent/reach/reach.go", "if ok && b.cur < b.n && a == b.addr() {", "if false && a == b.addr() {")],
     "reachKeepsFirstOnly": [("agent/reach/reach.go", "\t\t\t\ts.n++\n", "\t\t\t\ts.n = 1\n")],
     "tunnelHandshakeZero": [("agent/tunnel/tunnel.go", "len(dst) > 0 && (sec != 0 || n != 0)", "len(dst) > 0")],
     "tunnelNoCounters": [("agent/tunnel/tunnel.go", "\t\t\t\tdst[len(dst)-1].Tx, _ = strconv.ParseUint(v, 10, 64)\n", "")],
@@ -239,7 +239,7 @@ MUTANTS = {
     "configSwitchFloor": [("agent/config/config.go", "c.Endpoints.Switch < Duration(8*time.Second)", "c.Endpoints.Switch < 0")],
     "tunnelNoKick": [("agent/tunnel/tunnel.go", "\t\tp.SendHandshakeInitiation(false)\n", "\t\t_ = p\n")],
     "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })\n", "")],
-    "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "a.String() + \"\\n\" + t.keepalive); err != nil {", "a.String() + \"\\n\"); err != nil {")],
+    "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "\\nendpoint=\" + a + \"\\n\" + t.keepalive); err != nil {", "\\nendpoint=\" + a + \"\\n\"); err != nil {")],
     "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\tb.WriteString(t.keepalive)\n\t}", "\t}\n\tb.WriteString(t.keepalive)")],
     "relayAnySize": [("relay/relay.go", " || !wireGuardSize(p[0], len(p)) {", " || p[0] < 1 || p[0] > 4 {")],
     "relayAnyType": [("relay/relay.go", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn false", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn true")],
@@ -283,6 +283,12 @@ MUTANTS = {
     "netwatchNoClose": [("agent/netwatch/netwatch.go", "\t\t<-ctx.Done()\n\t\tf.Close()\n", "\t\t<-ctx.Done()\n")],
     "netwatchAnyMessage": [("agent/netwatch/netwatch.go", "\t\t\tif relevant(buf[:n]) {\n", "\t\t\tif n > 0 {\n")],
     "netwatchAnyRoute": [("agent/netwatch/netwatch_darwin.go", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn false", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn true")],
+    "daemonRetryWhileBehind": [("agent/daemon/daemon.go", "\tapplied := uint64(0)\n\tif caught {", "\tapplied := d.src.Height()\n\tif caught {")],
+    "configPerPeerAboveCapacity": [("agent/config/config.go", ", c.Filter.PerPeer > c.Filter.Capacity,", ",")],
+    "gateRetriesEveryTick": [("agent/gate/gate.go", "g.node.Failed() && applied > g.failedAt", "g.node.Failed()")],
+    "configSlackHalf": [("agent/config/config.go", ", f.Slack >= f.TTL/2,", ",")],
+    "configCapacityPow2": [("agent/config/config.go", ", c.Filter.Capacity&(c.Filter.Capacity-1) != 0,", ",")],
+    "reflexKeepAll": [("agent/reflex/relay.go", "\t\tif _, ok := peers[k.peer]; ok {\n", "\t\tif true {\n")],
     "reflexNoHello": [("agent/reflex/relay.go", "\t\t\tb.Bind.Send([][]byte{hello}, dst)\n", "\t\t\t_, _ = dst, hello\n")],
     "reflexRelayOwnMax": [("agent/reflex/relay.go", "relay.ParseData(buf[:*size], len(buf)-relay.HeaderSize)", "relay.ParseData(buf[:*size], b.max)")],
     "pingNoTime": [("agent/reflex/ping.go", "d > peers.Window || d < -peers.Window {", "false && d > peers.Window {")],
@@ -364,7 +370,7 @@ PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNu
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
-PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestAgents"
+PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestDaemon"
 PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "agent"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
 PACKAGES.update({name: "agent" for name in ("privsepAnyIPv6", "privsepAnyIPv4", "privsepChangeable", "privsepPinAfterAdd", "privsepEmptyStops", "spawnGroupRoot", "spawnAsRoot", "spawnUnsealed", "assignSkipped", "assignErrorIgnored", "netcfgMaskShift")})
@@ -380,6 +386,7 @@ PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "refl
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
+PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "agent/gate:Test.*", "configSlackHalf": "agent/config:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})

@@ -49,6 +49,7 @@ type Gate struct {
 	wall      func() time.Time
 	mu        sync.Mutex
 	rounds    sync.Mutex
+	failedAt  uint64
 	dirty     bool
 	damaged   bool
 }
@@ -147,11 +148,11 @@ func (g *Gate) Fresh() bool {
 	return err1 == nil && err2 == nil && g.node.Fresh(clock, boot)
 }
 
-func (g *Gate) Due() bool {
+func (g *Gate) Due(applied uint64) bool {
 	clock, err := g.clock.Seconds()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return err != nil || g.node.Due(clock)
+	return err != nil || g.node.Scheduled(clock) || g.node.Failed() && applied > g.failedAt
 }
 
 func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, applied uint64) (bool, error) {
@@ -176,6 +177,9 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, applied uint64
 	defer g.mu.Unlock()
 	before := g.node.Saved()
 	passed := g.node.Round(head, quorum, clock, boot)
+	if !passed {
+		g.failedAt = applied
+	}
 	if after := g.node.Saved(); after != before || g.dirty {
 		if err := save(g.cfg.SavePath, after); err != nil {
 			g.dirty = true

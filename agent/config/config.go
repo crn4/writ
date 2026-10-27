@@ -119,7 +119,7 @@ type Config struct {
 
 func Default() Config {
 	return Config{
-		Light: Light{TrustPeriod: Duration(7 * 24 * time.Hour), ClockDrift: Duration(10 * time.Second), BlockLag: Duration(10 * time.Second),
+		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(30 * time.Second), BlockLag: Duration(10 * time.Second),
 			Timeout: Duration(5 * time.Second), MaxAnswer: 64 << 20, Stall: Duration(time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
@@ -170,7 +170,7 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 2, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1,
 		!pos(l.TrustPeriod, l.ClockDrift, l.BlockLag, l.Timeout, l.Stall), !pos(f.TTL, f.Slack, f.Timeout),
-		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, !pos(lp.Tick, lp.Sweep, lp.Step):
+		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Slack >= f.TTL/2, !pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid
 	}
 	for _, a := range anchors {
@@ -186,7 +186,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 	switch {
-	case c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
+	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
 		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
 		return ErrInvalid
