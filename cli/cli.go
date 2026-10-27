@@ -35,8 +35,8 @@ type Env struct {
 }
 
 const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
-writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-time UNIX]
-writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE
+writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL] [-time UNIX]
+writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
 writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show | chain regenesis -record FILE -rpc URL
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans

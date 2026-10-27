@@ -111,6 +111,23 @@ type Control struct {
 	MaxClients int      `json:"max_clients"`
 }
 
+type DNS struct {
+	Enabled    bool     `json:"enabled"`
+	Port       uint16   `json:"port"`
+	TTL        Duration `json:"ttl"`
+	TCPClients int      `json:"tcp_clients"`
+	TCPIdle    Duration `json:"tcp_idle"`
+	Refresh    Duration `json:"refresh"`
+	BusTimeout Duration `json:"bus_timeout"`
+	Bus        string   `json:"bus"`
+	Resolvers  string   `json:"resolver_dir"`
+	Pause      Duration `json:"accept_pause"`
+}
+
+type Privsep struct {
+	Timeout Duration `json:"timeout"`
+}
+
 type Config struct {
 	Dir       string    `json:"dir"`
 	User      string    `json:"user"`
@@ -123,6 +140,8 @@ type Config struct {
 	Tunnel    Tunnel    `json:"tunnel"`
 	Endpoints Endpoints `json:"endpoints"`
 	Control   Control   `json:"control"`
+	DNS       DNS       `json:"dns"`
+	Privsep   Privsep   `json:"privsep"`
 }
 
 func Default() Config {
@@ -138,6 +157,9 @@ func Default() Config {
 		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), Settle: Duration(500 * time.Millisecond), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
+		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
+			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Pause: Duration(10 * time.Millisecond)},
+		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
 	}
 }
 
@@ -203,7 +225,9 @@ func (c *Config) Validate() error {
 	switch {
 	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
 		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
-		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
+		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,
+		c.DNS.Port == 0, c.DNS.TTL < Duration(time.Second), c.DNS.TTL > Duration(time.Hour), c.DNS.TTL%Duration(time.Second) != 0, c.DNS.TCPClients < 1, !pos(c.DNS.TCPIdle, c.DNS.Refresh, c.DNS.BusTimeout, c.DNS.Pause),
+		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout:
 		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {

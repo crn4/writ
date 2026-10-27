@@ -178,8 +178,8 @@ MUTANTS = {
     "privsepAnyIPv6": [("agent/privsep/privsep.go", "\t\tif [6]byte(b[:6]) != [6]byte(p.prefix) {", "\t\tif false && [6]byte(b[:6]) != [6]byte(p.prefix) {")],
     "privsepAnyIPv4": [("agent/privsep/privsep.go", "\t\tif !carrierGrade.Contains(a) {", "\t\tif false && !carrierGrade.Contains(a) {")],
     "privsepChangeable": [("agent/privsep/privsep.go", "\tif have.IsValid() && *have != a {", "\tif false && have.IsValid() && *have != a {")],
-    "privsepPinAfterAdd": [("agent/privsep/privsep.go", "\t*have = a\n\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n", "\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n\t*have = a\n")],
-    "privsepEmptyStops": [("agent/privsep/privsep.go", "\t\tif n == 0 || n > maxRequest {", "\t\tif n == 0 {\n\t\t\treturn nil\n\t\t}\n\t\tif n > maxRequest {")],
+    "privsepPinAfterAdd": [("agent/privsep/privsep.go", "\t*have = a\n\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.ops.Add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n", "\tif *done {\n\t\treturn nil\n\t}\n\tif err := p.ops.Add(p.ifname, pfx); err != nil {\n\t\treturn err\n\t}\n\t*have = a\n")],
+    "privsepEmptyStops": [("agent/privsep/privsep.go", "\t\tcase n < headLen || n > maxRequest:", "\t\tcase n < headLen:\n\t\t\treturn nil\n\t\tcase n > maxRequest:")],
     "spawnGroupRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif uid == 0 {")],
     "spawnAsRoot": [("agent/privsep/spawn.go", "\tif uid == 0 || gid == 0 {", "\tif gid == 0 {")],
     "spawnUnsealed": [("agent/privsep/spawn.go", "\tif err := seal(); err != nil {", "\tif err := error(nil); err != nil {")],
@@ -474,7 +474,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -597,6 +597,72 @@ PACKAGES.update({"anchorLifetimeUncapped": "anchor:TestService.*", "followPlainR
 
 
 PACKAGES.update({"pinIgnored": "./anchortls/", "pinDuplicates": "./anchortls/", "chainPinIgnored": "agent/chain:Test.*", "cliPinIgnored": "./cli/", "configPinUnchecked": "agent/config:Test.*"})
+
+
+DNS_MUTANTS = {
+    'dnsNoCase': [('dns/message.go', "\t\t\tif c >= 'A' && c <= 'Z' {", "\t\t\tif false && c >= 'A' && c <= 'Z' {")],
+    'dnsSuffixAnywhere': [('dns/message.go', '\tinZone := cut == 0\n', '\tinZone := true\n')],
+    'dnsBranchNoSeparator': [('dns/table.go', '\tif len(got) > len(k) && got[len(k)] == sep && bytes.Equal(got[:len(k)], k) {', '\tif len(got) > len(k) && bytes.Equal(got[:len(k)], k) {')],
+    'dnsKeepsDuplicates': [('dns/table.go', '\t\tif j == i+1 {\n\t\t\tkeep = append(keep, t.entries[i])', '\t\tif true {\n\t\t\tkeep = append(keep, t.entries[i])')],
+    'dnsLongNames': [('dns/table.go', '\tif t.wire > maxName {\n\t\tt.cancel()', '\tif t.wire > maxName+1 {\n\t\tt.cancel()')],
+    'dnsAnswersResponses': [('dns/message.go', '\tif len(in) < headerLen || in[2]&0x80 != 0 {', '\tif len(in) < headerLen {')],
+    'dnsAnyClass': [('dns/message.go', '\tif binary.BigEndian.Uint16(b[end-2:]) != classIN {', '\tif false && binary.BigEndian.Uint16(b[end-2:]) != classIN {')],
+    'dnsTrailing': [('dns/message.go', ' || ar == 0 && end != len(b) {', ' {')],
+    'dnsStaleAnswers': [('dns/message.go', '\tif t == nil {\n\t\treturn rcodeServFail, nil', '\tif t == nil {\n\t\treturn rcodeNXDomain, nil')],
+    'dnsTransfers': [('dns/message.go', '\tif q.qtype == typeAXFR || q.qtype == typeIXFR {', '\tif q.qtype == typeAXFR {')],
+    'dnsNoBadVers': [('dns/message.go', '\tif rcode == rcodeOK && q.edns && q.version != 0 {', '\tif rcode == rcodeOK && q.edns && q.version > 1 {')],
+    'dnsAuthoritativeRefusal': [('dns/message.go', 'high == 0 && (rcode == rcodeOK || rcode == rcodeNXDomain)', 'high == 0')],
+    'dnsAWithoutIPv4': [('dns/message.go', 'f == exact && q.qtype == typeA && e.hasIPv4:', 'f == exact && q.qtype == typeA:')],
+    'dnsdNoClientLimit': [('agent/dnsd/dnsd.go', '\t\tselect {\n\t\tcase slot = <-s.free:\n\t\tdefault:\n\t\t\tc.Close()\n\t\t\tcontinue\n\t\t}', '\t\tslot = <-s.free')],
+    'dnsdNoIdle': [('agent/dnsd/dnsd.go', '\t\tc.SetDeadline(time.Now().Add(s.cfg.Idle))\n', '')],
+    'dnsdSlotKept': [('agent/dnsd/dnsd.go', '\t\t\tc.Close()\n\t\t\ts.free <- slot\n\t\t}()', '\t\t\tc.Close()\n\t\t}()')],
+    'dnsdOversizedDatagram': [('agent/dnsd/dnsd.go', '\t\tif err != nil || n > MaxQuery {', '\t\tif err != nil {')],
+    'dnsdNoTCPClose': [('agent/dnsd/dnsd.go', '\tfor _, c := range s.conns {\n\t\tif c != nil {\n\t\t\tc.Close()', '\tfor _, c := range s.conns {\n\t\tif false && c != nil {\n\t\t\tc.Close()')],
+    'privsepDNSTwice': [('agent/privsep/privsep.go', '\t\t*f.dns = true\n', '')],
+    'privsepDNSBeforeAddress': [('agent/privsep/privsep.go', '\t\tif !f.done || *f.dns {', '\t\tif *f.dns {')],
+    'privsepKeepsSentFiles': [('agent/privsep/privsep.go', '\t\t\tcloseRights(oob[:oobn])\n', '')],
+    'privsepAcceptsRights': [('agent/privsep/privsep.go', '\t\tcase oobn > 0 || flags&unix.MSG_CTRUNC != 0:', '\t\tcase false && (oobn > 0 || flags&unix.MSG_CTRUNC != 0):')],
+    'privsepAlwaysIntegrated': [('agent/privsep/privsep.go', '\tp.integrated = p.ops.Integrate(p.served) == nil', '\tp.ops.Integrate(p.served)\n\tp.integrated = true')],
+    'resolverFollowsLinks': [('agent/resolver/resolver.go', '|unix.O_NOFOLLOW', '')],
+    'resolverAnyDir': [('agent/resolver/resolver.go', '\tif err := private(f.dir); err != nil {', '\tif err := private(f.dir); false && err != nil {')],
+    'resolvedDefaultRouteKept': [('agent/resolver/resolved.go', '\t\t{"SetLinkDefaultRoute", "ib", route.b, false},\n', '')],
+    'resolvedNoRecheck': [('agent/resolver/resolved.go', '\tif ok, err := r.linked(); err == nil && ok {', '\tif _, err := r.linked(); err == nil {')],
+    'resolvedSearchDomain': [('agent/resolver/resolved.go', '\t\tdomains.str(r.domain)\n\t\tdomains.bool(true)', '\t\tdomains.str(r.domain)\n\t\tdomains.bool(false)')],
+    'resolvedAnyRoute': [('agent/resolver/resolved.go', 'name == domain && route == 1', 'name == domain && route == route')],
+    'resolvedNoRevert': [('agent/resolver/resolved.go', '\t_, err := r.call(resolvePath, manager, "RevertLink", "i", e.b)', '\tvar err error')],
+    'resolvedOptionalDomain': [('agent/resolver/resolved.go', '\t\t{"SetLinkDomains", "ia(sb)", domains.b, true},', '\t\t{"SetLinkDomains", "ia(sb)", domains.b, false},')],
+    'runNamesKeptStale': [('agent/run/run.go', '\tif t.names != nil {\n\t\tt.names(nil)\n\t}\n\tt.Installer.Stale()', '\tt.Installer.Stale()')],
+    'runNamesBeforeInstall': [('agent/run/run.go', '\tif err == nil && t.names != nil {', '\tif t.names != nil {')],
+    'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
+    'runNoListen': [('agent/run/run.go', '\t\t\tinst.listen = a.listenDNS\n', '')],
+    'planNoNames': [('agent/daemon/ledger.go', '\treturn Plan{c, tbl, dns.Build(st, c, s.ttl)}, nil', '\treturn Plan{c, tbl, nil}, nil')],
+    'paramsNameUnchecked': [('params/params.go', ', !p.NetworkName.Valid():', ':')],
+    'genesisDefaultName': [('genesis/genesis.go', '\tg.Params.NetworkName = params.Label{}\n', '')],
+    'configDNSTTLUnchecked': [('agent/config/config.go', 'c.DNS.TTL < Duration(time.Second), ', '')],
+}
+DNS_MUTANTS.update({
+    'privsepNoTag': [('agent/privsep/privsep.go', '\t\tif n < headLen || buf[1] != tag {', '\t\tif n < headLen {')],
+    'privsepIntegrateFirst': [('agent/privsep/privsep.go', '\t\treturn files, nil, p.integrate, nil', '\t\tp.integrate()\n\t\treturn files, nil, nil, nil')],
+    'privsepSmallControl': [('agent/privsep/privsep.go', '\toob := make([]byte, maxControl)\n\tfor {\n\t\tif p.ops.Refresh', '\toob := make([]byte, unix.CmsgSpace(maxFiles*4))\n\tfor {\n\t\tif p.ops.Refresh')],
+    'privsepRefreshUnserved': [('agent/privsep/privsep.go', '\tif len(p.served) > 0 && p.ops.Integrate != nil {', '\tif p.ops.Integrate != nil {')],
+    'privsepNoPeriod': [('agent/privsep/privsep.go', '\tif ops.Add == nil || ops.Refresh != nil && ops.Every <= 0 {', '\tif ops.Add == nil {')],
+    'privsepResolverStale': [('agent/privsep/privsep.go', '\t\tp.integrated = p.ops.Refresh() == nil', '\t\tp.ops.Refresh()')],
+    'dnsNoHolder': [('dns/table.go', '; !ok || h != f {', '; !ok || h != h {')],
+    'dnsAnyLabelBytes': [('dns/message.go', '\tif !q.ldh {\n\t\treturn rcodeNXDomain, nil', '\tif false {\n\t\treturn rcodeNXDomain, nil')],
+    'dnsStaleTransfer': [('dns/message.go', '\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}\n\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}', '\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}\n\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}')],
+    'resolvedNoBudget': [('agent/resolver/resolved.go', '\tr.until = time.Now().Add(r.timeout)', '\tr.until = time.Now().Add(100 * r.timeout)')],
+    'runStatusAssumesIntegrated': [('agent/run/run.go', '\tcase integrated:\n\t\treturn "integrated"', '\tcase integrated || true:\n\t\treturn "integrated"')],
+    'configParentWithinBudget': [('agent/config/config.go', ', c.Privsep.Timeout <= c.DNS.BusTimeout:', ':')],
+})
+MUTANTS.update(DNS_MUTANTS)
+PACKAGES.update({name: "./dns/" for name in DNS_MUTANTS if name.startswith("dns") and not name.startswith("dnsd")})
+PACKAGES.update({name: "agent/dnsd:Test.*" for name in DNS_MUTANTS if name.startswith("dnsd")})
+PACKAGES.update({name: "agent/privsep:Test.*" for name in DNS_MUTANTS if name.startswith("privsep")})
+PACKAGES.update({name: "agent/resolver:Test.*" for name in DNS_MUTANTS if name.startswith("resolve")})
+PACKAGES.update({"dnsNoHolder": "fold:TestDNSNamesFromState", "runStatusAssumesIntegrated": "agent/run:TestAgentFromConfig", "configParentWithinBudget": "agent/config:Test.*"})
+PACKAGES.update({"runNamesKeptStale": "agent/run:TestAddressed", "runNamesBeforeInstall": "agent/run:TestAddressed", "runListenEveryPlan": "agent/run:TestAddressed",
+                 "runNoListen": "agent/run:TestAgentFromConfig", "planNoNames": "agent/run:TestAgentFromConfig",
+                 "paramsNameUnchecked": "./params/", "genesisDefaultName": "./genesis/", "configDNSTTLUnchecked": "agent/config:Test.*"})
 
 
 if __name__ == "__main__":

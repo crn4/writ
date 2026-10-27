@@ -22,6 +22,7 @@ const (
 	rtMsghdrSize  = 92
 	ifNameSize    = 16
 	in6Infinite   = 0xffffffff
+	in6IffNodad   = 0x20
 )
 
 func mask(bits, size int) []byte {
@@ -80,6 +81,7 @@ func darwinIn6AliasReq(ifname string, p netip.Prefix) ([128]byte, error) {
 	a := p.Addr().As16()
 	sockaddrIn6(b[16:44], a[:])
 	sockaddrIn6(b[72:100], mask(p.Bits(), 16))
+	binary.NativeEndian.PutUint32(b[100:], in6IffNodad)
 	binary.NativeEndian.PutUint32(b[120:], in6Infinite)
 	binary.NativeEndian.PutUint32(b[124:], in6Infinite)
 	return b, nil

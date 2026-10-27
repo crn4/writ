@@ -24,6 +24,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/netcfg"
 	"github.com/crn4/writ/agent/relayd"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
@@ -106,7 +107,68 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+type fakeParent struct {
+	udp     chan netip.AddrPort
+	address []netip.Addr
+}
+
+func (p *fakeParent) Address(a netip.Addr) error {
+	p.address = append(p.address, a)
+	return nil
+}
+
+func (p *fakeParent) DNS() ([]*os.File, error) {
+	u, t, err := netcfg.Listen(netip.MustParseAddr("127.0.0.1"), 0)
+	if err != nil {
+		return nil, err
+	}
+	sa, err := syscall.Getsockname(int(u.Fd()))
+	if err != nil {
+		return nil, err
+	}
+	p.udp <- netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(sa.(*syscall.SockaddrInet4).Port))
+	return []*os.File{u, t}, nil
+}
+
+func (p *fakeParent) Resolver() (bool, error) { return false, nil }
+
+func (n *node) resolve(name string, qtype uint16) (int, []byte) {
+	n.t.Helper()
+	var at netip.AddrPort
+	select {
+	case at = <-n.parent.udp:
+		n.parent.udp <- at
+	case <-time.After(30 * time.Second):
+		n.t.Fatal("no DNS sockets asked for")
+	}
+	c, err := net.DialUDP("udp", nil, net.UDPAddrFromAddrPort(at))
+	if err != nil {
+		n.t.Fatal(err)
+	}
+	defer c.Close()
+	q := []byte{0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	for _, l := range strings.Split(name, ".") {
+		q = append(q, byte(len(l)))
+		q = append(q, l...)
+	}
+	q = append(q, 0, byte(qtype>>8), byte(qtype), 0, 1)
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := c.Write(q); err != nil {
+		n.t.Fatal(err)
+	}
+	b := make([]byte, 512)
+	m, err := c.Read(b)
+	if err != nil || m < 12 {
+		n.t.Fatalf("DNS: %v", err)
+	}
+	if b[7] == 0 {
+		return int(b[3] & 0xf), nil
+	}
+	return int(b[3] & 0xf), b[m-16 : m]
+}
+
 type node struct {
+	parent *fakeParent
 	t      *testing.T
 	cfg    config.Config
 	keys   *keys.Keys
@@ -165,7 +227,8 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 		t.Fatal(err)
 	}
 	pub := k.NodePublic()
-	return &node{t: t, cfg: cfg, keys: k, addr: netip.AddrFrom16(dataplane.Address(c.G.Params.NetworkPrefix, pub.Bytes))}
+	return &node{t: t, cfg: cfg, keys: k, addr: netip.AddrFrom16(dataplane.Address(c.G.Params.NetworkPrefix, pub.Bytes)),
+		parent: &fakeParent{udp: make(chan netip.AddrPort, 1)}}
 }
 
 func (n *node) start() {
@@ -173,7 +236,7 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), n.parent)
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -384,8 +447,28 @@ func TestAgentFromConfig(t *testing.T) {
 	submit(c, allow.Append(nil))
 	srv.serve(22)
 	within(t, 60*time.Second, "permitted flow", func() bool { return cli.reaches(srv, 22) })
-	if st := srv.status(); !st.Up || st.Peers != 1 {
+	if st := srv.status(); !st.Up || st.Peers != 1 || st.DNS != "not integrated" {
 		t.Fatalf("server status %+v", st)
+	}
+	for _, q := range []struct {
+		name  string
+		qtype uint16
+		rcode int
+		addr  netip.Addr
+	}{
+		{"srv.t1.writ.internal", 28, 0, srv.addr},
+		{"cli.t1.writ.internal", 28, 0, cli.addr},
+		{"srv.t1.writ.internal", 1, 0, netip.Addr{}},
+		{"other.t1.writ.internal", 28, 3, netip.Addr{}},
+		{"example.com", 28, 5, netip.Addr{}},
+	} {
+		rcode, addr := cli.resolve(q.name, q.qtype)
+		if rcode != q.rcode || q.addr.IsValid() && string(addr) != string(q.addr.AsSlice()) || !q.addr.IsValid() && addr != nil {
+			t.Fatalf("%s: rcode %d, %x", q.name, rcode, addr)
+		}
+	}
+	if len(cli.parent.address) != 1 || cli.parent.address[0] != cli.addr {
+		t.Fatalf("addresses asked for: %v", cli.parent.address)
 	}
 	if _, err := control.Sign(srv.cfg.Control.Socket, srvEnroll.Append(nil), signWait); !errors.Is(err, control.ErrFailed) {
 		t.Fatalf("signed a second Enroll of an enrolled key: %v", err)
@@ -411,6 +494,7 @@ func TestAgentFromConfig(t *testing.T) {
 	}
 	submit(c, b)
 	within(t, 30*time.Second, "retired node down", func() bool { return !srv.status().Up })
+	within(t, 30*time.Second, "a retired node's name gone", func() bool { r, _ := cli.resolve("srv.t1.writ.internal", 28); return r == 3 })
 	if cli.reaches(srv, 22) {
 		t.Fatal("a retired node still serves")
 	}

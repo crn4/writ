@@ -376,7 +376,7 @@ func TestNewRefuses(t *testing.T) {
 	if _, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, nil, w, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
 		t.Fatalf("nil source: got %v", err)
 	}
-	if _, err := NewLedger(nil, op.KeyID{}); !errors.Is(err, ErrConfig) {
+	if _, err := NewLedger(nil, op.KeyID{}, 5); !errors.Is(err, ErrConfig) {
 		t.Fatalf("got %v", err)
 	}
 }

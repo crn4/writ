@@ -75,7 +75,9 @@ func TestRestartAll(t *testing.T) {
 	c.sameHashes(h+1, 0, 1, 2, 3)
 	k2 := key(t, "member 2")
 	h2 := c.submit(2, c.w.grant(&k2, 2))
-	c.waitHeight(3, h2+1)
+	for i := range 4 {
+		c.waitHeight(i, h2+1)
+	}
 	c.sameHashes(h2+1, 0, 1, 2, 3)
 	for i := range 4 {
 		c.kill(i)

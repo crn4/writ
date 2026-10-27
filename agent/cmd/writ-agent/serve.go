@@ -3,11 +3,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"os/user"
@@ -79,13 +81,19 @@ func serve(cfg *config.Config, path string) error {
 	if err != nil {
 		return err
 	}
-	return supervise(cfg.Tunnel.Interface, cfg.Tunnel.MTU, uid, gid, g.Params.NetworkPrefix, exe, []string{"child", "-config", path})
+	return supervise(cfg, uid, gid, g.Params, exe, []string{"child", "-config", path})
 }
 
-func supervise(ifname string, mtu int, uid, gid uint32, prefix params.ULA, exe string, args []string) error {
+type integrator interface {
+	Integrate(served []netip.Addr) error
+	Refresh() error
+	Close() error
+}
+
+func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string, args []string) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	td, err := tun.CreateTUN(ifname, mtu)
+	td, err := tun.CreateTUN(cfg.Tunnel.Interface, cfg.Tunnel.MTU)
 	if err != nil {
 		return err
 	}
@@ -93,6 +101,12 @@ func supervise(ifname string, mtu int, uid, gid uint32, prefix params.ULA, exe s
 	if err == nil {
 		err = netcfg.Up(name)
 	}
+	if err != nil {
+		td.Close()
+		return err
+	}
+	ops, res := parentOps(cfg, name, p.NetworkName.Bytes())
+	ps, err := privsep.NewParent(name, p.NetworkPrefix, ops)
 	if err != nil {
 		td.Close()
 		return err
@@ -117,12 +131,53 @@ func supervise(ifname string, mtu int, uid, gid uint32, prefix params.ULA, exe s
 			cmd.Process.Signal(s)
 		}
 	}()
+	served := make(chan struct{})
 	go func() {
-		if err := privsep.NewParent(name, prefix, netcfg.Add).Serve(parent); !errors.Is(err, net.ErrClosed) {
+		defer close(served)
+		if err := ps.Serve(parent); !errors.Is(err, net.ErrClosed) {
 			fmt.Fprintln(os.Stderr, "writ-agent: address requests:", err)
+			cmd.Process.Signal(syscall.SIGTERM)
 		}
 	}()
-	return cmd.Wait()
+	err = cmd.Wait()
+	parent.Close()
+	<-served
+	if res != nil {
+		if cerr := res.Close(); cerr != nil {
+			fmt.Fprintln(os.Stderr, "writ-agent: DNS integration not removed:", cerr)
+		}
+	}
+	return err
+}
+
+func parentOps(cfg *config.Config, ifname string, label []byte) (privsep.Ops, integrator) {
+	ops := privsep.Ops{Add: netcfg.Add}
+	if !cfg.DNS.Enabled {
+		return ops, nil
+	}
+	port := cfg.DNS.Port
+	ops.Listen = func(a netip.Addr) (*os.File, *os.File, error) { return netcfg.Listen(a, port) }
+	res, err := newIntegrator(&cfg.DNS, ifname, label)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: DNS not integrated:", err)
+		return ops, nil
+	}
+	var last string
+	report := func(err error) error {
+		text := ""
+		if err != nil {
+			text = err.Error()
+		}
+		if text != last {
+			fmt.Fprintln(os.Stderr, "writ-agent: DNS integration:", cmp.Or(text, "done"))
+			last = text
+		}
+		return err
+	}
+	ops.Integrate = func(served []netip.Addr) error { return report(res.Integrate(served)) }
+	ops.Refresh = func() error { return report(res.Refresh()) }
+	ops.Every = time.Duration(cfg.DNS.Refresh)
+	return ops, res
 }
 
 var errOwner = errors.New("must belong to its user and be writable by no one else")
@@ -150,7 +205,7 @@ func childMain(cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
-	parent, err := privsep.NewClient(os.NewFile(privsepFD, "privsep"), 5*time.Second)
+	parent, err := privsep.NewClient(os.NewFile(privsepFD, "privsep"), time.Duration(cfg.Privsep.Timeout))
 	if err != nil {
 		td.Close()
 		return err
@@ -164,7 +219,7 @@ func childMain(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
-	a, err := run.Open(*cfg, k, td, conn.NewDefaultBind(), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent.Address)
+	a, err := run.Open(*cfg, k, td, conn.NewDefaultBind(), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
 	if err != nil {
 		td.Close()
 		return err

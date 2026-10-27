@@ -37,7 +37,8 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if time.Duration(c.Freshness.TTL) != 2*time.Minute || time.Duration(c.Loop.Tick) != time.Second || c.Light.TrustHeight != 7 ||
-		len(must(c.Light.Hash())) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
+		len(must(c.Light.Hash())) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 ||
+		!c.DNS.Enabled || c.DNS.Port != 53 || time.Duration(c.DNS.TTL) != 5*time.Second {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -88,6 +89,18 @@ func TestLoadRefuses(t *testing.T) {
 		{"per peer above capacity", `"tunnel": {`, `"filter": {"capacity": 64, "per_peer": 65}, "tunnel": {`},
 		{"filter capacity not a power of two", `"tunnel": {`, `"filter": {"capacity": 1000, "per_peer": 64}, "tunnel": {`},
 		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},
+		{"DNS on port 0", `"tunnel": {`, `"dns": {"port": 0}, "tunnel": {`},
+		{"no DNS TTL", `"tunnel": {`, `"dns": {"ttl": "0s"}, "tunnel": {`},
+		{"a fractional DNS TTL", `"tunnel": {`, `"dns": {"ttl": "1500ms"}, "tunnel": {`},
+		{"a DNS TTL above an hour", `"tunnel": {`, `"dns": {"ttl": "61m"}, "tunnel": {`},
+		{"no DNS TCP clients", `"tunnel": {`, `"dns": {"tcp_clients": 0}, "tunnel": {`},
+		{"no DNS TCP idle time", `"tunnel": {`, `"dns": {"tcp_idle": "0s"}, "tunnel": {`},
+		{"no resolver refresh", `"tunnel": {`, `"dns": {"refresh": "0s"}, "tunnel": {`},
+		{"no bus budget", `"tunnel": {`, `"dns": {"bus_timeout": "0s"}, "tunnel": {`},
+		{"a relative bus path", `"tunnel": {`, `"dns": {"bus": "bus"}, "tunnel": {`},
+		{"a relative resolver directory", `"tunnel": {`, `"dns": {"resolver_dir": "resolver"}, "tunnel": {`},
+		{"no accept pause", `"tunnel": {`, `"dns": {"accept_pause": "0s"}, "tunnel": {`},
+		{"a parent wait within the bus budget", `"tunnel": {`, `"dns": {"bus_timeout": "5s"}, "tunnel": {`},
 		{"trailing data", "\n}", "\n} {}"},
 	} {
 		if !strings.Contains(sample, c.from) {

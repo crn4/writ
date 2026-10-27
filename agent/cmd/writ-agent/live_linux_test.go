@@ -108,3 +108,7 @@ func childUID(t *testing.T, pid int) uint32 {
 	t.Fatal("no uid")
 	return 0
 }
+
+func checkResolver(*testing.T, bool) {}
+
+func resolverSet() bool { return true }

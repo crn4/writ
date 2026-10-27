@@ -77,6 +77,7 @@ func (e *Env) devInit(args []string) error {
 	threshold := fs.Uint("threshold", 1, "root threshold")
 	anchors := fs.String("anchor", "", "anchor freshness key names")
 	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
+	name := fs.String("name", "dev", "the network's DNS label")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -84,6 +85,11 @@ func (e *Env) devInit(args []string) error {
 		return fmt.Errorf("dev init: threshold %d: %w", *threshold, ErrValue)
 	}
 	g := &genesis.Genesis{ChainID: *chain, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	label, err := params.NewLabel([]byte(*name))
+	if err != nil {
+		return fmt.Errorf("dev init: -name %q: %w", *name, ErrValue)
+	}
+	g.Params.NetworkName = label
 	ula, err := params.RandomULA(e.Rand)
 	if err != nil {
 		return err

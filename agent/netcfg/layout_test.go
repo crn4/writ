@@ -52,7 +52,7 @@ func TestDarwinIn6AliasReq(t *testing.T) {
 		t.Fatal("destination set")
 	case b[72] != 28 || b[73] != 30 || !bytes.Equal(b[80:96], mask(48, 16)):
 		t.Fatalf("prefix mask %x", b[72:100])
-	case binary.NativeEndian.Uint32(b[120:]) != in6Infinite || binary.NativeEndian.Uint32(b[124:]) != in6Infinite:
+	case binary.NativeEndian.Uint32(b[120:]) != in6Infinite || binary.NativeEndian.Uint32(b[124:]) != in6Infinite, binary.NativeEndian.Uint32(b[100:]) != in6IffNodad:
 		t.Fatal("lifetimes")
 	}
 	if _, err := darwinIn6AliasReq("a-name-too-long-0", v6); err == nil {

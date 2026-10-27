@@ -78,15 +78,22 @@ func (d *Decoder) Label() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(b) == 0 || len(b) > MaxLabelSize {
+	if !ValidLabel(b) {
 		return nil, ErrLabel
+	}
+	return b, nil
+}
+
+func ValidLabel(b []byte) bool {
+	if len(b) == 0 || len(b) > MaxLabelSize {
+		return false
 	}
 	for _, c := range b {
 		if !labelBytes[c] {
-			return nil, ErrLabel
+			return false
 		}
 	}
-	return b, nil
+	return true
 }
 
 var labelBytes = func() (t [256]bool) {

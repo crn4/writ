@@ -155,6 +155,7 @@ func (e *Env) chainGenesis(args []string) error {
 	threshold := fs.Uint("threshold", 1, "root threshold")
 	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
 	out := fs.String("out", "", "file to write")
+	name := fs.String("name", "", "the network's DNS label")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -162,6 +163,11 @@ func (e *Env) chainGenesis(args []string) error {
 		return ErrValue
 	}
 	g := genesis.Genesis{ChainID: *id, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	label, err := params.NewLabel([]byte(*name))
+	if err != nil {
+		return fmt.Errorf("chain genesis: -name %q: %w", *name, ErrValue)
+	}
+	g.Params.NetworkName = label
 	ula, err := params.RandomULA(e.Rand)
 	if err != nil {
 		return err

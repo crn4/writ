@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/privsep"
 	"github.com/crn4/writ/params"
 )
@@ -79,10 +80,52 @@ func liveChild() error {
 	if err := c.Address(netip.MustParseAddr("fd11:2233:4455:1::8")); !errors.Is(err, privsep.ErrRefused) {
 		return fmt.Errorf("the parent changed the address: %v", err)
 	}
+	files, err := c.DNS()
+	if err != nil || len(files) != 4 {
+		return fmt.Errorf("DNS sockets %d: %v", len(files), err)
+	}
+	for i, f := range files {
+		sa, err := syscall.Getsockname(int(f.Fd()))
+		if err != nil {
+			return err
+		}
+		typ, err := syscall.GetsockoptInt(int(f.Fd()), syscall.SOL_SOCKET, syscall.SO_TYPE)
+		if err != nil {
+			return err
+		}
+		var got netip.AddrPort
+		switch a := sa.(type) {
+		case *syscall.SockaddrInet6:
+			got = netip.AddrPortFrom(netip.AddrFrom16(a.Addr), uint16(a.Port))
+		case *syscall.SockaddrInet4:
+			got = netip.AddrPortFrom(netip.AddrFrom4(a.Addr), uint16(a.Port))
+		}
+		want := []netip.Addr{liveV6, liveV6, liveV4, liveV4}[i]
+		wantType := []int{syscall.SOCK_DGRAM, syscall.SOCK_STREAM}[i%2]
+		if got != netip.AddrPortFrom(want, 53) || typ != wantType {
+			return fmt.Errorf("DNS socket %d on %v type %d", i, got, typ)
+		}
+		f.Close()
+	}
+	if _, err := c.DNS(); !errors.Is(err, privsep.ErrRefused) {
+		return fmt.Errorf("DNS sockets twice: %v", err)
+	}
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM)
 	<-sig
 	return td.Close()
+}
+
+func liveConfig() *config.Config {
+	c := config.Default()
+	c.Tunnel.Interface = liveInterface
+	return &c
+}
+
+func liveParams() params.Params {
+	p := params.Default()
+	p.NetworkPrefix, p.NetworkName = livePrefix, params.MustLabel("writlive")
+	return p
 }
 
 func liveIDs(t *testing.T) (uint32, uint32) {
@@ -148,10 +191,12 @@ func until(t *testing.T, what string, ok func() bool) {
 func TestLiveSupervise(t *testing.T) {
 	uid, gid := liveIDs(t)
 	done := make(chan error, 1)
-	go func() { done <- supervise(liveInterface, 1280, uid, gid, livePrefix, exe(t), []string{"live-child"}) }()
+	go func() { done <- supervise(liveConfig(), uid, gid, liveParams(), exe(t), []string{"live-child"}) }()
 	var name string
 	until(t, "the interface was not configured", func() bool { name = configured(t); return name != "" })
 	checkRoutes(t, name)
+	until(t, "the resolver was not set", func() bool { return resolverSet() })
+	checkResolver(t, true)
 	if got := childUID(t, child(t)); got != uid {
 		t.Fatalf("the child runs as uid %d, want %d", got, uid)
 	}
@@ -162,12 +207,13 @@ func TestLiveSupervise(t *testing.T) {
 		t.Fatalf("supervise: %v", err)
 	}
 	until(t, "the interface outlived the child", func() bool { return gone(name) })
+	checkResolver(t, false)
 }
 
 func TestLiveKilledChild(t *testing.T) {
 	uid, gid := liveIDs(t)
 	done := make(chan error, 1)
-	go func() { done <- supervise(liveInterface, 1280, uid, gid, livePrefix, exe(t), []string{"live-child"}) }()
+	go func() { done <- supervise(liveConfig(), uid, gid, liveParams(), exe(t), []string{"live-child"}) }()
 	var name string
 	until(t, "the interface was not configured", func() bool { name = configured(t); return name != "" })
 	if err := syscall.Kill(child(t), syscall.SIGKILL); err != nil {

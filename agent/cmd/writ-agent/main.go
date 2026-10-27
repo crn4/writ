@@ -73,7 +73,7 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\nrelayed %d\nsymmetric nat %v\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers, s.Relayed, s.Symmetric)
+		fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\nrelayed %d\nsymmetric nat %v\ndns %s\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers, s.Relayed, s.Symmetric, s.DNS)
 		return nil
 	case "sign":
 		if file == "" {

@@ -17,7 +17,7 @@ Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may
 
 ```
 Control = [chainID, appVersion, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
-Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, inviteMaxExpiry, nodeLifetimeMax, maxGuards, networkPrefix(6)]
+Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, inviteMaxExpiry, nodeLifetimeMax, maxGuards, networkPrefix(6), networkName(label)]
 Anchor  = [validator bytes(32), freshness kid]
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
 Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?, guards [kid]]

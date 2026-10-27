@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/daemon"
+	"github.com/crn4/writ/agent/dnsd"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netwatch"
@@ -29,6 +30,7 @@ import (
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/genesis"
@@ -50,6 +52,8 @@ var (
 	ErrForeign  = errors.New("agent: not an operation this node signs")
 	ErrEnrolled = errors.New("agent: this node key is already in the state")
 	ErrPartial  = chain.ErrPartial
+
+	errDNSSocket = errors.New("agent: the parent's DNS descriptors are not a UDP socket and a TCP listener")
 )
 
 type Agent struct {
@@ -72,6 +76,15 @@ type Agent struct {
 	relays  []netip.AddrPort
 	sym     atomic.Bool
 	relayed atomic.Int32
+	parent  Parent
+	names   *dnsd.Server
+	served  atomic.Int32
+}
+
+type Parent interface {
+	Address(netip.Addr) error
+	DNS() ([]*os.File, error)
+	Resolver() (bool, error)
 }
 
 func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path) }
@@ -79,27 +92,44 @@ func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path)
 type addressed struct {
 	daemon.Installer
 	assign func(netip.Addr) error
+	listen func()
+	names  func(*dns.Table)
 	v6, v4 bool
 }
 
 func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	c := v.Config
+	fresh := false
 	if t.assign != nil && !t.v6 {
 		if err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {
 			return 0, err
 		}
-		t.v6 = true
+		t.v6, fresh = true, true
 	}
 	if t.assign != nil && c.HasIPv4 && !t.v4 {
 		if err := t.assign(netip.AddrFrom4(c.IPv4)); err != nil {
 			return 0, err
 		}
-		t.v4 = true
+		t.v4, fresh = true, true
 	}
-	return daemon.Install{Installer: t.Installer}.Apply(v)
+	if fresh && t.listen != nil {
+		t.listen()
+	}
+	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
+	if err == nil && t.names != nil {
+		t.names(v.Names)
+	}
+	return n, err
 }
 
-func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, assign func(netip.Addr) error) (*Agent, error) {
+func (t *addressed) Stale() {
+	if t.names != nil {
+		t.names(nil)
+	}
+	t.Installer.Stale()
+}
+
+func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -108,7 +138,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, log: log}
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, log: log, parent: parent}
 	start := time.Now()
 	fc := cfg.Filter
 	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
@@ -124,7 +154,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.light.Close()
 		return nil, err
 	}
-	src, err := daemon.NewLedger(l, k.NodePublic().ID())
+	src, err := daemon.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second))
 	if err != nil {
 		a.close()
 		return nil, err
@@ -134,9 +164,25 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.close()
 		return nil, err
 	}
+	inst := &addressed{Installer: a.tun}
+	if parent != nil {
+		inst.assign = parent.Address
+	}
+	if cfg.DNS.Enabled {
+		p := g.Params
+		if a.names, err = dnsd.New(dnsd.Config{Zone: dns.Zone(p.NetworkName.Bytes()), Clients: cfg.DNS.TCPClients, Idle: time.Duration(cfg.DNS.TCPIdle),
+			Pause: time.Duration(cfg.DNS.Pause)}); err != nil {
+			a.close()
+			return nil, err
+		}
+		inst.names = a.names.Set
+		if parent != nil {
+			inst.listen = a.listenDNS
+		}
+	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, ch, ch.Gate, &addressed{Installer: a.tun, assign: assign}, flt, log); err != nil {
+		src, ch, ch.Gate, inst, flt, log); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -418,7 +464,64 @@ func (a *Agent) allowed(uid uint32) bool {
 	return uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)
 }
 
+func (a *Agent) dnsState() string {
+	switch {
+	case a.names == nil:
+		return "disabled"
+	case a.served.Load() == 0:
+		return "not served"
+	}
+	integrated, err := a.parent.Resolver()
+	switch {
+	case err != nil:
+		return "served, integration unknown"
+	case integrated:
+		return "integrated"
+	}
+	return "not integrated"
+}
+
+func (a *Agent) listenDNS() {
+	files, err := a.parent.DNS()
+	if err != nil {
+		a.log.Warn("DNS not served", "err", err)
+		return
+	}
+	for i := 0; i+1 < len(files); i += 2 {
+		if err := a.serveDNS(files[i], files[i+1]); err != nil {
+			a.log.Warn("DNS not served", "err", err)
+			continue
+		}
+		a.served.Add(1)
+	}
+}
+
+func (a *Agent) serveDNS(uf, tf *os.File) error {
+	defer uf.Close()
+	defer tf.Close()
+	pc, err := net.FilePacketConn(uf)
+	if err != nil {
+		return err
+	}
+	l, err := net.FileListener(tf)
+	if err != nil {
+		pc.Close()
+		return err
+	}
+	u, ok1 := pc.(*net.UDPConn)
+	t, ok2 := l.(*net.TCPListener)
+	if !ok1 || !ok2 {
+		pc.Close()
+		l.Close()
+		return errDNSSocket
+	}
+	return a.names.Serve(u, t)
+}
+
 func (a *Agent) close() {
+	if a.names != nil {
+		a.names.Close()
+	}
 	if a.ctl != nil {
 		a.ctl.Close()
 	}
@@ -450,7 +553,7 @@ func (a *Agent) Status() control.Status {
 	st := a.d.Status()
 	id, wg := a.keys.NodePublic().ID(), a.keys.WireGuardPublic()
 	return control.Status{Node: hex.EncodeToString(id[:]), WireGuard: hex.EncodeToString(wg[:]), Height: st.Height, Fresh: st.Fresh,
-		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load())}
+		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load()), DNS: a.dnsState()}
 }
 
 func (a *Agent) Sign(b []byte) ([]byte, error) {

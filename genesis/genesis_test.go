@@ -1,8 +1,9 @@
 package genesis
 
 import (
-	"encoding/json"
 	"crypto/rand"
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/crn4/writ/op"
@@ -84,5 +85,42 @@ func TestNetworkPrefixRequired(t *testing.T) {
 	}
 	if back, err := Parse(b); err != nil || back.Params.NetworkPrefix != params.Default().NetworkPrefix {
 		t.Fatalf("a genesis with the prefix: %v", err)
+	}
+}
+
+func TestNetworkNameRequired(t *testing.T) {
+	g := Genesis{ChainID: "writ-x", Time: 1, Params: params.Default(), Threshold: 1}
+	b, err := Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	ps := doc["params"].(map[string]any)
+	if ps["NetworkName"] != "writ" {
+		t.Fatalf("params: %v", ps)
+	}
+	for _, c := range []struct {
+		name string
+		edit func(map[string]any)
+	}{
+		{"no network name", func(ps map[string]any) { delete(ps, "NetworkName") }},
+		{"an upper-case name", func(ps map[string]any) { ps["NetworkName"] = "Writ" }},
+		{"a dotted name", func(ps map[string]any) { ps["NetworkName"] = "a.b" }},
+		{"an empty name", func(ps map[string]any) { ps["NetworkName"] = "" }},
+		{"a name of 64 bytes", func(ps map[string]any) { ps["NetworkName"] = strings.Repeat("a", 64) }},
+	} {
+		var d map[string]any
+		json.Unmarshal(b, &d)
+		c.edit(d["params"].(map[string]any))
+		bad, _ := json.Marshal(d)
+		if parsed, err := Parse(bad); err == nil && parsed.Params.Validate() == nil {
+			t.Errorf("%s: accepted", c.name)
+		}
+	}
+	if back, err := Parse(b); err != nil || back.Params.NetworkName != params.Default().NetworkName {
+		t.Fatalf("a genesis with the name: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package params
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/crn4/writ/codec"
@@ -26,6 +27,7 @@ func TestDecodeRejectsInvalid(t *testing.T) {
 		{"no list", func(p *Params) { p.Limits.MaxList = 0 }},
 		{"no daily operations", func(p *Params) { p.DailyOps = 0 }},
 		{"more guards than an era holds", func(p *Params) { p.MaxGuards = GuardsCap + 1 }},
+		{"no network name", func(p *Params) { p.NetworkName = Label{} }},
 	} {
 		p := Default()
 		c.edit(&p)
@@ -77,5 +79,37 @@ func TestULA(t *testing.T) {
 	b, err := json.Marshal(Default())
 	if err != nil || !bytes.Contains(b, []byte(`"NetworkPrefix":"fd00::/48"`)) {
 		t.Fatalf("json: %s %v", b, err)
+	}
+}
+
+func TestLabel(t *testing.T) {
+	for _, c := range []struct {
+		in string
+		ok bool
+	}{
+		{"writ", true}, {"a", true}, {"office-01", true}, {strings.Repeat("z", 63), true},
+		{"", false}, {strings.Repeat("z", 64), false}, {"Writ", false}, {"a.b", false}, {"a_b", false}, {"a b", false},
+	} {
+		var l Label
+		err := l.UnmarshalText([]byte(c.in))
+		if (err == nil) != c.ok || (c.ok && string(l.Bytes()) != c.in) {
+			t.Errorf("%q: %v %q", c.in, err, l.Bytes())
+		}
+	}
+	if _, err := (Label{}).MarshalText(); err == nil {
+		t.Error("an empty label marshalled")
+	}
+	unnamed := Default()
+	unnamed.NetworkName = Label{}
+	if unnamed.Validate() == nil {
+		t.Error("parameters without a network name validated")
+	}
+	p := Default()
+	b := p.Append(nil)
+	i := bytes.LastIndex(b, []byte("writ"))
+	b[i] = 'W'
+	d := codec.NewDecoder(b)
+	if _, err := Decode(&d); err == nil {
+		t.Error("a network name outside the label alphabet decoded")
 	}
 }

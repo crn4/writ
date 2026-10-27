@@ -5,16 +5,24 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/crn4/writ/params"
+	"golang.org/x/sys/unix"
 )
 
 const (
-	cmdAddress = 1
-	replyOK    = 0
-	replyErr   = 1
-	maxRequest = 1 + 16
+	cmdAddress  = 1
+	cmdDNS      = 2
+	cmdResolver = 3
+	replyOK     = 0
+	replyErr    = 1
+	headLen     = 2
+	maxRequest  = headLen + 16
+	maxReply    = 256
+	maxFiles    = 4
+	maxControl  = 4096
 )
 
 var (
@@ -23,23 +31,100 @@ var (
 	ErrChanged = errors.New("privsep: the node's address cannot change")
 	ErrRefused = errors.New("privsep: the parent refused")
 	ErrRoot    = errors.New("privsep: the child must not run as root")
+	ErrNothing = errors.New("privsep: no address left to serve DNS on")
+	ErrFiles   = errors.New("privsep: unexpected descriptors")
+	ErrOps     = errors.New("privsep: the parent needs Add, and a period for Refresh")
 )
+
+type Ops struct {
+	Add       func(ifname string, p netip.Prefix) error
+	Listen    func(a netip.Addr) (udp, tcp *os.File, err error)
+	Integrate func(served []netip.Addr) error
+	Refresh   func() error
+	Every     time.Duration
+}
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
 
 type Parent struct {
 	ifname       string
 	prefix       params.ULA
-	add          func(ifname string, p netip.Prefix) error
+	ops          Ops
 	v6, v4       netip.Addr
 	done6, done4 bool
+	dns6, dns4   bool
+	served       []netip.Addr
+	integrated   bool
 }
 
-func NewParent(ifname string, prefix params.ULA, add func(string, netip.Prefix) error) *Parent {
-	return &Parent{ifname: ifname, prefix: prefix, add: add}
+func NewParent(ifname string, prefix params.ULA, ops Ops) (*Parent, error) {
+	if ops.Add == nil || ops.Refresh != nil && ops.Every <= 0 {
+		return nil, ErrOps
+	}
+	return &Parent{ifname: ifname, prefix: prefix, ops: ops}, nil
 }
 
-func (p *Parent) handle(req []byte) error {
+func (p *Parent) handle(req []byte) ([]*os.File, []byte, func(), error) {
+	switch {
+	case len(req) == 1 && req[0] == cmdDNS:
+		files, err := p.dns()
+		if err != nil || p.ops.Integrate == nil {
+			return files, nil, nil, err
+		}
+		return files, nil, p.integrate, nil
+	case len(req) == 1 && req[0] == cmdResolver:
+		integrated := byte(0)
+		if p.integrated {
+			integrated = 1
+		}
+		return nil, []byte{integrated}, nil, nil
+	}
+	return nil, nil, nil, p.address(req)
+}
+
+func (p *Parent) integrate() {
+	p.integrated = p.ops.Integrate(p.served) == nil
+}
+
+func (p *Parent) refresh() {
+	if len(p.served) > 0 && p.ops.Integrate != nil {
+		p.integrated = p.ops.Refresh() == nil
+	}
+}
+
+func (p *Parent) dns() ([]*os.File, error) {
+	if p.ops.Listen == nil {
+		return nil, ErrNothing
+	}
+	var files []*os.File
+	var failed error
+	for _, f := range []struct {
+		done bool
+		addr netip.Addr
+		dns  *bool
+	}{{p.done6, p.v6, &p.dns6}, {p.done4, p.v4, &p.dns4}} {
+		if !f.done || *f.dns {
+			continue
+		}
+		u, t, err := p.ops.Listen(f.addr)
+		if err != nil {
+			failed = err
+			continue
+		}
+		*f.dns = true
+		p.served = append(p.served, f.addr)
+		files = append(files, u, t)
+	}
+	if len(files) == 0 && failed != nil {
+		return nil, failed
+	}
+	if len(files) == 0 {
+		return nil, ErrNothing
+	}
+	return files, nil
+}
+
+func (p *Parent) address(req []byte) error {
 	if len(req) < 1 || req[0] != cmdAddress {
 		return ErrRequest
 	}
@@ -69,7 +154,7 @@ func (p *Parent) handle(req []byte) error {
 	if *done {
 		return nil
 	}
-	if err := p.add(p.ifname, pfx); err != nil {
+	if err := p.ops.Add(p.ifname, pfx); err != nil {
 		return err
 	}
 	*done = true
@@ -78,26 +163,79 @@ func (p *Parent) handle(req []byte) error {
 
 func (p *Parent) Serve(c *net.UnixConn) error {
 	buf := make([]byte, maxRequest+1)
+	oob := make([]byte, maxControl)
 	for {
-		n, err := c.Read(buf)
+		if p.ops.Refresh != nil {
+			c.SetReadDeadline(time.Now().Add(p.ops.Every))
+		}
+		n, oobn, flags, _, err := c.ReadMsgUnix(buf, oob)
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			p.refresh()
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		reply := []byte{replyOK}
-		if n == 0 || n > maxRequest {
-			reply = append([]byte{replyErr}, ErrRequest.Error()...)
-		} else if err := p.handle(buf[:n]); err != nil {
-			reply = append([]byte{replyErr}, err.Error()...)
+		var files []*os.File
+		var after func()
+		tag := byte(0)
+		if n >= headLen {
+			tag = buf[1]
 		}
-		if _, err := c.Write(reply); err != nil {
+		reply := []byte{replyOK, tag}
+		switch {
+		case oobn > 0 || flags&unix.MSG_CTRUNC != 0:
+			closeRights(oob[:oobn])
+			reply = append([]byte{replyErr, tag}, ErrFiles.Error()...)
+		case n < headLen || n > maxRequest:
+			reply = append([]byte{replyErr, tag}, ErrRequest.Error()...)
+		default:
+			var payload []byte
+			req := append([]byte{buf[0]}, buf[headLen:n]...)
+			if files, payload, after, err = p.handle(req); err != nil {
+				reply = append([]byte{replyErr, tag}, err.Error()...)
+			} else {
+				reply = append(reply, payload...)
+			}
+		}
+		fds := make([]int, len(files))
+		for i, f := range files {
+			fds[i] = int(f.Fd())
+		}
+		var rights []byte
+		if len(fds) > 0 {
+			rights = unix.UnixRights(fds...)
+		}
+		_, _, err = c.WriteMsgUnix(reply, rights, nil)
+		for _, f := range files {
+			f.Close()
+		}
+		if err != nil {
 			return err
+		}
+		if after != nil {
+			after()
+		}
+	}
+}
+
+func closeRights(oob []byte) {
+	msgs, err := unix.ParseSocketControlMessage(oob)
+	if err != nil {
+		return
+	}
+	for i := range msgs {
+		if fds, err := unix.ParseUnixRights(&msgs[i]); err == nil {
+			closeAll(fds)
 		}
 	}
 }
 
 type Client struct {
+	mu      sync.Mutex
 	c       *net.UnixConn
 	timeout time.Duration
+	tag     byte
 }
 
 func NewClient(f *os.File, timeout time.Duration) (*Client, error) {
@@ -113,21 +251,87 @@ func NewClient(f *os.File, timeout time.Duration) (*Client, error) {
 	return &Client{c: c, timeout: timeout}, nil
 }
 
-func (c *Client) Address(a netip.Addr) error {
-	req := append([]byte{cmdAddress}, a.AsSlice()...)
+func (c *Client) call(cmd byte, args []byte) ([]int, []byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tag++
+	tag := c.tag
 	c.c.SetDeadline(time.Now().Add(c.timeout))
-	if _, err := c.c.Write(req); err != nil {
-		return err
+	if _, err := c.c.Write(append([]byte{cmd, tag}, args...)); err != nil {
+		return nil, nil, err
 	}
-	buf := make([]byte, 256)
-	n, err := c.c.Read(buf)
+	buf := make([]byte, maxReply)
+	oob := make([]byte, maxControl)
+	for {
+		n, oobn, flags, _, err := c.c.ReadMsgUnix(buf, oob)
+		if err != nil {
+			return nil, nil, err
+		}
+		var fds []int
+		msgs, perr := unix.ParseSocketControlMessage(oob[:oobn])
+		for i := range msgs {
+			if got, err := unix.ParseUnixRights(&msgs[i]); err == nil {
+				fds = append(fds, got...)
+			}
+		}
+		if perr != nil || flags&unix.MSG_CTRUNC != 0 {
+			closeAll(fds)
+			return nil, nil, ErrFiles
+		}
+		if n < headLen || buf[1] != tag {
+			closeAll(fds)
+			continue
+		}
+		if buf[0] != replyOK {
+			closeAll(fds)
+			return nil, nil, errors.Join(ErrRefused, errors.New(string(buf[headLen:n])))
+		}
+		return fds, buf[headLen:n], nil
+	}
+}
+
+func closeAll(fds []int) {
+	for _, fd := range fds {
+		unix.Close(fd)
+	}
+}
+
+func (c *Client) Address(a netip.Addr) error {
+	fds, payload, err := c.call(cmdAddress, a.AsSlice())
+	if err == nil && (len(fds) > 0 || len(payload) > 0) {
+		closeAll(fds)
+		return ErrFiles
+	}
+	return err
+}
+
+func (c *Client) DNS() ([]*os.File, error) {
+	fds, payload, err := c.call(cmdDNS, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if n < 1 || buf[0] != replyOK {
-		return errors.Join(ErrRefused, errors.New(string(buf[min(n, 1):n])))
+	if len(fds) == 0 || len(fds)%2 != 0 || len(fds) > maxFiles || len(payload) != 0 {
+		closeAll(fds)
+		return nil, ErrFiles
 	}
-	return nil
+	files := make([]*os.File, len(fds))
+	for i, fd := range fds {
+		unix.CloseOnExec(fd)
+		files[i] = os.NewFile(uintptr(fd), "dns")
+	}
+	return files, nil
+}
+
+func (c *Client) Resolver() (bool, error) {
+	fds, payload, err := c.call(cmdResolver, nil)
+	if err != nil {
+		return false, err
+	}
+	if len(fds) > 0 || len(payload) != 1 || payload[0] > 1 {
+		closeAll(fds)
+		return false, ErrFiles
+	}
+	return payload[0] == 1, nil
 }
 
 func (c *Client) Close() error { return c.c.Close() }

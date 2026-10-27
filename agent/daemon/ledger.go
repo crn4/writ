@@ -3,6 +3,7 @@ package daemon
 import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
@@ -13,13 +14,14 @@ import (
 type Ledger struct {
 	l    *ledger.Ledger
 	node op.KeyID
+	ttl  uint32
 }
 
-func NewLedger(l *ledger.Ledger, node op.KeyID) (*Ledger, error) {
-	if l == nil || node == (op.KeyID{}) {
+func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32) (*Ledger, error) {
+	if l == nil || node == (op.KeyID{}) || ttl == 0 {
 		return nil, ErrConfig
 	}
-	return &Ledger{l: l, node: node}, nil
+	return &Ledger{l: l, node: node, ttl: ttl}, nil
 }
 
 func (s *Ledger) Height() uint64 { return s.l.Height() }
@@ -31,6 +33,7 @@ func (s *Ledger) Generation() uint64 { return s.l.Chain().Table().Generation() }
 type Plan struct {
 	Config *dataplane.Config
 	Policy filter.Policy
+	Names  *dns.Table
 }
 
 type Installer interface {
@@ -51,5 +54,8 @@ func (s *Ledger) Plan() (Plan, error) {
 		return Plan{}, ErrNotEnrolled
 	}
 	c, err := dataplane.Build(st, tbl, state.FID(st.Key(kid).Owner))
-	return Plan{c, tbl}, err
+	if err != nil {
+		return Plan{}, err
+	}
+	return Plan{c, tbl, dns.Build(st, c, s.ttl)}, nil
 }
