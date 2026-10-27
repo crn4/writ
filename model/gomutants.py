@@ -379,6 +379,31 @@ MUTANTS = {
     'routeReservedPartialByte': [('fold/route.go', '\treturn rest == 0 || (p.Addr[full]^r.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
     'routeReservedNoNetwork': [('fold/route.go', '\t\tif within(&p, &own) {\n\t\t\treturn true\n\t\t}\n', '')],
     'routeReservedContains': [('fold/route.go', '\tif p.Size != r.Size || p.Bits < r.Bits {', '\tif p.Size != r.Size {')],
+    'tlsAnyChain': [('anchortls/anchortls.go', '\tif !bytes.Equal(b.ChainID, chainID) {', '\tif false && !bytes.Equal(b.ChainID, chainID) {')],
+    'tlsNoSignature': [('anchortls/anchortls.go', '\t\tif !anchors[i].Key.Verify(b.message(nil), &b.Sig) {', '\t\tif false && !anchors[i].Key.Verify(b.message(nil), &b.Sig) {')],
+    'tlsNoExpiry': [('anchortls/anchortls.go', '\t\tif uint64(now.Unix()) >= b.NotAfter {', '\t\tif false && uint64(now.Unix()) >= b.NotAfter {')],
+    'tlsAnyKey': [('anchortls/anchortls.go', '\tif keyHash(cert.RawSubjectPublicKeyInfo) != b.Key {', '\tif false && keyHash(cert.RawSubjectPublicKeyInfo) != b.Key {')],
+    'tlsAnyAnchor': [('anchortls/anchortls.go', '\t\treturn nil\n\t}\n\treturn ErrAnchor\n}', '\t\treturn nil\n\t}\n\treturn nil\n}')],
+    'tlsNoDomain': [('anchortls/anchortls.go', '\tdst = append(dst, domain...)\n\tdst = codec.AppendBytes(dst, b.ChainID)', '\tdst = codec.AppendBytes(dst, b.ChainID)')],
+    'tlsAnyCertKind': [('anchortls/anchortls.go', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); !ok {', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); false && !ok {')],
+    'chainURLPlain': [('chain/chain.go', 'u.Scheme == "https"', '(u.Scheme == "https" || u.Scheme == "http")')],
+    'agentURLPlain': [('agent/config/config.go', 'u.Scheme != "https"', 'u.Scheme != "https" && u.Scheme != "http"')],
+    'agentURLName': [('agent/config/config.go', '\t_, err = netip.ParseAddr(u.Hostname())\n\treturn err == nil', '\treturn true')],
+    'chainKeysStale': [('agent/chain/chain.go', '\tif ok {\n\t\tif perr := c.publish(); perr != nil {', '\tif false {\n\t\tif perr := c.publish(); perr != nil {')],
+    'anchorNoRenew': [('anchor/service.go', 'now.Before(c.Leaf.NotAfter.Add(-time.Duration(n.cfg.TLSRenewHours)*time.Hour))', 'true')],
+    'anchorRenewEarly': [('anchor/service.go', 'if c := n.cert.Load(); c != nil && now.Before(', 'if c := n.cert.Load(); false && c != nil && now.Before(')],
+    'anchorPlainService': [('anchor/node.go', 'serve(tls.NewListener(l, anchortls.Server(n.cert.Load)), ', 'serve(l, '), ('anchor/node.go', 'func (n *Node) handler() http.Handler {', 'var _ = anchortls.Server\n\nfunc (n *Node) handler() http.Handler {')],
+    'proxyAnyMethod': [('anchor/service.go', 'allowed := func(m string) bool { return m != "" && slices.Contains(methods, m) }', 'allowed := func(m string) bool { return m != "" || slices.Contains(methods, m) }')],
+    'proxyCaseKey': [('anchor/service.go', 'if strings.EqualFold(k, "method") && (k != "method" || json.Unmarshal(v, &m) != nil) {', 'if k == "method" && json.Unmarshal(v, &m) != nil {')],
+    'proxyNoBodyLimit': [('anchor/service.go', 'if err != nil || int64(len(body)) > maxBody || !allowed(callMethod(body)) {', 'if err != nil || !allowed(callMethod(body)) {')],
+    'proxyUpgrade': [('anchor/service.go', '\t\tcase r.Header.Get("Upgrade") != "":\n', '')],
+    'anchorLifetimeUncapped': [('anchor/node.go', ' || c.TLSLifetimeHours > 8760', '')],
+    'followPlainRPC': [('agent/follow/light.go', 'if timeout <= 0 || maxAnswer <= 0 || tc == nil {', 'if timeout <= 0 || maxAnswer <= 0 {')],
+    'pinIgnored': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)', '\t\tif false && !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)')],
+    'pinDuplicates': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {', '\t\tif true || !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {')],
+    'chainPinIgnored': [('agent/chain/chain.go', '\tk = anchortls.With(k, c.pinned)\n', '')],
+    'cliPinIgnored': [('cli/chain.go', '\t\treturn anchortls.With(set, pinned), err', '\t\treturn anchortls.With(set, pinned[:0]), err')],
+    'configPinUnchecked': [('agent/config/config.go', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); err != nil {\n\t\t\t\treturn ErrInvalid', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); false && err != nil {\n\t\t\t\treturn ErrInvalid')],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
@@ -449,7 +474,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -561,6 +586,17 @@ PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in 
 
 
 PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("routeReservedIgnored", "routeReservedPartialByte", "routeReservedNoNetwork", "routeReservedContains")})
+
+
+PACKAGES.update({name: "./anchortls/" for name in ("tlsAnyChain", "tlsNoSignature", "tlsNoExpiry", "tlsAnyKey", "tlsAnyAnchor", "tlsNoDomain", "tlsAnyCertKind")})
+PACKAGES.update({"chainURLPlain": "./chain/", "agentURLPlain": "agent/config:Test.*", "agentURLName": "agent/config:Test.*", "chainKeysStale": "agent/chain:Test.*", "anchorNoRenew": "anchor:TestService.*", "anchorRenewEarly": "anchor:TestService.*", "anchorPlainService": "anchor:TestFreshnessRounds"})
+
+
+PACKAGES.update({name: "anchor:TestRPCProxy.*" for name in ("proxyAnyMethod", "proxyCaseKey", "proxyNoBodyLimit", "proxyUpgrade")})
+PACKAGES.update({"anchorLifetimeUncapped": "anchor:TestService.*", "followPlainRPC": "agent/follow:Test.*"})
+
+
+PACKAGES.update({"pinIgnored": "./anchortls/", "pinDuplicates": "./anchortls/", "chainPinIgnored": "agent/chain:Test.*", "cliPinIgnored": "./cli/", "configPinUnchecked": "agent/config:Test.*"})
 
 
 if __name__ == "__main__":

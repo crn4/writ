@@ -137,7 +137,7 @@ func TestRelayFollowsTheChain(t *testing.T) {
 	cfg := config.DefaultRelay()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
 	for i := range 4 {
-		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + c.TN.Fresh(i)[3:]})
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i)})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
 	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)

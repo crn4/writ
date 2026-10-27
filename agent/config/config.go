@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/genesis"
 	"io"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,10 +37,10 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 }
 
 type Anchor struct {
-	RPC     string `json:"rpc"`
-	Fresh   string `json:"fresh"`
-	Reflect string `json:"reflect,omitempty"`
-	Relay   string `json:"relay,omitempty"`
+	URL     string       `json:"url"`
+	Key     *genesis.Key `json:"key,omitempty"`
+	Reflect string       `json:"reflect,omitempty"`
+	Relay   string       `json:"relay,omitempty"`
 }
 
 type Light struct {
@@ -181,8 +184,13 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 		return ErrInvalid
 	}
 	for _, a := range anchors {
-		if a.RPC == "" || a.Fresh == "" {
+		if !serviceURL(a.URL) {
 			return ErrInvalid
+		}
+		if a.Key != nil {
+			if _, err := anchortls.Pinned([]genesis.Key{*a.Key}); err != nil {
+				return ErrInvalid
+			}
 		}
 	}
 	return nil
@@ -256,3 +264,12 @@ func (l *Light) Hash() ([]byte, error) {
 
 func (c *Config) Keys() string { return filepath.Join(c.Dir, "agent.key") }
 func (c *Config) Seq() string  { return filepath.Join(c.Dir, "endpoint.seq") }
+
+func serviceURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
+		return false
+	}
+	_, err = netip.ParseAddr(u.Hostname())
+	return err == nil
+}

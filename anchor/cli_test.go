@@ -93,7 +93,7 @@ func TestOperatorScenarioOnChain(t *testing.T) {
 	c.waitHeight(0, 2)
 	cfg := cmtcfg.DefaultConfig()
 	cfg.SetRoot(c.tn.Home(0))
-	o.run("chain init -genesis " + cfg.GenesisFile() + " -rpc " + c.tn.RPC(1))
+	o.run("chain init -genesis " + cfg.GenesisFile() + " -rpc " + c.tn.URL(1))
 	o.op("grant -as root -subject a -label a -caps "+adminCaps+" -limit 2 -term 6d", "root-key", "a")
 	o.op("grant -as root -subject b -label b -caps "+adminCaps+" -limit 2 -term 6d", "root-key", "b")
 	o.submit("root:1", "root:2")

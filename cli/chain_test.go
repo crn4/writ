@@ -1,7 +1,10 @@
 package cli
 
 import (
+	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,7 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -38,9 +44,14 @@ func (s *shell) asChain(t *testing.T, rpc string) *ledger.Ledger {
 	return l
 }
 
-func rpcServer(t *testing.T, height int, hashes map[int]string) *httptest.Server {
+func rpcServer(t *testing.T, sh *shell, height int, hashes map[int]string) *httptest.Server {
 	t.Helper()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return rpcServerAs(t, sh, "anchor", height, hashes)
+}
+
+func rpcServerAs(t *testing.T, sh *shell, signer string, height int, hashes map[int]string) *httptest.Server {
+	t.Helper()
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/status":
 			fmt.Fprintf(w, `{"result":{"sync_info":{"latest_block_height":"%d"}}}`, height)
@@ -53,13 +64,28 @@ func rpcServer(t *testing.T, height int, hashes map[int]string) *httptest.Server
 			http.NotFound(w, r)
 		}
 	}))
+	key, err := sh.e.private(signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := sh.e.public(signer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := sh.ledger().Genesis()
+	cert, err := anchortls.New(&key, pub.ID(), []byte(g.ChainID), time.Now(), time.Now().Add(time.Hour), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
+	s.StartTLS()
 	t.Cleanup(s.Close)
 	return s
 }
 
 func TestChainTimeIsChecked(t *testing.T) {
 	s := newShell(t, "a")
-	s.asChain(t, "http://127.0.0.1:1")
+	s.asChain(t, "https://127.0.0.1:1")
 	grant := "op grant -as root -subject a -label a -caps grant:t1 -limit 1 -term 1d"
 	s.e.Now = func() uint64 { return genesisTime + 1000 }
 	if _, err := s.exec(grant); err == nil || !strings.Contains(err.Error(), "differs from the clock") {
@@ -73,7 +99,7 @@ func TestChainTimeIsChecked(t *testing.T) {
 
 func TestFollowFailsClosed(t *testing.T) {
 	s := newShell(t)
-	l := s.asChain(t, "http://127.0.0.1:1")
+	l := s.asChain(t, "https://127.0.0.1:1")
 	genesisHash := l.State().AppHash()
 	good := hex.EncodeToString(genesisHash[:])
 	bad := strings.Repeat("00", 32)
@@ -85,8 +111,8 @@ func TestFollowFailsClosed(t *testing.T) {
 		{"next header", map[int]string{1: good, 2: bad}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			srv := rpcServer(t, 3, c.hashes)
 			s := newShell(t)
+			srv := rpcServer(t, s, 3, c.hashes)
 			l := s.asChain(t, srv.URL)
 			err := s.e.follow(l)
 			if !errors.Is(err, ledger.ErrDiverged) || errors.Is(err, errUnreachable) {
@@ -98,7 +124,7 @@ func TestFollowFailsClosed(t *testing.T) {
 		})
 	}
 	s = newShell(t)
-	l = s.asChain(t, "http://127.0.0.1:1")
+	l = s.asChain(t, "https://127.0.0.1:1")
 	g := l.Genesis()
 	ref := filepath.Join(t.TempDir(), "ref")
 	if err := ledger.Init(ref, &g); err != nil {
@@ -117,7 +143,7 @@ func TestFollowFailsClosed(t *testing.T) {
 	}
 	after := rl.State().AppHash()
 	first := l.State().AppHash()
-	srv := rpcServer(t, 2, map[int]string{1: hex.EncodeToString(first[:]), 2: hex.EncodeToString(after[:])})
+	srv := rpcServer(t, s, 2, map[int]string{1: hex.EncodeToString(first[:]), 2: hex.EncodeToString(after[:])})
 	writeRPC(t, s, srv.URL)
 	if err := s.e.follow(l); err != nil || l.Height() != 1 {
 		t.Fatalf("follow: %v at %d", err, l.Height())
@@ -133,5 +159,29 @@ func writeRPC(t *testing.T, s *shell, rpc string) {
 	cfg := fmt.Sprintf(`{"rpc": %q, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10}`, rpc)
 	if err := os.WriteFile(filepath.Join(s.e.Config.Chain(), chainFile), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPinnedAnchorKey(t *testing.T) {
+	s := newShell(t, "a")
+	srv := rpcServerAs(t, s, "a", 3, map[int]string{1: strings.Repeat("00", 32)})
+	l := s.asChain(t, srv.URL)
+	if err := s.e.follow(l); !errors.Is(err, errUnreachable) || !strings.Contains(err.Error(), anchortls.ErrAnchor.Error()) {
+		t.Fatalf("an anchor outside the state: %v", err)
+	}
+	pub, err := s.e.public("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := json.Marshal([]genesis.Key{genesis.KeyOf(pub)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := fmt.Sprintf(`{"rpc": %q, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10, "anchor_keys": %s}`, srv.URL, keys)
+	if err := os.WriteFile(filepath.Join(s.e.Config.Chain(), chainFile), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.e.follow(l); !errors.Is(err, ledger.ErrDiverged) {
+		t.Fatalf("a pinned anchor was not reached: %v", err)
 	}
 }

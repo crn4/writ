@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 
 func server(t *testing.T, routes map[string]string) *Client {
 	t.Helper()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, ok := routes[r.URL.Path+"?"+r.URL.RawQuery]
 		if !ok {
 			body, ok = routes[r.URL.Path]
@@ -26,7 +27,7 @@ func server(t *testing.T, routes map[string]string) *Client {
 		fmt.Fprint(w, body)
 	}))
 	t.Cleanup(s.Close)
-	c, err := New(s.URL, time.Second, 1<<20)
+	c, err := New(s.URL, time.Second, 1<<20, &tls.Config{InsecureSkipVerify: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,9 +42,9 @@ func block(height, hash string) string {
 }
 
 func TestNew(t *testing.T) {
-	for addr, ok := range map[string]bool{"tcp://127.0.0.1:26657": true, "http://a:1": true, "https://a": true,
-		"ftp://a": false, "127.0.0.1:26657": false, "http://": false} {
-		if _, err := New(addr, time.Second, 1<<20); (err == nil) != ok {
+	for addr, ok := range map[string]bool{"https://a:1": true, "https://10.0.0.1:26660/": true, "tcp://127.0.0.1:26657": false, "http://a:1": false,
+		"https://a": false, "ftp://a": false, "127.0.0.1:26657": false, "https://": false, "https://u@a:1": false, "https://a:1/rpc": false} {
+		if _, err := New(addr, time.Second, 1<<20, &tls.Config{}); (err == nil) != ok {
 			t.Fatalf("%s: %v", addr, err)
 		}
 	}

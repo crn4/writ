@@ -73,7 +73,7 @@ func setup(t *testing.T) (string, *fake) {
 		t.Fatal(err)
 	}
 	cfg.Dir, cfg.Genesis = filepath.Join(t.TempDir(), "state"), gen
-	cfg.Anchors = []config.Anchor{{RPC: "tcp://a:1", Fresh: "http://a:2"}, {RPC: "tcp://b:1", Fresh: "http://b:2"}}
+	cfg.Anchors = []config.Anchor{{URL: "https://192.0.2.1:1"}, {URL: "https://192.0.2.2:1"}}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 1, strings.Repeat("01", 32)
 	cfg.Control.Socket = filepath.Join(sock, "s")
 	b, err := json.Marshal(cfg)

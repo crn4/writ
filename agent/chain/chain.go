@@ -2,17 +2,21 @@ package chain
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
@@ -22,6 +26,7 @@ import (
 var (
 	ErrGenesis = errors.New("agent: the ledger was made from another genesis")
 	ErrPartial = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
+	ErrKeys    = errors.New("agent: no anchor keys from the state")
 )
 
 type Params struct {
@@ -38,8 +43,15 @@ type Chain struct {
 	Ledger   *ledger.Ledger
 	Light    *follow.Light
 	Gate     *gate.Gate
-	Follower *follow.Follower
+	Follower Stepper
 	Now      func() time.Time
+	HTTP     *http.Client
+	keys     atomic.Pointer[[]fresh.Anchor]
+	pinned   []fresh.Anchor
+}
+
+type Stepper interface {
+	Step(ctx context.Context) (bool, error)
 }
 
 type system struct{}
@@ -69,17 +81,38 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l}
+	var pins []genesis.Key
+	for _, an := range p.Anchors {
+		if an.Key != nil {
+			pins = append(pins, *an.Key)
+		}
+	}
+	if c.pinned, err = anchortls.Pinned(pins); err != nil {
+		return nil, err
+	}
+	if err := c.publish(); err != nil {
+		return nil, err
+	}
+	c.Now = func() time.Time {
+		if c.Gate == nil {
+			return time.Now()
+		}
+		return c.Gate.Now()
+	}
+	tc := anchortls.Client(c.ChainID, c.Keys, c.Now)
+	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute}}
+	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout)}
 	var rpcs []string
 	var sources []follow.Source
 	var endpoints []gate.Endpoint
 	for _, an := range p.Anchors {
-		rpcs = append(rpcs, an.RPC)
-		s, err := follow.NewRPC(an.RPC, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
+		rpcs = append(rpcs, an.URL)
+		s, err := follow.NewRPC(an.URL, time.Duration(p.Light.Timeout), p.Light.MaxAnswer, tc)
 		if err != nil {
 			return nil, err
 		}
 		sources = append(sources, s)
-		endpoints = append(endpoints, gate.NewHTTP(an.Fresh, time.Duration(p.Freshness.Timeout)))
+		endpoints = append(endpoints, gate.NewHTTP(an.URL, fc))
 	}
 	lc := p.Light
 	hash, err := lc.Hash()
@@ -89,14 +122,8 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if c.Light, err = follow.NewLight(follow.LightConfig{ChainID: g.ChainID, TrustHeight: lc.TrustHeight, TrustHash: hash,
 		TrustPeriod: time.Duration(lc.TrustPeriod), ClockDrift: time.Duration(lc.ClockDrift), BlockLag: time.Duration(lc.BlockLag),
 		Timeout: time.Duration(lc.Timeout), MaxAnswer: lc.MaxAnswer, Stall: time.Duration(lc.Stall),
-		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs}); err != nil {
+		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs, TLS: tc}); err != nil {
 		return nil, err
-	}
-	c.Now = func() time.Time {
-		if c.Gate == nil {
-			return time.Now()
-		}
-		return c.Gate.Now()
 	}
 	fp := fresh.Params{TTL: uint64(time.Duration(p.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(p.Freshness.Slack) / time.Second)}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Params: fp, Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, "fresh")},
@@ -112,6 +139,33 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 }
 
 func (c *Chain) Close() { c.Light.Close() }
+
+func (c *Chain) Keys() ([]fresh.Anchor, error) {
+	if k := c.keys.Load(); k != nil {
+		return *k, nil
+	}
+	return nil, ErrKeys
+}
+
+func (c *Chain) publish() error {
+	k, err := gate.Anchors(c.Ledger.State())
+	if err != nil {
+		return err
+	}
+	k = anchortls.With(k, c.pinned)
+	c.keys.Store(&k)
+	return nil
+}
+
+func (c *Chain) Step(ctx context.Context) (bool, error) {
+	ok, err := c.Follower.Step(ctx)
+	if ok {
+		if perr := c.publish(); perr != nil {
+			return false, perr
+		}
+	}
+	return ok, err
+}
 
 func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {

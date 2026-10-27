@@ -67,7 +67,7 @@ See `docs/cli.md` for the files and the commands.
 ./writ chain genesis -root root-key -out genesis.json
 ./writ-anchor testnet -genesis genesis.json -dir net -n 4
 for i in 0 1 2 3; do ./writ-anchor run net/anchor-$i & done
-./writ chain init -genesis net/anchor-0/config/genesis.json -rpc tcp://127.0.0.1:26657
+./writ chain init -genesis net/anchor-0/config/genesis.json -rpc https://127.0.0.1:26658
 ./writ chain submit && ./writ chain show
 ```
 

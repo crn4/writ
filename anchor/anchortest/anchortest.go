@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"fmt"
 	stdnet "net"
 	"os"
@@ -15,7 +16,9 @@ import (
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
 	"github.com/crn4/writ/anchor"
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -131,6 +134,28 @@ func (c *Cluster) Kill(i int) {
 }
 
 func (c *Cluster) RPC(i int) string { return c.TN.RPC(i) }
+
+func (c *Cluster) URL(i int) string { return c.TN.URL(i) }
+
+func (c *Cluster) Anchors() ([]fresh.Anchor, error) {
+	var out []fresh.Anchor
+	for _, a := range c.G.Anchors {
+		pk, err := a.Freshness.PubKey()
+		if err != nil {
+			return nil, err
+		}
+		p, err := sig.ParsePublicKey(pk.Alg, pk.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fresh.Anchor{ID: pk.ID(), Key: p})
+	}
+	return out, nil
+}
+
+func (c *Cluster) TLS() *tls.Config {
+	return anchortls.Client([]byte(c.G.ChainID), c.Anchors, time.Now)
+}
 
 func (c *Cluster) Client(i int) *rpchttp.HTTP {
 	c.T.Helper()

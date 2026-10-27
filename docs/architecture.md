@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.37)
+# Private WireGuard network: distributed ordering, decentralized authority (2.38)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -151,7 +151,8 @@ Everything below is built only from facts in force on nodes in force, according 
 - Route through a gateway: the gateway forwards along a permitted flow to the prefixes an Allow shares with its Routes in force, never to the network's addresses or to its own local addresses, nor, through a wider Route, into a subnet it is directly connected to unless a narrower Route names it; a forwarded packet's source is the client's own address; its LAN only answers flows a client opened; the client installs a route only by the owner's choice on the device (locally, not in the log), per gateway: a prefix is routed through one gateway only, and when that gateway loses the prefix the traffic is dropped, not moved to another gateway; from a gateway the client accepts packets with a source in a routed prefix only as replies on flows it opened through that gateway. IPv4 routes need the node's IPv4 address. A default route is installed minus the network's addresses. Exit and client routes fail closed: until the owner removes them, traffic to these prefixes goes into the tunnel to the selected gateway or is dropped.
 - Relay — anchors only, over UDP, in a process separate from the validator with its own light client and limits: a node registers by signing a challenge the relay sent to its WireGuard port, and the relay forwards opaque WireGuard messages, addressed by the destination's key id, between registered nodes in force that have a permitted flow in either direction, and refuses everything else. A node tries a peer's addresses in turn and goes through a relay when none of them gets a handshake; while it does, it retries the direct addresses with pings signed by its node key, which a node answers only for peers in its own state, so its WireGuard port stays silent to anyone else. A TLS/TCP relay on 443 for networks without UDP is stage 5.
 - DNS: `<node>.<area label>.<network>.internal`, answered by the agent only for the node itself and its peers, while it is fresh. The area label is the path components in reverse order, separated by dots; the mapping is one-to-one. Names are unique within an area. A personal device is `<device>.<subject label>.user.<network>.internal`; its name is unique among the owner's devices.
-- Services and TLS (network CA with Name Constraints) are outside the core, stage 5; they will enter as facts with a basis.
+- The anchors' services (CometBFT RPC, freshness, endpoints) are reached only over TLS 1.3: an anchor's certificate carries a binding of its key to the chain, signed by the anchor's freshness key with an expiry, and a client accepts it only for an anchor of the set in its own state or for a key its owner pinned in its configuration (so a device that missed the replacement of most of its anchors can catch up through the new ones); nothing falls back to plain text.
+- Services and TLS for them (network CA with Name Constraints) are outside the core, a stage of their own; they will enter as facts with a basis.
 
 ## Threat model
 
@@ -262,5 +263,6 @@ A phone is not a CometBFT node. It verifies headers with the `light` package, ge
 2. Core: the Quint fold model with mutants and scenarios, then the operation format, fold and CLI as a transcription of the model.
 3. Anchors: ABCI application on CometBFT, validators from the state, state sync, freshness, Regenesis.
 4. Agent on Linux and macOS (Windows later): light client, WireGuard configuration and filter from the state, peers, endpoints, NAT, UDP relay.
-5. Gateways and exit, DNS, services and TLS.
-6. Light node on iOS.
+5. Gateways and exit, DNS, TLS of the anchors' services, relay over TCP.
+6. Services and TLS for them.
+7. Light node on iOS.

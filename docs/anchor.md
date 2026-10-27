@@ -12,11 +12,15 @@ writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] 
 
 `export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`).
 
-`testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with validator, node and freshness keys (generated, or kept when the files are already there; `keys` does only this step), adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (freshness over TCP and the reflector over UDP).
+`testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with validator, node and freshness keys (generated, or kept when the files are already there; `keys` does only this step), adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (the anchor's TLS service over TCP and the reflector over UDP).
+
+## Service and TLS
+
+An anchor with a `freshness.key` serves, on the `service` address and over TLS 1.3 only, `POST /fresh` (below), `POST /endpoint` and `POST /endpoints` (below), and passes to its CometBFT RPC at `rpc`, which therefore needs to listen only on localhost, only calls of the methods in `rpc_methods`, by path (`GET /status`) or as a single JSON-RPC call (`POST /` with a body of at most `max_rpc_body` bytes whose only key spelled like `method` is `method`); everything else, batches and WebSocket upgrades included, is refused; nodes, relays and the CLI reach the RPC only this way. Its certificate is self-signed for an Ed25519 key drawn in memory at start and carries a binding in an extension: the chain id, the key id of the anchor's freshness key, the SHA-256 of the certificate's SubjectPublicKeyInfo and an expiry (`tls_lifetime_hours`), signed by the freshness key over `"writ/tls" 0x00 ‖ CBOR bytes(chainID) ‖ key id ‖ key hash ‖ CBOR uint(expiry)`. A new certificate replaces it `tls_renew_hours` before it expires, without a restart; a failed renewal is logged and retried every minute. A client (package `anchortls`) accepts a certificate only if its binding is for the client's chain, signed by an anchor of the set in the client's own state, for the certificate's own key, and not expired; nothing falls back to plain HTTP. A node without the key serves nothing there. Anchors reach each other's CometBFT RPC directly for state sync (`state_sync.rpc_servers`), on whatever network the operators give it.
 
 ## Freshness
 
-An anchor with a `freshness.key` answers freshness requests at `POST /fresh` on the `fresh` address (`docs/freshness.md`): it signs the nonce and the hash of its last committed block. A node that is not an anchor (a state-sync follower) may run without the key and answers none; a node whose validator key is in the anchor set refuses to start without it — the set of its newest snapshot, or of the genesis when it has none (for a chain started by Regenesis, the set of the record in the genesis), so a removed anchor that erased its key starts, and an anchor added after the newest snapshot is checked from its next snapshot on. Once caught up with the chain, the anchor logs a clock alarm, at most once per `clock_alarm_seconds`, when a block's time is more than that away from its clock.
+An anchor with a `freshness.key` answers freshness requests at `POST /fresh` on its service (`docs/freshness.md`): it signs the nonce and the hash of its last committed block. A node that is not an anchor (a state-sync follower) may run without the key and answers none; a node whose validator key is in the anchor set refuses to start without it — the set of its newest snapshot, or of the genesis when it has none (for a chain started by Regenesis, the set of the record in the genesis), so a removed anchor that erased its key starts, and an anchor added after the newest snapshot is checked from its next snapshot on. Once caught up with the chain, the anchor logs a clock alarm, at most once per `clock_alarm_seconds`, when a block's time is more than that away from its clock.
 
 ## Endpoints
 
@@ -56,9 +60,12 @@ Unknown fields and trailing data are refused.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `moniker` | home directory name | node name |
-| `p2p`, `rpc`, `fresh` | `tcp://0.0.0.0:26656`, `tcp://127.0.0.1:26657`, `tcp://0.0.0.0:26660` | listen addresses |
+| `p2p`, `rpc`, `service` | `tcp://0.0.0.0:26656`, `tcp://127.0.0.1:26657`, `tcp://0.0.0.0:26660` | listen addresses: peer-to-peer, CometBFT RPC, the TLS service |
 | `clock_alarm_seconds` | 30 | log an alarm when block time and the anchor's clock differ by more |
-| `fresh_timeout_ms` | 5000 | read and write timeout of a freshness request |
+| `service_timeout_ms` | 30000 | read and write timeout of a request to the service |
+| `tls_lifetime_hours`, `tls_renew_hours` | 720, 168 | lifetime of the service certificate, at most a year; how long before its expiry it is replaced (less than the lifetime) |
+| `rpc_methods` | `status`, `block`, `header`, `commit`, `validators`, `broadcast_tx_commit`, `broadcast_evidence` | CometBFT RPC methods the service passes on |
+| `max_rpc_body` | 1 MiB | largest JSON-RPC call the service passes on |
 | `reflect` | `udp://0.0.0.0:26660` | UDP address of the reflector; empty turns it off |
 | `reflect_rate` | 2000 | reflector answers per second, over all sources |
 | `endpoints.max_age_seconds` | 600 | oldest block, in block time behind the last one, a record or query may name |

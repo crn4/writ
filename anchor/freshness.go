@@ -120,7 +120,7 @@ func listen(addr string) (net.Listener, error) {
 	return net.Listen("tcp", strings.TrimPrefix(addr, "tcp://"))
 }
 
-func serveFresh(l net.Listener, h http.Handler, timeout time.Duration) *http.Server {
+func serve(l net.Listener, h http.Handler, timeout time.Duration) *http.Server {
 	s := &http.Server{Handler: h, ReadHeaderTimeout: timeout, ReadTimeout: timeout, WriteTimeout: timeout, MaxHeaderBytes: 4 << 10}
 	go s.Serve(l)
 	return s

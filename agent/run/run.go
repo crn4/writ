@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"slices"
@@ -57,6 +58,7 @@ type Agent struct {
 	chainID []byte
 	l       *ledger.Ledger
 	light   *follow.Light
+	http    *http.Client
 	tun     *tunnel.Tunnel
 	d       *daemon.Daemon[daemon.Plan]
 	ctl     *control.Server
@@ -106,7 +108,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, log: log}
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, log: log}
 	start := time.Now()
 	fc := cfg.Filter
 	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
@@ -134,7 +136,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, ch.Follower, ch.Gate, &addressed{Installer: a.tun, assign: assign}, flt, log); err != nil {
+		src, ch, ch.Gate, &addressed{Installer: a.tun, assign: assign}, flt, log); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -168,7 +170,7 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 	policy := reach.Policy{Discover: ec.Discover, Skip: ec.Skip, Own: own, Advertise: adv, Loopback: ec.Loopback, Network: g.Params.NetworkPrefix}
 	anchors := make([]reach.Anchor, len(a.cfg.Anchors))
 	for i, an := range a.cfg.Anchors {
-		anchors[i] = reach.NewHTTP(an.Fresh, ec.MaxAnswer)
+		anchors[i] = reach.NewHTTP(an.URL, a.http, ec.MaxAnswer)
 	}
 	for _, ad := range adv {
 		if !policy.Usable(ad) {

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
-	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 )
 
@@ -112,16 +112,11 @@ func save(path string, s fresh.Saved) error {
 }
 
 func Anchors(s *state.State) ([]fresh.Anchor, error) {
-	var out []fresh.Anchor
-	for _, a := range s.Control().Anchors {
-		k := s.Key(a.Freshness)
-		p, err := sig.ParsePublicKey(k.Alg, k.Raw())
-		if err != nil {
-			return nil, ErrKey
-		}
-		out = append(out, fresh.Anchor{ID: k.ID, Key: p})
+	a, err := anchortls.Anchors(s)
+	if err != nil {
+		return nil, ErrKey
 	}
-	return out, nil
+	return a, nil
 }
 
 func (g *Gate) Now() time.Time {
@@ -223,8 +218,8 @@ type HTTP struct {
 	client *http.Client
 }
 
-func NewHTTP(url string, timeout time.Duration) *HTTP {
-	return &HTTP{url: url, client: &http.Client{Timeout: timeout}}
+func NewHTTP(url string, client *http.Client) *HTTP {
+	return &HTTP{url: url, client: client}
 }
 
 func (h *HTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {

@@ -3,6 +3,7 @@ package follow
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
 	"net/http"
@@ -47,6 +48,7 @@ type LightConfig struct {
 	BenchMax       time.Duration
 	Dir            string
 	RPC            []string
+	TLS            *tls.Config
 }
 
 type Light struct {
@@ -78,7 +80,7 @@ func NewLight(cfg LightConfig) (*Light, error) {
 	}
 	l := &Light{cfg: cfg, db: db, pool: newPool(&cfg)}
 	for _, addr := range cfg.RPC {
-		r, err := NewRPC(addr, cfg.Timeout, cfg.MaxAnswer)
+		r, err := NewRPC(addr, cfg.Timeout, cfg.MaxAnswer, cfg.TLS)
 		if err != nil {
 			db.Close()
 			return nil, err
@@ -249,11 +251,12 @@ type RPC struct {
 	timeout time.Duration
 }
 
-func NewRPC(addr string, timeout time.Duration, maxAnswer int64) (*RPC, error) {
-	if timeout <= 0 || maxAnswer <= 0 {
+func NewRPC(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*RPC, error) {
+	if timeout <= 0 || maxAnswer <= 0 || tc == nil {
 		return nil, ErrConfig
 	}
-	hc := &http.Client{Transport: &limitTransport{rt: http.DefaultTransport, max: maxAnswer, timeout: timeout}}
+	rt := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute}
+	hc := &http.Client{Transport: &limitTransport{rt: rt, max: maxAnswer, timeout: timeout}}
 	c, err := rpchttp.NewWithClient(addr, "/websocket", hc)
 	if err != nil {
 		return nil, err

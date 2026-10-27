@@ -1,7 +1,9 @@
 package config
 
 import (
+	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +14,7 @@ import (
 const sample = `{
 	"dir": "/var/lib/writ-agent",
 	"genesis": "/etc/writ/genesis.json",
-	"anchors": [{"rpc": "tcp://10.0.0.1:26657", "fresh": "http://10.0.0.1:26670", "reflect": "10.0.0.1:26670"}, {"rpc": "tcp://10.0.0.2:26657", "fresh": "http://10.0.0.2:26670"}],
+	"anchors": [{"url": "https://10.0.0.1:26660", "reflect": "10.0.0.1:26670"}, {"url": "https://10.0.0.2:26660"}],
 	"light": {"trust_height": 7, "trust_hash": "` + "0101010101010101010101010101010101010101010101010101010101010101" + `"},
 	"freshness": {"ttl": "2m"},
 	"tunnel": {"listen_port": 51820},
@@ -52,7 +54,14 @@ func TestLoadRefuses(t *testing.T) {
 	for _, c := range []struct{ name, from, to string }{
 		{"unknown field", `"dir"`, `"dri"`},
 		{"relative dir", `"/var/lib/writ-agent"`, `"writ-agent"`},
-		{"one anchor", `, {"rpc": "tcp://10.0.0.2:26657", "fresh": "http://10.0.0.2:26670"}`, ``},
+		{"one anchor", `, {"url": "https://10.0.0.2:26660"}`, ``},
+		{"a pinned key of an unknown algorithm", `{"url": "https://10.0.0.2:26660"}`, `{"url": "https://10.0.0.2:26660", "key": {"alg": "rsa", "public": "00"}}`},
+		{"a pinned key that does not parse", `{"url": "https://10.0.0.2:26660"}`, `{"url": "https://10.0.0.2:26660", "key": {"alg": "ed25519", "public": "00"}}`},
+		{"plain HTTP", `"https://10.0.0.2:26660"`, `"http://10.0.0.2:26660"`},
+		{"an anchor by name", `"https://10.0.0.2:26660"`, `"https://anchor:26660"`},
+		{"an anchor without a port", `"https://10.0.0.2:26660"`, `"https://10.0.0.2"`},
+		{"an anchor URL with a path", `"https://10.0.0.2:26660"`, `"https://10.0.0.2:26660/rpc"`},
+		{"an anchor URL with a user", `"https://10.0.0.2:26660"`, `"https://u@10.0.0.2:26660"`},
 		{"short trust hash", `"trust_hash": "01`, `"trust_hash": "`},
 		{"no trust height", `"trust_height": 7`, `"trust_height": 0`},
 		{"bad duration", `"ttl": "2m"`, `"ttl": "soon"`},
@@ -98,4 +107,13 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+func TestLoadPinnedKey(t *testing.T) {
+	pub := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)).Public().(ed25519.PublicKey)
+	key := fmt.Sprintf(`{"url": "https://10.0.0.2:26660", "key": {"alg": "ed25519", "public": "%x"}}`, []byte(pub))
+	c, err := Load(write(t, strings.Replace(sample, `{"url": "https://10.0.0.2:26660"}`, key, 1)))
+	if err != nil || c.Anchors[1].Key == nil || c.Anchors[0].Key != nil {
+		t.Fatalf("a pinned anchor key: %v", err)
+	}
 }

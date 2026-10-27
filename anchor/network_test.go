@@ -20,6 +20,7 @@ import (
 	"github.com/cometbft/cometbft/light"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
@@ -302,11 +303,16 @@ func (c *cluster) freshAnchors() []fresh.Anchor {
 	return as
 }
 
+func (c *cluster) tlsClient(set []fresh.Anchor) *http.Client {
+	tc := anchortls.Client([]byte(c.g.ChainID), func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
+	return &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: tc}}
+}
+
 func (c *cluster) ask(nonce *fresh.Nonce) []fresh.Response {
 	var out []fresh.Response
-	cl := &http.Client{Timeout: 2 * time.Second}
+	cl := c.tlsClient(c.freshAnchors())
 	for i := range c.tn.Anchors {
-		res, err := cl.Post("http"+strings.TrimPrefix(c.tn.Fresh(i), "tcp")+"/fresh", "application/cbor",
+		res, err := cl.Post(c.tn.URL(i)+"/fresh", "application/cbor",
 			bytes.NewReader(fresh.AppendRequest(nil, nonce)))
 		if err != nil {
 			continue
@@ -323,6 +329,26 @@ func (c *cluster) ask(nonce *fresh.Nonce) []fresh.Response {
 func TestFreshnessRounds(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 3)
+	rpc, err := rpchttp.NewWithClient(c.tn.URL(1), "/websocket", c.tlsClient(c.freshAnchors()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := rpc.Status(context.Background()); err != nil || st.SyncInfo.LatestBlockHeight < 3 {
+		t.Fatalf("CometBFT RPC through the anchor's TLS service: %v", err)
+	}
+	stranger, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sp := stranger.Public()
+	if res, err := c.tlsClient([]fresh.Anchor{{ID: c.freshAnchors()[1].ID, Key: sp}}).Get(c.tn.URL(1) + "/status"); err == nil {
+		res.Body.Close()
+		t.Fatal("a certificate bound by another key was accepted")
+	}
+	if res, err := (&http.Client{Timeout: 2 * time.Second}).Get("http" + strings.TrimPrefix(c.tn.URL(1), "https") + "/status"); err == nil && res.StatusCode == http.StatusOK {
+		res.Body.Close()
+		t.Fatal("the service answered plain HTTP")
+	}
 	start := time.Now()
 	clock := func() uint64 { return uint64(time.Since(start) / time.Second) }
 	node, err := fresh.New(fresh.Params{TTL: 8, Slack: 2}, fresh.Saved{})

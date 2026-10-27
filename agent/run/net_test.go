@@ -150,7 +150,7 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 	cfg := config.Default()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
 	for i := range 4 {
-		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp"), Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i), Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
 	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
@@ -508,7 +508,7 @@ func startRelay(t *testing.T, c *anchortest.Cluster, gen, host string) netip.Add
 	cfg := config.DefaultRelay()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
 	for i := range 4 {
-		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp")})
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i)})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
 	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)

@@ -47,11 +47,12 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL its RPC address. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
+`writ chain genesis -root NAMES [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL the `https://` address of its TLS service (`docs/anchor.md`); the anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `rpc` | — | RPC address of the anchor |
+| `rpc` | — | `https://host:port` of the anchor's TLS service |
+| `anchor_keys` | none | freshness public keys of anchors (`{"alg", "public"}`) whose TLS certificates are accepted besides those of the anchors in the home's state |
 | `timeout_seconds` | 30 | per request, and for waiting for the next block after a submit (CometBFT waits up to 10 s for a commit) |
 | `max_lag_seconds` | 120 | operations are built and submitted only while the chain's time is within this of the clock |
 | `poll_ms` | 200 | how often to ask for the next block |

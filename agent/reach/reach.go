@@ -209,8 +209,8 @@ type HTTP struct {
 	maxAnswer int64
 }
 
-func NewHTTP(url string, maxAnswer int64) *HTTP {
-	return &HTTP{url: url, client: &http.Client{}, maxAnswer: maxAnswer}
+func NewHTTP(url string, client *http.Client, maxAnswer int64) *HTTP {
+	return &HTTP{url: url, client: client, maxAnswer: maxAnswer}
 }
 
 func (h *HTTP) post(ctx context.Context, path string, body []byte) ([]byte, error) {

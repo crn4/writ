@@ -319,22 +319,23 @@ func TestEndpointsHTTP(t *testing.T) {
 	m := http.NewServeMux()
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { p.e.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { p.e.serve(w, r, true) })
-	for name, c := range map[string]struct {
+	for _, c := range []struct {
+		name string
 		path string
 		body []byte
 		code int
 	}{
-		"published":  {"/endpoint", p.record(&p.srv, 1, p.top, "203.0.113.1:51820"), http.StatusOK},
-		"oversize":   {"/endpoint", make([]byte, maxRecord+1), http.StatusBadRequest},
-		"malformed":  {"/endpoint", []byte{1}, http.StatusBadRequest},
-		"forbidden":  {"/endpoint", p.record(&p.srv, 1, 80, "203.0.113.1:51820"), http.StatusForbidden},
-		"query":      {"/endpoints", p.query(&p.cli, p.top, &p.srv), http.StatusOK},
-		"query rate": {"/endpoints", p.query(&p.cli, p.top, &p.srv), http.StatusTooManyRequests},
+		{"published", "/endpoint", p.record(&p.srv, 1, p.top, "203.0.113.1:51820"), http.StatusOK},
+		{"oversize", "/endpoint", make([]byte, maxRecord+1), http.StatusBadRequest},
+		{"malformed", "/endpoint", []byte{1}, http.StatusBadRequest},
+		{"forbidden", "/endpoint", p.record(&p.srv, 1, 80, "203.0.113.1:51820"), http.StatusForbidden},
+		{"query", "/endpoints", p.query(&p.cli, p.top, &p.srv), http.StatusOK},
+		{"query rate", "/endpoints", p.query(&p.cli, p.top, &p.srv), http.StatusTooManyRequests},
 	} {
 		rec := httptest.NewRecorder()
 		m.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, c.path, bytes.NewReader(c.body)))
 		if rec.Code != c.code {
-			t.Errorf("%s: %d, want %d", name, rec.Code, c.code)
+			t.Errorf("%s: %d, want %d", c.name, rec.Code, c.code)
 		}
 	}
 }

@@ -12,7 +12,9 @@ import (
 	"slices"
 	"time"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -23,11 +25,12 @@ import (
 const chainFile = "chain.json"
 
 type chainConfig struct {
-	RPC            string `json:"rpc"`
-	TimeoutSeconds int64  `json:"timeout_seconds"`
-	MaxLagSeconds  int64  `json:"max_lag_seconds"`
-	PollMS         int64  `json:"poll_ms"`
-	MaxAnswerBytes int64  `json:"max_answer_bytes"`
+	RPC            string        `json:"rpc"`
+	TimeoutSeconds int64         `json:"timeout_seconds"`
+	MaxLagSeconds  int64         `json:"max_lag_seconds"`
+	PollMS         int64         `json:"poll_ms"`
+	MaxAnswerBytes int64         `json:"max_answer_bytes"`
+	AnchorKeys     []genesis.Key `json:"anchor_keys,omitempty"`
 }
 
 var errUnreachable = errors.New("chain not reachable")
@@ -58,12 +61,20 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	return c, nil
 }
 
-func (e *Env) chainClient() (*chain.Client, chainConfig, error) {
+func (e *Env) chainClient(l *ledger.Ledger) (*chain.Client, chainConfig, error) {
 	c, err := e.chainConfig()
 	if err != nil {
 		return nil, c, err
 	}
-	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes)
+	pinned, err := anchortls.Pinned(c.AnchorKeys)
+	if err != nil {
+		return nil, c, err
+	}
+	tc := anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) {
+		set, err := anchortls.Anchors(l.State())
+		return anchortls.With(set, pinned), err
+	}, time.Now)
+	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
 	return cl, c, err
 }
 
@@ -190,8 +201,8 @@ func (e *Env) chainInit(args []string) error {
 	if _, err := os.Stat(e.Config.Dev()); err == nil {
 		return errors.New("chain init: a dev chain exists in this home")
 	}
-	if _, err := chain.New(*rpc, time.Second, 1); err != nil {
-		return err
+	if !chain.ValidURL(*rpc) {
+		return chain.ErrURL
 	}
 	if _, err := os.Stat(e.Config.Chain()); err == nil {
 		return errors.New("chain init: a chain exists in this home")
@@ -243,7 +254,7 @@ func (e *Env) follow(l *ledger.Ledger) error {
 }
 
 func (e *Env) followTo(l *ledger.Ledger, need int64) error {
-	c, cfg, err := e.chainClient()
+	c, cfg, err := e.chainClient(l)
 	if err != nil {
 		return err
 	}
@@ -287,11 +298,11 @@ func (e *Env) submit() error {
 	if !e.chainMode() {
 		return errors.New("chain submit: no chain; run writ chain init")
 	}
-	c, _, err := e.chainClient()
+	l, err := e.ledger()
 	if err != nil {
 		return err
 	}
-	l, err := e.ledger()
+	c, _, err := e.chainClient(l)
 	if err != nil {
 		return err
 	}

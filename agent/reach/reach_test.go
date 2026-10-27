@@ -370,14 +370,14 @@ func TestHTTP(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	h := NewHTTP(srv.URL, 64)
+	h := NewHTTP(srv.URL, &http.Client{}, 64)
 	if err := h.Publish(context.Background(), []byte{1}); err == nil {
 		t.Fatal("a refused publish succeeded")
 	}
 	if _, err := h.Query(context.Background(), []byte{1}); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("an oversize answer: %v", err)
 	}
-	if b, err := NewHTTP(srv.URL, 65).Query(context.Background(), []byte{1}); err != nil || len(b) != 65 {
+	if b, err := NewHTTP(srv.URL, &http.Client{}, 65).Query(context.Background(), []byte{1}); err != nil || len(b) != 65 {
 		t.Fatalf("an answer at the limit: %d %v", len(b), err)
 	}
 }

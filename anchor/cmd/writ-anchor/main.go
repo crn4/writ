@@ -119,7 +119,7 @@ func network(name string, args []string) (*anchor.Testnet, *flag.FlagSet, func()
 	dir := fs.String("dir", "", "directory of the anchor homes")
 	n := fs.Int("n", 4, "anchors")
 	host := fs.String("host", "127.0.0.1", "address the anchors listen on")
-	port := fs.Int("port", 26656, "first port; anchor i uses port+3i (p2p), port+3i+1 (RPC), port+3i+2 (freshness)")
+	port := fs.Int("port", 26656, "first port; anchor i uses port+3i (p2p), port+3i+1 (RPC), port+3i+2 (TLS service)")
 	tn := &anchor.Testnet{}
 	return tn, fs, func() error {
 		if err := fs.Parse(args); err != nil {

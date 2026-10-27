@@ -2,6 +2,7 @@ package anchor
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
@@ -20,6 +22,7 @@ import (
 	"github.com/cometbft/cometbft/proxy"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/regen"
@@ -40,7 +43,7 @@ type NodeConfig struct {
 	Moniker            string         `json:"moniker"`
 	P2P                string         `json:"p2p"`
 	RPC                string         `json:"rpc"`
-	Fresh              string         `json:"fresh"`
+	Service            string         `json:"service"`
 	Reflect            string         `json:"reflect"`
 	ReflectRate        int            `json:"reflect_rate"`
 	Peers              []string       `json:"peers"`
@@ -49,19 +52,24 @@ type NodeConfig struct {
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
-	FreshTimeoutMS     int64          `json:"fresh_timeout_ms"`
+	ServiceTimeoutMS   int64          `json:"service_timeout_ms"`
+	TLSLifetimeHours   int64          `json:"tls_lifetime_hours"`
+	TLSRenewHours      int64          `json:"tls_renew_hours"`
+	RPCMethods         []string       `json:"rpc_methods"`
+	MaxRPCBody         int64          `json:"max_rpc_body"`
 	Endpoints          EndpointConfig `json:"endpoints"`
 	StateSync          *StateSync     `json:"state_sync,omitempty"`
 }
 
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
-		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, FreshTimeoutMS: 5000, Endpoints: DefaultEndpointConfig()}
+		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
+		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.FreshTimeoutMS < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -78,6 +86,7 @@ func (n *Node) handler() http.Handler {
 	m.Handle("POST /fresh", n.resp)
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
+	m.Handle("/", n.rpc)
 	return m
 }
 
@@ -146,7 +155,11 @@ type Node struct {
 	App   *App
 	Comet *node.Node
 	cfg   NodeConfig
-	fresh *http.Server
+	srv   *http.Server
+	cert  atomic.Pointer[tls.Certificate]
+	stop  chan struct{}
+	rpc   http.Handler
+	log   log.Logger
 	resp  *responder
 	ends  *endpoints
 	refl  *reflector
@@ -174,7 +187,10 @@ func (n *Node) start() error {
 	if n.resp == nil {
 		return n.Comet.Start()
 	}
-	l, err := listen(n.cfg.Fresh)
+	if err := n.renew(time.Now()); err != nil {
+		return err
+	}
+	l, err := listen(n.cfg.Service)
 	if err != nil {
 		return err
 	}
@@ -182,7 +198,9 @@ func (n *Node) start() error {
 		l.Close()
 		return err
 	}
-	n.fresh = serveFresh(l, n.handler(), time.Duration(n.cfg.FreshTimeoutMS)*time.Millisecond)
+	n.stop = make(chan struct{})
+	go n.rotate()
+	n.srv = serve(tls.NewListener(l, anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond)
 	return nil
 }
 
@@ -198,8 +216,9 @@ func (n *Node) Stop() error {
 		n.refl.Close()
 		n.refl = nil
 	}
-	if n.fresh != nil {
-		n.fresh.Close()
+	if n.srv != nil {
+		close(n.stop)
+		n.srv.Close()
 	}
 	if err := n.Comet.Stop(); err != nil {
 		return err
@@ -255,12 +274,15 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	nd := &Node{App: app, Comet: n, cfg: c}
+	nd := &Node{App: app, Comet: n, cfg: c, log: logger}
 	if answers {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
 			return nil, err
 		}
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
+		if nd.rpc, err = rpcProxy(c.RPC, c.RPCMethods, c.MaxRPCBody); err != nil {
+			return nil, err
+		}
 	}
 	return nd, nil
 }

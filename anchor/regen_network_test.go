@@ -65,7 +65,7 @@ func TestRegenesis(t *testing.T) {
 	c.waitHeight(0, 2)
 	cfg := cmtcfg.DefaultConfig()
 	cfg.SetRoot(c.tn.Home(0))
-	o.run("chain init -genesis " + cfg.GenesisFile() + " -rpc " + c.tn.RPC(0))
+	o.run("chain init -genesis " + cfg.GenesisFile() + " -rpc " + c.tn.URL(0))
 	o.op("grant -as root -subject m1 -label m1 -caps grant:t1 -limit 1 -term 6d", "root-key", "m1")
 	o.submit("root:1")
 	c.kill(2)
@@ -153,7 +153,7 @@ func TestRegenesis(t *testing.T) {
 	c.start(0)
 	c.start(1)
 	c.waitHeight(0, int64(r.Height))
-	if out := o.run("chain regenesis -record " + record + " -rpc " + tn.RPC(1)); !strings.Contains(out, "switched to chain") {
+	if out := o.run("chain regenesis -record " + record + " -rpc " + tn.URL(1)); !strings.Contains(out, "switched to chain") {
 		t.Fatalf("switch:\n%s", out)
 	}
 	c.kill(0)
@@ -183,7 +183,7 @@ func TestRegenesis(t *testing.T) {
 	}
 	next.waitHeight(2, applied)
 	joiner := newOperator(t, "j")
-	joiner.run("chain init -genesis " + cfg1.GenesisFile() + " -rpc " + tn.RPC(2))
+	joiner.run("chain init -genesis " + cfg1.GenesisFile() + " -rpc " + tn.URL(2))
 	if out := joiner.run("chain show"); !strings.Contains(out, "era root:2 subject m2") || !strings.Contains(out, "era root:1 subject m1") {
 		t.Fatalf("a home joined from the new genesis:\n%s", out)
 	}

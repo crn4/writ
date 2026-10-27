@@ -169,7 +169,7 @@ func natNode(t *testing.T, c *anchortest.Cluster, gen string, via netip.AddrPort
 	n := newNode(t, c, gen)
 	n.cfg.Anchors = n.cfg.Anchors[:0]
 	for i := range 4 {
-		n.cfg.Anchors = append(n.cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp"),
+		n.cfg.Anchors = append(n.cfg.Anchors, config.Anchor{URL: c.URL(i),
 			Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
 	n.cfg.Anchors[0].Relay = via.String()

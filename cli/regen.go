@@ -219,7 +219,7 @@ func (e *Env) chainRegenesis(args []string) error {
 		if err := r.VerifyRoot(l.State()); err != nil {
 			return err
 		}
-		c, _, err := e.chainClient()
+		c, _, err := e.chainClient(l)
 		if err != nil {
 			return err
 		}

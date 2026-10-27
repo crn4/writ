@@ -90,11 +90,11 @@ func TestFollowsAnchors(t *testing.T) {
 	c.WaitHeight(0, h+2)
 	var rpcs []string
 	for i := range 4 {
-		rpcs = append(rpcs, c.RPC(i))
+		rpcs = append(rpcs, c.URL(i))
 	}
 	expired, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
 		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
-		Dir: t.TempDir(), RPC: rpcs[:2]})
+		Dir: t.TempDir(), RPC: rpcs[:2], TLS: c.TLS()})
 	if err == nil {
 		_, err = expired.Latest(ctx, time.Now())
 		expired.Close()
@@ -104,13 +104,13 @@ func TestFollowsAnchors(t *testing.T) {
 	}
 	trust := c.Height(0)
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer headers.Close()
 	source := func(addr string) Source {
-		s, err := NewRPC(addr, 5*time.Second, 64<<20)
+		s, err := NewRPC(addr, 5*time.Second, 64<<20, c.TLS())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -124,7 +124,7 @@ func TestFollowsAnchors(t *testing.T) {
 	}
 
 	l := netLedger(t, c)
-	f := New(l, headers, []Source{liar, source(c.RPC(1))}, time.Now)
+	f := New(l, headers, []Source{liar, source(c.URL(1))}, time.Now)
 	deadline := time.Now().Add(60 * time.Second)
 	for l.Height() < uint64(h)+1 {
 		ok, err := f.Step(ctx)
@@ -162,11 +162,11 @@ func TestFreshnessGate(t *testing.T) {
 	var rpcs []string
 	var endpoints []gate.Endpoint
 	for i := range 4 {
-		rpcs = append(rpcs, c.RPC(i))
-		endpoints = append(endpoints, gate.NewHTTP("http"+strings.TrimPrefix(c.TN.Fresh(i), "tcp"), 2*time.Second))
+		rpcs = append(rpcs, c.URL(i))
+		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
 	}
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestFreshnessGate(t *testing.T) {
 	}
 	var sources []Source
 	for i := range 4 {
-		s, err := NewRPC(c.RPC(i), 5*time.Second, 64<<20)
+		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -329,17 +329,17 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 	c := anchortest.New(t, anchorBin, 4)
 	c.WaitHeight(0, 4)
 	frozen := c.Height(0)
-	rpcs := []string{holdingProxy(t, c.RPC(0), frozen, frozen), slowProxy(t, c.RPC(1), 3*time.Second), c.RPC(2), c.RPC(3)}
+	rpcs := []string{holdingProxy(t, c.RPC(0), frozen, frozen), slowProxy(t, c.RPC(1), 3*time.Second), c.URL(2), c.URL(3)}
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
 		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
-		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer headers.Close()
 	var sources []Source
 	for i := 2; i < 4; i++ {
-		s, err := NewRPC(c.RPC(i), 5*time.Second, 64<<20)
+		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -404,7 +404,7 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 	inflated, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
 		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
 		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(),
-		RPC: []string{holdingProxy(t, c.RPC(0), frozen, frozen+1000), c.RPC(1), c.RPC(2), c.RPC(3)}})
+		RPC: []string{holdingProxy(t, c.RPC(0), frozen, frozen+1000), c.URL(1), c.URL(2), c.URL(3)}, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -418,7 +418,7 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 	blind, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
 		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
 		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(),
-		RPC: []string{statuslessProxy(t, c.RPC(2)), statuslessProxy(t, c.RPC(3))}})
+		RPC: []string{statuslessProxy(t, c.RPC(2)), statuslessProxy(t, c.RPC(3))}, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}

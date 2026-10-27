@@ -9,10 +9,10 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -120,9 +120,9 @@ func (a *agent) start() {
 	var endpoints []gate.Endpoint
 	var sources []follow.Source
 	for i := range 4 {
-		rpcs = append(rpcs, c.RPC(i))
-		endpoints = append(endpoints, gate.NewHTTP("http"+strings.TrimPrefix(c.TN.Fresh(i), "tcp"), 2*time.Second))
-		s, err := follow.NewRPC(c.RPC(i), 5*time.Second, 64<<20)
+		rpcs = append(rpcs, c.URL(i))
+		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
+		s, err := follow.NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func (a *agent) start() {
 	}
 	headers, err := follow.NewLight(follow.LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
 		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
-		Dir: filepath.Join(a.dir, "light"), RPC: rpcs})
+		Dir: filepath.Join(a.dir, "light"), RPC: rpcs, TLS: c.TLS()})
 	if err != nil {
 		t.Fatal(err)
 	}

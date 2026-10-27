@@ -3,6 +3,7 @@ package chain
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -17,7 +18,7 @@ import (
 
 var (
 	ErrRPC = errors.New("chain: bad RPC response")
-	ErrURL = errors.New("chain: RPC address must be http://, https:// or tcp://")
+	ErrURL = errors.New("chain: the anchor address must be https://host:port")
 )
 
 type Client struct {
@@ -26,22 +27,17 @@ type Client struct {
 	max  int64
 }
 
-func New(addr string, timeout time.Duration, maxAnswer int64) (*Client, error) {
-	if maxAnswer < 1 {
-		return nil, ErrURL
-	}
-	switch {
-	case strings.HasPrefix(addr, "tcp://"):
-		addr = "http://" + strings.TrimPrefix(addr, "tcp://")
-	case strings.HasPrefix(addr, "http://"), strings.HasPrefix(addr, "https://"):
-	default:
-		return nil, ErrURL
-	}
+func ValidURL(addr string) bool {
 	u, err := url.Parse(addr)
-	if err != nil || u.Host == "" {
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+		(u.Path == "" || u.Path == "/")
+}
+
+func New(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*Client, error) {
+	if maxAnswer < 1 || tc == nil || !ValidURL(addr) {
 		return nil, ErrURL
 	}
-	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout}, max: maxAnswer}, nil
+	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}}, max: maxAnswer}, nil
 }
 
 func (c *Client) Timeout() time.Duration { return c.http.Timeout }

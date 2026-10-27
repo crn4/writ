@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -323,7 +324,10 @@ func TestSlowAnchorFailsFast(t *testing.T) {
 	}))
 	defer s.Close()
 	defer close(release)
-	c, err := NewRPC(s.URL, 200*time.Millisecond, 1<<20)
+	if _, err := NewRPC(s.URL, time.Second, 1<<20, nil); err == nil {
+		t.Fatal("an RPC client without TLS")
+	}
+	c, err := NewRPC(s.URL, 200*time.Millisecond, 1<<20, &tls.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

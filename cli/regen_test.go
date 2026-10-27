@@ -67,7 +67,7 @@ func TestRegenDraftAndSign(t *testing.T) {
 
 func TestChainRegenesisSwitch(t *testing.T) {
 	s := newShell(t, "f")
-	l := s.asChain(t, "http://127.0.0.1:1")
+	l := s.asChain(t, "https://127.0.0.1:1")
 	fresh := strings.Fields(s.run("key show f"))[2]
 	k, err := hex.DecodeString(fresh)
 	if err != nil {
@@ -91,17 +91,17 @@ func TestChainRegenesisSwitch(t *testing.T) {
 		return path
 	}
 	ahead, unsigned := write("ahead", 2), write("unsigned", 0)
-	if _, err := s.exec("chain regenesis -record " + ahead + " -rpc http://127.0.0.1:2"); err == nil || !strings.Contains(err.Error(), "up to 1 first") {
+	if _, err := s.exec("chain regenesis -record " + ahead + " -rpc https://127.0.0.1:2"); err == nil || !strings.Contains(err.Error(), "up to 1 first") {
 		t.Fatalf("a record two blocks ahead: %v", err)
 	}
-	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc http://127.0.0.1:2"); !errors.Is(err, regen.ErrSignature) {
+	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc https://127.0.0.1:2"); !errors.Is(err, regen.ErrSignature) {
 		t.Fatalf("an unsigned record: %v", err)
 	}
 	s.run("regen sign " + unsigned + " -key root-key")
 	if err := os.Mkdir(s.e.Config.Chain()+".0", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc http://127.0.0.1:2"); err == nil || !strings.HasPrefix(err.Error(), "chain regenesis: ") {
+	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc https://127.0.0.1:2"); err == nil || !strings.HasPrefix(err.Error(), "chain regenesis: ") {
 		t.Fatalf("a taken old chain directory: %v", err)
 	}
 	if _, err := os.Stat(s.e.Config.Chain() + ".new"); !errors.Is(err, os.ErrNotExist) {
@@ -110,7 +110,7 @@ func TestChainRegenesisSwitch(t *testing.T) {
 	if err := os.Remove(s.e.Config.Chain() + ".0"); err != nil {
 		t.Fatal(err)
 	}
-	if out := s.run("chain regenesis -record " + unsigned + " -rpc http://127.0.0.1:2"); !strings.Contains(out, "switched to chain writ-2") {
+	if out := s.run("chain regenesis -record " + unsigned + " -rpc https://127.0.0.1:2"); !strings.Contains(out, "switched to chain writ-2") {
 		t.Fatalf("switch:\n%s", out)
 	}
 	if _, err := os.Stat(filepath.Join(s.e.Config.Chain(), "base")); err != nil {
@@ -119,7 +119,7 @@ func TestChainRegenesisSwitch(t *testing.T) {
 	if _, err := os.Stat(s.e.Config.Chain() + ".new"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the new chain directory is left: %v", err)
 	}
-	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc http://127.0.0.1:2"); err == nil {
+	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc https://127.0.0.1:2"); err == nil {
 		t.Fatal("the same record switched twice")
 	}
 }
@@ -173,7 +173,7 @@ func TestChainInitFromRegenesis(t *testing.T) {
 		if err := os.WriteFile(file, doc, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		out, err := s.exec("chain init -genesis " + file + " -rpc http://127.0.0.1:2")
+		out, err := s.exec("chain init -genesis " + file + " -rpc https://127.0.0.1:2")
 		if (err == nil) != c.ok {
 			t.Fatalf("chain %s: %v\n%s", c.chain, err, out)
 		}
