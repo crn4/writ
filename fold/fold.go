@@ -21,6 +21,7 @@ var (
 	ErrLimit     = errors.New("fold: limit exceeded")
 	ErrSignature = errors.New("fold: bad signature")
 	ErrState     = errors.New("fold: not admissible in this state")
+	ErrReserved  = errors.New("fold: a route to the network's, loopback, multicast or link-local addresses")
 )
 
 type Verifier interface {

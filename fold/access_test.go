@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -157,5 +158,52 @@ func TestUserAllowReachesOnlyItsSubject(t *testing.T) {
 	}
 	if tb.Permitted(n.fid("server"), n.fid("laptop-v"), op.ProtoTCP, 22) {
 		t.Fatal("a user's Allow reached another user's device")
+	}
+}
+
+func prefix6(bits uint8, addr ...byte) op.Prefix {
+	p := op.Prefix{Size: 16, Bits: bits}
+	copy(p.Addr[:], addr)
+	return p
+}
+
+func TestRouteRefusesReservedPrefixes(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 10, 60)
+	n.okErr(n.enroll("A", "a", "gw", "t1", "t1"))
+	network := n.s.Params().NetworkPrefix
+	for _, c := range []struct {
+		name     string
+		prefix   op.Prefix
+		reserved bool
+	}{
+		{"loopback", prefix4(127, 0, 0, 0, 8), true},
+		{"a loopback host", prefix4(127, 0, 0, 1, 32), true},
+		{"multicast", prefix4(239, 1, 0, 0, 16), true},
+		{"link-local", prefix4(169, 254, 0, 0, 16), true},
+		{"cloud metadata", prefix4(169, 254, 169, 254, 32), true},
+		{"the network's IPv4", prefix4(100, 64, 0, 0, 10), true},
+		{"inside the network's IPv4", prefix4(100, 100, 0, 0, 16), true},
+		{"IPv6 loopback", prefix6(128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1), true},
+		{"IPv6 multicast", prefix6(16, 0xff, 0x02), true},
+		{"IPv6 link-local", prefix6(64, 0xfe, 0x80), true},
+		{"the network's /48", prefix6(48, network[:]...), true},
+		{"inside the network's /48", prefix6(64, append(network[:], 0, 1)...), true},
+		{"the default route", prefix4(0, 0, 0, 0, 0), false},
+		{"the IPv6 default route", prefix6(0), false},
+		{"a range holding link-local", prefix4(160, 0, 0, 0, 4), false},
+		{"a range starting with multicast", prefix4(224, 0, 0, 0, 3), false},
+		{"next to multicast", prefix4(208, 0, 0, 0, 4), false},
+		{"next to the network's IPv4", prefix4(100, 128, 0, 0, 10), false},
+		{"a private LAN", prefix4(192, 168, 1, 0, 24), false},
+		{"another ULA", prefix6(48, 0xfd, 0x99, 1, 2, 3, 4), false},
+	} {
+		err := n.assertRoute("A", "a", "gw", c.prefix)
+		if c.reserved != errors.Is(err, ErrReserved) || !c.reserved && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	if err := n.assertRoute("A", "a", "gw", prefix4(10, 0, 0, 0, 8), prefix4(127, 0, 0, 0, 8)); !errors.Is(err, ErrReserved) {
+		t.Errorf("a reserved prefix among others: %v", err)
 	}
 }

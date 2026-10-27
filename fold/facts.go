@@ -220,6 +220,9 @@ func (f *Fold) assert(x *ctx, b *op.Fact) error {
 	if err := f.factRight(x, b, true); err != nil {
 		return err
 	}
+	if b.Kind == op.FactRoute && reservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {
+		return ErrReserved
+	}
 	if !f.fits(x.era, x.t, need{facts: 1}) {
 		return ErrLimit
 	}

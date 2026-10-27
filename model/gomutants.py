@@ -375,6 +375,10 @@ MUTANTS = {
     'followHeadsWaitAll': [('agent/follow/witness.go', '\t\tif len(got) >= need {\n', '\t\tif len(got) >= need+len(rpcs) {\n')],
     'followCancelledHeads': [('agent/follow/witness.go', 'context.WithTimeout(context.WithoutCancel(ctx), p.timeout)', 'context.WithTimeout(ctx, p.timeout)')],
     'followUnguarded': [('agent/follow/light.go', '&guarded{p: lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c), i: i, pool: l.pool}', 'lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c)')],
+    'routeReservedIgnored': [('fold/facts.go', 'if b.Kind == op.FactRoute && reservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {', 'if false && b.Kind == op.FactRoute && reservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {')],
+    'routeReservedPartialByte': [('fold/route.go', '\treturn rest == 0 || (p.Addr[full]^r.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
+    'routeReservedNoNetwork': [('fold/route.go', '\t\tif within(&p, &own) {\n\t\t\treturn true\n\t\t}\n', '')],
+    'routeReservedContains': [('fold/route.go', '\tif p.Size != r.Size || p.Bits < r.Bits {', '\tif p.Size != r.Size {')],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
@@ -554,6 +558,9 @@ def baseline_module(check):
 
 PACKAGES.update({name: 'agent/follow:Test(Target|Bench|Guarded|Heads).*' for name in ("followTargetMax", "followTargetBelow", "followTargetSafer", "followSlowKept", "followNoBench", "followBenchStrands", "followNoWitnessTimeout", "followPassesErrors", "followNoWait", "followNoHeadSkip", "followHeadsWaitAll", "followCancelledHeads")})
 PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
+
+
+PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("routeReservedIgnored", "routeReservedPartialByte", "routeReservedNoNetwork", "routeReservedContains")})
 
 
 if __name__ == "__main__":
