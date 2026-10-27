@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/crn4/writ/endpoint"
@@ -71,6 +72,9 @@ type Filter struct {
 	IdleTCP  Duration `json:"idle_tcp"`
 	IdleUDP  Duration `json:"idle_udp"`
 	IdleICMP Duration `json:"idle_icmp"`
+	Frags    int      `json:"fragments"`
+	FragPeer int      `json:"fragments_per_peer"`
+	FragIdle Duration `json:"fragment_idle"`
 }
 
 type Loop struct {
@@ -124,6 +128,11 @@ type DNS struct {
 	Pause      Duration `json:"accept_pause"`
 }
 
+type Gateway struct {
+	Enabled bool `json:"enabled"`
+	SNAT    bool `json:"snat"`
+}
+
 type Privsep struct {
 	Timeout Duration `json:"timeout"`
 }
@@ -142,6 +151,7 @@ type Config struct {
 	Control   Control   `json:"control"`
 	DNS       DNS       `json:"dns"`
 	Privsep   Privsep   `json:"privsep"`
+	Gateway   Gateway   `json:"gateway"`
 }
 
 func Default() Config {
@@ -151,7 +161,7 @@ func Default() Config {
 			WitnessWait: Duration(300 * time.Millisecond), Slow: Duration(time.Second), WitnessTimeout: Duration(2 * time.Second), Bench: Duration(10 * time.Second), BenchMax: Duration(5 * time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
-			IdleICMP: Duration(30 * time.Second)},
+			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
 		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820, Keepalive: Duration(25 * time.Second)},
 		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), Settle: Duration(500 * time.Millisecond), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
@@ -160,6 +170,7 @@ func Default() Config {
 		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
 			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Pause: Duration(10 * time.Millisecond)},
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
+		Gateway: Gateway{SNAT: true},
 	}
 }
 
@@ -223,11 +234,12 @@ func (c *Config) Validate() error {
 		return err
 	}
 	switch {
-	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
+	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP, c.Filter.FragIdle),
+		c.Filter.Frags < 4, c.Filter.Frags&(c.Filter.Frags-1) != 0, c.Filter.FragPeer < 1, c.Filter.FragPeer > c.Filter.Frags,
 		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,
 		c.DNS.Port == 0, c.DNS.TTL < Duration(time.Second), c.DNS.TTL > Duration(time.Hour), c.DNS.TTL%Duration(time.Second) != 0, c.DNS.TCPClients < 1, !pos(c.DNS.TCPIdle, c.DNS.Refresh, c.DNS.BusTimeout, c.DNS.Pause),
-		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout:
+		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, c.Gateway.Enabled && runtime.GOOS != "linux":
 		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {

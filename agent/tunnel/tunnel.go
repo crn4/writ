@@ -47,6 +47,8 @@ type Tunnel struct {
 	bind      conn.Bind
 	peers     []dataplane.Peer
 	keepalive string
+	fw        *filter.Forward
+	view      *filter.View
 }
 
 type Stat struct {
@@ -69,6 +71,24 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		return nil, err
 	}
 	return &Tunnel{dev: dev, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
+}
+
+func (t *Tunnel) PrepareForward(fw *filter.Forward) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.fw = fw
+}
+
+func (t *Tunnel) SetForward(fw *filter.Forward) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.fw = fw
+	if t.view != nil {
+		v := *t.view
+		v.Forward = fw
+		t.view = &v
+		t.flt.Swap(t.view)
+	}
 }
 
 func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
@@ -100,7 +120,8 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	if c.HasIPv4 {
 		addrs = append(addrs, dataplane.Mapped(c.IPv4))
 	}
-	t.flt.Swap(&filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs})
+	t.view = &filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs, Forward: t.fw}
+	t.flt.Swap(t.view)
 	t.peers = c.Peers
 	if add.Len() == 0 {
 		return nil
@@ -220,7 +241,7 @@ func (t *Tunnel) Stale() {
 func (t *Tunnel) stale() {
 	t.flt.Swap(nil)
 	t.dev.RemoveAllPeers()
-	t.peers = nil
+	t.peers, t.view = nil, nil
 }
 
 func (t *Tunnel) Close() {

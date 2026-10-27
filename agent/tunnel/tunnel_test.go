@@ -41,6 +41,10 @@ func (p policy) Permitted(src, dst state.FID, proto uint8, port uint16) bool {
 	return p[grant{src, dst, proto, port}]
 }
 
+func (p policy) PermittedVia(state.FID, state.FID, *[16]byte, uint8, uint8, uint16) bool {
+	return false
+}
+
 type ends map[[32]byte]netip.AddrPort
 
 func (e ends) Endpoint(key *[32]byte) (string, bool) {
@@ -66,7 +70,7 @@ type node struct {
 }
 
 func filterConfig() filter.Config {
-	return filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute}
+	return filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute, Fragments: 64, FragPeer: 8, FragIdle: time.Second}
 }
 
 func newNode(t *testing.T, id state.FID, flt Swapper, e ends, extra ...netip.Addr) *node {
@@ -545,4 +549,52 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("no handshake without traffic: %+v %+v", handshake(t, me, n2.pub), handshake(t, n2, me.pub))
+}
+
+type viewRecorder struct {
+	*filter.Filter
+	views []*filter.View
+}
+
+func (r *viewRecorder) Swap(v *filter.View) {
+	r.views = append(r.views, v)
+	r.Filter.Swap(v)
+}
+
+func TestSetForward(t *testing.T) {
+	rec := &viewRecorder{Filter: newFilter(t)}
+	me := newNode(t, 1, rec, ends{})
+	fw := &filter.Forward{}
+	me.tun.SetForward(fw)
+	for _, v := range rec.views {
+		if v != nil {
+			t.Fatal("a view installed before any plan")
+		}
+	}
+	if err := me.tun.Apply(plan(me), policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if v := rec.views[len(rec.views)-1]; v == nil || v.Forward != fw {
+		t.Fatal("the plan's view lacks the forwarding set")
+	}
+	n0 := len(rec.views)
+	prepared := &filter.Forward{}
+	me.tun.PrepareForward(prepared)
+	if len(rec.views) != n0 {
+		t.Fatal("preparing a forwarding set swapped the view")
+	}
+	if err := me.tun.Apply(plan(me), policy{}); err != nil || rec.views[len(rec.views)-1].Forward != prepared {
+		t.Fatal("the next plan did not take the prepared forwarding set")
+	}
+	other := &filter.Forward{}
+	me.tun.SetForward(other)
+	if v := rec.views[len(rec.views)-1]; v == nil || v.Forward != other || v.Self != 1 {
+		t.Fatal("a new forwarding set did not replace the view's")
+	}
+	me.tun.Stale()
+	n := len(rec.views)
+	me.tun.SetForward(fw)
+	if len(rec.views) != n || rec.views[n-1] != nil {
+		t.Fatal("a forwarding set brought back the view of a stale tunnel")
+	}
 }

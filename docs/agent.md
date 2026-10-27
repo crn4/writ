@@ -14,15 +14,22 @@ Each update first asks every anchor for its head (`/status`, each within `light.
 
 ## Filter (`filter`)
 
-The filter sits between WireGuard and the node's network stack and decides each packet against a view: the access table, the peers' addresses, the node and its own addresses. Without a view (a stale node) every packet is dropped and no flow is kept. A flow is keyed by the remote address, the protocol and both ports (for ICMP echo, its identifier) and remembers the remote node and its direction.
+The filter sits between WireGuard and the node's network stack and decides each packet against a view: the access table, the peers' addresses, the node and its own addresses, and, on a gateway, what it may forward to. Without a view (a stale node) every packet is dropped and no flow is kept. A flow is keyed by both addresses, the protocol and both ports (for ICMP echo, its identifier) and remembers the remote node, its direction and whether it is forwarded. The peer that delivered a packet is the node owning its source address (WireGuard accepts a packet from a peer only with a source in that peer's AllowedIPs).
 
-- An inbound packet must be addressed to the node and come from an address of the peer whose WireGuard key delivered it. It passes on an open flow of that peer; otherwise it opens an inbound flow if the access table permits the remote node to reach the node on the destination port.
-- An outbound packet must come from the node's own address to an address of a peer. It passes on an open flow; otherwise it opens an outbound flow only if the access table permits the node to reach that peer on the destination port, so a peer can answer only into flows the node had a right to start.
-- An echo reply never opens a flow; on an echo flow only requests travel in the direction that opened it and only replies in the other. IPv4 fragments, IPv6 extension headers, IPv6 packets with IPv4-mapped addresses, TCP and UDP with port 0, ICMP other than echo and other protocols are dropped.
-- A new view is installed while every shard is locked, after every open flow, inbound and outbound, is rechecked in its original direction against it; a packet sees either the old view and its flows or the new view and the rechecked ones.
-- Flows idle longer than `idle_tcp`, `idle_udp` or `idle_icmp` are swept; a full table refuses new flows, and so does a peer that already has `per_peer` flows, so one peer cannot take the table from the others.
+- An inbound packet addressed to the node must come from an address of the peer that delivered it. It passes on an open flow of that peer; otherwise it opens an inbound flow if the access table permits the remote node to reach the node on the destination port.
+- An outbound packet from the node's own address must go to an address of a peer. It passes on an open flow; otherwise it opens an outbound flow only if the access table permits the node to reach that peer on the destination port, so a peer can answer only into flows the node had a right to start.
+- On a gateway, an inbound packet to another address is forwarded along a forwarded flow of the client that sent it, or opens one if the access table permits the client through this gateway to that address and port (an Allow's prefixes shared with this gateway's Routes in force), and the address is forwardable: not one of the node's own addresses, not in the network's addresses, loopback, multicast, link-local, 0/8, 240/4, the limited broadcast, a connected IPv4 subnet's network or directed broadcast address, or one of the gateway's local addresses, and, inside a subnet the gateway is connected to, only if a Route of the gateway inside that subnet contains it (the longest Route containing the address is at least as long as the subnet). A packet from the LAN to a client passes only on a forwarded flow of that client; the LAN never opens one. A forwarded packet with IPv4 options is dropped in either direction.
+- An echo reply never opens a flow; on an echo flow only requests travel in the direction that opened it and only replies in the other. IPv6 extension headers other than the fragment header, IPv6 packets with IPv4-mapped addresses, TCP and UDP with port 0, ICMP other than echo and the errors below, and other protocols are dropped.
+- An ICMP error (IPv4 destination unreachable, time exceeded, parameter problem; IPv6 types 1 to 4) passes only if it is addressed to the sender of the packet it reports, its inner header (at least 8 bytes of the inner transport header, TCP, UDP or echo, not another error) matches an open flow, and that flow's peer is the one that delivers the error (inbound) or receives it (outbound); its outer source may be any router on the path. An error never opens or refreshes a flow.
+- A fragmented packet is checked by its first fragment, which must carry at least 8 bytes of its transport header (TCP 20); when it passes, the fragment's source, destination, protocol, identifier and direction are recorded, and later fragments pass only within `fragment_idle` of the first (later fragments do not extend it) and only from (or to) the same peer. A peer holds at most `fragments_per_peer` records of the `fragments` in the table. A later fragment that arrives before its first is dropped.
+- A new view is installed while every shard is locked, after every open flow, inbound, outbound and forwarded, is rechecked in its original direction against it (a node's own flow also against its addresses, a forwarded flow against the forwardable addresses); fragment records are dropped with the old view. A packet decided on a view that was replaced meanwhile is dropped, so it sees either the old view and its flows or the new view and the rechecked ones.
+- Flows idle longer than `idle_tcp`, `idle_udp` or `idle_icmp` are swept; a full table refuses new flows, and so does a peer that already has `per_peer` flows (forwarded ones included), so one peer cannot take the table from the others.
 
-The flow table is a fixed open-addressing array in 16 locked shards, hashed with a random seed chosen at start; the packet path does not allocate.
+The flow table is a fixed open-addressing array in 16 locked shards, the fragment table one more, both hashed with a random seed chosen at start; the forwardable addresses and Routes are binary tries (`prefix`: IPv4 and IPv6 apart, longest match without allocating); the packet path does not allocate.
+
+## Gateway (`agent/run`, `filter.NewForward`)
+
+With `gateway.enabled` the agent gives its filter the set of addresses it may forward to (see Filter), rebuilt with every new plan (from the Routes in force on the node; it takes effect with that plan's view) and on every change of the host's interfaces (`netwatch`; it replaces the current view's set at once): the host's addresses on every interface but the tunnel are the gateway's local addresses, and their prefixes its connected subnets. If an interface address cannot be read, or a prefix is invalid, forwarding is off until the next plan or change. The kernel side (forwarding, the nftables table, address translation) is the parent's.
 
 ## Tunnel (`agent/tunnel`)
 
@@ -57,6 +64,7 @@ Unknown fields and trailing data are refused; durations are strings such as `"5s
 | `freshness.ttl`, `freshness.slack`, `freshness.timeout` | 5m, 30s, 5s | TTL and slack (whole seconds, slack below TTL/2), deadline of a freshness request; a failed round is repeated once the follower has caught up with a new block |
 | `filter.capacity`, `filter.per_peer` | 65536, 4096 | flows in total (a power of two, at least 64) and per peer |
 | `filter.idle_tcp`, `filter.idle_udp`, `filter.idle_icmp` | 2h, 3m, 30s | idle timeout of a flow |
+| `filter.fragments`, `filter.fragments_per_peer`, `filter.fragment_idle` | 1024, 64, 5s | fragment records in total (a power of two) and per peer, how long a record waits for the next fragment |
 | `loop.tick`, `loop.sweep`, `loop.step` | 1s, 10s, 5s | daemon tick, flow sweep, budget of one follower step |
 | `tunnel.interface`, `tunnel.mtu`, `tunnel.listen_port` | `writ0` (`utun` on macOS), 1280, 51820 | TUN device, MTU (at least 1280), WireGuard port |
 | `tunnel.keepalive` | 25s | persistent keepalive, whole seconds up to 65535 s, 0 turns it off |
@@ -70,6 +78,7 @@ Unknown fields and trailing data are refused; durations are strings such as `"5s
 | `dns.tcp_clients`, `dns.tcp_idle`, `dns.accept_pause` | 16, 10s, 10ms | TCP connections at once, idle time of one, wait after a failed accept |
 | `dns.refresh`, `dns.bus_timeout`, `dns.bus`, `dns.resolver_dir` | 30s, 2s, `/run/dbus/system_bus_socket`, `/etc/resolver` | how often the parent checks its resolver settings, time for one whole talk with systemd-resolved, the system bus (Linux), the resolver directory (macOS) |
 | `privsep.timeout` | 5s | how long the child waits for an answer of the parent (above `dns.bus_timeout`) |
+| `gateway.enabled`, `gateway.snat` | false, true | forward clients' permitted flows into the LAN (Linux only), translate their source to the gateway's address |
 
 ## Privileges (`agent/privsep`, `agent/netcfg`)
 

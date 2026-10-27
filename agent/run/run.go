@@ -77,6 +77,7 @@ type Agent struct {
 	sym     atomic.Bool
 	relayed atomic.Int32
 	parent  Parent
+	gw      *gateway
 	names   *dnsd.Server
 	served  atomic.Int32
 }
@@ -94,6 +95,7 @@ type addressed struct {
 	assign func(netip.Addr) error
 	listen func()
 	names  func(*dns.Table)
+	routes func([]op.Prefix)
 	v6, v4 bool
 }
 
@@ -114,6 +116,9 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	}
 	if fresh && t.listen != nil {
 		t.listen()
+	}
+	if t.routes != nil {
+		t.routes(v.Routes)
 	}
 	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
 	if err == nil && t.names != nil {
@@ -142,7 +147,8 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	start := time.Now()
 	fc := cfg.Filter
 	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
-		IdleUDP: time.Duration(fc.IdleUDP), IdleICMP: time.Duration(fc.IdleICMP)}, func() int64 { return int64(time.Since(start)) })
+		IdleUDP: time.Duration(fc.IdleUDP), IdleICMP: time.Duration(fc.IdleICMP), Fragments: fc.Frags, FragPeer: fc.FragPeer,
+		FragIdle: time.Duration(fc.FragIdle)}, func() int64 { return int64(time.Since(start)) })
 	if err != nil {
 		a.light.Close()
 		return nil, err
@@ -179,6 +185,15 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		if parent != nil {
 			inst.listen = a.listenDNS
 		}
+	}
+	if cfg.Gateway.Enabled {
+		own, err := td.Name()
+		if err != nil {
+			a.close()
+			return nil, err
+		}
+		a.gw = &gateway{network: g.Params.NetworkPrefix, skip: own, tun: a.tun, log: log, host: hostNets}
+		inst.routes = a.gw.setRoutes
 	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
@@ -542,6 +557,17 @@ func (a *Agent) Run(ctx context.Context) error {
 		defer close(done)
 		a.endpoints(ctx)
 	}()
+	if a.gw != nil {
+		watched := make(chan struct{})
+		go func() {
+			defer close(watched)
+			a.gw.watch(ctx)
+		}()
+		defer func() {
+			cancel()
+			<-watched
+		}()
+	}
 	defer func() {
 		cancel()
 		<-done

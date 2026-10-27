@@ -307,16 +307,16 @@ MUTANTS = {
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
-    "filterOutboundUnchecked": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p)) {", "\tif p.reply {")],
-    "filterUnsolicitedReply": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
-    "filterAnyPeer": [("filter/filter.go", "\tif !ok || check && node != peer {", "\tif !ok {")],
-    "filterNotSelf": [("filter/filter.go", "\tif v == nil || !self(v, &p.dst) {", "\tif v == nil {")],
+    "filterOutboundUnchecked": [("filter/filter.go", "\tif !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {", "\tif !own || p.reply {")],
+    "filterUnsolicitedReply": [("filter/filter.go", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
+    "filterAnyPeer": [("filter/filter.go", "\tif !ok || check && node != peer {\n\t\treturn 0, 0, false", "\tif !ok {\n\t\treturn 0, 0, false")],
+    "filterNotSelf": [("filter/filter.go", "\town := self(v, &p.dst)", "\town := true")],
     "filterStaleKeeps": [("filter/filter.go", "\t\tif v == nil {\n\t\t\treturn false\n\t\t}", "\t\tif v == nil {\n\t\t\treturn true\n\t\t}")],
-    "filterFragments": [("filter/packet.go", " || binary.BigEndian.Uint16(b[6:8])&0x3fff != 0 {", " {")],
-    "filterReplyOpens": [("filter/filter.go", "\tif p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {", "\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {")],
+    "filterFragments": [("filter/fragments.go", "\tif !found || t.slots[i].until <= now {\n\t\treturn false", "\tif false {\n\t\treturn false")],
+    "filterReplyOpens": [("filter/filter.go", "\tif p.reply {\n\t\treturn 0, 0, false\n\t}\n\tfl := flow{", "\tfl := flow{")],
     "filterV4Mapped": [("filter/packet.go", "\t\tif v4mapped(&p.src) || v4mapped(&p.dst) {\n\t\t\treturn false\n\t\t}\n", "")],
     "filterEchoAny": [("filter/filter.go", "\treturn p.request == (out == sending)", "\treturn true")],
-    "filterRecheckReverse": [("filter/filter.go", "\t\tif fl.out && !v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true)) ||\n\t\t\t!fl.out && !v.Policy.Permitted(node, v.Self,", "\t\tif !fl.out && !v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true)) ||\n\t\t\tfl.out && !v.Policy.Permitted(node, v.Self,")],
+    "filterRecheckReverse": [("filter/filter.go", "\t\tcase fl.out:\n\t\t\tok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))\n\t\tdefault:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))", "\t\tcase fl.out:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))\n\t\tdefault:\n\t\t\tok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))")],
     "filterNoPerPeer": [("filter/filter.go", "\tif c.Add(1) > int32(f.cfg.PerPeer) || !s.insert(fl, h) {", "\tif c.Add(1) < 0 || !s.insert(fl, h) {")],
     "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("fold/control.go", ">= len(f.anchors) {", ">= 2*len(f.anchors) {")],
@@ -474,7 +474,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -635,7 +635,7 @@ DNS_MUTANTS = {
     'runNamesBeforeInstall': [('agent/run/run.go', '\tif err == nil && t.names != nil {', '\tif t.names != nil {')],
     'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
     'runNoListen': [('agent/run/run.go', '\t\t\tinst.listen = a.listenDNS\n', '')],
-    'planNoNames': [('agent/daemon/ledger.go', '\treturn Plan{c, tbl, dns.Build(st, c, s.ttl)}, nil', '\treturn Plan{c, tbl, nil}, nil')],
+    'planNoNames': [('agent/daemon/ledger.go', '\treturn Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self)}, nil', '\treturn Plan{c, tbl, nil, tbl.Routes(c.Self)}, nil')],
     'paramsNameUnchecked': [('params/params.go', ', !p.NetworkName.Valid():', ':')],
     'genesisDefaultName': [('genesis/genesis.go', '\tg.Params.NetworkName = params.Label{}\n', '')],
     'configDNSTTLUnchecked': [('agent/config/config.go', 'c.DNS.TTL < Duration(time.Second), ', '')],
@@ -652,8 +652,65 @@ DNS_MUTANTS.update({
     'dnsStaleTransfer': [('dns/message.go', '\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}\n\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}', '\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}\n\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}')],
     'resolvedNoBudget': [('agent/resolver/resolved.go', '\tr.until = time.Now().Add(r.timeout)', '\tr.until = time.Now().Add(100 * r.timeout)')],
     'runStatusAssumesIntegrated': [('agent/run/run.go', '\tcase integrated:\n\t\treturn "integrated"', '\tcase integrated || true:\n\t\treturn "integrated"')],
-    'configParentWithinBudget': [('agent/config/config.go', ', c.Privsep.Timeout <= c.DNS.BusTimeout:', ':')],
+    'configParentWithinBudget': [('agent/config/config.go', ', c.Privsep.Timeout <= c.DNS.BusTimeout,', ',')],
 })
+GATEWAY_MUTANTS = {
+    'gwBlockedIgnored': [('filter/filter.go', '\tif _, blocked := fw.Blocked.Lookup(a); blocked {', '\tif false {')],
+    'gwLanOpensFlow': [('filter/filter.go', '\tif !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {', '\tif p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {')],
+    'gwOptions': [('filter/filter.go', '\t\tif p.options || !via(v, node, k, &s.fam) {', '\t\tif !via(v, node, k, &s.fam) {')],
+    'gwNotGateway': [('filter/filter.go', '\tif !own && v.Forward == nil {\n\t\treturn 0, 0, false\n\t}', ''), ('filter/filter.go', '\tif fw == nil || self(v, a) {', '\tif fw == nil {\n\t\treturn true\n\t}\n\tif self(v, a) {')],
+    'errAnyPeer': [('filter/filter.go', '\treturn i >= 0 && s.slots[i].node == node', '\treturn i >= 0')],
+    'errAnyDestination': [('filter/filter.go', '\tif p.dst != p.in.src {\n\t\treturn false', '\tif false {\n\t\treturn false')],
+    'fragNoPeerLimit': [('filter/fragments.go', ' || t.counts[slot] >= int32(f.cfg.FragPeer)', '')],
+    'fragKeptOnSwap': [('filter/fragments.go', '\tclear(t.slots)\n\tt.n = 0\n', '')],
+    'fragNoIdle': [('filter/fragments.go', ' || t.slots[i].until <= now {', ' || now < 0 {')],
+    'fragTinyFirst': [('filter/packet.go', '\t\tif p.frag == first {\n\t\t\tneed = minL4', '\t\tif false {\n\t\t\tneed = minL4')],
+    'fragFirstUnchecked': [('filter/filter.go', '\tcase p.frag == later:\n\t\treturn f.later(v, &p, false, peer, check)', '\tcase p.frag != whole:\n\t\treturn f.later(v, &p, false, peer, check) || p.frag == first')],
+}
+GATEWAY_MUTANTS.update({
+    'fwdNoBroadcast': [('filter/forward.go', '\t\tif b, ok := broadcast(c); ok {', '\t\tif b, ok := broadcast(c); ok && false {')],
+    'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range unroutable {', '\tfor _, p := range unroutable[:0] {')],
+    'fwdNoNetwork': [('filter/forward.go', '\tfw.Blocked.Insert(own, 48)\n', '')],
+    'fwdNoLocals': [('filter/forward.go', '\tfor _, a := range locals {', '\tfor _, a := range locals[:0] {')],
+})
+MUTANTS.update(GATEWAY_MUTANTS)
+GATEWAY_FIXES = {
+    'gwOptions': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if f.view.Load() != v || !own && v.Forward == nil {')],
+    'gwOptionsFromLan': [('filter/filter.go', 'if f.view.Load() != v || !own && p.options {', 'if f.view.Load() != v {')],
+    'gwNotGateway': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if f.view.Load() != v || !own && p.options {'), ('filter/filter.go', '\tif fw == nil || self(v, a) {', '\tif fw == nil {\n\t\treturn true\n\t}\n\tif self(v, a) {')],
+    'viewNotRechecked': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if !own && (v.Forward == nil || p.options) {')],
+    'ownLocalNotRechecked': [('filter/filter.go', '\t\tcase !self(v, &fl.key.local):\n\t\t\tok = false\n', '')],
+    'fragRefreshed': [('filter/fragments.go', '\t\treturn false\n\t}\n\treturn true\n}', '\t\treturn false\n\t}\n\tt.slots[i].until = now + int64(f.cfg.FragIdle)\n\treturn true\n}')],
+    'fragOptions': [('filter/fragments.go', ' || p.options && !self(v, &p.dst) && !self(v, &p.src) {', ' {')],
+    'fwdNoNetworkAddress': [('filter/forward.go', '\t\t\tfw.blocked.Insert(n, 32)\n', '\t\t\t_ = n\n')],
+    'fwdBadPrefixAccepted': [('filter/forward.go', '\t\tif !fw.routes.Insert(r, int32(r.Bits)) {\n\t\t\treturn nil, ErrPrefix\n\t\t}', '\t\tfw.routes.Insert(r, int32(r.Bits))')],
+    'fwdNoBroadcast': [('filter/forward.go', '\t\t\tfw.blocked.Insert(b, 32)\n', '\t\t\t_ = b\n')],
+    'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range unroutable {', '\tfor _, p := range unroutable[:0] {')],
+    'fwdNoNetwork': [('filter/forward.go', '\tfw.blocked.Insert(own, 48)\n', '')],
+    'fwdNoLocals': [('filter/forward.go', '\t\tfw.blocked.Insert(p, int32(p.Bits))\n\t}\n\tfor _, c := range connected {', '\t\t_ = p\n\t}\n\tfor _, c := range connected {')],
+    'gwBlockedIgnored': [('filter/filter.go', '\tif _, blocked := fw.blocked.Lookup(a); blocked {', '\tif false {')],
+    'trieAcceptsInvalid': [('prefix/prefix.go', '\tif !Valid(p) {\n\t\treturn false\n\t}\n', '')],
+}
+GATEWAY_FIXES.update({
+    'viewNotRecheckedOut': [('filter/filter.go', 'if f.view.Load() != v || !own && p.options {', 'if !own && p.options {')],
+    'viewNotRecheckedError': [('filter/filter.go', '\tif f.view.Load() != v {\n\t\treturn false\n\t}\n\ts.addr = *peerAddr', '\ts.addr = *peerAddr')],
+    'viewNotRecheckedLater': [('filter/fragments.go', 'if f.view.Load() != v || p.options && !self(v, &p.dst) && !self(v, &p.src) {', 'if p.options && !self(v, &p.dst) && !self(v, &p.src) {')],
+    'viewNotRecheckedRecord': [('filter/fragments.go', '\tif found || f.view.Load() != v {', '\tif found {')],
+})
+GATEWAY_MUTANTS.update(GATEWAY_FIXES)
+MUTANTS.update(GATEWAY_FIXES)
+PACKAGES.update({name: "./filter/" for name in GATEWAY_FIXES})
+PACKAGES["trieAcceptsInvalid"] = "./prefix/"
+PACKAGES.update({name: "./filter/" for name in ("gwConnectedIgnored", "gwConnectedAnyRoute", "gwPrefixNoRecheck", "errNotMatched", "fragAnyPeer", "filterFragments")})
+MUTANTS.update({
+    'filterFragments': [('filter/fragments.go', '\tif !found || t.slots[i].until <= now {\n\t\treturn false', '\tif found && now < 0 {\n\t\treturn false')],
+    'gwConnectedIgnored': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn c == c || routed && r >= c')],
+    'gwConnectedAnyRoute': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn routed && c == c && r == r')],
+    'gwPrefixNoRecheck': [('filter/filter.go', '\t\t\tok = via(v, node, &fl.key, &scratch)', '\t\t\tok = scratch == scratch')],
+    'errNotMatched': [('filter/filter.go', '\treturn i >= 0 && s.slots[i].node == node', '\treturn i == i && node == node')],
+    'fragAnyPeer': [('filter/fragments.go', '\tif !ok || node != t.slots[i].node || check && node != peer {', '\tif !ok || node != node {')],
+})
+PACKAGES.update({name: "./filter/" for name in GATEWAY_MUTANTS})
 MUTANTS.update(DNS_MUTANTS)
 PACKAGES.update({name: "./dns/" for name in DNS_MUTANTS if name.startswith("dns") and not name.startswith("dnsd")})
 PACKAGES.update({name: "agent/dnsd:Test.*" for name in DNS_MUTANTS if name.startswith("dnsd")})

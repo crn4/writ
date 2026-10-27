@@ -96,6 +96,7 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 	}
 	b.groups(tb)
 	slices.SortFunc(b.routes, func(x, y route) int { return cmp.Compare(x.node, y.node) })
+	b.routed(s, tb)
 	for i := range n {
 		f := state.FID(i)
 		if s.Fact(f).Kind == state.FactAllow && s.FactInForce(f, t) {
@@ -116,6 +117,19 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 	}
 	b.sizes = [3]int{len(tb.groups), len(tb.ports), len(tb.prefixes)}
 	return tb
+}
+
+func (b *Builder) routed(s *state.State, tb *Table) {
+	for _, r := range b.routes {
+		if len(tb.routes) == 0 || tb.routes[len(tb.routes)-1].node != r.node {
+			tb.routes = append(tb.routes, routeSpan{r.node, bounds{uint32(len(tb.routed)), uint32(len(tb.routed))}})
+		}
+		prefixes, _ := op.ParsePrefixes(s.Bytes(s.Attached(r.fact).Prefixes))
+		for c := prefixes.Cursor(); c.Next(); {
+			tb.routed = append(tb.routed, c.Prefix())
+		}
+		tb.routes[len(tb.routes)-1].at.hi = uint32(len(tb.routed))
+	}
 }
 
 func (b *Builder) groups(tb *Table) {

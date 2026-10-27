@@ -30,6 +30,13 @@ type Table struct {
 	ruleAt   []uint32
 	ports    []op.PortRange
 	prefixes []op.Prefix
+	routed   []op.Prefix
+	routes   []routeSpan
+}
+
+type routeSpan struct {
+	node state.FID
+	at   bounds
 }
 
 func (t *Table) Generation() uint64 { return t.gen }
@@ -66,6 +73,14 @@ func (t *Table) Ports(r *Rule) []op.PortRange {
 
 func (t *Table) Prefixes(r *Rule) []op.Prefix {
 	return t.prefixes[r.prefixes.lo:r.prefixes.hi]
+}
+
+func (t *Table) Routes(node state.FID) []op.Prefix {
+	i, ok := slices.BinarySearchFunc(t.routes, node, func(r routeSpan, n state.FID) int { return cmp.Compare(r.node, n) })
+	if !ok {
+		return nil
+	}
+	return t.routed[t.routes[i].at.lo:t.routes[i].at.hi]
 }
 
 func (t *Table) Gateway(r *Rule) bool {

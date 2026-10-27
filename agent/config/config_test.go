@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -89,6 +90,9 @@ func TestLoadRefuses(t *testing.T) {
 		{"per peer above capacity", `"tunnel": {`, `"filter": {"capacity": 64, "per_peer": 65}, "tunnel": {`},
 		{"filter capacity not a power of two", `"tunnel": {`, `"filter": {"capacity": 1000, "per_peer": 64}, "tunnel": {`},
 		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},
+		{"fragments not a power of two", `"tunnel": {`, `"filter": {"fragments": 1000}, "tunnel": {`},
+		{"fragments per peer above the table", `"tunnel": {`, `"filter": {"fragments": 64, "fragments_per_peer": 65}, "tunnel": {`},
+		{"no fragment idle time", `"tunnel": {`, `"filter": {"fragment_idle": "0s"}, "tunnel": {`},
 		{"DNS on port 0", `"tunnel": {`, `"dns": {"port": 0}, "tunnel": {`},
 		{"no DNS TTL", `"tunnel": {`, `"dns": {"ttl": "0s"}, "tunnel": {`},
 		{"a fractional DNS TTL", `"tunnel": {`, `"dns": {"ttl": "1500ms"}, "tunnel": {`},
@@ -128,5 +132,16 @@ func TestLoadPinnedKey(t *testing.T) {
 	c, err := Load(write(t, strings.Replace(sample, `{"url": "https://10.0.0.2:26660"}`, key, 1)))
 	if err != nil || c.Anchors[1].Key == nil || c.Anchors[0].Key != nil {
 		t.Fatalf("a pinned anchor key: %v", err)
+	}
+}
+
+func TestGatewayOnlyOnLinux(t *testing.T) {
+	_, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, `"gateway": {"enabled": true}, "tunnel": {`, 1)))
+	if (err == nil) != (runtime.GOOS == "linux") {
+		t.Fatalf("a gateway on %s: %v", runtime.GOOS, err)
+	}
+	c, err := Load(write(t, sample))
+	if err != nil || c.Gateway.Enabled || !c.Gateway.SNAT {
+		t.Fatalf("defaults %+v %v", c.Gateway, err)
 	}
 }

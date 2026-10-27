@@ -2,8 +2,10 @@ package run
 
 import (
 	"errors"
+	"log/slog"
 	"net/netip"
 	"os"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
+	"github.com/crn4/writ/op"
 
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
@@ -120,5 +123,71 @@ func TestServeDNSChecksSockets(t *testing.T) {
 	}
 	if err := a.serveDNS(u, tc); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type forwardRecorder struct {
+	set      []*filter.Forward
+	prepared int
+}
+
+func (r *forwardRecorder) SetForward(fw *filter.Forward) { r.set = append(r.set, fw) }
+
+func (r *forwardRecorder) PrepareForward(fw *filter.Forward) {
+	r.prepared++
+	r.set = append(r.set, fw)
+}
+
+func TestGatewayInstallsForwarding(t *testing.T) {
+	rec := &forwardRecorder{}
+	var skipped string
+	fail := false
+	g := &gateway{tun: rec, log: slog.New(slog.DiscardHandler), host: func(skip string) ([]netip.Addr, []op.Prefix, error) {
+		skipped = skip
+		if fail {
+			return nil, nil, errors.New("no interfaces")
+		}
+		return nil, nil, nil
+	}, skip: "writ0"}
+	route := op.Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}
+	g.setRoutes([]op.Prefix{route})
+	if len(rec.set) != 1 || rec.set[0] == nil || skipped != "writ0" || rec.prepared != 1 {
+		t.Fatalf("set %v, skipped %q", rec.set, skipped)
+	}
+	g.refresh()
+	if len(rec.set) != 2 || rec.set[1] == nil || len(g.routes) != 1 || rec.prepared != 1 {
+		t.Fatal("a refresh lost the routes")
+	}
+	fail = true
+	g.refresh()
+	if len(rec.set) != 3 || rec.set[2] != nil {
+		t.Fatal("unreadable interfaces left forwarding on")
+	}
+	fail = false
+	g.setRoutes([]op.Prefix{{Size: 4, Bits: 40}})
+	if len(rec.set) != 4 || rec.set[3] != nil {
+		t.Fatal("an invalid route left forwarding on")
+	}
+}
+
+func TestHostNets(t *testing.T) {
+	locals, connected, err := hostNets("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(locals, netip.MustParseAddr("127.0.0.1")) {
+		t.Fatalf("loopback missing from %v", locals)
+	}
+	if !slices.ContainsFunc(connected, func(p op.Prefix) bool { return p.Size == 4 && p.Addr[0] == 127 && p.Bits == 8 }) {
+		t.Fatalf("127/8 missing from %v", connected)
+	}
+}
+
+func TestAddressedRoutes(t *testing.T) {
+	var got [][]op.Prefix
+	a := &addressed{Installer: &applier{}, routes: func(r []op.Prefix) { got = append(got, r) }}
+	r := []op.Prefix{{Size: 4, Bits: 0}}
+	if _, err := a.Apply(daemon.Plan{Config: &dataplane.Config{}, Routes: r}); err != nil || len(got) != 1 || len(got[0]) != 1 {
+		t.Fatalf("routes %v %v", got, err)
 	}
 }

@@ -200,6 +200,23 @@ module dataplane {
       event({ kind: "reply", x: x, k: k, a: a, p: p }),
     }
   }
+  pure def holds(g: Agent, x: str, k: str, a: str, p: int): bool = or {
+    a == k and (g.inb.contains((k, x, p)) or g.outb.contains((x, k, p))),
+    g.fwd.contains((k, x, a, p)),
+    g.pout.contains((x, k, a, p)),
+  }
+  action errIn(x: str, k: str, a: str, p: int): bool = {
+    val g = agents.get(x)
+    all {
+      g.sessions.contains(k),
+      if (mut("errAnyPeer")) NODES.exists(m => holds(g, x, m, a, p)) else holds(g, x, k, a, p),
+      event({ kind: "err", x: x, k: k, a: a, p: p }),
+    }
+  }
+  action lanErr(gw: str, n: str, q: str, p: int): bool = {
+    val g = agents.get(gw)
+    all { g.fwd.contains((n, gw, q, p)), event({ kind: "lanerr", x: gw, k: n, a: q, p: p }) }
+  }
   action dns(x: str, n: str): bool = {
     val g = agents.get(x)
     val known = if (mut("dnsWithoutFlow")) view(x).force.contains(n) else g.peers.contains(n)
@@ -252,6 +269,8 @@ module dataplane {
       nondet q = TARGETS.oneOf() nondet n = NODES.oneOf() nondet p = PORTS.oneOf() lanInject(x, q, n, p),
       nondet k = NODES.oneOf() nondet a = TARGETS.oneOf() nondet p = PORTS.oneOf() deliverP(x, k, a, p),
       nondet n = NODES.oneOf() dns(x, n),
+      nondet k = NODES.oneOf() nondet a = ADDRS.oneOf() nondet p = PORTS.oneOf() errIn(x, k, a, p),
+      nondet n = NODES.oneOf() nondet q = TARGETS.oneOf() nondet p = PORTS.oneOf() lanErr(x, n, q, p),
       nondet k = NODES.oneOf() handshake(x, k),
       nondet n = NODES.oneOf() nondet p = PORTS.oneOf() send(x, n, p),
       nondet k = NODES.oneOf() nondet a = ADDRS.oneOf() nondet p = PORTS.oneOf() deliver(x, k, a, p),
@@ -298,13 +317,16 @@ module dataplane {
     val g = agents.get(ev.x)
     g.fresh and (ev.k == ev.x or g.peers.contains(ev.k))
   }
-  val inv: bool = d1 and d2 and d3 and d4 and d5 and d6 and dF and dL and dP and dD
+  val dE: bool = (ev.kind == "err" implies holds(agents.get(ev.x), ev.x, ev.k, ev.a, ev.p))
+    and (ev.kind == "lanerr" implies agents.get(ev.x).fwd.contains((ev.k, ev.x, ev.a, ev.p)))
+  val inv: bool = d1 and d2 and d3 and d4 and d5 and d6 and dF and dL and dP and dD and dE
 
   run pFlow = init.then(grant(("a", "b", 1), 5)).then(apply("b")).then(refresh("b")).then(handshake("b", "a"))
   run pGw = init.then(pgrant(("b", "a", "p1", 1), 6)).then(route("a", Set("p1", "la"))).then(apply("a")).then(apply("a"))
     .then(apply("b")).then(apply("b")).then(refresh("a")).then(refresh("b")).then(handshake("a", "b")).then(handshake("b", "a"))
     .then(choose("b", "a", Set("p1")))
   run pFwd = pGw.then(sendP("b", "a", "p1", 1)).then(forwardIn("a", "b", "p1", 1))
+  run pTwoClients = pFwd.then(grant(("c", "a", 2), 6)).then(apply("a")).then(handshake("a", "c"))
   run pReply = init.then(grant(("b", "a", 1), 5)).then(apply("b")).then(refresh("b")).then(handshake("b", "a"))
     .then(send("b", "a", 1))
 }
@@ -354,6 +376,17 @@ module cleand {
     .then(deliverP("b", "c", "p1", 1)).fail()
   run sendUnchosenTest = pGw.then(choose("b", "a", Set())).then(sendP("b", "a", "p1", 1)).fail()
   run unchooseClosesTest = pFwd.then(choose("b", "a", Set())).expect(inv and agents.get("b").pout == Set())
+  run errOwnFlowTest = pFlow.then(deliver("b", "a", "a", 1)).then(errIn("b", "a", "a", 1)).expect(inv and ev.kind == "err")
+  run errOutboundTest = pReply.then(errIn("b", "a", "a", 1)).expect(inv and ev.kind == "err")
+  run errNoFlowTest = pFlow.then(errIn("b", "a", "a", 1)).fail()
+  run errOtherPortTest = pFlow.then(deliver("b", "a", "a", 1)).then(errIn("b", "a", "a", 2)).fail()
+  run errForwardedTest = pFwd.then(errIn("a", "b", "p1", 1)).expect(inv and ev.kind == "err")
+  run errClientTest = pFwd.then(errIn("b", "a", "p1", 1)).expect(inv and ev.kind == "err")
+  run errOtherPeerTest = pTwoClients.then(errIn("a", "c", "p1", 1)).fail()
+  run errNoSessionTest = pFwd.then(errIn("a", "c", "p1", 1)).fail()
+  run lanErrTest = pFwd.then(lanErr("a", "b", "p1", 1)).expect(inv and ev.kind == "lanerr")
+  run lanErrNoFlowTest = pGw.then(lanErr("a", "b", "p1", 1)).fail()
+  run lanErrOtherClientTest = pTwoClients.then(lanErr("a", "c", "p1", 1)).fail()
   run dnsPeerTest = pGw.then(dns("b", "a")).expect(inv and ev.kind == "dns")
   run dnsSelfTest = pGw.then(dns("b", "b")).expect(ev.kind == "dns")
   run dnsNoFlowTest = pGw.then(dns("b", "c")).expect(inv and ev.kind == "nx")
@@ -448,10 +481,16 @@ module mLanOpensFlow {
   run caughtTest = pGw.then(lanInject("a", "p1", "b", 1)).expect(not(inv))
 }
 module mReplyAnyGateway {
-  import dataplane(MUTANTS = Set("replyAnyGateway")).*
-  run caughtTest = pGw.then(sendP("b", "a", "p1", 1)).then(pgrant(("b", "c", "p1", 1), 6)).then(route("c", Set("p1")))
-    .then(apply("b")).then(apply("b")).then(choose("b", "a", Set())).then(choose("b", "c", Set("p1"))).then(handshake("b", "c"))
-    .then(deliverP("b", "c", "p1", 1)).expect(not(inv))
+  import dataplane(MUTANTS = Set("replyAnyGateway", "globalChoice")).*
+  run pOverlap = pGw.then(sendP("b", "a", "p1", 1)).then(pgrant(("b", "c", "p1", 1), 6)).then(route("c", Set("p1")))
+    .then(apply("b")).then(apply("b")).then(choose("b", "c", Set("p1"))).then(handshake("b", "c"))
+  run caughtTest = pOverlap.then(deliverP("b", "c", "p1", 1)).expect(not(dP))
+}
+
+module cleanGlobalChoice {
+  import dataplane(MUTANTS = Set("globalChoice")).*
+  run replyNeedsSameGatewayTest = pGw.then(sendP("b", "a", "p1", 1)).then(pgrant(("b", "c", "p1", 1), 6)).then(route("c", Set("p1")))
+    .then(apply("b")).then(apply("b")).then(choose("b", "c", Set("p1"))).then(handshake("b", "c")).then(deliverP("b", "c", "p1", 1)).fail()
 }
 module mGlobalChoice {
   import dataplane(MUTANTS = Set("globalChoice")).*
@@ -477,4 +516,9 @@ module mChooseKeepsFlows {
 module mLanAnyClient {
   import dataplane(MUTANTS = Set("lanAnyClient")).*
   run caughtTest = pFwd.then(lanInject("a", "p1", "c", 1)).expect(not(inv))
+}
+
+module mErrAnyPeer {
+  import dataplane(MUTANTS = Set("errAnyPeer")).*
+  run caughtTest = pTwoClients.then(errIn("a", "c", "p1", 1)).expect(not(inv))
 }

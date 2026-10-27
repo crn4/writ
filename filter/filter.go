@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/prefix"
 	"github.com/crn4/writ/state"
 )
 
@@ -17,6 +18,7 @@ const shardCount = 16
 
 type Policy interface {
 	Permitted(src, dst state.FID, proto uint8, port uint16) bool
+	PermittedVia(src, gateway state.FID, addr *[16]byte, size uint8, proto uint8, port uint16) bool
 }
 
 type Peers interface {
@@ -24,25 +26,36 @@ type Peers interface {
 	Count() int
 }
 
+type Forward struct {
+	blocked   *prefix.Trie
+	connected *prefix.Trie
+	routes    *prefix.Trie
+}
+
 type View struct {
-	Policy Policy
-	Peers  Peers
-	Self   state.FID
-	Addrs  [][16]byte
+	Policy  Policy
+	Peers   Peers
+	Self    state.FID
+	Addrs   [][16]byte
+	Forward *Forward
 }
 
 type Config struct {
-	Capacity int
-	PerPeer  int
-	IdleTCP  time.Duration
-	IdleUDP  time.Duration
-	IdleICMP time.Duration
+	Capacity  int
+	PerPeer   int
+	IdleTCP   time.Duration
+	IdleUDP   time.Duration
+	IdleICMP  time.Duration
+	Fragments int
+	FragPeer  int
+	FragIdle  time.Duration
 }
 
 type key struct {
+	local  [16]byte
 	remote [16]byte
 	proto  uint8
-	local  uint16
+	lport  uint16
 	rport  uint16
 }
 
@@ -51,6 +64,7 @@ type flow struct {
 	node state.FID
 	slot int32
 	out  bool
+	fwd  bool
 	used bool
 	last int64
 }
@@ -61,12 +75,14 @@ type shard struct {
 	spare []flow
 	n     int
 	addr  [16]byte
+	fam   [16]byte
 }
 
 type Filter struct {
 	cfg    Config
 	view   atomic.Pointer[View]
 	sh     [shardCount]shard
+	frags  fragments
 	now    func() int64
 	seed   uint64
 	counts []atomic.Int32
@@ -75,7 +91,8 @@ type Filter struct {
 func New(cfg Config, now func() int64) (*Filter, error) {
 	per := cfg.Capacity / shardCount
 	if per < 4 || per&(per-1) != 0 || cfg.PerPeer < 1 || cfg.PerPeer > cfg.Capacity || cfg.IdleTCP <= 0 || cfg.IdleUDP <= 0 ||
-		cfg.IdleICMP <= 0 || now == nil {
+		cfg.IdleICMP <= 0 || cfg.Fragments < 4 || cfg.Fragments&(cfg.Fragments-1) != 0 || cfg.FragPeer < 1 || cfg.FragPeer > cfg.Fragments ||
+		cfg.FragIdle <= 0 || now == nil {
 		return nil, ErrConfig
 	}
 	var seed [8]byte
@@ -86,16 +103,21 @@ func New(cfg Config, now func() int64) (*Filter, error) {
 	for i := range f.sh {
 		f.sh[i].slots, f.sh[i].spare = make([]flow, per), make([]flow, per)
 	}
+	f.frags.slots, f.frags.spare = make([]fragment, cfg.Fragments), make([]fragment, cfg.Fragments)
 	return f, nil
 }
 
-func hash(seed uint64, k *key) uint64 {
-	h := uint64(14695981039346656037) ^ seed
-	for _, b := range k.remote {
+func mix(h uint64, a *[16]byte) uint64 {
+	for _, b := range a {
 		h = (h ^ uint64(b)) * 1099511628211
 	}
+	return h
+}
+
+func hash(seed uint64, k *key) uint64 {
+	h := mix(mix(uint64(14695981039346656037)^seed, &k.local), &k.remote)
 	h = (h ^ uint64(k.proto)) * 1099511628211
-	h = (h ^ uint64(k.local)) * 1099511628211
+	h = (h ^ uint64(k.lport)) * 1099511628211
 	h = (h ^ uint64(k.rport)) * 1099511628211
 	return h ^ h>>29
 }
@@ -155,11 +177,41 @@ func self(v *View, a *[16]byte) bool {
 	return false
 }
 
-func port(p *packet) uint16 {
-	if p.proto != protoTCP && p.proto != protoUDP {
+func port(proto uint8, p uint16) uint16 {
+	if proto != protoTCP && proto != protoUDP {
 		return 0
 	}
-	return p.dport
+	return p
+}
+
+func family(a *[16]byte) ([16]byte, uint8) {
+	if !v4mapped(a) {
+		return *a, 16
+	}
+	var b [16]byte
+	copy(b[:4], a[12:])
+	return b, 4
+}
+
+func forwardable(v *View, a *[16]byte) bool {
+	fw := v.Forward
+	if fw == nil || self(v, a) {
+		return false
+	}
+	if _, blocked := fw.blocked.Lookup(a); blocked {
+		return false
+	}
+	if c, connected := fw.connected.Lookup(a); connected {
+		r, routed := fw.routes.Lookup(a)
+		return routed && r >= c
+	}
+	return true
+}
+
+func via(v *View, node state.FID, k *key, a *[16]byte) bool {
+	var size uint8
+	*a, size = family(&k.local)
+	return forwardable(v, &k.local) && v.Policy.PermittedVia(node, v.Self, a, size, k.proto, port(k.proto, k.lport))
 }
 
 func (f *Filter) Inbound(b []byte, peer state.FID) bool {
@@ -172,78 +224,131 @@ func (f *Filter) Received(b []byte) bool {
 
 func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
 	var p packet
-	if !parse(b, &p) {
+	v := f.view.Load()
+	if v == nil || !parse(b, &p) {
 		return false
 	}
-	k := key{remote: p.src, proto: p.proto, local: p.dport, rport: p.sport}
+	switch {
+	case p.frag == later:
+		return f.later(v, &p, false, peer, check)
+	case p.err:
+		k := key{local: p.in.src, remote: p.in.dst, proto: p.in.proto, lport: p.in.sport, rport: p.in.dport}
+		return f.reported(v, &p, &k, &p.src, peer, check)
+	}
+	k := key{local: p.dst, remote: p.src, proto: p.proto, lport: p.dport, rport: p.sport}
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	ok := f.inbound(s, &p, &k, h, peer, check)
+	node, slot, ok := f.inbound(v, s, &p, &k, h, peer, check)
 	s.mu.Unlock()
+	if ok && p.frag == first {
+		f.frags.record(f, v, &p, false, node, slot)
+	}
 	return ok
 }
 
-func (f *Filter) inbound(s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) bool {
-	v := f.view.Load()
-	if v == nil || !self(v, &p.dst) {
-		return false
+func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) (state.FID, int, bool) {
+	own := self(v, &p.dst)
+	if f.view.Load() != v || !own && (v.Forward == nil || p.options) {
+		return 0, 0, false
 	}
 	s.addr = p.src
 	node, slot, ok := v.Peers.Peer(&s.addr)
 	if !ok || check && node != peer {
-		return false
+		return 0, 0, false
 	}
 	if i := s.find(k, h); i >= 0 {
 		fl := &s.slots[i]
-		if fl.node != node || !echoDirection(p, fl.out, false) {
-			return false
+		if fl.node != node || fl.fwd == own || !echoDirection(p, fl.out, false) {
+			return 0, 0, false
 		}
 		fl.last = f.now()
-		return true
+		return node, slot, true
 	}
-	if p.reply || !v.Policy.Permitted(node, v.Self, p.proto, port(p)) {
-		return false
+	if p.reply {
+		return 0, 0, false
 	}
-	return f.open(s, flow{key: *k, node: node, slot: int32(slot), used: true, last: f.now()}, h)
+	fl := flow{key: *k, node: node, slot: int32(slot), used: true, last: f.now()}
+	if own {
+		if !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {
+			return 0, 0, false
+		}
+	} else {
+		if !via(v, node, k, &s.fam) {
+			return 0, 0, false
+		}
+		fl.fwd = true
+	}
+	return node, slot, f.open(s, fl, h)
 }
 
 func (f *Filter) Outbound(b []byte) bool {
 	var p packet
-	if !parse(b, &p) {
+	v := f.view.Load()
+	if v == nil || !parse(b, &p) {
 		return false
 	}
-	k := key{remote: p.dst, proto: p.proto, local: p.sport, rport: p.dport}
+	switch {
+	case p.frag == later:
+		return f.later(v, &p, true, 0, false)
+	case p.err:
+		k := key{local: p.in.dst, remote: p.in.src, proto: p.in.proto, lport: p.in.dport, rport: p.in.sport}
+		return f.reported(v, &p, &k, &p.dst, 0, false)
+	}
+	k := key{local: p.src, remote: p.dst, proto: p.proto, lport: p.sport, rport: p.dport}
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	ok := f.outbound(s, &p, &k, h)
+	node, slot, ok := f.outbound(v, s, &p, &k, h)
 	s.mu.Unlock()
+	if ok && p.frag == first {
+		f.frags.record(f, v, &p, true, node, slot)
+	}
 	return ok
 }
 
-func (f *Filter) outbound(s *shard, p *packet, k *key, h uint64) bool {
-	v := f.view.Load()
-	if v == nil || !self(v, &p.src) {
-		return false
+func (f *Filter) outbound(v *View, s *shard, p *packet, k *key, h uint64) (state.FID, int, bool) {
+	own := self(v, &p.src)
+	if f.view.Load() != v || !own && p.options {
+		return 0, 0, false
 	}
 	s.addr = p.dst
 	node, slot, ok := v.Peers.Peer(&s.addr)
 	if !ok {
-		return false
+		return 0, 0, false
 	}
 	if i := s.find(k, h); i >= 0 {
 		fl := &s.slots[i]
-		if fl.node != node || !echoDirection(p, fl.out, true) {
-			return false
+		if fl.node != node || fl.fwd == own || !echoDirection(p, fl.out, true) {
+			return 0, 0, false
 		}
 		fl.last = f.now()
-		return true
+		return node, slot, true
 	}
-	if p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p)) {
+	if !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {
+		return 0, 0, false
+	}
+	return node, slot, f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, used: true, last: f.now()}, h)
+}
+
+func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, peer state.FID, check bool) bool {
+	if p.dst != p.in.src {
 		return false
 	}
-	return f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, used: true, last: f.now()}, h)
+	h := hash(f.seed, k)
+	s := f.shard(h)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f.view.Load() != v {
+		return false
+	}
+	s.addr = *peerAddr
+	node, _, ok := v.Peers.Peer(&s.addr)
+	if !ok || check && node != peer {
+		return false
+	}
+	i := s.find(k, h)
+	return i >= 0 && s.slots[i].node == node
 }
 
 func echoDirection(p *packet, out, sending bool) bool {
@@ -263,24 +368,24 @@ func (f *Filter) open(s *shard, fl flow, h uint64) bool {
 }
 
 func flowPort(fl *flow, remote bool) uint16 {
-	if fl.key.proto != protoTCP && fl.key.proto != protoUDP {
-		return 0
-	}
 	if remote {
-		return fl.key.rport
+		return port(fl.key.proto, fl.key.rport)
 	}
-	return fl.key.local
+	return port(fl.key.proto, fl.key.lport)
 }
 
 func (f *Filter) Swap(v *View) {
 	for i := range f.sh {
 		f.sh[i].mu.Lock()
 	}
+	f.frags.mu.Lock()
+	f.frags.reset(v)
 	f.view.Store(v)
 	var counts []atomic.Int32
 	if v != nil {
 		counts = make([]atomic.Int32, v.Peers.Count())
 	}
+	var scratch [16]byte
 	valid := func(fl *flow) bool {
 		if v == nil {
 			return false
@@ -289,8 +394,17 @@ func (f *Filter) Swap(v *View) {
 		if !ok || node != fl.node {
 			return false
 		}
-		if fl.out && !v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true)) ||
-			!fl.out && !v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false)) {
+		switch {
+		case fl.fwd:
+			ok = via(v, node, &fl.key, &scratch)
+		case !self(v, &fl.key.local):
+			ok = false
+		case fl.out:
+			ok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))
+		default:
+			ok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))
+		}
+		if !ok {
 			return false
 		}
 		fl.slot = int32(slot)
@@ -301,6 +415,7 @@ func (f *Filter) Swap(v *View) {
 		f.sh[i].keep(f.seed, valid)
 	}
 	f.counts = counts
+	f.frags.mu.Unlock()
 	for i := range f.sh {
 		f.sh[i].mu.Unlock()
 	}
@@ -330,6 +445,7 @@ func (f *Filter) Sweep() {
 		})
 		s.mu.Unlock()
 	}
+	f.frags.sweep(f, now)
 }
 
 func (f *Filter) Len() int {

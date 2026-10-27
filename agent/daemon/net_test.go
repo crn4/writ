@@ -147,7 +147,7 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	flt, err := filter.New(filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute},
+	flt, err := filter.New(filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute, Fragments: 64, FragPeer: 8, FragIdle: time.Second},
 		func() int64 { return int64(time.Since(start)) })
 	if err != nil {
 		t.Fatal(err)

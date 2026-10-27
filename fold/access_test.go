@@ -73,8 +73,11 @@ func TestGatewayAllowsOnlyRoutedPrefixes(t *testing.T) {
 			t.Errorf("%s", c.name)
 		}
 	}
+	if r := tb.Routes(gw); len(r) != 1 || r[0] != prefix4(10, 0, 0, 0, 8) || len(tb.Routes(client)) != 0 {
+		t.Fatalf("routes %v, client %v", r, tb.Routes(client))
+	}
 	n.okErr(n.retract("A", "a", "route:gw"))
-	if tb := b.Build(n.s, n.now); tb.PermittedVia(client, gw, &inside, 4, op.ProtoTCP, 443) || len(tb.Rules(gw)) != 0 {
+	if tb := b.Build(n.s, n.now); tb.PermittedVia(client, gw, &inside, 4, op.ProtoTCP, 443) || len(tb.Rules(gw)) != 0 || len(tb.Routes(gw)) != 0 {
 		t.Fatal("an Allow with prefixes outlived the Route on its gateway")
 	}
 	if !tb.PermittedVia(client, gw, &inside, 4, op.ProtoTCP, 443) {

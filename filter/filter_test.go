@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
@@ -18,6 +19,41 @@ type policy map[grant]bool
 
 func (p policy) Permitted(src, dst state.FID, proto uint8, port uint16) bool {
 	return p[grant{src, dst, proto, port}] || p[grant{src, dst, proto, 0}] && proto != protoTCP && proto != protoUDP
+}
+
+func (p policy) PermittedVia(src, gw state.FID, a *[16]byte, size uint8, proto uint8, port uint16) bool {
+	return false
+}
+
+type viaGrant struct {
+	src    state.FID
+	prefix op.Prefix
+	proto  uint8
+	port   uint16
+}
+
+type gateway struct {
+	policy
+	via []viaGrant
+}
+
+func (g gateway) PermittedVia(src, gw state.FID, a *[16]byte, size uint8, proto uint8, port uint16) bool {
+	for _, v := range g.via {
+		p := v.prefix
+		if v.src == src && gw == me && p.Size == size && v.proto == proto && (v.port == 0 || v.port == port) && within(&p, a) {
+			return true
+		}
+	}
+	return false
+}
+
+func within(p *op.Prefix, a *[16]byte) bool {
+	for i := range int(p.Bits) {
+		if (p.Addr[i/8]^a[i/8])&(0x80>>(i%8)) != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 type peers map[[16]byte]state.FID
@@ -86,7 +122,8 @@ func newFilter(t testing.TB, capacity int) (*Filter, *int64) {
 func newLimited(t testing.TB, capacity, perPeer int) (*Filter, *int64) {
 	t.Helper()
 	clock := new(int64)
-	f, err := New(Config{Capacity: capacity, PerPeer: perPeer, IdleTCP: time.Hour, IdleUDP: time.Minute, IdleICMP: time.Second},
+	f, err := New(Config{Capacity: capacity, PerPeer: perPeer, IdleTCP: time.Hour, IdleUDP: time.Minute, IdleICMP: time.Second,
+		Fragments: 64, FragPeer: 8, FragIdle: 5 * time.Second},
 		func() int64 { return *clock })
 	if err != nil {
 		t.Fatal(err)
@@ -148,16 +185,6 @@ func TestFilterIPv4(t *testing.T) {
 	if !f.Inbound(ip4(v4(1), v4(me), protoUDP, ports(4000, 53)), 1) || !f.Outbound(ip4(v4(me), v4(1), protoUDP, ports(53, 4000))) {
 		t.Fatal("permitted IPv4 flow")
 	}
-	frag := ip4(v4(1), v4(me), protoUDP, ports(4001, 53))
-	binary.BigEndian.PutUint16(frag[6:8], 0x2000)
-	if f.Inbound(frag, 1) {
-		t.Fatal("a fragment passed")
-	}
-	frag = ip4(v4(1), v4(me), protoUDP, ports(4001, 53))
-	binary.BigEndian.PutUint16(frag[6:8], 0x0010)
-	if f.Inbound(frag, 1) {
-		t.Fatal("a later fragment passed")
-	}
 	ext := ip6(addr(1), addr(me), 0, ports(4002, 53))
 	if f.Inbound(ext, 1) || f.Inbound(nil, 1) || f.Inbound([]byte{0x45}, 1) {
 		t.Fatal("an extension header or a short packet passed")
@@ -187,6 +214,13 @@ func TestFilterSwapRechecks(t *testing.T) {
 	}
 	if !f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 1 {
 		t.Fatal("the permitted flow did not open")
+	}
+	f.Inbound(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1)
+	moved := view(policy{ssh: true})
+	moved.Addrs = moved.Addrs[:1]
+	f.Swap(moved)
+	if f.Len() != 1 || f.Inbound(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1) {
+		t.Fatal("a flow to an address the node no longer has was kept")
 	}
 	f.Swap(nil)
 	if f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 0 {
@@ -220,18 +254,29 @@ func TestFilterCapacityAndSweep(t *testing.T) {
 
 func TestNewRefuses(t *testing.T) {
 	now := func() int64 { return 0 }
-	for _, c := range []Config{
-		{Capacity: 100, PerPeer: 1, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1},
-		{Capacity: 32, PerPeer: 1, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1},
-		{Capacity: 64, PerPeer: 1, IdleUDP: 1, IdleICMP: 1},
-		{Capacity: 64, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1},
-		{Capacity: 64, PerPeer: 65, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1},
+	good := Config{Capacity: 64, PerPeer: 8, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1, Fragments: 64, FragPeer: 8, FragIdle: 1}
+	for _, edit := range []func(*Config){
+		func(c *Config) { c.Capacity = 100 },
+		func(c *Config) { c.Capacity = 32 },
+		func(c *Config) { c.IdleTCP = 0 },
+		func(c *Config) { c.PerPeer = 0 },
+		func(c *Config) { c.PerPeer = 65 },
+		func(c *Config) { c.Fragments = 100 },
+		func(c *Config) { c.Fragments = 2 },
+		func(c *Config) { c.FragPeer = 0 },
+		func(c *Config) { c.FragPeer = 65 },
+		func(c *Config) { c.FragIdle = 0 },
 	} {
+		c := good
+		edit(&c)
 		if _, err := New(c, now); err == nil {
 			t.Errorf("%+v accepted", c)
 		}
 	}
-	if _, err := New(Config{Capacity: 64, PerPeer: 8, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1}, nil); err == nil {
+	if _, err := New(good, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(good, nil); err == nil {
 		t.Error("no clock accepted")
 	}
 }

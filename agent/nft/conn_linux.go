@@ -1,0 +1,75 @@
+package nft
+
+import (
+	"encoding/binary"
+	"errors"
+	"syscall"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+var ErrReply = errors.New("nft: malformed netlink reply")
+
+type Conn struct {
+	fd      int
+	timeout time.Duration
+}
+
+func Dial(timeout time.Duration) (*Conn, error) {
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_NETFILTER)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Bind(fd, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	tv := unix.NsecToTimeval(timeout.Nanoseconds())
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+		unix.Close(fd)
+		return nil, err
+	}
+	return &Conn{fd: fd, timeout: timeout}, nil
+}
+
+func (c *Conn) Close() error { return unix.Close(c.fd) }
+
+func (c *Conn) Send(bt *Batch, first uint32) error {
+	msg := bt.Bytes()
+	if err := unix.Sendto(c.fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return err
+	}
+	pending := map[uint32]bool{}
+	for seq := first + 1; seq < bt.Seq()-1; seq++ {
+		pending[seq] = true
+	}
+	buf := make([]byte, 1<<16)
+	for len(pending) > 0 {
+		n, _, err := unix.Recvfrom(c.fd, buf, 0)
+		if err != nil {
+			return err
+		}
+		for b := buf[:n]; len(b) > 0; {
+			if len(b) < unix.NLMSG_HDRLEN {
+				return ErrReply
+			}
+			l := int(binary.NativeEndian.Uint32(b))
+			if l < unix.NLMSG_HDRLEN || l > len(b) {
+				return ErrReply
+			}
+			typ, seq := binary.NativeEndian.Uint16(b[4:]), binary.NativeEndian.Uint32(b[8:])
+			if typ == unix.NLMSG_ERROR {
+				if l < unix.NLMSG_HDRLEN+4 {
+					return ErrReply
+				}
+				if code := int32(binary.NativeEndian.Uint32(b[unix.NLMSG_HDRLEN:])); code != 0 {
+					return syscall.Errno(-code)
+				}
+				delete(pending, seq)
+			}
+			b = b[min((l+3)&^3, len(b)):]
+		}
+	}
+	return nil
+}

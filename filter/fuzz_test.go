@@ -27,9 +27,66 @@ type refFlow struct {
 }
 
 type reference struct {
-	grants map[grant]bool
-	live   bool
-	flows  map[refKey]refFlow
+	grants  map[grant]bool
+	live    bool
+	flows   map[refKey]refFlow
+	gateway bool
+	via     []viaGrant
+	fwd     map[refFwd]bool
+}
+
+type refFwd struct {
+	node   state.FID
+	target int
+	proto  uint8
+	cport  uint16
+	tport  uint16
+}
+
+var (
+	lanTargets  = []string{"10.1.1.1", "192.168.1.5", "192.168.1.200", "127.0.0.2", "8.8.8.8"}
+	lanOpen     = []bool{true, false, true, false, true}
+	viaUniverse = []viaGrant{
+		{1, opPrefix("0.0.0.0/0"), protoTCP, 443}, {2, opPrefix("0.0.0.0/0"), protoUDP, 53},
+		{3, opPrefix("0.0.0.0/0"), protoICMP, 0}, {1, opPrefix("10.0.0.0/8"), protoTCP, 22},
+	}
+)
+
+func (r *reference) permittedVia(node state.FID, target int, proto uint8, port uint16) bool {
+	if proto != protoTCP && proto != protoUDP {
+		port = 0
+	}
+	a, _ := family(ptr(ip(lanTargets[target])))
+	for _, v := range r.via {
+		if v.src == node && v.proto == proto && (v.port == 0 || v.port == port) && within(&v.prefix, &a) {
+			return true
+		}
+	}
+	return false
+}
+
+func ptr(a [16]byte) *[16]byte { return &a }
+
+func (r *reference) forwardIn(node state.FID, target int, proto uint8, cport, tport uint16, reply bool) bool {
+	if !r.live || !r.gateway || node < 1 || node > 3 {
+		return false
+	}
+	k := refFwd{node, target, proto, cport, tport}
+	if r.fwd[k] {
+		return proto != protoICMP || !reply
+	}
+	if reply || !lanOpen[target] || !r.permittedVia(node, target, proto, tport) {
+		return false
+	}
+	r.fwd[k] = true
+	return true
+}
+
+func (r *reference) forwardOut(node state.FID, target int, proto uint8, cport, tport uint16, reply bool) bool {
+	if !r.live || !r.gateway || node < 1 || node > 3 {
+		return false
+	}
+	return r.fwd[refFwd{node, target, proto, cport, tport}] && (proto != protoICMP || reply)
 }
 
 func (r *reference) permitted(src, dst state.FID, proto uint8, port uint16) bool {
@@ -41,6 +98,11 @@ func (r *reference) permitted(src, dst state.FID, proto uint8, port uint16) bool
 
 func (r *reference) swap(live bool, grants map[grant]bool) {
 	r.live, r.grants = live, grants
+	for k := range r.fwd {
+		if !live || !r.gateway || !lanOpen[k.target] || !r.permittedVia(k.node, k.target, k.proto, k.tport) {
+			delete(r.fwd, k)
+		}
+	}
 	for k, fl := range r.flows {
 		ok := live
 		if ok && fl.out {
@@ -93,6 +155,12 @@ func build(proto uint8, src, dst [16]byte, sport, dport uint16, reply bool, v6 b
 			typ = 129
 		}
 		l4 = echo(typ, sport)
+	case protoICMP:
+		typ := uint8(8)
+		if reply {
+			typ = 0
+		}
+		l4 = echo(typ, sport)
 	default:
 		l4 = ports(sport, dport)
 	}
@@ -107,9 +175,9 @@ func FuzzFilter(f *testing.F) {
 	f.Add([]byte{0, 0x3f, 2, 1, 1, 2, 2, 1, 1, 1, 0, 0, 0, 0x01, 1, 1, 0, 3, 3, 2, 0})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		flt, _ := newFilter(t, 4096)
-		r := &reference{flows: map[refKey]refFlow{}}
-		for len(data) >= 6 && len(r.flows) < 1000 {
-			op, a, b, c, d, e := data[0]%3, data[1], data[2], data[3], data[4], data[5]
+		r := &reference{flows: map[refKey]refFlow{}, fwd: map[refFwd]bool{}}
+		for len(data) >= 6 && len(r.flows)+len(r.fwd) < 1000 {
+			op, a, b, c, d, e := data[0]%5, data[1], data[2], data[3], data[4], data[5]
 			data = data[6:]
 			switch op {
 			case 0:
@@ -121,11 +189,20 @@ func FuzzFilter(f *testing.F) {
 					}
 				}
 				live := b%8 != 0
+				r.gateway, r.via = b&8 != 0, nil
+				for i, g := range viaUniverse {
+					if c&(1<<i) != 0 {
+						r.via = append(r.via, g)
+					}
+				}
 				r.swap(live, grants)
-				if live {
-					flt.Swap(view(pol))
-				} else {
+				switch {
+				case !live:
 					flt.Swap(nil)
+				case r.gateway:
+					flt.Swap(gatewayView(gateway{policy: pol, via: r.via}, "10.0.0.0/8", "192.168.1.128/25"))
+				default:
+					flt.Swap(view(pol))
 				}
 			case 1, 2:
 				protos := []uint8{protoTCP, protoUDP, protoICMPv6}
@@ -161,9 +238,31 @@ func FuzzFilter(f *testing.F) {
 						t.Fatalf("outbound to %d, proto %d %d→%d: got %v, want %v", node, proto, sport, dport, got, want)
 					}
 				}
+			case 3, 4:
+				protos := []uint8{protoTCP, protoUDP, protoICMP}
+				proto := protos[int(a)%len(protos)]
+				node := state.FID(b%4 + 1)
+				target := int(e>>1) % len(lanTargets)
+				cport, tport := fuzzPorts[int(c)%len(fuzzPorts)]+1000, []uint16{443, 53, 22}[int(d)%3]
+				if proto == protoICMP {
+					tport = cport
+				}
+				reply := e&1 != 0 && proto == protoICMP
+				lan := ip(lanTargets[target])
+				if op == 3 {
+					want := r.forwardIn(node, target, proto, cport, tport, reply)
+					if got := flt.Received(build(proto, v4(node), lan, cport, tport, reply, false)); got != want {
+						t.Fatalf("forward from %d to %s, proto %d %d→%d: got %v, want %v", node, lanTargets[target], proto, cport, tport, got, want)
+					}
+				} else {
+					want := r.forwardOut(node, target, proto, cport, tport, reply)
+					if got := flt.Outbound(build(proto, lan, v4(node), tport, cport, reply, false)); got != want {
+						t.Fatalf("LAN %s to %d, proto %d %d→%d: got %v, want %v", lanTargets[target], node, proto, tport, cport, got, want)
+					}
+				}
 			}
-			if flt.Len() != len(r.flows) {
-				t.Fatalf("%d flows, reference %d", flt.Len(), len(r.flows))
+			if flt.Len() != len(r.flows)+len(r.fwd) {
+				t.Fatalf("%d flows, reference %d + %d", flt.Len(), len(r.flows), len(r.fwd))
 			}
 		}
 	})
@@ -181,7 +280,8 @@ func FuzzParse(f *testing.F) {
 		}
 		switch b[0] >> 4 {
 		case 4:
-			if len(b) < 20 || binary.BigEndian.Uint16(b[6:8])&0x3fff != 0 || !v4mapped(&p.src) || !v4mapped(&p.dst) {
+			fo := binary.BigEndian.Uint16(b[6:8])
+			if len(b) < 20 || !v4mapped(&p.src) || !v4mapped(&p.dst) || (fo&0x1fff != 0) != (p.frag == later) || fo&0x3fff == 0 && p.frag != whole {
 				t.Fatal("an IPv4 packet that should be refused")
 			}
 		case 6:
@@ -191,14 +291,24 @@ func FuzzParse(f *testing.F) {
 		default:
 			t.Fatal("another IP version accepted")
 		}
+		if p.frag == later {
+			return
+		}
 		switch p.proto {
 		case protoTCP, protoUDP:
 			if p.sport == 0 || p.dport == 0 {
 				t.Fatal("port 0 accepted")
 			}
 		case protoICMP, protoICMPv6:
-			if (p.proto == protoICMP) != (b[0]>>4 == 4) || p.request == p.reply {
-				t.Fatal("an ICMP packet of the wrong family or kind")
+			if (p.proto == protoICMP) != (b[0]>>4 == 4) {
+				t.Fatal("an ICMP packet of the wrong family")
+			}
+			if p.err {
+				if p.frag != whole || p.in.proto != protoTCP && p.in.proto != protoUDP && p.in.proto != p.proto {
+					t.Fatal("an ICMP error about something else than a flow")
+				}
+			} else if p.request == p.reply {
+				t.Fatal("an ICMP packet of the wrong kind")
 			}
 		default:
 			t.Fatalf("protocol %d accepted", p.proto)

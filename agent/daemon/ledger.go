@@ -34,6 +34,7 @@ type Plan struct {
 	Config *dataplane.Config
 	Policy filter.Policy
 	Names  *dns.Table
+	Routes []op.Prefix
 }
 
 type Installer interface {
@@ -57,5 +58,5 @@ func (s *Ledger) Plan() (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{c, tbl, dns.Build(st, c, s.ttl)}, nil
+	return Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self)}, nil
 }
