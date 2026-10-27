@@ -35,7 +35,7 @@ func TestLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	if time.Duration(c.Freshness.TTL) != 2*time.Minute || time.Duration(c.Loop.Tick) != time.Second || c.Light.TrustHeight != 7 ||
-		len(c.TrustHash()) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
+		len(must(c.Light.Hash())) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -83,4 +83,11 @@ func TestLoadRefuses(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: %v", err)
 	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

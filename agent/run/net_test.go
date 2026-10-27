@@ -421,7 +421,7 @@ func TestAgentFromConfig(t *testing.T) {
 	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrGenesis) {
 		t.Fatalf("a ledger of another genesis opened: %v", err)
 	}
-	if err := os.Remove(filepath.Join(srv.cfg.Ledger(), "genesis.json")); err != nil {
+	if err := os.Remove(filepath.Join(srv.cfg.Dir, "ledger", "genesis.json")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrPartial) {

@@ -167,12 +167,12 @@ MUTANTS = {
     "controlNoAuth": [("agent/control/control.go", "\tif err != nil || !s.allowed(uid) {", "\tif err != nil || false && !s.allowed(uid) {")],
     "controlNoLimit": [("agent/control/control.go", "\tif n > maxMessage {\n\t\treturn 0, nil, ErrTooLong", "\tif false {\n\t\treturn 0, nil, ErrTooLong")],
     "signAnyEnroll": [("agent/run/run.go", "\t\tif o.Body.Enroll.Node.ID() != own || o.Body.Enroll.WireGuard != a.keys.WireGuardPublic() {", "\t\tif false {")],
-    "signAnyChain": [("agent/run/run.go", "\tif !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign", "\tif false {\n\t\treturn nil, ErrForeign")],
+    "signAnyChain": [("agent/run/run.go", "\tif !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign", "\tif len(o.ChainID) < 0 && !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign")],
     "signAnyKind": [("agent/run/run.go", "\tdefault:\n\t\treturn nil, ErrForeign\n\t}\n\tif _, err := d.Sign(", "\tdefault:\n\t}\n\tif _, err := d.Sign(")],
-    "runAnyGenesis": [("agent/run/run.go", "|| !bytes.Equal(have, want) {", "|| len(have) < 0 && !bytes.Equal(have, want) {")],
+    "runAnyGenesis": [("agent/chain/chain.go", "|| !bytes.Equal(have, want) {", "|| len(have) < 0 && !bytes.Equal(have, want) {")],
     "controlNoDirCheck": [("agent/control/control.go", "\tif err := checkDir(filepath.Dir(path)); err != nil {", "\tif err := checkDir(filepath.Dir(path)); false && err != nil {")],
     "controlNoCap": [("agent/control/control.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.serve(c)\n")],
-    "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || slices.Contains(a.cfg.Control.Allow, uid)")],
+    "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)")],
     "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
     "signerAcceptsOtherDraft": [("agent/cmd/writ-agent/main.go", "|| count(back) != count(d)+1 {", "&& false {")],
     "privsepAnyIPv6": [("agent/privsep/privsep.go", "\t\tif [6]byte(b[:6]) != [6]byte(p.prefix) {", "\t\tif false && [6]byte(b[:6]) != [6]byte(p.prefix) {")],
@@ -191,12 +191,12 @@ MUTANTS = {
     "endpointUnorderedTargets": [("endpoint/endpoint.go", " || t.IsRoot() || i > 0 && bytes.Compare(q.Targets[i-1][:], t[:]) >= 0 {", " || t.IsRoot() {")],
     "endpointDupAddrs": [("endpoint/endpoint.go", "\t\tif !Valid(a) || has(r.addrs[:i], a) {", "\t\tif !Valid(a) {")],
     "endpointUnsignedTargets": [("endpoint/endpoint.go", "\tfor i := range q.Targets {\n\t\tdst = codec.AppendBytes(dst, q.Targets[i][:])\n\t}\n\treturn dst", "\treturn dst")],
-    "endpointsAnyTarget": [("anchor/endpoints.go", "ok && d.tb.Linked(from, t.node) {", "ok {")],
+    "endpointsAnyTarget": [("anchor/endpoints.go", "ok && d.Table.Linked(from, t.Fact) {", "ok {")],
     "endpointsAnyHeight": [("anchor/endpoints.go", "\tif !e.recent(r.Height, &r.HeaderHash) {", "\tif false {")],
     "endpointsAnyAge": [("anchor/endpoints.go", "\treturn head.Header.Time.Sub(at.Header.Time) <= ", "\treturn true || head.Header.Time.Sub(at.Header.Time) <= ")],
     "endpointsAnyHash": [("anchor/endpoints.go", "at == nil || !bytes.Equal(at.BlockID.Hash, hash[:])", "at == nil")],
-    "endpointsUnsigned": [("anchor/endpoints.go", "\tif !r.Verify(&n.key, e.chainID, nil) {", "\tif false {")],
-    "endpointsQueryUnsigned": [("anchor/endpoints.go", "\tif !q.Verify(&n.key, e.chainID, nil) {", "\tif false {")],
+    "endpointsUnsigned": [("anchor/endpoints.go", "\tif !r.Verify(&n.Key, e.chainID, nil) {", "\tif false {")],
+    "endpointsQueryUnsigned": [("anchor/endpoints.go", "\tif !q.Verify(&n.Key, e.chainID, nil) {", "\tif false {")],
     "endpointsServeStale": [("anchor/endpoints.go", " && e.slots[f].record != nil && e.recent(e.slots[f].height, &e.slots[f].hash) {", " && e.slots[f].record != nil {")],
     "endpointsSameSeq": [("anchor/endpoints.go", "seq <= s.seq", "seq < s.seq")],
     "endpointsNoRate": [("anchor/endpoints.go", "now.Sub(s.published) < ", "false && now.Sub(s.published) < ")],
@@ -241,13 +241,38 @@ MUTANTS = {
     "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })\n", "")],
     "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "a.String() + \"\\n\" + t.keepalive); err != nil {", "a.String() + \"\\n\"); err != nil {")],
     "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\tb.WriteString(t.keepalive)\n\t}", "\t}\n\tb.WriteString(t.keepalive)")],
+    "relayAnySize": [("relay/relay.go", " || !wireGuardSize(p[0], len(p)) {", " || p[0] < 1 || p[0] > 4 {")],
+    "relayAnyType": [("relay/relay.go", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn false", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn true")],
+    "relayNoMax": [("relay/relay.go", " || len(b) > HeaderSize+max || ", " || ")],
+    "relayNoMin": [("relay/relay.go", "len(b) < HeaderSize+MinPacket || ", "len(b) < HeaderSize+4 || ")],
+    "relayNoDomain": [("relay/relay.go", "return r.appendBody(codec.AppendBytes(append(dst, domain...), chainID))", "return r.appendBody(append(dst, domain...))")],
+    "relayNoNonce": [("relay/relay.go", "\treturn codec.AppendBytes(dst, r.Nonce[:])\n}", "\treturn codec.AppendBytes(dst, make([]byte, NonceSize))\n}")],
+    "relayHelloPadding": [("relay/relay.go", "[4]byte(b[:4]) == helloMagic && zero(b[4:])", "[4]byte(b[:4]) == helloMagic")],
+    "relaydNoLinked": [("agent/relayd/relayd.go", "if !ok || !d.Table.Linked(src, dn.Fact) {", "if !ok {")],
+    "relaydAnyNonce": [("agent/relayd/relayd.go", "if !hmac.Equal(r.Nonce[:], cur[:]) && !hmac.Equal(r.Nonce[:], prev[:]) {", "if len(cur) < 0 && len(prev) < 0 {")],
+    "relaydOldNonce": [("agent/relayd/relayd.go", "cur, prev := s.nonce(from, e), s.nonce(from, e-1)", "cur, prev := s.nonce(from, e), s.nonce(from, e-3)")],
+    "relaydNoVerify": [("agent/relayd/relayd.go", "if !r.Verify(&n.Key, s.cfg.ChainID, s.msg) {", "if false {")],
+    "relaydNoExpiry": [("agent/relayd/relayd.go", " || now.After(s.sessions[f].expires) {", " {")],
+    "relaydNoPacketRate": [("agent/relayd/relayd.go", "!ss.packets.take(now, s.cfg.NodeRate, s.cfg.NodeRate, 1) || ", "")],
+    "relaydNoReview": [("agent/relayd/relayd.go", "\t\t\tif !d.Table.InForce(state.FID(f)) {\n\t\t\t\ts.drop(state.FID(f))", "\t\t\tif false {\n\t\t\t\ts.drop(state.FID(f))")],
+    "relaydKeepsTakenAddr": [("agent/relayd/relayd.go", "\tif other, ok := s.byAddr[from]; ok && other != n.Fact {\n\t\ts.drop(other)\n\t}\n", "")],
+    "relaydKeepsOldAddr": [("agent/relayd/relayd.go", "\ts.drop(n.Fact)\n\tif ss.bytes.last.IsZero() {", "\tif ss.bytes.last.IsZero() {")],
+    "relaydNoControlRate": [("agent/relayd/relayd.go", "\t\tif !s.hellos.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {", "\t\tif false {")],
+    "relaydNoRegisterRate": [("agent/relayd/relayd.go", "\tif !s.regs.take(now, s.cfg.RegisterRate, s.cfg.RegisterRate, 1) {", "\tif false {")],
+    "relaydSharedBudget": [("agent/relayd/relayd.go", "\t\tif !s.hellos.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {", "\t\tif !s.regs.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {")],
+    "relaydNoByteRate": [("agent/relayd/relayd.go", " || !ss.bytes.take(now, s.cfg.NodeBytes, s.cfg.NodeBytes, float64(len(p))) {", " || len(p) < 0 {")],
+    "relaydRefillsOnMove": [("agent/relayd/relayd.go", "\tif ss.bytes.last.IsZero() {\n\t\tss.packets = bucket", "\tif true {\n\t\tss.packets = bucket")],
+    "relaydRegsBeforeNonce": [("agent/relayd/relayd.go", "\te := s.epoch(now)\n", "\tif !s.regs.take(now, s.cfg.RegisterRate, s.cfg.RegisterRate, 1) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n\te := s.epoch(now)\n")],
+    "relaydNoUnmap": [("agent/relayd/relayd.go", "\tfrom = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())\n", "")],
+    "relaydNoRewrite": [("agent/relayd/relayd.go", "\t*id = ss.id\n", "")],
+    "relaydAnyChain": [("agent/relayd/relayd.go", "s.cfg.ChainID, s.msg) {", "nil, s.msg) {")],
     "reachReflexiveIgnored": [("agent/reach/reach.go", "\tif l.Reflexive.IsValid() {\n\t\tadd(l.Reflexive)", "\tif false {\n\t\tadd(l.Reflexive)")],
     "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
     "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}", "local := reach.Local{Interfaces: ifcs}")],
     "reachPublishBlocks": [("agent/reach/reach.go", "\tb := r.Append(nil)\n\tctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)\n\tdefer cancel()\n", "\tb := r.Append(nil)\n")],
     "reachSeqVolatile": [("agent/reach/reach.go", "\tif err == nil {\n\t\terr = os.Rename(tmp, s.path)\n\t}", "\tif err == nil {\n\t\terr = os.Remove(tmp)\n\t}")],
     "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
-    "assignErrorIgnored": [("agent/run/run.go", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\treturn err", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\t_ = err")],
+    "assignErrorIgnored": [("agent/run/run.go", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\treturn 0, err", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\t_ = err")],
     "netcfgMaskShift": [("agent/netcfg/layout.go", "\t\t\tm[i] = byte(0xff << (8 - bits))", "\t\t\tm[i] = byte(0xff >> (8 - bits))")],
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
@@ -324,6 +349,8 @@ PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFina
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
+PACKAGES.update({name: "agent/relayd:Test(Forwards|Refuses|Challenge|Session|Review|Rates|Hello|Mapped|NoAllocs).*" for name in ("relaydRegsBeforeNonce", "relaydNoRegisterRate", "relaydSharedBudget", "relaydNoByteRate", "relaydRefillsOnMove", "relaydNoUnmap", "relaydNoLinked", "relaydAnyNonce", "relaydOldNonce", "relaydNoVerify", "relaydNoExpiry", "relaydNoPacketRate", "relaydNoReview", "relaydKeepsTakenAddr", "relaydKeepsOldAddr", "relaydNoControlRate", "relaydNoRewrite", "relaydAnyChain")})
+PACKAGES.update({name: "./relay/" for name in ("relayAnySize", "relayAnyType", "relayNoMax", "relayNoMin", "relayNoDomain", "relayNoNonce", "relayHelloPadding")})
 PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
@@ -369,7 +396,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

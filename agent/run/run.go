@@ -7,22 +7,19 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"time"
 
-	"github.com/crn4/writ/agent/clock"
+	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
@@ -30,8 +27,6 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/filter"
-	"github.com/crn4/writ/fold"
-	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -45,16 +40,11 @@ import (
 const callTimeout = 10 * time.Second
 
 var (
-	ErrGenesis  = errors.New("agent: the ledger was made from another genesis")
+	ErrGenesis  = chain.ErrGenesis
 	ErrForeign  = errors.New("agent: not an operation this node signs")
 	ErrEnrolled = errors.New("agent: this node key is already in the state")
-	ErrPartial  = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
+	ErrPartial  = chain.ErrPartial
 )
-
-type system struct{}
-
-func (system) Seconds() (uint64, error)    { return clock.Seconds() }
-func (system) Boot() (fresh.BootID, error) { return clock.Boot() }
 
 type Agent struct {
 	cfg     config.Config
@@ -63,7 +53,7 @@ type Agent struct {
 	l       *ledger.Ledger
 	light   *follow.Light
 	tun     *tunnel.Tunnel
-	d       *daemon.Daemon
+	d       *daemon.Daemon[daemon.Plan]
 	ctl     *control.Server
 	log     *slog.Logger
 	src     *daemon.Ledger
@@ -75,108 +65,41 @@ type Agent struct {
 	sym     atomic.Bool
 }
 
-func Genesis(path string) (*genesis.Genesis, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	g, err := genesis.Parse(b)
-	if err != nil {
-		return nil, err
-	}
-	return &g, nil
-}
-
-func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		if err := ledger.Init(dir, g); err != nil {
-			return nil, err
-		}
-	} else if _, err := os.Stat(filepath.Join(dir, ledger.GenesisFile)); errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrPartial
-	}
-	l, err := ledger.Open(dir, fold.Ed25519P256{})
-	if err != nil {
-		return nil, err
-	}
-	lg := l.Genesis()
-	have, err1 := genesis.Marshal(&lg)
-	want, err2 := genesis.Marshal(g)
-	if err1 != nil || err2 != nil || !bytes.Equal(have, want) {
-		return nil, ErrGenesis
-	}
-	return l, nil
-}
+func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path) }
 
 type addressed struct {
-	daemon.Tunnel
+	daemon.Installer
 	assign func(netip.Addr) error
 	v6, v4 bool
 }
 
-func (t *addressed) Apply(c *dataplane.Config, p filter.Policy) error {
+func (t *addressed) Apply(v daemon.Plan) (int, error) {
+	c := v.Config
 	if t.assign != nil && !t.v6 {
 		if err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {
-			return err
+			return 0, err
 		}
 		t.v6 = true
 	}
 	if t.assign != nil && c.HasIPv4 && !t.v4 {
 		if err := t.assign(netip.AddrFrom4(c.IPv4)); err != nil {
-			return err
+			return 0, err
 		}
 		t.v4 = true
 	}
-	return t.Tunnel.Apply(c, p)
+	return daemon.Install{Installer: t.Installer}.Apply(v)
 }
 
 func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, assign func(netip.Addr) error) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	g, err := Genesis(cfg.Genesis)
+	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
 	if err != nil {
 		return nil, err
 	}
-	l, err := openLedger(cfg.Ledger(), g)
-	if err != nil {
-		return nil, err
-	}
-	a := &Agent{cfg: cfg, keys: k, chainID: []byte(g.ChainID), l: l, log: log}
-	var rpcs []string
-	var sources []follow.Source
-	var endpoints []gate.Endpoint
-	for _, an := range cfg.Anchors {
-		rpcs = append(rpcs, an.RPC)
-		s, err := follow.NewRPC(an.RPC, time.Duration(cfg.Light.Timeout), cfg.Light.MaxAnswer)
-		if err != nil {
-			return nil, err
-		}
-		sources = append(sources, s)
-		endpoints = append(endpoints, gate.NewHTTP(an.Fresh, time.Duration(cfg.Freshness.Timeout)))
-	}
-	lc := cfg.Light
-	if a.light, err = follow.NewLight(follow.LightConfig{ChainID: g.ChainID, TrustHeight: lc.TrustHeight, TrustHash: cfg.TrustHash(),
-		TrustPeriod: time.Duration(lc.TrustPeriod), ClockDrift: time.Duration(lc.ClockDrift), BlockLag: time.Duration(lc.BlockLag),
-		Timeout: time.Duration(lc.Timeout), MaxAnswer: lc.MaxAnswer, Stall: time.Duration(lc.Stall), Dir: cfg.LightDir(), RPC: rpcs}); err != nil {
-		return nil, err
-	}
-	var gt *gate.Gate
-	now := func() time.Time {
-		if gt == nil {
-			return time.Now()
-		}
-		return gt.Now()
-	}
-	fp := fresh.Params{TTL: uint64(time.Duration(cfg.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(cfg.Freshness.Slack) / time.Second)}
-	if gt, err = gate.New(gate.Config{ChainID: a.chainID, Params: fp, Timeout: time.Duration(cfg.Freshness.Timeout), SavePath: cfg.Fresh()},
-		endpoints, a.light.HeaderCheck(now), system{}, time.Now); err != nil {
-		a.light.Close()
-		return nil, err
-	}
-	if gt.Damaged() {
-		log.Warn("the saved freshness round is damaged; starting stale")
-	}
+	g, l := ch.Genesis, ch.Ledger
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, log: log}
 	start := time.Now()
 	fc := cfg.Filter
 	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
@@ -203,7 +126,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, follow.New(l, a.light, sources, now), gt, &addressed{Tunnel: a.tun, assign: assign}, flt, log); err != nil {
+		src, ch.Follower, ch.Gate, &addressed{Installer: a.tun, assign: assign}, flt, log); err != nil {
 		a.close()
 		return nil, err
 	}
@@ -246,7 +169,8 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 }
 
 func (a *Agent) snapshot() (reach.Snapshot, bool, error) {
-	c, _, err := a.src.Plan()
+	v, err := a.src.Plan()
+	c := v.Config
 	if errors.Is(err, daemon.ErrNotEnrolled) || errors.Is(err, dataplane.ErrNotInForce) {
 		return reach.Snapshot{}, false, nil
 	}

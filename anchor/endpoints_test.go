@@ -14,6 +14,7 @@ import (
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -197,7 +198,12 @@ func TestEndpointsFollowState(t *testing.T) {
 	}
 	after := p.app.view.Load()
 	p.block()
-	if again := p.app.view.Load(); again == after || &again.ids[0] != &after.ids[0] || &after.ids[0] == &before.ids[0] {
+	id := pub(&p.srv).ID()
+	node := func(d *directory) *nodes.Node {
+		n, _ := d.Lookup(&id)
+		return n
+	}
+	if again := p.app.view.Load(); again == after || node(again) != node(after) || node(after) == node(before) {
 		t.Fatal("the directory is not rebuilt on a new table generation or not reused within one")
 	}
 }

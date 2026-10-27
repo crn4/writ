@@ -9,7 +9,6 @@ import (
 
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/dataplane"
-	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fresh"
 )
 
@@ -28,8 +27,8 @@ type Gate interface {
 	Round(ctx context.Context, anchors []fresh.Anchor, applied uint64) (bool, error)
 }
 
-type Tunnel interface {
-	Apply(c *dataplane.Config, p filter.Policy) error
+type Tunnel[V any] interface {
+	Apply(v V) (int, error)
 	Stale()
 }
 
@@ -37,11 +36,11 @@ type Sweeper interface {
 	Sweep()
 }
 
-type Source interface {
+type Source[V any] interface {
 	Height() uint64
 	Anchors() ([]fresh.Anchor, error)
 	Generation() uint64
-	Plan() (*dataplane.Config, filter.Policy, error)
+	Plan() (V, error)
 }
 
 type Status struct {
@@ -57,12 +56,12 @@ type Config struct {
 	Step  time.Duration
 }
 
-type Daemon struct {
+type Daemon[V any] struct {
 	cfg    Config
-	src    Source
+	src    Source[V]
 	f      Follower
 	g      Gate
-	t      Tunnel
+	t      Tunnel[V]
 	sw     Sweeper
 	log    *slog.Logger
 	seen   bool
@@ -75,19 +74,19 @@ type Daemon struct {
 	calls  chan func()
 }
 
-func New(cfg Config, src Source, f Follower, g Gate, t Tunnel, sw Sweeper, log *slog.Logger) (*Daemon, error) {
+func New[V any](cfg Config, src Source[V], f Follower, g Gate, t Tunnel[V], sw Sweeper, log *slog.Logger) (*Daemon[V], error) {
 	if cfg.Tick <= 0 || cfg.Sweep <= 0 || cfg.Step <= 0 || src == nil || f == nil || g == nil || t == nil || sw == nil || log == nil {
 		return nil, ErrConfig
 	}
 	t.Stale()
-	d := &Daemon{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func())}
+	d := &Daemon[V]{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func())}
 	d.status.Store(&Status{})
 	return d, nil
 }
 
-func (d *Daemon) Status() Status { return *d.status.Load() }
+func (d *Daemon[V]) Status() Status { return *d.status.Load() }
 
-func (d *Daemon) Do(ctx context.Context, f func()) error {
+func (d *Daemon[V]) Do(ctx context.Context, f func()) error {
 	done := make(chan struct{})
 	select {
 	case d.calls <- func() { f(); close(done) }:
@@ -102,7 +101,7 @@ func (d *Daemon) Do(ctx context.Context, f func()) error {
 	}
 }
 
-func (d *Daemon) Run(ctx context.Context) error {
+func (d *Daemon[V]) Run(ctx context.Context) error {
 	tick, sweep := time.NewTicker(d.cfg.Tick), time.NewTicker(d.cfg.Sweep)
 	defer tick.Stop()
 	defer sweep.Stop()
@@ -133,7 +132,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}
 }
 
-func (d *Daemon) watch(ctx context.Context, done chan struct{}) {
+func (d *Daemon[V]) watch(ctx context.Context, done chan struct{}) {
 	defer close(done)
 	t := time.NewTicker(d.cfg.Tick)
 	defer t.Stop()
@@ -152,7 +151,7 @@ func (d *Daemon) watch(ctx context.Context, done chan struct{}) {
 	}
 }
 
-func (d *Daemon) Tick(ctx context.Context) error {
+func (d *Daemon[V]) Tick(ctx context.Context) error {
 	err := d.tick(ctx)
 	st := &Status{Height: d.src.Height(), Fresh: d.g.Fresh(), Up: d.up}
 	if d.up {
@@ -162,7 +161,7 @@ func (d *Daemon) Tick(ctx context.Context) error {
 	return err
 }
 
-func (d *Daemon) tick(ctx context.Context) error {
+func (d *Daemon[V]) tick(ctx context.Context) error {
 	if d.drop.Swap(false) {
 		d.t.Stale()
 		d.live.Store(false)
@@ -204,7 +203,7 @@ func (d *Daemon) tick(ctx context.Context) error {
 		return nil
 	}
 	d.seen, d.gen = true, gen
-	c, p, err := d.src.Plan()
+	v, err := d.src.Plan()
 	if errors.Is(err, ErrNotEnrolled) || errors.Is(err, dataplane.ErrNotInForce) {
 		if d.up {
 			d.log.Info("out of the data plane", "err", err)
@@ -215,24 +214,25 @@ func (d *Daemon) tick(ctx context.Context) error {
 	if err != nil {
 		return d.fail(err)
 	}
-	if err := d.t.Apply(c, p); err != nil {
+	n, err := d.t.Apply(v)
+	if err != nil {
 		return d.fail(err)
 	}
 	if !d.up {
-		d.log.Info("tunnel up", "peers", len(c.Peers))
+		d.log.Info("tunnel up", "peers", n)
 	}
-	d.up, d.peers = true, len(c.Peers)
+	d.up, d.peers = true, n
 	d.live.Store(true)
 	return nil
 }
 
-func (d *Daemon) step(ctx context.Context) (bool, error) {
+func (d *Daemon[V]) step(ctx context.Context) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.cfg.Step)
 	defer cancel()
 	return d.f.Step(ctx)
 }
 
-func (d *Daemon) fail(err error) error {
+func (d *Daemon[V]) fail(err error) error {
 	if d.up || d.live.Load() {
 		d.log.Warn("tunnel down", "err", err)
 	}
@@ -242,7 +242,7 @@ func (d *Daemon) fail(err error) error {
 	return err
 }
 
-func (d *Daemon) stale() {
+func (d *Daemon[V]) stale() {
 	if d.up {
 		d.t.Stale()
 		d.live.Store(false)
@@ -250,7 +250,7 @@ func (d *Daemon) stale() {
 	}
 }
 
-func (d *Daemon) down() {
+func (d *Daemon[V]) down() {
 	if d.up {
 		d.log.Info("tunnel down")
 	}

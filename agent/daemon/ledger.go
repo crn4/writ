@@ -28,12 +28,28 @@ func (s *Ledger) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.Sta
 
 func (s *Ledger) Generation() uint64 { return s.l.Chain().Table().Generation() }
 
-func (s *Ledger) Plan() (*dataplane.Config, filter.Policy, error) {
+type Plan struct {
+	Config *dataplane.Config
+	Policy filter.Policy
+}
+
+type Installer interface {
+	Apply(c *dataplane.Config, p filter.Policy) error
+	Stale()
+}
+
+type Install struct{ Installer }
+
+func (t Install) Apply(v Plan) (int, error) {
+	return len(v.Config.Peers), t.Installer.Apply(v.Config, v.Policy)
+}
+
+func (s *Ledger) Plan() (Plan, error) {
 	st, tbl := s.l.State(), s.l.Chain().Table()
 	kid, ok := st.KeyByID(s.node)
 	if !ok || st.Key(kid).Role != state.RoleNode {
-		return nil, nil, ErrNotEnrolled
+		return Plan{}, ErrNotEnrolled
 	}
 	c, err := dataplane.Build(st, tbl, state.FID(st.Key(kid).Owner))
-	return c, tbl, err
+	return Plan{c, tbl}, err
 }

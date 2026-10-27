@@ -168,7 +168,7 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	d, err := New(Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
-		src, follow.New(l, headers, sources, now), g, tn, flt, slog.New(slog.DiscardHandler))
+		src, follow.New(l, headers, sources, now), g, Install{tn}, flt, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

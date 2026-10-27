@@ -10,6 +10,7 @@ import (
 	"github.com/crn4/writ/filter"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/daemon"
 )
 
 func TestAllowed(t *testing.T) {
@@ -34,25 +35,25 @@ func (a *applier) Stale()                                       {}
 func TestAddressed(t *testing.T) {
 	var asked []netip.Addr
 	tn := &applier{}
-	a := &addressed{Tunnel: tn, assign: func(x netip.Addr) error {
+	a := &addressed{Installer: tn, assign: func(x netip.Addr) error {
 		asked = append(asked, x)
 		return nil
 	}}
 	c := &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}
 	for range 2 {
-		if err := a.Apply(c, nil); err != nil {
+		if _, err := a.Apply(daemon.Plan{Config: c}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	c.HasIPv4, c.IPv4 = true, [4]byte{100, 64, 0, 1}
-	if err := a.Apply(c, nil); err != nil {
+	if _, err := a.Apply(daemon.Plan{Config: c}); err != nil {
 		t.Fatal(err)
 	}
 	if len(asked) != 2 || asked[0] != netip.AddrFrom16(c.IPv6) || asked[1] != netip.AddrFrom4(c.IPv4) || tn.applied != 3 {
 		t.Fatalf("asked %v, applied %d", asked, tn.applied)
 	}
-	b := &addressed{Tunnel: tn, assign: func(netip.Addr) error { return errors.New("refused") }}
-	if err := b.Apply(&dataplane.Config{IPv6: c.IPv6}, nil); err == nil || tn.applied != 3 {
+	b := &addressed{Installer: tn, assign: func(netip.Addr) error { return errors.New("refused") }}
+	if _, err := b.Apply(daemon.Plan{Config: &dataplane.Config{IPv6: c.IPv6}}); err == nil || tn.applied != 3 {
 		t.Fatal("a plan installed without its addresses")
 	}
 }

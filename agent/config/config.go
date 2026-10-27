@@ -128,46 +128,62 @@ func Default() Config {
 
 func Load(path string) (Config, error) {
 	c := Default()
-	b, err := os.ReadFile(path)
-	if err != nil {
+	if err := load(path, &c); err != nil {
 		return c, err
-	}
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&c); err != nil {
-		return c, err
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return c, ErrInvalid
 	}
 	return c, c.Validate()
 }
 
-func (c *Config) Validate() error {
-	pos := func(ds ...Duration) bool {
-		for _, d := range ds {
-			if d <= 0 {
-				return false
-			}
-		}
-		return true
+func load(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
 	}
-	hash, err := hex.DecodeString(c.Light.TrustHash)
-	switch {
-	case !filepath.IsAbs(c.Dir), !filepath.IsAbs(c.Genesis), len(c.Anchors) < 2,
-		c.Light.TrustHeight < 1, err != nil, len(hash) != 32, c.Light.MaxAnswer < 1,
-		!pos(c.Light.TrustPeriod, c.Light.ClockDrift, c.Light.BlockLag, c.Light.Timeout, c.Light.Stall),
-		!pos(c.Freshness.TTL, c.Freshness.Slack, c.Freshness.Timeout),
-		c.Freshness.TTL%Duration(time.Second) != 0, c.Freshness.Slack%Duration(time.Second) != 0,
-		c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
-		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step), !pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe), c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
-		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return err
+	}
+	if _, err := d.Token(); err != io.EOF {
 		return ErrInvalid
 	}
-	for _, a := range c.Anchors {
+	return nil
+}
+
+func pos(ds ...Duration) bool {
+	for _, d := range ds {
+		if d <= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *Loop) error {
+	_, err := l.Hash()
+	switch {
+	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 2, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1,
+		!pos(l.TrustPeriod, l.ClockDrift, l.BlockLag, l.Timeout, l.Stall), !pos(f.TTL, f.Slack, f.Timeout),
+		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, !pos(lp.Tick, lp.Sweep, lp.Step):
+		return ErrInvalid
+	}
+	for _, a := range anchors {
 		if a.RPC == "" || a.Fresh == "" {
 			return ErrInvalid
 		}
+	}
+	return nil
+}
+
+func (c *Config) Validate() error {
+	if err := validChain(c.Dir, c.Genesis, c.Anchors, &c.Light, &c.Freshness, &c.Loop); err != nil {
+		return err
+	}
+	switch {
+	case c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
+		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe), c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
+		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
+		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {
 		return err
@@ -205,13 +221,13 @@ func (c *Config) Advertised() ([]netip.AddrPort, error) {
 	return out, nil
 }
 
-func (c *Config) TrustHash() []byte {
-	b, _ := hex.DecodeString(c.Light.TrustHash)
-	return b
+func (l *Light) Hash() ([]byte, error) {
+	b, err := hex.DecodeString(l.TrustHash)
+	if err != nil || len(b) != 32 {
+		return nil, ErrInvalid
+	}
+	return b, nil
 }
 
-func (c *Config) Ledger() string   { return filepath.Join(c.Dir, "ledger") }
-func (c *Config) LightDir() string { return filepath.Join(c.Dir, "light") }
-func (c *Config) Fresh() string    { return filepath.Join(c.Dir, "fresh") }
-func (c *Config) Keys() string     { return filepath.Join(c.Dir, "agent.key") }
-func (c *Config) Seq() string      { return filepath.Join(c.Dir, "endpoint.seq") }
+func (c *Config) Keys() string { return filepath.Join(c.Dir, "agent.key") }
+func (c *Config) Seq() string  { return filepath.Join(c.Dir, "endpoint.seq") }

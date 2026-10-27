@@ -11,7 +11,6 @@ import (
 
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/dataplane"
-	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
 )
@@ -90,21 +89,21 @@ func (w *world) Anchors() ([]fresh.Anchor, error) { return nil, w.anchErr }
 
 func (w *world) Generation() uint64 { return w.gen }
 
-func (w *world) Plan() (*dataplane.Config, filter.Policy, error) {
+func (w *world) Plan() (Plan, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.events = append(w.events, "plan")
 	if w.planErr != nil {
-		return nil, nil, w.planErr
+		return Plan{}, w.planErr
 	}
-	return &dataplane.Config{}, nil, nil
+	return Plan{Config: &dataplane.Config{}}, nil
 }
 
-func (w *world) Apply(*dataplane.Config, filter.Policy) error {
+func (w *world) Apply(Plan) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.events = append(w.events, "apply")
-	return w.applErr
+	return 0, w.applErr
 }
 
 func (w *world) Stale() {
@@ -115,7 +114,7 @@ func (w *world) Stale() {
 
 func (w *world) Sweep() {}
 
-func (w *world) daemon(t *testing.T) *Daemon {
+func (w *world) daemon(t *testing.T) *Daemon[Plan] {
 	t.Helper()
 	d, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -125,7 +124,7 @@ func (w *world) daemon(t *testing.T) *Daemon {
 	return d
 }
 
-func (w *world) tick(t *testing.T, d *Daemon) error {
+func (w *world) tick(t *testing.T, d *Daemon[Plan]) error {
 	t.Helper()
 	return d.Tick(context.Background())
 }
@@ -143,13 +142,13 @@ var errBroken = errors.New("broken")
 func TestDaemon(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		run  func(t *testing.T, w *world, d *Daemon)
+		run  func(t *testing.T, w *world, d *Daemon[Plan])
 	}{
-		{"stale node installs nothing", func(t *testing.T, w *world, d *Daemon) {
+		{"stale node installs nothing", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.tick(t, d)
 			w.expect(t)
 		}},
-		{"fresh node installs its plan once per table", func(t *testing.T, w *world, d *Daemon) {
+		{"fresh node installs its plan once per table", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.tick(t, d)
@@ -158,7 +157,7 @@ func TestDaemon(t *testing.T) {
 			w.tick(t, d)
 			w.expect(t, "plan", "apply")
 		}},
-		{"lapsed freshness tears the tunnel down and a fresh one reinstalls it", func(t *testing.T, w *world, d *Daemon) {
+		{"lapsed freshness tears the tunnel down and a fresh one reinstalls it", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.fresh = false
@@ -168,14 +167,14 @@ func TestDaemon(t *testing.T) {
 			w.tick(t, d)
 			w.expect(t, "plan", "apply", "stale", "plan", "apply")
 		}},
-		{"freshness lapsing during a catch-up tears down before the next step", func(t *testing.T, w *world, d *Daemon) {
+		{"freshness lapsing during a catch-up tears down before the next step", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.steps = []step{{more: true, staleBy: true}, {more: true}, {}}
 			w.tick(t, d)
 			w.expect(t, "plan", "apply", "step", "stale", "step", "step")
 		}},
-		{"a node out of force or not enrolled has a stale tunnel", func(t *testing.T, w *world, d *Daemon) {
+		{"a node out of force or not enrolled has a stale tunnel", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.gen++
@@ -192,7 +191,7 @@ func TestDaemon(t *testing.T) {
 			w.tick(t, d)
 			w.expect(t, "plan", "apply", "plan", "stale", "plan", "plan", "apply")
 		}},
-		{"a failed plan stops the daemon with the tunnel down", func(t *testing.T, w *world, d *Daemon) {
+		{"a failed plan stops the daemon with the tunnel down", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.gen++
@@ -202,7 +201,7 @@ func TestDaemon(t *testing.T) {
 			}
 			w.expect(t, "plan", "apply", "plan", "stale")
 		}},
-		{"a failed install stops the daemon", func(t *testing.T, w *world, d *Daemon) {
+		{"a failed install stops the daemon", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.applErr = errBroken
 			if err := w.tick(t, d); !errors.Is(err, errBroken) {
@@ -212,7 +211,7 @@ func TestDaemon(t *testing.T) {
 			w.tick(t, d)
 			w.expect(t, "plan", "apply", "stale", "plan", "apply")
 		}},
-		{"a fatal follower error stops the daemon with the tunnel down", func(t *testing.T, w *world, d *Daemon) {
+		{"a fatal follower error stops the daemon with the tunnel down", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			w.steps = []step{{err: follow.ErrDiverged}}
@@ -221,7 +220,7 @@ func TestDaemon(t *testing.T) {
 			}
 			w.expect(t, "plan", "apply", "step", "stale")
 		}},
-		{"a transient follower error goes on", func(t *testing.T, w *world, d *Daemon) {
+		{"a transient follower error goes on", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.steps = []step{{more: true, err: errBroken}, {}}
 			if err := w.tick(t, d); err != nil {
@@ -229,13 +228,13 @@ func TestDaemon(t *testing.T) {
 			}
 			w.expect(t, "step", "plan", "apply")
 		}},
-		{"a due round runs after the catch-up", func(t *testing.T, w *world, d *Daemon) {
+		{"a due round runs after the catch-up", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.due = true
 			w.steps = []step{{}}
 			w.tick(t, d)
 			w.expect(t, "step", "round")
 		}},
-		{"unreadable anchors stop the daemon", func(t *testing.T, w *world, d *Daemon) {
+		{"unreadable anchors stop the daemon", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh, w.due = true, false
 			w.tick(t, d)
 			w.due, w.anchErr = true, errBroken
@@ -244,7 +243,7 @@ func TestDaemon(t *testing.T) {
 			}
 			w.expect(t, "plan", "apply", "stale")
 		}},
-		{"a watchdog drop is torn down again by the loop", func(t *testing.T, w *world, d *Daemon) {
+		{"a watchdog drop is torn down again by the loop", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			d.drop.Store(true)
@@ -252,7 +251,7 @@ func TestDaemon(t *testing.T) {
 			w.tick(t, d)
 			w.expect(t, "plan", "apply", "stale")
 		}},
-		{"a cancelled context tears down", func(t *testing.T, w *world, d *Daemon) {
+		{"a cancelled context tears down", func(t *testing.T, w *world, d *Daemon[Plan]) {
 			w.fresh = true
 			w.tick(t, d)
 			ctx, cancel := context.WithCancel(context.Background())
