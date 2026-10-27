@@ -129,7 +129,7 @@ func (a *agent) start() {
 		sources = append(sources, s)
 	}
 	headers, err := follow.NewLight(follow.LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second,
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
 		Dir: filepath.Join(a.dir, "light"), RPC: rpcs})
 	if err != nil {
 		t.Fatal(err)

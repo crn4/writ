@@ -361,6 +361,20 @@ MUTANTS = {
     "regenAnyExport": [("anchor/regenesis.go", "\tif e.File.Height != r.Height || e.File.AppHash != r.AppHash || e.HeaderHash != r.HeaderHash {\n\t\treturn fmt.Errorf", "\tif e.File.Height != r.Height {\n\t\treturn fmt.Errorf")],
     "exportAtSnapshot": [("anchor/regenesis.go", "\tif top < app.height || top < 1 ||", "\tif top <= app.height || top < 1 ||")],
     "keepAll": [("anchor/store.go", "\tfor len(heights) > s.keep {", "\tfor len(heights) > s.keep+100 {")],
+    'followTargetMax': [('agent/follow/witness.go', 'heads[min((n-1)/3, len(heads)-1)]', 'heads[0]')],
+    'followTargetBelow': [('agent/follow/witness.go', 'heads[min((n-1)/3, len(heads)-1)]', 'heads[min((n-1)/3, len(heads)-1)] - 1')],
+    'followTargetSafer': [('agent/follow/witness.go', 'heads[min((n-1)/3, len(heads)-1)]', 'heads[min((n-1)/3+1, len(heads)-1)]')],
+    'followSlowKept': [('agent/follow/witness.go', 'case err == nil && time.Since(start) > g.pool.slow:', 'case err == nil && false && time.Since(start) > g.pool.slow:')],
+    'followNoHeadsError': [('agent/follow/light.go', '\tif len(heads) == 0 {\n\t\treturn nil, ErrNoHeads', '\tif false {\n\t\treturn nil, ErrNoHeads')],
+    'followNoBench': [('agent/follow/witness.go', 'func (p *pool) benched(i int) bool {\n\tif !p.out(i) {', 'func (p *pool) benched(i int) bool {\n\tif true || !p.out(i) {')],
+    'followBenchStrands': [('agent/follow/witness.go', '\t\tif j != i && !p.out(j) {\n\t\t\treturn true', '\t\tif j != i {\n\t\t\treturn true')],
+    'followNoWitnessTimeout': [('agent/follow/witness.go', 'c, cancel := context.WithTimeout(ctx, g.pool.timeout)', 'c, cancel := context.WithCancel(ctx)')],
+    'followPassesErrors': [('agent/follow/witness.go', '\t\t\tg.pool.fail(g.i)\n\t\t\treturn nil, provider.ErrNoResponse', '\t\t\tg.pool.fail(g.i)\n\t\t\treturn nil, err')],
+    'followNoWait': [('agent/follow/witness.go', 'errors.Is(err, provider.ErrHeightTooHigh) && time.Now().Before(deadline)', 'false && errors.Is(err, provider.ErrHeightTooHigh)')],
+    'followNoHeadSkip': [('agent/follow/witness.go', 'height > 0 && head > 0 && height > head+1', 'false && head > 0')],
+    'followHeadsWaitAll': [('agent/follow/witness.go', '\t\tif len(got) >= need {\n', '\t\tif len(got) >= need+len(rpcs) {\n')],
+    'followCancelledHeads': [('agent/follow/witness.go', 'context.WithTimeout(context.WithoutCancel(ctx), p.timeout)', 'context.WithTimeout(ctx, p.timeout)')],
+    'followUnguarded': [('agent/follow/light.go', '&guarded{p: lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c), i: i, pool: l.pool}', 'lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c)')],
 }
 
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
@@ -536,6 +550,10 @@ def baseline_module(check):
         return module
     finally:
         shutil.rmtree(work)
+
+
+PACKAGES.update({name: 'agent/follow:Test(Target|Bench|Guarded|Heads).*' for name in ("followTargetMax", "followTargetBelow", "followTargetSafer", "followSlowKept", "followNoBench", "followBenchStrands", "followNoWitnessTimeout", "followPassesErrors", "followNoWait", "followNoHeadSkip", "followHeadsWaitAll", "followCancelledHeads")})
+PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
 
 
 if __name__ == "__main__":

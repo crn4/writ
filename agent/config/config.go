@@ -41,14 +41,19 @@ type Anchor struct {
 }
 
 type Light struct {
-	TrustHeight int64    `json:"trust_height"`
-	TrustHash   string   `json:"trust_hash"`
-	TrustPeriod Duration `json:"trust_period"`
-	ClockDrift  Duration `json:"clock_drift"`
-	BlockLag    Duration `json:"block_lag"`
-	Timeout     Duration `json:"timeout"`
-	MaxAnswer   int64    `json:"max_answer"`
-	Stall       Duration `json:"stall"`
+	TrustHeight    int64    `json:"trust_height"`
+	TrustHash      string   `json:"trust_hash"`
+	TrustPeriod    Duration `json:"trust_period"`
+	ClockDrift     Duration `json:"clock_drift"`
+	BlockLag       Duration `json:"block_lag"`
+	Timeout        Duration `json:"timeout"`
+	MaxAnswer      int64    `json:"max_answer"`
+	Stall          Duration `json:"stall"`
+	WitnessWait    Duration `json:"witness_wait"`
+	Slow           Duration `json:"slow"`
+	WitnessTimeout Duration `json:"witness_timeout"`
+	Bench          Duration `json:"bench"`
+	BenchMax       Duration `json:"bench_max"`
 }
 
 type Freshness struct {
@@ -120,7 +125,8 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(30 * time.Second), BlockLag: Duration(10 * time.Second),
-			Timeout: Duration(5 * time.Second), MaxAnswer: 64 << 20, Stall: Duration(time.Minute)},
+			Timeout: Duration(5 * time.Second), MaxAnswer: 64 << 20, Stall: Duration(time.Minute),
+			WitnessWait: Duration(300 * time.Millisecond), Slow: Duration(time.Second), WitnessTimeout: Duration(2 * time.Second), Bench: Duration(10 * time.Second), BenchMax: Duration(5 * time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second)},
@@ -169,7 +175,8 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	_, err := l.Hash()
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 2, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1,
-		!pos(l.TrustPeriod, l.ClockDrift, l.BlockLag, l.Timeout, l.Stall), !pos(f.TTL, f.Slack, f.Timeout),
+		!pos(l.TrustPeriod, l.ClockDrift, l.BlockLag, l.Timeout, l.Stall, l.WitnessWait, l.Bench),
+		l.WitnessWait >= l.WitnessTimeout, l.Slow <= 0, l.Slow >= l.WitnessTimeout, l.WitnessTimeout > l.Timeout, l.Bench > l.BenchMax, !pos(f.TTL, f.Slack, f.Timeout),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Slack >= f.TTL/2, !pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid
 	}

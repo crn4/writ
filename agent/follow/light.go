@@ -25,22 +25,28 @@ var (
 	ErrConfig  = errors.New("follow: invalid light client config")
 	ErrTooLong = errors.New("follow: the RPC answer is too long")
 	ErrBelow   = errors.New("follow: the header is below the light client's first trusted height")
+	ErrNoHeads = errors.New("follow: no anchor told its head")
 )
 
 var trustLevel = cmtmath.Fraction{Numerator: 2, Denominator: 3}
 
 type LightConfig struct {
-	ChainID     string
-	TrustHeight int64
-	TrustHash   []byte
-	TrustPeriod time.Duration
-	ClockDrift  time.Duration
-	BlockLag    time.Duration
-	Timeout     time.Duration
-	MaxAnswer   int64
-	Stall       time.Duration
-	Dir         string
-	RPC         []string
+	ChainID        string
+	TrustHeight    int64
+	TrustHash      []byte
+	TrustPeriod    time.Duration
+	ClockDrift     time.Duration
+	BlockLag       time.Duration
+	Timeout        time.Duration
+	MaxAnswer      int64
+	Stall          time.Duration
+	WitnessWait    time.Duration
+	Slow           time.Duration
+	WitnessTimeout time.Duration
+	Bench          time.Duration
+	BenchMax       time.Duration
+	Dir            string
+	RPC            []string
 }
 
 type Light struct {
@@ -48,6 +54,9 @@ type Light struct {
 	db      dbm.DB
 	mu      sync.Mutex
 	c       *light.Client
+	rpcs    []*RPC
+	tips    []tip
+	pool    *pool
 	primary int
 	top     int64
 	moved   time.Time
@@ -55,7 +64,8 @@ type Light struct {
 
 func (cfg *LightConfig) valid() bool {
 	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 && cfg.BlockLag > 0 &&
-		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 2
+		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 2 &&
+		cfg.WitnessWait > 0 && cfg.WitnessWait < cfg.WitnessTimeout && cfg.Slow > 0 && cfg.Slow < cfg.WitnessTimeout && cfg.WitnessTimeout <= cfg.Timeout && cfg.Bench > 0 && cfg.Bench <= cfg.BenchMax
 }
 
 func NewLight(cfg LightConfig) (*Light, error) {
@@ -66,12 +76,16 @@ func NewLight(cfg LightConfig) (*Light, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &Light{cfg: cfg, db: db}
-	primary, witnesses, err := l.providers()
-	if err != nil {
-		db.Close()
-		return nil, err
+	l := &Light{cfg: cfg, db: db, pool: newPool(&cfg)}
+	for _, addr := range cfg.RPC {
+		r, err := NewRPC(addr, cfg.Timeout, cfg.MaxAnswer)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		l.rpcs, l.tips = append(l.rpcs, r), append(l.tips, r)
 	}
+	primary, witnesses := l.providers()
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
 	defer cancel()
 	trust := light.TrustOptions{Period: cfg.TrustPeriod, Height: cfg.TrustHeight, Hash: cfg.TrustHash}
@@ -87,24 +101,18 @@ func (l *Light) options() []light.Option {
 		light.ConfirmationFunction(func(string) bool { return false })}
 }
 
-func (l *Light) providers() (provider.Provider, []provider.Provider, error) {
-	var ps []provider.Provider
-	for i := range l.cfg.RPC {
-		c, err := NewRPC(l.cfg.RPC[(l.primary+i)%len(l.cfg.RPC)], l.cfg.Timeout, l.cfg.MaxAnswer)
-		if err != nil {
-			return nil, nil, err
-		}
-		ps = append(ps, lighthttp.NewWithClient(l.cfg.ChainID, c.c))
+func (l *Light) providers() (provider.Provider, []provider.Provider) {
+	ps := make([]provider.Provider, 0, len(l.rpcs))
+	for k := range l.rpcs {
+		i := (l.primary + k) % len(l.rpcs)
+		ps = append(ps, &guarded{p: lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c), i: i, pool: l.pool})
 	}
-	return ps[0], ps[1:], nil
+	return ps[0], ps[1:]
 }
 
 func (l *Light) rotate() {
-	l.primary = (l.primary + 1) % len(l.cfg.RPC)
-	primary, witnesses, err := l.providers()
-	if err != nil {
-		return
-	}
+	l.primary = (l.primary + 1) % len(l.rpcs)
+	primary, witnesses := l.providers()
 	if c, err := light.NewClientFromTrustedStore(l.cfg.ChainID, l.cfg.TrustPeriod, primary, witnesses,
 		lightdb.New(l.db, l.cfg.ChainID), l.options()...); err == nil {
 		l.c = c
@@ -118,13 +126,22 @@ func (l *Light) Latest(ctx context.Context, now time.Time) (*types.LightBlock, e
 	defer l.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, l.cfg.Timeout)
 	defer cancel()
-	if _, err := l.c.Update(ctx, now); err != nil {
-		l.rotate()
-		return nil, err
-	}
 	h, err := l.c.LastTrustedHeight()
 	if err != nil {
 		return nil, err
+	}
+	heads := l.pool.heads(ctx, l.tips)
+	if len(heads) == 0 {
+		return nil, ErrNoHeads
+	}
+	if t := target(heads, len(l.rpcs)); t > h {
+		if _, err := l.c.VerifyLightBlockAtHeight(ctx, t, now); err != nil {
+			l.rotate()
+			return nil, err
+		}
+		if h, err = l.c.LastTrustedHeight(); err != nil {
+			return nil, err
+		}
 	}
 	switch {
 	case h > l.top:
@@ -242,6 +259,14 @@ func NewRPC(addr string, timeout time.Duration, maxAnswer int64) (*RPC, error) {
 		return nil, err
 	}
 	return &RPC{c: c, timeout: timeout}, nil
+}
+
+func (r *RPC) Head(ctx context.Context) (int64, error) {
+	res, err := r.c.Status(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return res.SyncInfo.LatestBlockHeight, nil
 }
 
 func (r *RPC) Block(ctx context.Context, height int64) (*types.Block, error) {

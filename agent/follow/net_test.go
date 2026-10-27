@@ -2,13 +2,17 @@ package follow
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +93,7 @@ func TestFollowsAnchors(t *testing.T) {
 		rpcs = append(rpcs, c.RPC(i))
 	}
 	expired, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		TrustPeriod: time.Second, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
 		Dir: t.TempDir(), RPC: rpcs[:2]})
 	if err == nil {
 		_, err = expired.Latest(ctx, time.Now())
@@ -100,7 +104,7 @@ func TestFollowsAnchors(t *testing.T) {
 	}
 	trust := c.Height(0)
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +166,7 @@ func TestFreshnessGate(t *testing.T) {
 		endpoints = append(endpoints, gate.NewHTTP("http"+strings.TrimPrefix(c.TN.Fresh(i), "tcp"), 2*time.Second))
 	}
 	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, Dir: t.TempDir(), RPC: rpcs})
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,5 +230,200 @@ func TestFreshnessGate(t *testing.T) {
 			t.Fatal("fresh past TTL without a quorum")
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+var tooHighHeight = regexp.MustCompile(`"latest_block_height":"\d+"`)
+
+func holdingProxy(t *testing.T, target string, frozen, reported int64) string {
+	t.Helper()
+	upstream := "http" + strings.TrimPrefix(target, "tcp")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params map[string]any  `json:"params"`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if json.Unmarshal(body, &req) == nil && (req.Method == "commit" || req.Method == "validators") {
+			h, _ := req.Params["height"].(string)
+			asked, _ := strconv.ParseInt(h, 10, 64)
+			if asked > frozen {
+				fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32603,"message":"Internal error","data":"height %d must be less than or equal to the current blockchain height %d"}}`,
+					req.ID, asked, frozen)
+				return
+			}
+			if asked == 0 {
+				req.Params["height"] = strconv.FormatInt(frozen, 10)
+				body, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "method": req.Method, "params": req.Params})
+			}
+		}
+		res, err := http.Post(upstream+r.URL.Path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		out, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if req.Method == "status" {
+			out = tooHighHeight.ReplaceAll(out, []byte(fmt.Sprintf(`"latest_block_height":"%d"`, reported)))
+		}
+		w.Write(out)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+func statuslessProxy(t *testing.T, target string) string {
+	t.Helper()
+	upstream := "http" + strings.TrimPrefix(target, "tcp")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if bytes.Contains(body, []byte(`"method":"status"`)) {
+			http.Error(w, "no status", http.StatusInternalServerError)
+			return
+		}
+		res, err := http.Post(upstream+r.URL.Path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		out, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+func slowProxy(t *testing.T, target string, delay time.Duration) string {
+	t.Helper()
+	upstream := "http" + strings.TrimPrefix(target, "tcp")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		select {
+		case <-time.After(delay):
+		case <-r.Context().Done():
+			return
+		}
+		res, err := http.Post(upstream+r.URL.Path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		out, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+func TestFollowsPastAHoldingAnchor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 4)
+	frozen := c.Height(0)
+	rpcs := []string{holdingProxy(t, c.RPC(0), frozen, frozen), slowProxy(t, c.RPC(1), 3*time.Second), c.RPC(2), c.RPC(3)}
+	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
+		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: rpcs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer headers.Close()
+	var sources []Source
+	for i := 2; i < 4; i++ {
+		s, err := NewRPC(c.RPC(i), 5*time.Second, 64<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources = append(sources, s)
+	}
+	follow := func(headers *Light, d, limit time.Duration) (time.Duration, int, int64) {
+		l := netLedger(t, c)
+		f := New(l, headers, sources, time.Now)
+		end := time.Now().Add(d)
+		var worst time.Duration
+		slow := 0
+		for time.Now().Before(end) {
+			start := time.Now()
+			ok, err := f.Step(ctx)
+			took := time.Since(start)
+			if took > limit {
+				t.Fatalf("a step took %v", took)
+			}
+			worst = max(worst, took)
+			if took > time.Second {
+				slow++
+			}
+			if Fatal(err) {
+				t.Fatal(err)
+			}
+			if !ok || err != nil {
+				time.Sleep(100 * time.Millisecond)
+			}
+		}
+		for range 5 {
+			before := min(c.Height(2), c.Height(3))
+			for range 20 {
+				start := time.Now()
+				ok, err := f.Step(ctx)
+				if took := time.Since(start); took > limit {
+					t.Fatalf("a step took %v", took)
+				}
+				if !ok && err == nil {
+					break
+				}
+			}
+			if h, _, err := headers.Trusted(); err != nil || int64(h) < before {
+				t.Fatalf("caught up to %d while honest anchors were at %d: %v", h, before, err)
+			}
+		}
+		lag := c.Height(2) - int64(l.Height())
+		t.Logf("worst step %v, %d steps over 1s, %d blocks behind at %d", worst, slow, lag, l.Height())
+		return worst, slow, lag
+	}
+	worst, slow, lag := follow(headers, 25*time.Second, 3*time.Second)
+	if worst > 3*time.Second {
+		t.Fatalf("a step took %v with one holding and one slow anchor", worst)
+	}
+	if slow > 4 {
+		t.Fatalf("%d steps over 1s: the slow anchor is not set aside", slow)
+	}
+	if lag > 2 {
+		t.Fatalf("the follower is %d blocks behind", lag)
+	}
+
+	frozen = c.Height(0)
+	inflated, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
+		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(),
+		RPC: []string{holdingProxy(t, c.RPC(0), frozen, frozen+1000), c.RPC(1), c.RPC(2), c.RPC(3)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inflated.Close()
+	worst, slow, lag = follow(inflated, 15*time.Second, 1500*time.Millisecond)
+	if worst > 1500*time.Millisecond || slow > 2 || lag > 2 {
+		t.Fatalf("an anchor inflating its head: worst step %v, %d slow steps, %d blocks behind", worst, slow, lag)
+	}
+
+	frozen = c.Height(0)
+	blind, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: frozen, TrustHash: c.BlockHash(0, frozen),
+		TrustPeriod: time.Hour, ClockDrift: 30 * time.Second, BlockLag: 10 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(),
+		RPC: []string{statuslessProxy(t, c.RPC(2)), statuslessProxy(t, c.RPC(3))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blind.Close()
+	if _, err := blind.Latest(ctx, time.Now()); !errors.Is(err, ErrNoHeads) {
+		t.Fatalf("no anchor told its head: %v", err)
 	}
 }
