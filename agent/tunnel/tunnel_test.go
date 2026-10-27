@@ -43,9 +43,9 @@ func (p policy) Permitted(src, dst state.FID, proto uint8, port uint16) bool {
 
 type ends map[[32]byte]netip.AddrPort
 
-func (e ends) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
+func (e ends) Endpoint(key *[32]byte) (string, bool) {
 	a, ok := e[*key]
-	return a, ok
+	return a.String(), ok
 }
 
 type open struct{}
@@ -318,7 +318,7 @@ func TestDishonestPeer(t *testing.T) {
 
 type forged struct{ ends }
 
-func (forged) Endpoint(*[32]byte) (netip.AddrPort, bool) { return netip.AddrPort{}, true }
+func (forged) Endpoint(*[32]byte) (string, bool) { return "203.0.113.1:1\nreplace_peers=true", true }
 
 func TestForgedEndpointDeniesOnlyThatPeer(t *testing.T) {
 	e := ends{}
@@ -462,11 +462,11 @@ func TestSetEndpoint(t *testing.T) {
 	if connects(me, n2, 22, 2*time.Second) {
 		t.Fatal("reached a peer without an endpoint")
 	}
-	if err := me.tun.SetEndpoint(&[32]byte{9}, e2[n2.pub]); err != nil {
+	if err := me.tun.SetEndpoint(&[32]byte{9}, e2[n2.pub].String()); err != nil {
 		t.Fatal(err)
 	}
 	installed(t, me, n2)
-	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
 		t.Fatal(err)
 	}
 	if !reaches(t, me, n2, 22) {
@@ -476,7 +476,7 @@ func TestSetEndpoint(t *testing.T) {
 		t.Fatalf("port %d %v, want %d", p, err, e1[me.pub].Port())
 	}
 	me.tun.Stale()
-	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
 		t.Fatal(err)
 	}
 	installed(t, me)
@@ -513,13 +513,13 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
 		t.Fatal(err)
 	}
-	if h := handshake(t, me, n2.pub); h.WireGuard != n2.pub || !h.Last.IsZero() || h.Endpoint.IsValid() {
+	if h := handshake(t, me, n2.pub); h.WireGuard != n2.pub || !h.Last.IsZero() || h.Endpoint != "" {
 		t.Fatalf("before an endpoint %+v", h)
 	}
 	if get, err := me.tun.dev.IpcGet(); err != nil || !strings.Contains(get, "persistent_keepalive_interval=0\n") {
 		t.Fatalf("keepalive without an endpoint: %v\n%s", err, get)
 	}
-	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
 		t.Fatal(err)
 	}
 	if get, err := me.tun.dev.IpcGet(); err != nil || !strings.Contains(get, "persistent_keepalive_interval="+strconv.Itoa(int(keepalive))+"\n") {
@@ -528,11 +528,11 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		a, b := handshake(t, me, n2.pub), handshake(t, n2, me.pub)
-		if !a.Last.IsZero() && a.Endpoint == e2[n2.pub] && !b.Last.IsZero() && b.Endpoint.Port() == e1[me.pub].Port() {
+		if !a.Last.IsZero() && a.Endpoint == e2[n2.pub].String() && !b.Last.IsZero() && strings.HasSuffix(b.Endpoint, ":"+strconv.Itoa(int(e1[me.pub].Port()))) {
 			if a.Tx == 0 || b.Tx == 0 {
 				t.Fatalf("no byte counters: %+v %+v", a, b)
 			}
-			if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+			if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
 				t.Fatal(err)
 			}
 			for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/crn4/writ/probe"
+	"github.com/crn4/writ/relay"
 	"golang.zx2c4.com/wireguard/conn"
 )
 
@@ -19,16 +20,28 @@ type pending struct {
 
 type Bind struct {
 	conn.Bind
-	probing sync.Mutex
-	waiting atomic.Bool
-	mu      sync.Mutex
-	pending []pending
-	left    int
-	done    chan struct{}
+	max        int
+	relays     atomic.Pointer[map[relayKey]*relayEndpoint]
+	peers      atomic.Pointer[Peers]
+	pong       pongs
+	made       sync.Mutex
+	pool       sync.Pool
+	exchanging atomic.Int32
+	xmu        sync.Mutex
+	exchanges  []*exchange
+	probing    sync.Mutex
+	waiting    atomic.Bool
+	mu         sync.Mutex
+	pending    []pending
+	left       int
+	done       chan struct{}
 }
 
-func NewBind(b conn.Bind) *Bind {
-	return &Bind{Bind: b}
+func NewBind(b conn.Bind, maxPacket int) *Bind {
+	nb := &Bind{Bind: b, max: maxPacket}
+	nb.pool.New = func() any { return &batch{} }
+	nb.pong.msg = make([]byte, 0, 256)
+	return nb
 }
 
 func (b *Bind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
@@ -44,10 +57,15 @@ func (b *Bind) wrap(f conn.ReceiveFunc) conn.ReceiveFunc {
 		n, err := f(bufs, sizes, eps)
 		j := 0
 		for i := range n {
-			if probe.IsAnswer(bufs[i][:sizes[i]]) {
-				if b.waiting.Load() {
-					b.answer(bufs[i][:sizes[i]], eps[i])
+			m := bufs[i][:sizes[i]]
+			switch {
+			case len(m) > 0 && m[0] >= 1 && m[0] <= 4:
+			case relay.IsData(m):
+				if !b.unwrap(bufs[i], &sizes[i], &eps[i]) {
+					continue
 				}
+			default:
+				b.control(m, eps[i])
 				continue
 			}
 			if i != j {
@@ -57,6 +75,21 @@ func (b *Bind) wrap(f conn.ReceiveFunc) conn.ReceiveFunc {
 			j++
 		}
 		return j, err
+	}
+}
+
+func (b *Bind) control(m []byte, ep conn.Endpoint) {
+	switch {
+	case probe.IsAnswer(m):
+		if b.waiting.Load() {
+			b.answer(m, ep)
+		}
+	case probe.IsPing(m):
+		b.pinged(m, ep)
+	case probe.IsPong(m), len(m) == relay.Size:
+		if b.exchanging.Load() > 0 {
+			b.reply(m, ep)
+		}
 	}
 }
 

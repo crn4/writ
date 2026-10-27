@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -164,13 +165,14 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 	return c
 }
 
-func natNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
+func natNode(t *testing.T, c *anchortest.Cluster, gen string, via netip.AddrPort) *node {
 	n := newNode(t, c, gen)
 	n.cfg.Anchors = n.cfg.Anchors[:0]
 	for i := range 4 {
 		n.cfg.Anchors = append(n.cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp"),
 			Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
+	n.cfg.Anchors[0].Relay = via.String()
 	n.cfg.Tunnel.ListenPort = listenPort
 	n.cfg.Endpoints.Discover, n.cfg.Endpoints.Loopback, n.cfg.Endpoints.Timeout = true, false, config.Duration(time.Second)
 	return n
@@ -204,6 +206,7 @@ func TestNAT(t *testing.T) {
 	})
 	submit(c, allow.Append(nil))
 	gen := writeGenesis(t, &c.G)
+	via := startRelay(t, c, gen, wanHost)
 
 	enroll := func(n *node, name, tag string) {
 		d := ad.draftEnroll(n, name, tag)
@@ -225,23 +228,13 @@ func TestNAT(t *testing.T) {
 	} {
 		t.Run(tc.cli.String()+"-"+tc.srv.String(), func(t *testing.T) {
 			a, b := newSite(t, fmt.Sprintf("a%d", i), 2*i+1, tc.cli), newSite(t, fmt.Sprintf("b%d", i), 2*i+2, tc.srv)
-			cli, srv := natNode(t, c, gen), natNode(t, c, gen)
+			cli, srv := natNode(t, c, gen, via), natNode(t, c, gen, via)
 			spawn(t, srv, "h"+b.name, "")
 			cliChild := spawn(t, cli, "h"+a.name, srv.addr.String())
 			within(t, 60*time.Second, "fresh", func() bool { return status(t, cli).Fresh && status(t, srv).Fresh })
 			enroll(srv, fmt.Sprintf("srv%d", i), "srv")
 			enroll(cli, fmt.Sprintf("cli%d", i), "cli")
 			start := time.Now()
-			if !tc.direct {
-				within(t, 30*time.Second, "mapping classified", func() bool {
-					return status(t, cli).Symmetric == (tc.cli == symmetric) && status(t, srv).Symmetric == (tc.srv == symmetric)
-				})
-				time.Sleep(20 * time.Second)
-				if cliChild.reachedAfter(start) {
-					t.Fatal("reached directly through symmetric NAT")
-				}
-				return
-			}
 			t.Cleanup(func() {
 				if t.Failed() {
 					for _, r := range []string{"r" + a.name, "r" + b.name} {
@@ -251,10 +244,11 @@ func TestNAT(t *testing.T) {
 					t.Logf("client %+v\nserver %+v", status(t, cli), status(t, srv))
 				}
 			})
-			within(t, 60*time.Second, "direct flow", func() bool { return cliChild.reachedAfter(start) })
-			if s := status(t, cli); s.Symmetric != (tc.cli == symmetric) {
-				t.Fatalf("client status %+v", s)
-			}
+			within(t, 120*time.Second, "flow", func() bool { return cliChild.reachedAfter(start) })
+			within(t, 30*time.Second, "path", func() bool {
+				s := status(t, cli)
+				return s.Symmetric == (tc.cli == symmetric) && (s.Relayed == 0) == tc.direct
+			})
 			if tc.cli != fullCone {
 				return
 			}

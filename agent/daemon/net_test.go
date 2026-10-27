@@ -59,9 +59,9 @@ func (osClock) Boot() (fresh.BootID, error) { return clock.Boot() }
 
 type static map[[32]byte]netip.AddrPort
 
-func (s static) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
+func (s static) Endpoint(key *[32]byte) (string, bool) {
 	a, ok := s[*key]
-	return a, ok
+	return a.String(), ok
 }
 
 var fp = fresh.Params{TTL: 8, Slack: 3}

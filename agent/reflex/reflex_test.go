@@ -43,17 +43,23 @@ type opened struct {
 	b    *Bind
 	port uint16
 	got  chan []byte
+	from chan string
 }
 
 func open(t *testing.T) *opened {
 	t.Helper()
-	b := NewBind(conn.NewStdNetBind())
+	return openMax(t, 2048)
+}
+
+func openMax(t *testing.T, max int) *opened {
+	t.Helper()
+	b := NewBind(conn.NewStdNetBind(), max)
 	fns, port, err := b.Open(0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { b.Close() })
-	o := &opened{b: b, port: port, got: make(chan []byte, 16)}
+	o := &opened{b: b, port: port, got: make(chan []byte, 16), from: make(chan string, 16)}
 	for _, f := range fns {
 		go func() {
 			n := b.BatchSize()
@@ -68,6 +74,10 @@ func open(t *testing.T) *opened {
 				}
 				for i := range k {
 					o.got <- append([]byte(nil), bufs[i][:sizes[i]]...)
+					select {
+					case o.from <- eps[i].DstToString():
+					default:
+					}
 				}
 			}
 		}()
@@ -140,7 +150,7 @@ func TestProbeTimesOut(t *testing.T) {
 	}
 }
 
-func TestPassesWireGuard(t *testing.T) {
+func TestPassesOnlyWireGuard(t *testing.T) {
 	o := open(t)
 	c, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -153,7 +163,7 @@ func TestPassesWireGuard(t *testing.T) {
 	for _, m := range msgs {
 		c.WriteToUDPAddrPort(m, to)
 	}
-	for _, want := range [][]byte{msgs[0], msgs[2], msgs[3]} {
+	for _, want := range [][]byte{msgs[0], msgs[3]} {
 		select {
 		case m := <-o.got:
 			if string(m) != string(want) {
@@ -165,7 +175,7 @@ func TestPassesWireGuard(t *testing.T) {
 	}
 }
 
-func batch(msgs ...[]byte) ([][]byte, []int, []conn.Endpoint) {
+func frames(msgs ...[]byte) ([][]byte, []int, []conn.Endpoint) {
 	bufs, sizes, eps := make([][]byte, len(msgs)), make([]int, len(msgs)), make([]conn.Endpoint, len(msgs))
 	for i, m := range msgs {
 		bufs[i] = make([]byte, 2048)
@@ -176,11 +186,11 @@ func batch(msgs ...[]byte) ([][]byte, []int, []conn.Endpoint) {
 }
 
 func TestWrapCompacts(t *testing.T) {
-	b := NewBind(nil)
+	b := NewBind(nil, 2048)
 	n := probe.Nonce{2}
 	ans := probe.AppendAnswer(nil, &n, ap("192.0.2.1:9"))
 	a, c := []byte{1, 0, 0, 0, 1}, []byte{4, 0, 0, 0, 3, 3}
-	src, srcSizes, srcEps := batch(ans, a, ans, c, ans)
+	src, srcSizes, srcEps := frames(ans, a, ans, c, ans)
 	f := b.wrap(func(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
 		for i := range src {
 			sizes[i] = copy(bufs[i], src[i][:srcSizes[i]])
@@ -188,7 +198,7 @@ func TestWrapCompacts(t *testing.T) {
 		}
 		return len(src), nil
 	})
-	bufs, sizes, eps := batch(nil, nil, nil, nil, nil)
+	bufs, sizes, eps := frames(nil, nil, nil, nil, nil)
 	k, _ := f(bufs, sizes, eps)
 	if k != 2 || string(bufs[0][:sizes[0]]) != string(a) || string(bufs[1][:sizes[1]]) != string(c) || eps[0] != srcEps[1] || eps[1] != srcEps[3] {
 		t.Fatalf("compacted %d: %x %x", k, bufs[0][:sizes[0]], bufs[1][:sizes[1]])
@@ -196,7 +206,7 @@ func TestWrapCompacts(t *testing.T) {
 }
 
 func TestWrapNoAllocs(t *testing.T) {
-	b := NewBind(nil)
+	b := NewBind(nil, 2048)
 	n := probe.Nonce{2}
 	b.pending = []pending{{nonce: n, anchor: ap("192.0.2.1:9")}}
 	ans := probe.AppendAnswer(nil, &n, ap("198.51.100.1:5"))
@@ -205,7 +215,7 @@ func TestWrapNoAllocs(t *testing.T) {
 		msgs = append(msgs, []byte{4, 0, 0, 0, byte(i)})
 	}
 	msgs = append(msgs, ans)
-	bufs, sizes, eps := batch(msgs...)
+	bufs, sizes, eps := frames(msgs...)
 	f := b.wrap(func(_ [][]byte, s []int, _ []conn.Endpoint) (int, error) {
 		copy(s, sizes)
 		return len(bufs), nil
@@ -244,13 +254,13 @@ func TestClassify(t *testing.T) {
 }
 
 func BenchmarkWrap(b *testing.B) {
-	bd := NewBind(nil)
+	bd := NewBind(nil, 2048)
 	msgs := make([][]byte, 128)
 	for i := range msgs {
 		msgs[i] = make([]byte, 1420)
 		msgs[i][0] = 4
 	}
-	bufs, sizes, eps := batch(msgs...)
+	bufs, sizes, eps := frames(msgs...)
 	f := bd.wrap(func(_ [][]byte, _ []int, _ []conn.Endpoint) (int, error) { return len(bufs), nil })
 	b.ReportAllocs()
 	for b.Loop() {
@@ -259,7 +269,7 @@ func BenchmarkWrap(b *testing.B) {
 }
 
 func TestFirstAnswerWins(t *testing.T) {
-	b := NewBind(nil)
+	b := NewBind(nil, 2048)
 	n := probe.Nonce{6}
 	anchor := ap("192.0.2.1:9")
 	b.pending, b.left, b.done = []pending{{nonce: n, anchor: anchor}, {nonce: probe.Nonce{7}, anchor: ap("192.0.2.2:9")}}, 2, make(chan struct{})
@@ -294,7 +304,7 @@ func (broken) ParseEndpoint(s string) (conn.Endpoint, error) {
 func (broken) Send([][]byte, conn.Endpoint) error { return net.ErrClosed }
 
 func TestProbeSendFails(t *testing.T) {
-	b := NewBind(broken{})
+	b := NewBind(broken{}, 2048)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	start := time.Now()

@@ -21,6 +21,7 @@ import (
 var (
 	ErrUnsorted = errors.New("tunnel: peers not sorted by node")
 	ErrPort     = errors.New("tunnel: no listen port")
+	ErrEndpoint = errors.New("tunnel: invalid endpoint")
 )
 
 type Swapper interface {
@@ -29,7 +30,7 @@ type Swapper interface {
 }
 
 type Endpoints interface {
-	Endpoint(key *[32]byte) (netip.AddrPort, bool)
+	Endpoint(key *[32]byte) (string, bool)
 }
 
 type Config struct {
@@ -43,13 +44,14 @@ type Tunnel struct {
 	dev       *device.Device
 	flt       Swapper
 	ends      Endpoints
+	bind      conn.Bind
 	peers     []dataplane.Peer
 	keepalive string
 }
 
 type Stat struct {
 	WireGuard [32]byte
-	Endpoint  netip.AddrPort
+	Endpoint  string
 	Last      time.Time
 	Tx        uint64
 }
@@ -66,7 +68,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	return &Tunnel{dev: dev, flt: flt, ends: ends, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
+	return &Tunnel{dev: dev, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
 }
 
 func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
@@ -125,21 +127,29 @@ func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
 		b.WriteString(netip.AddrFrom4(p.IPv4).String())
 		b.WriteString("/32\n")
 	}
-	if e, ok := t.ends.Endpoint(&p.WireGuard); ok && e.IsValid() && e.Port() != 0 {
+	if e, ok := t.ends.Endpoint(&p.WireGuard); ok && t.valid(e) {
 		b.WriteString("endpoint=")
-		b.WriteString(e.String())
+		b.WriteString(e)
 		b.WriteString("\n")
 		b.WriteString(t.keepalive)
 	}
 }
 
-func (t *Tunnel) SetEndpoint(key *[32]byte, a netip.AddrPort) error {
+func (t *Tunnel) valid(e string) bool {
+	_, err := t.bind.ParseEndpoint(e)
+	return err == nil && !strings.ContainsAny(e, "\n=")
+}
+
+func (t *Tunnel) SetEndpoint(key *[32]byte, a string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if !t.valid(a) {
+		return ErrEndpoint
+	}
 	if !slices.ContainsFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key }) {
 		return nil
 	}
-	if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a.String() + "\n" + t.keepalive); err != nil {
+	if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a + "\n" + t.keepalive); err != nil {
 		return err
 	}
 	t.kick(key)
@@ -170,7 +180,7 @@ func (t *Tunnel) Stats(dst []Stat) ([]Stat, error) {
 			dst = append(dst, st)
 		case "endpoint":
 			if len(dst) > 0 {
-				dst[len(dst)-1].Endpoint, _ = netip.ParseAddrPort(v)
+				dst[len(dst)-1].Endpoint = v
 			}
 		case "last_handshake_time_sec":
 			sec, _ = strconv.ParseInt(v, 10, 64)

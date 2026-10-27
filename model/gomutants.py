@@ -266,6 +266,26 @@ MUTANTS = {
     "relaydNoUnmap": [("agent/relayd/relayd.go", "\tfrom = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())\n", "")],
     "relaydNoRewrite": [("agent/relayd/relayd.go", "\t*id = ss.id\n", "")],
     "relaydAnyChain": [("agent/relayd/relayd.go", "s.cfg.ChainID, s.msg) {", "nil, s.msg) {")],
+    "reflexRelayAnySender": [("agent/reflex/relay.go", "\tif !ok {\n\t\treturn false\n\t}\n\t*size = copy(buf, p)", "\tif !ok {\n\t\tfor _, x := range *m {\n\t\t\te = x\n\t\t}\n\t}\n\t*size = copy(buf, p)")],
+    "reflexRelayNoHeader": [("agent/reflex/relay.go", "append(relay.AppendHeader(bt.mem[i][:0], &e.peer), p...)", "append(bt.mem[i][:0], p...)")],
+    "reflexRelayKeepsHeader": [("agent/reflex/relay.go", "\t*size = copy(buf, p)\n", "\t_ = p\n")],
+    "reflexPassesJunk": [("agent/reflex/reflex.go", "\t\t\t\tb.control(m, eps[i])\n\t\t\t\tcontinue\n", "\t\t\t\tb.control(m, eps[i])\n")],
+    "reflexRegisterAnyAck": [("agent/reflex/relay.go", "if got, _ := relay.ParseAck(m); got != n {", "if got, _ := relay.ParseAck(m); false && got != n {")],
+    "pingAnyTarget": [("agent/reflex/ping.go", "if peers == nil || !ok || ping.To != peers.Self {", "if peers == nil || !ok {")],
+    "pingNoVerify": [("agent/reflex/ping.go", "\tif valid {\n", "\tif valid || true {\n")],
+    "pingNoRate": [("agent/reflex/ping.go", "if !ok || !b.pong.take(time.Now()) {", "if !ok {")],
+    "reachDirectAnyAddr": [("agent/reach/reach.go", "\t\tif b.addrs[i] != a {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
+    "reachNoRelayForSilent": [("agent/reach/reach.go", "if !ok && len(w.cfg.Relays) > 0 {", "if false && !ok && len(w.cfg.Relays) > 0 {")],
+    "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if false && ok && b.cur >= b.n && b.n > 0 {")],
+    "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
+    "runNoRegister": [("agent/run/run.go", "\t\t\ta.register(ctx)\n", "")],
+    "reflexNoHello": [("agent/reflex/relay.go", "\t\t\tb.Bind.Send([][]byte{hello}, dst)\n", "\t\t\t_, _ = dst, hello\n")],
+    "reflexRelayOwnMax": [("agent/reflex/relay.go", "relay.ParseData(buf[:*size], len(buf)-relay.HeaderSize)", "relay.ParseData(buf[:*size], b.max)")],
+    "pingNoTime": [("agent/reflex/ping.go", "d > peers.Window || d < -peers.Window {", "false && d > peers.Window {")],
+    "reachIgnoresRoaming": [("agent/reach/reach.go", "b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n", "b.tx, b.roamed = st.Tx, false && st.Relayed")],
+    "reachDirectNoForce": [("agent/reach/reach.go", "\t\tif same {\n", "\t\tif false && same {\n")],
+    "reachKeepsRelayWithoutRecord": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if ok && b.cur >= b.n {")],
+    "reflexRelayAnyVia": [("agent/reflex/relay.go", "\te, ok := (*m)[relayKey{unmap(source(*ep)), *id}]\n", "\tvar e *relayEndpoint\n\tok = false\n\tfor k, x := range *m {\n\t\tif k.peer == *id {\n\t\t\te, ok = x, true\n\t\t}\n\t}\n")],
     "reachReflexiveIgnored": [("agent/reach/reach.go", "\tif l.Reflexive.IsValid() {\n\t\tadd(l.Reflexive)", "\tif false {\n\t\tadd(l.Reflexive)")],
     "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
     "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}", "local := reach.Local{Interfaces: ifcs}")],
@@ -352,6 +372,9 @@ PACKAGES["genesisDefaultPrefix"] = "./genesis/"
 PACKAGES.update({name: "agent/relayd:Test(Forwards|Refuses|Challenge|Session|Review|Rates|Hello|Mapped|NoAllocs).*" for name in ("relaydRegsBeforeNonce", "relaydNoRegisterRate", "relaydSharedBudget", "relaydNoByteRate", "relaydRefillsOnMove", "relaydNoUnmap", "relaydNoLinked", "relaydAnyNonce", "relaydOldNonce", "relaydNoVerify", "relaydNoExpiry", "relaydNoPacketRate", "relaydNoReview", "relaydKeepsTakenAddr", "relaydKeepsOldAddr", "relaydNoControlRate", "relaydNoRewrite", "relaydAnyChain")})
 PACKAGES.update({name: "./relay/" for name in ("relayAnySize", "relayAnyType", "relayNoMax", "relayNoMin", "relayNoDomain", "relayNoNonce", "relayHelloPadding")})
 PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
+PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "reflexRelayOwnMax", "pingNoTime", "reflexRelayAnyVia", "reflexRelayAnySender", "reflexRelayNoHeader", "reflexRelayKeepsHeader", "reflexPassesJunk", "reflexRegisterAnyAck", "pingAnyTarget", "pingNoVerify", "pingNoRate")})
+PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
+PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})

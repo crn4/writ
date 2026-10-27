@@ -24,6 +24,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/relayd"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
@@ -499,4 +500,80 @@ func TestKilledAgentLeavesNoTunnel(t *testing.T) {
 			t.Fatal("a killed agent still has a tunnel")
 		}
 	}
+}
+
+func startRelay(t *testing.T, c *anchortest.Cluster, gen, host string) netip.AddrPort {
+	t.Helper()
+	cfg := config.DefaultRelay()
+	cfg.Dir, cfg.Genesis = t.TempDir(), gen
+	for i := range 4 {
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp")})
+	}
+	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
+	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
+	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
+	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
+	cfg.Relay.Listen = host + ":0"
+	r, err := relayd.Open(cfg, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	within(t, 60*time.Second, "relay up", r.Up)
+	return r.Addr().(*net.UDPAddr).AddrPort()
+}
+
+func TestAgentsThroughRelay(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 3)
+	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
+	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
+	grant := op.Op{Counter: 1, Kind: op.KindGrant}
+	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
+		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 3, DeviceLimit: 3,
+		FactLimit: 20, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+	c.Submit(0, c.Sign(&grant, true, &ad.key))
+	gen := writeGenesis(t, &c.G)
+	via := startRelay(t, c, gen, "127.0.0.1")
+	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
+	for _, n := range []*node{srv, cli} {
+		for i := range n.cfg.Anchors {
+			n.cfg.Anchors[i].Reflect = ""
+		}
+		n.cfg.Anchors[0].Relay = via.String()
+		n.cfg.Endpoints.Advertise, n.cfg.Endpoints.Discover = nil, false
+	}
+	srv.start()
+	defer srv.stop()
+	cli.start()
+	defer cli.stop()
+	within(t, 60*time.Second, "fresh", func() bool { return srv.status().Fresh && cli.status().Fresh })
+	srvEnroll, _ := enrollDraft(ad, srv, "srv")
+	cliEnroll, _ := enrollDraft(ad, cli, "cli")
+	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "srv")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+	})
+	for _, e := range []struct {
+		n *node
+		d *draft.Draft
+	}{{srv, srvEnroll}, {cli, cliEnroll}} {
+		b, err := control.Sign(e.n.cfg.Control.Socket, e.d.Append(nil), signWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		submit(c, b)
+	}
+	submit(c, allow.Append(nil))
+	srv.serve(22)
+	within(t, 60*time.Second, "flow through the relay", func() bool { return cli.reaches(srv, 22) })
 }

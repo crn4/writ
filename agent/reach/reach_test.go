@@ -19,6 +19,7 @@ import (
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/sig"
 )
 
@@ -207,10 +208,10 @@ func (f *fakeAnchor) Query(ctx context.Context, b []byte) ([]byte, error) {
 
 type sets struct {
 	mu  sync.Mutex
-	got map[[32]byte][]netip.AddrPort
+	got map[[32]byte][]string
 }
 
-func (s *sets) set(k *[32]byte, a netip.AddrPort) error {
+func (s *sets) set(k *[32]byte, a string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.got[*k] = append(s.got[*k], a)
@@ -232,17 +233,17 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	unusable.answer = []*endpoint.Record{other.record(t, 40, chain, "100.64.0.9:1")}
 	oversize.answer = []*endpoint.Record{peer.record(t, 50, chain, "203.0.113.50:1"), other.record(t, 50, chain, "203.0.113.51:1"), stranger.record(t, 50, chain, "203.0.113.52:1")}
 	var book Book
-	s := &sets{got: map[[32]byte][]netip.AddrPort{}}
+	s := &sets{got: map[[32]byte][]string{}}
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Anchors: []Anchor{good, honest, evil, unusable, oversize}, Seq: seq, Book: &book, Set: s.set,
 		Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network, Advertise: []netip.AddrPort{ap("198.51.100.1:51820")}}})
 	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{peer.peer(t), other.peer(t)}}
 	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
-	if a, ok := book.Endpoint(&peer.wg); !ok || a != ap("203.0.113.2:51820") {
+	if a, ok := book.Endpoint(&peer.wg); !ok || a != "203.0.113.2:51820" {
 		t.Fatalf("peer endpoint %v %v, want the first usable address of its highest valid record", a, ok)
 	}
-	if a, ok := book.Endpoint(&other.wg); !ok || a != ap("203.0.113.31:1") {
+	if a, ok := book.Endpoint(&other.wg); !ok || a != "203.0.113.31:1" {
 		t.Fatalf("other endpoint %v %v", a, ok)
 	}
 	if _, ok := book.Endpoint(&stranger.wg); ok {
@@ -271,14 +272,14 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := book.Endpoint(&peer.wg); a != ap("203.0.113.2:51820") || len(s.got[peer.wg]) != 1 {
+	if a, _ := book.Endpoint(&peer.wg); a != "203.0.113.2:51820" || len(s.got[peer.wg]) != 1 {
 		t.Fatalf("an older record replaced the endpoint: %v, sets %v", a, s.got[peer.wg])
 	}
 	good.answer = []*endpoint.Record{peer.record(t, 6, chain, "203.0.113.6:1")}
 	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := book.Endpoint(&peer.wg); a != ap("203.0.113.6:1") || len(s.got[peer.wg]) != 2 {
+	if a, _ := book.Endpoint(&peer.wg); a != "203.0.113.6:1" || len(s.got[peer.wg]) != 2 {
 		t.Fatalf("a newer record was not used: %v, sets %v", a, s.got[peer.wg])
 	}
 	snap.Peers = snap.Peers[:1]
@@ -293,7 +294,7 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
-	if a, _ := book.Endpoint(&other.wg); a != ap("203.0.113.32:1") {
+	if a, _ := book.Endpoint(&other.wg); a != "203.0.113.32:1" {
 		t.Fatalf("a returning peer is judged by records from before it left: %v", a)
 	}
 }
@@ -314,7 +315,7 @@ func TestRoundSurvivesSilentAnchorAndRotatesTargets(t *testing.T) {
 	silent, good := &fakeAnchor{block: true}, &fakeAnchor{}
 	good.answer = []*endpoint.Record{p1.record(t, 1, chain, "203.0.113.1:1")}
 	var book Book
-	s := &sets{got: map[[32]byte][]netip.AddrPort{}}
+	s := &sets{got: map[[32]byte][]string{}}
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: 200 * time.Millisecond, MaxTargets: 1, Anchors: []Anchor{silent, good}, Seq: seq,
 		Book: &book, Set: s.set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network, Advertise: []netip.AddrPort{ap("198.51.100.1:1")}}})
 	peers := []Peer{p1.peer(t), p2.peer(t)}
@@ -353,7 +354,7 @@ func TestRoundReportsNoAnswer(t *testing.T) {
 	}
 	down := &fakeAnchor{err: errors.New("down")}
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 4, Anchors: []Anchor{down, &fakeAnchor{raw: []byte{0xff}}}, Seq: seq,
-		Book: &Book{}, Set: (&sets{got: map[[32]byte][]netip.AddrPort{}}).set, Log: slog.New(slog.DiscardHandler)})
+		Book: &Book{}, Set: (&sets{got: map[[32]byte][]string{}}).set, Log: slog.New(slog.DiscardHandler)})
 	if err := w.Round(context.Background(), &Snapshot{Self: self.pub, Height: 1, Peers: []Peer{peer.peer(t)}}, &Local{}); !errors.Is(err, ErrNoAnswer) {
 		t.Fatalf("got %v", err)
 	}
@@ -391,7 +392,7 @@ func TestRotate(t *testing.T) {
 	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, a, "100.64.0.1:1", b, c), single.record(t, 1, chain, a)}}
 	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	var book Book
-	s := &sets{got: map[[32]byte][]netip.AddrPort{}}
+	s := &sets{got: map[[32]byte][]string{}}
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
 		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Seq: seq, Book: &book, Set: s.set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
 	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{peer.peer(t), single.peer(t)}}
@@ -403,7 +404,7 @@ func TestRotate(t *testing.T) {
 	}
 	endpointIs := func(n *node, want string) {
 		t.Helper()
-		if got, _ := book.Endpoint(&n.wg); got != ap(want) {
+		if got, _ := book.Endpoint(&n.wg); got != want {
 			t.Fatalf("endpoint %v, want %s (sets %v)", got, want, s.got[n.wg])
 		}
 	}
@@ -476,4 +477,85 @@ func TestRotate(t *testing.T) {
 	tick(time.Second, true)
 	tick(5*time.Second, true)
 	endpointIs(peer, c)
+}
+
+func TestRotateThroughRelays(t *testing.T) {
+	self, peer, silent := newNode(t, 1), newNode(t, 2), newNode(t, 3)
+	seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, r2 := ap("192.0.2.1:26662"), ap("192.0.2.2:26662")
+	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, "203.0.113.1:1")}}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]string{}}
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Relays: []netip.AddrPort{r1, r2}, Seq: seq, Book: &book, Set: s.set,
+		Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	pp, sp := peer.peer(t), silent.peer(t)
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp, sp}}
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+		t.Fatal(err)
+	}
+	is := func(n *node, want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&n.wg); got != want {
+			t.Fatalf("endpoint %q, want %q", got, want)
+		}
+	}
+	is(peer, "203.0.113.1:1")
+	is(silent, relay.Target(r1, &sp.ID))
+	var tx uint64
+	dead := func() {
+		t.Helper()
+		for range 2 {
+			tx += 148
+			at = at.Add(6 * time.Second)
+			w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
+		}
+	}
+	dead()
+	is(peer, relay.Target(r1, &pp.ID))
+	an.answer = []*endpoint.Record{peer.record(t, 2, chain, "203.0.113.9:1", "203.0.113.1:1")}
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+		t.Fatal(err)
+	}
+	is(peer, relay.Target(r1, &pp.ID))
+	if rs := w.Relayed(snap); len(rs) != 1 || rs[0].ID != pp.ID || !slices.Equal(rs[0].Addrs, []netip.AddrPort{ap("203.0.113.9:1"), ap("203.0.113.1:1")}) {
+		t.Fatalf("relayed %+v", rs)
+	}
+	w.Direct(snap, pp.ID, ap("198.51.100.1:1"))
+	is(peer, relay.Target(r1, &pp.ID))
+	w.Direct(snap, pp.ID, ap("203.0.113.1:1"))
+	is(peer, "203.0.113.1:1")
+	if rs := w.Relayed(snap); len(rs) != 0 {
+		t.Fatalf("a direct peer is listed as relayed: %+v", rs)
+	}
+	w.Direct(snap, pp.ID, ap("203.0.113.9:1"))
+	is(peer, "203.0.113.1:1")
+	dead()
+	is(peer, relay.Target(r1, &pp.ID))
+	dead()
+	is(peer, relay.Target(r2, &pp.ID))
+	dead()
+	is(peer, "203.0.113.9:1")
+	at = at.Add(time.Second)
+	w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx, Last: at, Relayed: true}})
+	if rs := w.Relayed(snap); len(rs) != 1 || rs[0].ID != pp.ID {
+		t.Fatalf("a peer wireguard-go moved onto a relay is not listed: %+v", rs)
+	}
+	before := len(s.got[peer.wg])
+	w.Direct(snap, pp.ID, ap("203.0.113.9:1"))
+	if got := s.got[peer.wg]; len(got) != before+1 || got[len(got)-1] != "203.0.113.9:1" {
+		t.Fatalf("the direct address was not set again on the device: %v", got)
+	}
+	if rs := w.Relayed(snap); len(rs) != 0 {
+		t.Fatalf("still listed after going direct: %+v", rs)
+	}
+	an.answer = []*endpoint.Record{silent.record(t, 1, chain, "203.0.113.50:1")}
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+		t.Fatal(err)
+	}
+	is(silent, "203.0.113.50:1")
 }

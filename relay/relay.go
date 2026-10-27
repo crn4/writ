@@ -2,8 +2,10 @@ package relay
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"io"
+	"net/netip"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
@@ -117,6 +119,12 @@ func DecodeRegister(b []byte) (Register, error) {
 	}
 	r.Node.Bytes = bytes.Clone(r.Node.Bytes)
 	return r, nil
+}
+
+const TargetPrefix = "relay:"
+
+func Target(via netip.AddrPort, peer *op.KeyID) string {
+	return TargetPrefix + hex.EncodeToString(peer[:]) + "@" + via.String()
 }
 
 func AppendHeader(dst []byte, id *op.KeyID) []byte {

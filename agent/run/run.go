@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"os"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -30,6 +32,8 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/probe"
+	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
@@ -62,7 +66,9 @@ type Agent struct {
 	port    uint16
 	bind    *reflex.Bind
 	reflect []netip.AddrPort
+	relays  []netip.AddrPort
 	sym     atomic.Bool
+	relayed atomic.Int32
 }
 
 func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path) }
@@ -109,7 +115,8 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second)}
-	a.bind = reflex.NewBind(bind)
+	a.bind = reflex.NewBind(bind, (cfg.Tunnel.MTU+15)/16*16+32)
+	a.bind.SetPongRate(cfg.Endpoints.PongRate)
 	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
 		a.light.Close()
 		return nil, err
@@ -146,6 +153,9 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 	if a.reflect, err = a.cfg.Reflectors(); err != nil {
 		return nil, err
 	}
+	if a.relays, err = a.cfg.Relays(); err != nil {
+		return nil, err
+	}
 	own, err := td.Name()
 	if err != nil {
 		return nil, err
@@ -164,7 +174,7 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 			a.log.Warn("an advertised address is never published", "address", ad.String())
 		}
 	}
-	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Anchors: anchors, Seq: seq,
+	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Anchors: anchors, Relays: a.relays, Seq: seq,
 		Book: &a.book, Set: a.tun.SetEndpoint, Log: a.log, Policy: policy}), nil
 }
 
@@ -204,6 +214,10 @@ func (a *Agent) endpoints(ctx context.Context) {
 	defer round.Stop()
 	check := time.NewTicker(time.Duration(a.cfg.Endpoints.Switch))
 	defer check.Stop()
+	direct := time.NewTicker(time.Duration(a.cfg.Endpoints.Direct))
+	defer direct.Stop()
+	hello := time.NewTicker(time.Duration(a.cfg.Endpoints.Keepalive))
+	defer hello.Stop()
 	var snap reach.Snapshot
 	var have bool
 	ifcs := a.interfaces()
@@ -219,6 +233,8 @@ func (a *Agent) endpoints(ctx context.Context) {
 			return
 		}
 		if have {
+			a.bind.SetPeers(a.pingPeers(&snap))
+			a.register(ctx)
 			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
 			if err := a.reach.Round(ctx, &snap, &local); err != nil {
 				a.log.Warn("endpoints", "err", err)
@@ -230,6 +246,12 @@ func (a *Agent) endpoints(ctx context.Context) {
 				return
 			case <-round.C:
 				ifcs, next = a.interfaces(), true
+			case <-hello.C:
+				a.bind.Hello(a.relays)
+			case <-direct.C:
+				if have {
+					a.retryDirect(ctx, &snap)
+				}
 			case <-check.C:
 				if now, ok := a.interfacesNow(); ok && !slices.EqualFunc(now, ifcs, sameInterface) {
 					ifcs, next = now, true
@@ -240,6 +262,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 					}
 					stats = convert(stats[:0], raw)
 					a.reach.Rotate(&snap, stats)
+					a.relayed.Store(int32(len(a.reach.Relayed(&snap))))
 				}
 			}
 		}
@@ -252,7 +275,7 @@ func sameInterface(a, b reach.Interface) bool {
 
 func convert(dst []reach.Stat, raw []tunnel.Stat) []reach.Stat {
 	for i := range raw {
-		dst = append(dst, reach.Stat{WireGuard: raw[i].WireGuard, Last: raw[i].Last, Tx: raw[i].Tx})
+		dst = append(dst, reach.Stat{WireGuard: raw[i].WireGuard, Last: raw[i].Last, Tx: raw[i].Tx, Relayed: strings.HasPrefix(raw[i].Endpoint, relay.TargetPrefix)})
 	}
 	return dst
 }
@@ -272,6 +295,71 @@ func (a *Agent) interfacesNow() ([]reach.Interface, bool) {
 		return nil, false
 	}
 	return ifcs, true
+}
+
+func (a *Agent) pingPeers(snap *reach.Snapshot) *reflex.Peers {
+	p := &reflex.Peers{Self: snap.Self.ID(), ChainID: a.chainID, Keys: make(map[op.KeyID]sig.PublicKey, len(snap.Peers)),
+		Window: time.Duration(a.cfg.Endpoints.PingWindow), Now: time.Now}
+	for i := range snap.Peers {
+		p.Keys[snap.Peers[i].ID] = snap.Peers[i].Key
+	}
+	return p
+}
+
+func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot) {
+	retries := a.reach.Relayed(snap)
+	a.relayed.Store(int32(len(retries)))
+	if len(retries) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Probe))
+	defer cancel()
+	self := snap.Self.ID()
+	found := make([]netip.AddrPort, len(retries))
+	var wg sync.WaitGroup
+	for i := range retries {
+		r := &retries[i]
+		wg.Go(func() {
+			found[i], _ = a.bind.Ping(ctx, r.Addrs, func(n probe.Nonce) ([]byte, error) {
+				p := probe.Ping{From: self, To: r.ID, Time: uint64(time.Now().Unix()), Nonce: n}
+				if err := p.Sign(&a.keys.Node, a.chainID, rand.Reader); err != nil {
+					return nil, err
+				}
+				return p.Append(nil), nil
+			})
+		})
+	}
+	wg.Wait()
+	for i := range retries {
+		if found[i].IsValid() {
+			a.reach.Direct(snap, retries[i].ID, found[i])
+		}
+	}
+}
+
+func (a *Agent) register(ctx context.Context) {
+	if len(a.relays) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Timeout))
+	defer cancel()
+	node := a.keys.NodePublic()
+	sign := func(n relay.Nonce) ([]byte, error) {
+		r := relay.Register{Node: node, Nonce: n}
+		if err := r.Sign(&a.keys.Node, a.chainID, rand.Reader); err != nil {
+			return nil, err
+		}
+		return r.Append(nil), nil
+	}
+	var wg sync.WaitGroup
+	for _, via := range a.relays {
+		wg.Go(func() {
+			if err := a.bind.Register(ctx, via, sign); err != nil {
+				a.log.Debug("relay registration", "relay", via.String(), "err", err)
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func (a *Agent) reflexive(ctx context.Context) netip.AddrPort {
@@ -327,11 +415,11 @@ func (a *Agent) Status() control.Status {
 	st := a.d.Status()
 	id, wg := a.keys.NodePublic().ID(), a.keys.WireGuardPublic()
 	return control.Status{Node: hex.EncodeToString(id[:]), WireGuard: hex.EncodeToString(wg[:]), Height: st.Height, Fresh: st.Fresh,
-		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load()}
+		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load())}
 }
 
 func (a *Agent) Sign(b []byte) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), callTimeout/2)
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout-time.Second)
 	defer cancel()
 	var out []byte
 	var err error

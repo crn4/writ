@@ -21,6 +21,7 @@ import (
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/sig"
 )
 
@@ -131,13 +132,13 @@ func skipped(name string, prefixes []string) bool {
 }
 
 type Book struct {
-	m atomic.Pointer[map[[32]byte]netip.AddrPort]
+	m atomic.Pointer[map[[32]byte]string]
 }
 
-func (b *Book) Endpoint(key *[32]byte) (netip.AddrPort, bool) {
+func (b *Book) Endpoint(key *[32]byte) (string, bool) {
 	m := b.m.Load()
 	if m == nil {
-		return netip.AddrPort{}, false
+		return "", false
 	}
 	a, ok := (*m)[*key]
 	return a, ok
@@ -259,14 +260,30 @@ type seen struct {
 	set    time.Time
 	last   time.Time
 	seen   time.Time
+	roamed bool
 }
 
-func (s *seen) addr() netip.AddrPort { return s.addrs[s.cur] }
+func (s *seen) addr() netip.AddrPort {
+	if s.cur < s.n {
+		return s.addrs[s.cur]
+	}
+	return netip.AddrPort{}
+}
+
+func (w *Worker) target(s *seen, id *op.KeyID) string {
+	if s.cur < s.n {
+		return s.addrs[s.cur].String()
+	}
+	return relay.Target(w.cfg.Relays[s.cur-s.n], id)
+}
+
+func (w *Worker) targets(s *seen) int { return s.n + len(w.cfg.Relays) }
 
 type Stat struct {
 	WireGuard [32]byte
 	Last      time.Time
 	Tx        uint64
+	Relayed   bool
 }
 
 type Config struct {
@@ -279,9 +296,10 @@ type Config struct {
 	Session    time.Duration
 	Now        func() time.Time
 	Anchors    []Anchor
+	Relays     []netip.AddrPort
 	Seq        *Seq
 	Book       *Book
-	Set        func(wireGuard *[32]byte, a netip.AddrPort) error
+	Set        func(wireGuard *[32]byte, target string) error
 	Log        *slog.Logger
 }
 
@@ -399,14 +417,18 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, last: b.last, seen: b.seen}
 		for _, a := range r.Addrs() {
 			if w.cfg.Policy.Usable(a) {
-				if ok && a == b.addr() {
+				if ok && b.cur < b.n && a == b.addr() {
 					s.cur, s.trying, s.set = s.n, b.trying, b.set
 				}
 				s.addrs[s.n] = a
 				s.n++
 			}
 		}
-		if s.n == 0 {
+		if ok && b.cur >= b.n && b.n > 0 {
+			s.cur, s.trying, s.set = s.n+b.cur-b.n, b.trying, b.set
+		}
+		s.roamed = b.roamed
+		if w.targets(&s) == 0 {
 			return
 		}
 		w.best[id] = s
@@ -415,13 +437,17 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 }
 
 func (w *Worker) apply(snap *Snapshot) {
-	m := make(map[[32]byte]netip.AddrPort, len(snap.Peers))
+	m := make(map[[32]byte]string, len(snap.Peers))
 	keep := make(map[op.KeyID]seen, len(snap.Peers))
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
-		if b, ok := w.best[p.ID]; ok {
+		b, ok := w.best[p.ID]
+		if !ok && len(w.cfg.Relays) > 0 {
+			b, ok = seen{set: w.cfg.Now()}, true
+		}
+		if ok {
 			keep[p.ID] = b
-			m[p.WireGuard] = b.addr()
+			m[p.WireGuard] = w.target(&b, &p.ID)
 		}
 	}
 	w.best = keep
@@ -446,7 +472,7 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 			continue
 		}
 		sent := st.Tx != b.tx
-		b.tx = st.Tx
+		b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n
 		if st.Last != b.last {
 			b.last, b.seen = st.Last, now
 			if st.Last.IsZero() {
@@ -459,8 +485,8 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		case !sent:
 		case b.trying.IsZero():
 			b.trying = now
-		case b.n > 1 && now.Sub(b.trying) >= w.cfg.Switch:
-			b.cur, b.trying, b.set = (b.cur+1)%b.n, time.Time{}, now
+		case w.targets(&b) > 1 && now.Sub(b.trying) >= w.cfg.Switch:
+			b.cur, b.trying, b.set = (b.cur+1)%w.targets(&b), time.Time{}, now
 			changed = true
 		}
 		w.best[p.ID] = b
@@ -477,4 +503,46 @@ func stat(stats []Stat, key *[32]byte) *Stat {
 		}
 	}
 	return nil
+}
+
+type Retry struct {
+	ID    op.KeyID
+	Addrs []netip.AddrPort
+}
+
+func (w *Worker) Relayed(snap *Snapshot) []Retry {
+	var out []Retry
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		if b, ok := w.best[p.ID]; ok && (b.cur >= b.n || b.roamed) && b.n > 0 {
+			out = append(out, Retry{ID: p.ID, Addrs: b.addrs[:b.n:b.n]})
+		}
+	}
+	return out
+}
+
+func (w *Worker) Direct(snap *Snapshot, id op.KeyID, a netip.AddrPort) {
+	b, ok := w.best[id]
+	if !ok || b.cur < b.n && !b.roamed {
+		return
+	}
+	for i := range b.n {
+		if b.addrs[i] != a {
+			continue
+		}
+		same := b.cur == i
+		b.cur, b.trying, b.set, b.roamed = i, time.Time{}, w.cfg.Now(), false
+		w.best[id] = b
+		w.apply(snap)
+		if same {
+			for j := range snap.Peers {
+				if p := &snap.Peers[j]; p.ID == id {
+					if err := w.cfg.Set(&p.WireGuard, a.String()); err != nil {
+						w.cfg.Log.Warn("peer endpoint", "err", err)
+					}
+				}
+			}
+		}
+		return
+	}
 }
