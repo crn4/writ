@@ -71,21 +71,34 @@ func TestCandidates(t *testing.T) {
 		{Name: "writ0", Up: true, Addrs: []netip.Addr{ip("100.64.0.7"), ip("fd01:203:405::7"), ip("10.9.9.9")}},
 		{Name: "en2", Up: true, Addrs: []netip.Addr{ip("100.64.3.3"), ip("fd01:203:405::9")}},
 	}
-	got := p.Candidates(51820, ifcs)
+	got := p.Candidates(51820, &Local{Interfaces: ifcs})
 	want := []netip.AddrPort{ap("198.51.100.7:4000"), ap("192.168.1.10:51820"), ap("[2001:db8::10]:51820")}
 	if !slices.Equal(got, want) {
 		t.Fatalf("candidates %v, want %v", got, want)
 	}
+	refl := ap("203.0.113.9:61000")
+	got = p.Candidates(51820, &Local{Reflexive: refl, Interfaces: ifcs})
+	if withRefl := append([]netip.AddrPort{want[0], refl}, want[1:]...); !slices.Equal(got, withRefl) {
+		t.Fatalf("with a reflexive address %v, want %v", got, withRefl)
+	}
+	for _, bad := range []netip.AddrPort{ap("100.64.1.1:61000"), ap("[fd01:203:405::1]:61000"), ap("203.0.113.9:0"), want[0]} {
+		if got := p.Candidates(51820, &Local{Reflexive: bad, Interfaces: ifcs}); !slices.Equal(got, want) {
+			t.Fatalf("reflexive %v gave %v", bad, got)
+		}
+	}
 	p.Discover = false
-	if got := p.Candidates(51820, ifcs); !slices.Equal(got, want[:1]) {
+	if got := p.Candidates(51820, &Local{Interfaces: ifcs}); !slices.Equal(got, want[:1]) {
 		t.Fatalf("without discovery %v", got)
+	}
+	if got := p.Candidates(51820, &Local{Reflexive: refl, Interfaces: ifcs}); !slices.Equal(got, []netip.AddrPort{want[0], refl}) {
+		t.Fatalf("without discovery, with a reflexive address %v", got)
 	}
 	var many []netip.Addr
 	for i := range 20 {
 		many = append(many, netip.AddrFrom4([4]byte{198, 51, 100, byte(i + 1)}))
 	}
 	p.Discover, p.Advertise = true, nil
-	if got := p.Candidates(1, []Interface{{Name: "en0", Up: true, Addrs: many}}); len(got) != endpoint.MaxAddrs {
+	if got := p.Candidates(1, &Local{Interfaces: []Interface{{Name: "en0", Up: true, Addrs: many}}}); len(got) != endpoint.MaxAddrs {
 		t.Fatalf("%d candidates, want %d", len(got), endpoint.MaxAddrs)
 	}
 }
@@ -223,7 +236,7 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Anchors: []Anchor{good, honest, evil, unusable, oversize}, Seq: seq, Book: &book, Set: s.set,
 		Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network, Advertise: []netip.AddrPort{ap("198.51.100.1:51820")}}})
 	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{peer.peer(t), other.peer(t)}}
-	if err := w.Round(context.Background(), snap, nil); err != nil {
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
 	if a, ok := book.Endpoint(&peer.wg); !ok || a != ap("203.0.113.2:51820") {
@@ -255,21 +268,21 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	good.answer = []*endpoint.Record{peer.record(t, 3, chain, "203.0.113.3:1")}
 	honest.answer, evil.answer, unusable.answer, oversize.answer, evil.raw = nil, nil, nil, nil, []byte{0xff, 0x00}
 	honest.err, unusable.err, oversize.err = errors.New("down"), errors.New("down"), errors.New("down")
-	if err := w.Round(context.Background(), snap, nil); err != nil {
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := book.Endpoint(&peer.wg); a != ap("203.0.113.2:51820") || len(s.got[peer.wg]) != 1 {
 		t.Fatalf("an older record replaced the endpoint: %v, sets %v", a, s.got[peer.wg])
 	}
 	good.answer = []*endpoint.Record{peer.record(t, 6, chain, "203.0.113.6:1")}
-	if err := w.Round(context.Background(), snap, nil); err != nil {
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := book.Endpoint(&peer.wg); a != ap("203.0.113.6:1") || len(s.got[peer.wg]) != 2 {
 		t.Fatalf("a newer record was not used: %v, sets %v", a, s.got[peer.wg])
 	}
 	snap.Peers = snap.Peers[:1]
-	if err := w.Round(context.Background(), snap, nil); err != nil {
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := book.Endpoint(&other.wg); ok {
@@ -277,7 +290,7 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 	}
 	snap.Peers = append(snap.Peers, other.peer(t))
 	good.answer = []*endpoint.Record{other.record(t, 2, chain, "203.0.113.32:1")}
-	if err := w.Round(context.Background(), snap, nil); err != nil {
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := book.Endpoint(&other.wg); a != ap("203.0.113.32:1") {
@@ -287,7 +300,7 @@ func TestRoundTrustsOnlyPeersRecords(t *testing.T) {
 
 func TestRoundWithoutHead(t *testing.T) {
 	w := New(Config{})
-	if err := w.Round(context.Background(), &Snapshot{}, nil); !errors.Is(err, ErrNoHead) {
+	if err := w.Round(context.Background(), &Snapshot{}, &Local{}); !errors.Is(err, ErrNoHead) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -310,7 +323,7 @@ func TestRoundSurvivesSilentAnchorAndRotatesTargets(t *testing.T) {
 	var asked []op.KeyID
 	for range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		err := w.Round(ctx, snap, nil)
+		err := w.Round(ctx, snap, &Local{})
 		cancel()
 		if err != nil {
 			t.Fatal(err)
@@ -341,7 +354,7 @@ func TestRoundReportsNoAnswer(t *testing.T) {
 	down := &fakeAnchor{err: errors.New("down")}
 	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 4, Anchors: []Anchor{down, &fakeAnchor{raw: []byte{0xff}}}, Seq: seq,
 		Book: &Book{}, Set: (&sets{got: map[[32]byte][]netip.AddrPort{}}).set, Log: slog.New(slog.DiscardHandler)})
-	if err := w.Round(context.Background(), &Snapshot{Self: self.pub, Height: 1, Peers: []Peer{peer.peer(t)}}, nil); !errors.Is(err, ErrNoAnswer) {
+	if err := w.Round(context.Background(), &Snapshot{Self: self.pub, Height: 1, Peers: []Peer{peer.peer(t)}}, &Local{}); !errors.Is(err, ErrNoAnswer) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -366,4 +379,101 @@ func TestHTTP(t *testing.T) {
 	if b, err := NewHTTP(srv.URL, 65).Query(context.Background(), []byte{1}); err != nil || len(b) != 65 {
 		t.Fatalf("an answer at the limit: %d %v", len(b), err)
 	}
+}
+
+func TestRotate(t *testing.T) {
+	self, peer, single := newNode(t, 1), newNode(t, 2), newNode(t, 3)
+	seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, c, d := "203.0.113.1:1", "203.0.113.2:2", "203.0.113.3:3", "203.0.113.4:4"
+	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, a, "100.64.0.1:1", b, c), single.record(t, 1, chain, a)}}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]netip.AddrPort{}}
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Seq: seq, Book: &book, Set: s.set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{peer.peer(t), single.peer(t)}}
+	round := func() {
+		t.Helper()
+		if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	endpointIs := func(n *node, want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&n.wg); got != ap(want) {
+			t.Fatalf("endpoint %v, want %s (sets %v)", got, want, s.got[n.wg])
+		}
+	}
+	var tx, stx uint64
+	var last time.Time
+	tick := func(after time.Duration, sent bool) {
+		t.Helper()
+		at = at.Add(after)
+		if sent {
+			tx += 148
+		}
+		stx += 148
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Last: last, Tx: tx}, {WireGuard: single.wg, Tx: stx}})
+	}
+	round()
+	endpointIs(peer, a)
+	tick(time.Second, false)
+	tick(time.Second, true)
+	tick(4*time.Second, true)
+	endpointIs(peer, a)
+	tick(time.Second, true)
+	endpointIs(peer, b)
+	tick(2*time.Second, true)
+	last = at
+	tick(time.Second, true)
+	for i := range 15 {
+		tick(10*time.Second, i%3 == 0)
+	}
+	endpointIs(peer, b)
+	for range 10 {
+		tick(10*time.Second, false)
+	}
+	endpointIs(peer, b)
+	tick(time.Second, true)
+	tick(4*time.Second, true)
+	endpointIs(peer, b)
+	tick(2*time.Second, true)
+	endpointIs(peer, c)
+	endpointIs(single, a)
+	if n := len(s.got[peer.wg]); n != 3 || len(s.got[single.wg]) != 1 {
+		t.Fatalf("set calls %v", s.got)
+	}
+	tick(time.Second, true)
+	an.answer = []*endpoint.Record{peer.record(t, 2, chain, d, c)}
+	round()
+	endpointIs(peer, c)
+	tick(5*time.Second, true)
+	endpointIs(peer, d)
+	an.answer = []*endpoint.Record{peer.record(t, 3, chain, b, a)}
+	round()
+	endpointIs(peer, b)
+	tick(time.Second, true)
+	last = at.Add(-time.Hour)
+	for i := range 15 {
+		tick(10*time.Second, i%3 == 0)
+	}
+	endpointIs(peer, b)
+	an.answer = []*endpoint.Record{peer.record(t, 4, chain, c, d)}
+	round()
+	endpointIs(peer, c)
+	tick(time.Second, true)
+	tick(5*time.Second, true)
+	endpointIs(peer, d)
+	last = at
+	tick(time.Second, true)
+	tick(10*time.Second, true)
+	endpointIs(peer, d)
+	last, tx = time.Time{}, 0
+	tick(time.Second, false)
+	tick(time.Second, true)
+	tick(5*time.Second, true)
+	endpointIs(peer, c)
 }

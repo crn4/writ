@@ -71,6 +71,11 @@ func filterConfig() filter.Config {
 
 func newNode(t *testing.T, id state.FID, flt Swapper, e ends, extra ...netip.Addr) *node {
 	t.Helper()
+	return newNodeWith(t, Config{}, id, flt, e, extra...)
+}
+
+func newNodeWith(t *testing.T, cfg Config, id state.FID, flt Swapper, e ends, extra ...netip.Addr) *node {
+	t.Helper()
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +84,6 @@ func newNode(t *testing.T, id state.FID, flt Swapper, e ends, extra ...netip.Add
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg Config
 	copy(cfg.PrivateKey[:], key.Bytes())
 	tn, err := New(td, conn.NewStdNetBind(), cfg, flt, e, device.NewLogger(device.LogLevelSilent, ""))
 	if err != nil {
@@ -476,4 +480,69 @@ func TestSetEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed(t, me)
+}
+
+func handshake(t *testing.T, n *node, peer [32]byte) Stat {
+	t.Helper()
+	hs, err := n.tun.Stats(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hs {
+		if h.WireGuard == peer {
+			return h
+		}
+	}
+	return Stat{}
+}
+
+func TestSetEndpointHandshakesAtOnce(t *testing.T) {
+	for _, keepalive := range []uint16{0, 7} {
+		t.Run(strconv.Itoa(int(keepalive)), func(t *testing.T) { handshakesAtOnce(t, keepalive) })
+	}
+}
+
+func handshakesAtOnce(t *testing.T, keepalive uint16) {
+	e1, e2 := ends{}, ends{}
+	cfg := Config{Keepalive: keepalive}
+	me, n2 := newNodeWith(t, cfg, 1, newFilter(t), e1), newNodeWith(t, cfg, 2, newFilter(t), e2)
+	pol := policy{{1, 2, tcp, 22}: true}
+	if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	if h := handshake(t, me, n2.pub); h.WireGuard != n2.pub || !h.Last.IsZero() || h.Endpoint.IsValid() {
+		t.Fatalf("before an endpoint %+v", h)
+	}
+	if get, err := me.tun.dev.IpcGet(); err != nil || !strings.Contains(get, "persistent_keepalive_interval=0\n") {
+		t.Fatalf("keepalive without an endpoint: %v\n%s", err, get)
+	}
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+		t.Fatal(err)
+	}
+	if get, err := me.tun.dev.IpcGet(); err != nil || !strings.Contains(get, "persistent_keepalive_interval="+strconv.Itoa(int(keepalive))+"\n") {
+		t.Fatalf("keepalive not set with the endpoint: %v\n%s", err, get)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		a, b := handshake(t, me, n2.pub), handshake(t, n2, me.pub)
+		if !a.Last.IsZero() && a.Endpoint == e2[n2.pub] && !b.Last.IsZero() && b.Endpoint.Port() == e1[me.pub].Port() {
+			if a.Tx == 0 || b.Tx == 0 {
+				t.Fatalf("no byte counters: %+v %+v", a, b)
+			}
+			if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub]); err != nil {
+				t.Fatal(err)
+			}
+			for until := time.Now().Add(8 * time.Second); time.Now().Before(until); time.Sleep(50 * time.Millisecond) {
+				if handshake(t, me, n2.pub).Last.After(a.Last) {
+					return
+				}
+			}
+			t.Fatal("setting an endpoint on a live session did not start a handshake")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("no handshake without traffic: %+v %+v", handshake(t, me, n2.pub), handshake(t, n2, me.pub))
 }

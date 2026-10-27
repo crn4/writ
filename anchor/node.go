@@ -41,6 +41,8 @@ type NodeConfig struct {
 	P2P                string         `json:"p2p"`
 	RPC                string         `json:"rpc"`
 	Fresh              string         `json:"fresh"`
+	Reflect            string         `json:"reflect"`
+	ReflectRate        int            `json:"reflect_rate"`
 	Peers              []string       `json:"peers"`
 	LocalPeers         bool           `json:"local_peers"`
 	EmptyBlocksSeconds int64          `json:"empty_blocks_seconds"`
@@ -54,12 +56,12 @@ type NodeConfig struct {
 
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
-		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660",
+		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Fresh: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
 		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, FreshTimeoutMS: 5000, Endpoints: DefaultEndpointConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.FreshTimeoutMS < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Fresh == "" || c.ClockAlarmSeconds < 1 || c.FreshTimeoutMS < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -147,9 +149,28 @@ type Node struct {
 	fresh *http.Server
 	resp  *responder
 	ends  *endpoints
+	refl  *reflector
 }
 
 func (n *Node) Start() error {
+	if n.cfg.Reflect != "" {
+		r, err := listenReflect(n.cfg.Reflect, n.cfg.ReflectRate)
+		if err != nil {
+			return err
+		}
+		n.refl = r
+	}
+	if err := n.start(); err != nil {
+		n.closeReflect()
+		return err
+	}
+	if n.refl != nil {
+		go n.refl.serve()
+	}
+	return nil
+}
+
+func (n *Node) start() error {
 	if n.resp == nil {
 		return n.Comet.Start()
 	}
@@ -165,7 +186,18 @@ func (n *Node) Start() error {
 	return nil
 }
 
+func (n *Node) closeReflect() {
+	if n.refl != nil {
+		n.refl.conn.Close()
+		n.refl = nil
+	}
+}
+
 func (n *Node) Stop() error {
+	if n.refl != nil {
+		n.refl.Close()
+		n.refl = nil
+	}
 	if n.fresh != nil {
 		n.fresh.Close()
 	}

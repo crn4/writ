@@ -80,7 +80,12 @@ func Interfaces() ([]Interface, error) {
 	return out, nil
 }
 
-func (p *Policy) Candidates(port uint16, ifcs []Interface) []netip.AddrPort {
+type Local struct {
+	Reflexive  netip.AddrPort
+	Interfaces []Interface
+}
+
+func (p *Policy) Candidates(port uint16, l *Local) []netip.AddrPort {
 	var out []netip.AddrPort
 	add := func(a netip.AddrPort) {
 		if len(out) < endpoint.MaxAddrs && p.Usable(a) && !contains(out, a) {
@@ -90,10 +95,13 @@ func (p *Policy) Candidates(port uint16, ifcs []Interface) []netip.AddrPort {
 	for _, a := range p.Advertise {
 		add(a)
 	}
+	if l.Reflexive.IsValid() {
+		add(l.Reflexive)
+	}
 	if !p.Discover {
 		return out
 	}
-	for _, ifc := range ifcs {
+	for _, ifc := range l.Interfaces {
 		if !ifc.Up || ifc.Name == p.Own || skipped(ifc.Name, p.Skip) {
 			continue
 		}
@@ -242,8 +250,23 @@ type Snapshot struct {
 }
 
 type seen struct {
-	seq  uint64
-	addr netip.AddrPort
+	seq    uint64
+	addrs  [endpoint.MaxAddrs]netip.AddrPort
+	n      int
+	cur    int
+	tx     uint64
+	trying time.Time
+	set    time.Time
+	last   time.Time
+	seen   time.Time
+}
+
+func (s *seen) addr() netip.AddrPort { return s.addrs[s.cur] }
+
+type Stat struct {
+	WireGuard [32]byte
+	Last      time.Time
+	Tx        uint64
 }
 
 type Config struct {
@@ -252,6 +275,9 @@ type Config struct {
 	Policy     Policy
 	Timeout    time.Duration
 	MaxTargets int
+	Switch     time.Duration
+	Session    time.Duration
+	Now        func() time.Time
 	Anchors    []Anchor
 	Seq        *Seq
 	Book       *Book
@@ -266,15 +292,18 @@ type Worker struct {
 }
 
 func New(cfg Config) *Worker {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	return &Worker{cfg: cfg, best: map[op.KeyID]seen{}}
 }
 
-func (w *Worker) Round(ctx context.Context, snap *Snapshot, ifcs []Interface) error {
+func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
 	if snap.Height == 0 {
 		return ErrNoHead
 	}
 	var errs []error
-	if cands := w.cfg.Policy.Candidates(snap.Port, ifcs); len(cands) > 0 {
+	if cands := w.cfg.Policy.Candidates(snap.Port, l); len(cands) > 0 {
 		errs = append(errs, w.publish(ctx, snap, cands))
 	}
 	if len(snap.Peers) > 0 {
@@ -363,15 +392,24 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 		if p.ID != id {
 			continue
 		}
-		if b, ok := w.best[id]; ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {
+		b, ok := w.best[id]
+		if ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {
 			return
 		}
+		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, last: b.last, seen: b.seen}
 		for _, a := range r.Addrs() {
 			if w.cfg.Policy.Usable(a) {
-				w.best[id] = seen{r.Seq, a}
-				return
+				if ok && a == b.addr() {
+					s.cur, s.trying, s.set = s.n, b.trying, b.set
+				}
+				s.addrs[s.n] = a
+				s.n++
 			}
 		}
+		if s.n == 0 {
+			return
+		}
+		w.best[id] = s
 		return
 	}
 }
@@ -383,7 +421,7 @@ func (w *Worker) apply(snap *Snapshot) {
 		p := &snap.Peers[i]
 		if b, ok := w.best[p.ID]; ok {
 			keep[p.ID] = b
-			m[p.WireGuard] = b.addr
+			m[p.WireGuard] = b.addr()
 		}
 	}
 	w.best = keep
@@ -395,4 +433,48 @@ func (w *Worker) apply(snap *Snapshot) {
 			}
 		}
 	}
+}
+
+func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
+	now := w.cfg.Now()
+	changed := false
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		b, ok := w.best[p.ID]
+		st := stat(stats, &p.WireGuard)
+		if !ok || st == nil {
+			continue
+		}
+		sent := st.Tx != b.tx
+		b.tx = st.Tx
+		if st.Last != b.last {
+			b.last, b.seen = st.Last, now
+			if st.Last.IsZero() {
+				b.seen = time.Time{}
+			}
+		}
+		switch {
+		case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:
+			b.trying = time.Time{}
+		case !sent:
+		case b.trying.IsZero():
+			b.trying = now
+		case b.n > 1 && now.Sub(b.trying) >= w.cfg.Switch:
+			b.cur, b.trying, b.set = (b.cur+1)%b.n, time.Time{}, now
+			changed = true
+		}
+		w.best[p.ID] = b
+	}
+	if changed {
+		w.apply(snap)
+	}
+}
+
+func stat(stats []Stat, key *[32]byte) *Stat {
+	for i := range stats {
+		if stats[i].WireGuard == *key {
+			return &stats[i]
+		}
+	}
+	return nil
 }

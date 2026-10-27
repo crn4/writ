@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -38,6 +39,7 @@ var anchorBin string
 
 const (
 	childEnv = "WRIT_AGENT_TEST_CHILD"
+	dialEnv  = "WRIT_AGENT_TEST_DIAL"
 	signWait = 15 * time.Second
 )
 
@@ -64,8 +66,21 @@ func childAgent(path string) {
 	if err != nil {
 		panic(err)
 	}
-	(&node{net: tnet, addr: addr}).serve(22)
+	self := &node{net: tnet, addr: addr}
+	self.serve(22)
+	if to := os.Getenv(dialEnv); to != "" {
+		go self.report(&node{addr: netip.MustParseAddr(to)})
+	}
 	panic(a.Run(context.Background()))
+}
+
+func (n *node) report(to *node) {
+	for {
+		if n.reaches(to, 22) {
+			fmt.Println("ok", time.Now().UnixNano())
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 func TestMain(m *testing.M) {
@@ -80,8 +95,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
-		panic(err)
+	if anchorBin = os.Getenv("WRIT_ANCHOR_BIN"); anchorBin == "" {
+		if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
+			panic(err)
+		}
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -132,7 +149,7 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 	cfg := config.Default()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
 	for i := range 4 {
-		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp")})
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{RPC: c.RPC(i), Fresh: "http" + strings.TrimPrefix(c.TN.Fresh(i), "tcp"), Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
 	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
@@ -141,7 +158,6 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Tunnel.ListenPort = freePort(t)
 	cfg.Endpoints.Interval, cfg.Endpoints.Discover, cfg.Endpoints.Loopback = config.Duration(time.Second), false, true
-	cfg.Endpoints.Advertise = []string{netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), cfg.Tunnel.ListenPort).String()}
 	cfg.Control.Socket = filepath.Join(sock, "s")
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)

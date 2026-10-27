@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
@@ -24,6 +25,7 @@ import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/reach"
+	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
@@ -68,6 +70,9 @@ type Agent struct {
 	book    reach.Book
 	reach   *reach.Worker
 	port    uint16
+	bind    *reflex.Bind
+	reflect []netip.AddrPort
+	sym     atomic.Bool
 }
 
 func Genesis(path string) (*genesis.Genesis, error) {
@@ -180,8 +185,9 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.light.Close()
 		return nil, err
 	}
-	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort}
-	if a.tun, err = tunnel.New(td, bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
+	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second)}
+	a.bind = reflex.NewBind(bind)
+	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
 		a.light.Close()
 		return nil, err
 	}
@@ -214,6 +220,9 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 	if err != nil {
 		return nil, err
 	}
+	if a.reflect, err = a.cfg.Reflectors(); err != nil {
+		return nil, err
+	}
 	own, err := td.Name()
 	if err != nil {
 		return nil, err
@@ -232,7 +241,7 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 			a.log.Warn("an advertised address is never published", "address", ad.String())
 		}
 	}
-	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Anchors: anchors, Seq: seq,
+	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Anchors: anchors, Seq: seq,
 		Book: &a.book, Set: a.tun.SetEndpoint, Log: a.log, Policy: policy}), nil
 }
 
@@ -267,35 +276,95 @@ func (a *Agent) snapshot() (reach.Snapshot, bool, error) {
 }
 
 func (a *Agent) endpoints(ctx context.Context) {
-	t := time.NewTicker(time.Duration(a.cfg.Endpoints.Interval))
-	defer t.Stop()
+	round := time.NewTicker(time.Duration(a.cfg.Endpoints.Interval))
+	defer round.Stop()
+	check := time.NewTicker(time.Duration(a.cfg.Endpoints.Switch))
+	defer check.Stop()
+	var snap reach.Snapshot
+	var have bool
+	ifcs := a.interfaces()
+	var raw []tunnel.Stat
+	var stats []reach.Stat
 	for {
-		var snap reach.Snapshot
-		var ok bool
-		var err error
-		if e := a.d.Do(ctx, func() { snap, ok, err = a.snapshot() }); e != nil {
+		if e := a.d.Do(ctx, func() {
+			var err error
+			if snap, have, err = a.snapshot(); err != nil {
+				a.log.Warn("endpoints", "err", err)
+			}
+		}); e != nil {
 			return
 		}
-		if err != nil {
-			a.log.Warn("endpoints", "err", err)
-		}
-		if ok {
-			var ifcs []reach.Interface
-			if a.cfg.Endpoints.Discover {
-				if ifcs, err = reach.Interfaces(); err != nil {
-					a.log.Warn("interfaces", "err", err)
-				}
-			}
-			if err := a.reach.Round(ctx, &snap, ifcs); err != nil {
+		if have {
+			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
+			if err := a.reach.Round(ctx, &snap, &local); err != nil {
 				a.log.Warn("endpoints", "err", err)
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
+		for next := false; !next; {
+			select {
+			case <-ctx.Done():
+				return
+			case <-round.C:
+				ifcs, next = a.interfaces(), true
+			case <-check.C:
+				if now, ok := a.interfacesNow(); ok && !slices.EqualFunc(now, ifcs, sameInterface) {
+					ifcs, next = now, true
+				} else if have {
+					var err error
+					if raw, err = a.tun.Stats(raw[:0]); err != nil {
+						a.log.Warn("peer statistics", "err", err)
+					}
+					stats = convert(stats[:0], raw)
+					a.reach.Rotate(&snap, stats)
+				}
+			}
 		}
 	}
+}
+
+func sameInterface(a, b reach.Interface) bool {
+	return a.Name == b.Name && a.Up == b.Up && slices.Equal(a.Addrs, b.Addrs)
+}
+
+func convert(dst []reach.Stat, raw []tunnel.Stat) []reach.Stat {
+	for i := range raw {
+		dst = append(dst, reach.Stat{WireGuard: raw[i].WireGuard, Last: raw[i].Last, Tx: raw[i].Tx})
+	}
+	return dst
+}
+
+func (a *Agent) interfaces() []reach.Interface {
+	ifcs, _ := a.interfacesNow()
+	return ifcs
+}
+
+func (a *Agent) interfacesNow() ([]reach.Interface, bool) {
+	if !a.cfg.Endpoints.Discover {
+		return nil, true
+	}
+	ifcs, err := reach.Interfaces()
+	if err != nil {
+		a.log.Warn("interfaces", "err", err)
+		return nil, false
+	}
+	return ifcs, true
+}
+
+func (a *Agent) reflexive(ctx context.Context) netip.AddrPort {
+	if len(a.reflect) == 0 {
+		return netip.AddrPort{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Probe))
+	defer cancel()
+	got, err := a.bind.Probe(ctx, a.reflect)
+	if err != nil {
+		a.log.Debug("reflexive address", "err", err)
+	}
+	refl, sym := reflex.Classify(got)
+	if a.sym.Swap(sym) != sym {
+		a.log.Info("address mapping", "symmetric", sym)
+	}
+	return refl
 }
 
 func (a *Agent) allowed(uid uint32) bool {
@@ -334,7 +403,7 @@ func (a *Agent) Status() control.Status {
 	st := a.d.Status()
 	id, wg := a.keys.NodePublic().ID(), a.keys.WireGuardPublic()
 	return control.Status{Node: hex.EncodeToString(id[:]), WireGuard: hex.EncodeToString(wg[:]), Height: st.Height, Fresh: st.Fresh,
-		Up: st.Up, Peers: st.Peers}
+		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load()}
 }
 
 func (a *Agent) Sign(b []byte) ([]byte, error) {

@@ -38,6 +38,7 @@ type Status struct {
 	Fresh     bool   `json:"fresh"`
 	Up        bool   `json:"up"`
 	Peers     int    `json:"peers"`
+	Symmetric bool   `json:"symmetric"`
 }
 
 type Handler interface {

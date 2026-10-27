@@ -33,6 +33,10 @@ answer   = [record]
 
 A record carries at most 8 addresses, none unspecified, multicast, link-local, in 0.0.0.0/8 or 240.0.0.0/4, without a zone or a port, and none twice; key ids in a query are strictly ascending. `POST /endpoint` accepts a record if its node key belongs to a node in force, its block is in the anchor's store with that hash and at most `endpoints.max_age_seconds` older in block time than the anchor's last block, its sequence number is above the stored one, at least `endpoints.publish_interval_ms` passed since the node's last accepted record, and the node key signed it; the anchor keeps the latest record per node in memory. `POST /endpoints` answers a query signed by a node in force with the same block rule, at most once per `endpoints.query_interval_ms` per node and for at most `endpoints.max_targets` key ids: it returns the stored records of the targets that are in force and have a permitted flow with the asking node in either direction (`access.Table.Linked`), leaving out records whose block has left the window. Replays and rate limits are checked before the signature. A malformed body is answered 400, a too frequent one 429, a refused one 403. The anchor knows the in-force node keys from a directory it rebuilds after a block whose access table has a new generation. The transport is plain HTTP, so an observer on the path sees the answers.
 
+## Reflector
+
+The anchor answers UDP probes on `reflect` with the address and port they came from, so a node behind NAT learns its public mapping from its WireGuard port (package `probe`). A probe is 64 bytes: `WPRQ`, a 16-byte random nonce and zero padding. The answer is 64 bytes too, never larger than the probe: `WPRS`, the nonce, the source address as 16 bytes (IPv4 mapped) and the port, big-endian, and zero padding. Neither starts like a WireGuard message. Anything else is ignored, and answers above `reflect_rate` per second in total are dropped, so a flood from one source silences the reflector for everyone until it stops. The answer is not signed: a forged one only puts a wrong address in the node's record or hides its address (`docs/agent.md`, "Endpoints"), and an endpoint never enters an access decision.
+
 ## Home
 
 | Path | Content |
@@ -55,6 +59,8 @@ Unknown fields and trailing data are refused.
 | `p2p`, `rpc`, `fresh` | `tcp://0.0.0.0:26656`, `tcp://127.0.0.1:26657`, `tcp://0.0.0.0:26660` | listen addresses |
 | `clock_alarm_seconds` | 30 | log an alarm when block time and the anchor's clock differ by more |
 | `fresh_timeout_ms` | 5000 | read and write timeout of a freshness request |
+| `reflect` | `udp://0.0.0.0:26660` | UDP address of the reflector; empty turns it off |
+| `reflect_rate` | 2000 | reflector answers per second, over all sources |
 | `endpoints.max_age_seconds` | 600 | oldest block, in block time behind the last one, a record or query may name |
 | `endpoints.publish_interval_ms`, `endpoints.query_interval_ms` | 10000, 1000 | least time between a node's accepted records and between its queries |
 | `endpoints.max_targets` | 256 | key ids in one query |

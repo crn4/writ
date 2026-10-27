@@ -210,6 +210,40 @@ MUTANTS = {
     "reachKeepsGone": [("agent/reach/reach.go", "\tw.best = keep\n", "\t_ = keep\n")],
     "reachOwnInterface": [("agent/reach/reach.go", "!ifc.Up || ifc.Name == p.Own || ", "!ifc.Up || ")],
     "reachNoRotation": [("agent/reach/reach.go", "\tw.cursor = (w.cursor + n) % len(snap.Peers)\n", "")],
+    "probeNoPadding": [("probe/probe.go", "[4]byte(b[:4]) != requestMagic || !zero(b[4+NonceSize:])", "[4]byte(b[:4]) != requestMagic")],
+    "probeNoMagic": [("probe/probe.go", "len(b) != Size || [4]byte(b[:4]) != requestMagic ||", "len(b) != Size ||")],
+    "reflectNoRate": [("anchor/reflect.go", "\t\tif tokens < 1 {", "\t\tif false {")],
+    "reflexPassesAnswers": [("agent/reflex/reflex.go", "\t\t\tif probe.IsAnswer(bufs[i][:sizes[i]]) {", "\t\t\tif false && probe.IsAnswer(bufs[i][:sizes[i]]) {")],
+    "reflexAnySource": [("agent/reflex/reflex.go", "p.nonce == nonce && p.anchor == from &&", "p.nonce == nonce && (p.anchor == from || from.IsValid()) &&")],
+    "reflexAnyNonce": [("agent/reflex/reflex.go", "p.nonce == nonce && p.anchor == from &&", "(p.nonce == nonce || len(nonce) > 0) && p.anchor == from &&")],
+    "reflexNoCompact": [("agent/reflex/reflex.go", "\t\t\t\tcopy(bufs[j], bufs[i][:sizes[i]])\n", "")],
+    "reflexAnyMajority": [("agent/reflex/reflex.go", "2*same > answered", "same > 0")],
+    "reflexNoSymmetric": [("agent/reflex/reflex.go", "c.Addr() == a.Addr() && c.Port() != a.Port()", "false")],
+    "reflexSendWaits": [("agent/reflex/reflex.go", "\t\t\tb.mu.Lock()\n\t\t\tb.finish()\n\t\t\tb.mu.Unlock()\n", "")],
+    "reflexLastAnswerWins": [("agent/reflex/reflex.go", " && p.anchor == from && !p.got.IsValid() {", " && p.anchor == from {")],
+    "reflexNoUnmap": [("agent/reflex/reflex.go", "\tfrom := unmap(source(ep))\n", "\tfrom := source(ep)\n")],
+    "reflectorNameAllowed": [("agent/config/config.go", "if err != nil || !endpoint.Valid(a) {", "if err != nil || !endpoint.Valid(netip.AddrPortFrom(a.Addr().WithZone(\"\"), a.Port())) {")],
+    "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = (b.cur+1)%b.n, time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
+    "reachRotatesFresh": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case false:")],
+    "reachInheritsSession": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case !b.seen.IsZero() && now.Sub(b.seen) < w.cfg.Session:")],
+    "reachForgetsLast": [("agent/reach/reach.go", ", last: b.last, seen: b.seen}", "}")],
+    "reachZeroIsHandshake": [("agent/reach/reach.go", "\t\t\tif st.Last.IsZero() {\n\t\t\t\tb.seen = time.Time{}\n\t\t\t}\n", "")],
+    "reachWallClock": [("agent/reach/reach.go", "\t\t\tb.last, b.seen = st.Last, now\n", "\t\t\tb.last, b.seen = st.Last, st.Last\n")],
+    "reachRotatesIdle": [("agent/reach/reach.go", "\t\tcase !sent:\n", "\t\tcase !sent && false:\n")],
+    "reachRotatesEarly": [("agent/reach/reach.go", "now.Sub(b.trying) >= w.cfg.Switch", "true")],
+    "reachResetsCursor": [("agent/reach/reach.go", "if ok && a == b.addr() {", "if false && a == b.addr() {")],
+    "reachKeepsFirstOnly": [("agent/reach/reach.go", "\t\t\t\ts.n++\n", "\t\t\t\ts.n = 1\n")],
+    "tunnelHandshakeZero": [("agent/tunnel/tunnel.go", "len(dst) > 0 && (sec != 0 || n != 0)", "len(dst) > 0")],
+    "tunnelNoCounters": [("agent/tunnel/tunnel.go", "\t\t\t\tdst[len(dst)-1].Tx, _ = strconv.ParseUint(v, 10, 64)\n", "")],
+    "configSessionFloor": [("agent/config/config.go", "c.Endpoints.Session < Duration(190*time.Second)", "c.Endpoints.Session < 0")],
+    "configSwitchFloor": [("agent/config/config.go", "c.Endpoints.Switch < Duration(8*time.Second)", "c.Endpoints.Switch < 0")],
+    "tunnelNoKick": [("agent/tunnel/tunnel.go", "\t\tp.SendHandshakeInitiation(false)\n", "\t\t_ = p\n")],
+    "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })\n", "")],
+    "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "a.String() + \"\\n\" + t.keepalive); err != nil {", "a.String() + \"\\n\"); err != nil {")],
+    "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\tb.WriteString(t.keepalive)\n\t}", "\t}\n\tb.WriteString(t.keepalive)")],
+    "reachReflexiveIgnored": [("agent/reach/reach.go", "\tif l.Reflexive.IsValid() {\n\t\tadd(l.Reflexive)", "\tif false {\n\t\tadd(l.Reflexive)")],
+    "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
+    "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}", "local := reach.Local{Interfaces: ifcs}")],
     "reachPublishBlocks": [("agent/reach/reach.go", "\tb := r.Append(nil)\n\tctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)\n\tdefer cancel()\n", "\tb := r.Append(nil)\n")],
     "reachSeqVolatile": [("agent/reach/reach.go", "\tif err == nil {\n\t\terr = os.Rename(tmp, s.path)\n\t}", "\tif err == nil {\n\t\terr = os.Remove(tmp)\n\t}")],
     "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
@@ -290,7 +324,13 @@ PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFina
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
-PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})
+PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
+PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
+PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
+PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})
+PACKAGES.update({"reflectNoRate": "anchor:TestReflect.*", "runNoReflexive": "agent/run:TestAgentFromConfig"})
+PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexSendWaits", "reflexLastAnswerWins", "reflexNoUnmap", "reflexPassesAnswers", "reflexAnySource", "reflexAnyNonce", "reflexNoCompact", "reflexAnyMajority", "reflexNoSymmetric")})
+PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachReflexiveIgnored", "reachReflexiveUnchecked", "reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})
 PACKAGES.update({name: "anchor:TestEndpoints.*" for name in ("endpointsAnyTarget", "endpointsAnyHeight", "endpointsAnyAge", "endpointsAnyHash", "endpointsUnsigned", "endpointsQueryUnsigned", "endpointsSameSeq", "endpointsServeStale", "endpointsNoRate", "endpointsNoQueryRate")})
 PACKAGES.update({name: "./endpoint/" for name in ("endpointNoChain", "endpointLinkLocal", "endpointReserved", "endpointUnorderedTargets", "endpointAnyPort", "endpointDupAddrs", "endpointUnsignedTargets")})
 PACKAGES.update({name: "agent" for name in ("walkNoLink", "walkStartsOver", "gateIgnoresApplied", "gateNowWall", "gateNeverSaves", "followNoBodyCheck", "followNoHeaderCheck", "followNoGenesisCheck", "followNoRotation")})
@@ -329,7 +369,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint"):
+              "keyfile", "config", "draft", "queue", "ledger", "cli", "cmd", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

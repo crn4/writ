@@ -52,6 +52,10 @@ func (tn *Testnet) Fresh(i int) string {
 	return fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 2))
 }
 
+func (tn *Testnet) Reflect(i int) string {
+	return fmt.Sprintf("udp://%s:%d", tn.Host, tn.port(i, 2))
+}
+
 func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
 	if tn.Anchors < 1 || !filepath.IsAbs(tn.Dir) {
 		return nil, nil, ErrConfig
@@ -157,6 +161,7 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	nc.P2P = fmt.Sprintf("tcp://%s:%d", tn.Host, tn.port(i, 0))
 	nc.RPC = tn.RPC(i)
 	nc.Fresh = tn.Fresh(i)
+	nc.Reflect = tn.Reflect(i)
 	nc.LocalPeers = true
 	nc.EmptyBlocksSeconds = tn.EmptyBlocks
 	if tn.CommitMS > 0 {

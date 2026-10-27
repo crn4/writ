@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/crn4/writ/endpoint"
 )
 
 var ErrInvalid = errors.New("agent config: invalid value")
@@ -32,8 +34,9 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 }
 
 type Anchor struct {
-	RPC   string `json:"rpc"`
-	Fresh string `json:"fresh"`
+	RPC     string `json:"rpc"`
+	Fresh   string `json:"fresh"`
+	Reflect string `json:"reflect,omitempty"`
 }
 
 type Light struct {
@@ -68,14 +71,18 @@ type Loop struct {
 }
 
 type Tunnel struct {
-	Interface  string `json:"interface"`
-	MTU        int    `json:"mtu"`
-	ListenPort uint16 `json:"listen_port"`
+	Interface  string   `json:"interface"`
+	MTU        int      `json:"mtu"`
+	ListenPort uint16   `json:"listen_port"`
+	Keepalive  Duration `json:"keepalive"`
 }
 
 type Endpoints struct {
 	Interval   Duration `json:"interval"`
 	Timeout    Duration `json:"timeout"`
+	Probe      Duration `json:"probe_timeout"`
+	Switch     Duration `json:"switch"`
+	Session    Duration `json:"session"`
 	Discover   bool     `json:"discover"`
 	Skip       []string `json:"skip_interfaces"`
 	Advertise  []string `json:"advertise"`
@@ -112,8 +119,8 @@ func Default() Config {
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
-		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820},
-		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
+		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820, Keepalive: Duration(25 * time.Second)},
+		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
 	}
@@ -153,8 +160,8 @@ func (c *Config) Validate() error {
 		!pos(c.Freshness.TTL, c.Freshness.Slack, c.Freshness.Timeout),
 		c.Freshness.TTL%Duration(time.Second) != 0, c.Freshness.Slack%Duration(time.Second) != 0,
 		c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
-		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step), !pos(c.Endpoints.Interval, c.Endpoints.Timeout), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
-		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
+		!pos(c.Loop.Tick, c.Loop.Sweep, c.Loop.Step), !pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe), c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
+		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
 		return ErrInvalid
 	}
 	for _, a := range c.Anchors {
@@ -165,7 +172,25 @@ func (c *Config) Validate() error {
 	if _, err := c.Advertised(); err != nil {
 		return err
 	}
+	if _, err := c.Reflectors(); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (c *Config) Reflectors() ([]netip.AddrPort, error) {
+	var out []netip.AddrPort
+	for _, an := range c.Anchors {
+		if an.Reflect == "" {
+			continue
+		}
+		a, err := netip.ParseAddrPort(an.Reflect)
+		if err != nil || !endpoint.Valid(a) {
+			return nil, ErrInvalid
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 func (c *Config) Advertised() ([]netip.AddrPort, error) {

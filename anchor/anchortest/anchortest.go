@@ -82,10 +82,15 @@ type Cluster struct {
 
 func New(t testing.TB, bin string, n int) *Cluster {
 	t.Helper()
+	return NewOn(t, bin, n, "127.0.0.1")
+}
+
+func NewOn(t testing.TB, bin string, n int, host string) *Cluster {
+	t.Helper()
 	c := &Cluster{T: t, Root: Key(t, "root"), Time: uint64(time.Now().Unix()), bin: bin, procs: make([]*exec.Cmd, n)}
 	c.G = genesis.Genesis{ChainID: ChainID, Time: c.Time, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(Pub(&c.Root))}}
-	c.TN = anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: "127.0.0.1", BasePort: FreeBase(t, n), CommitMS: 300, EmptyBlocks: 1}
+	c.TN = anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: FreeBase(t, n), CommitMS: 300, EmptyBlocks: 1}
 	if err := c.TN.Generate(&c.G); err != nil {
 		t.Fatal(err)
 	}

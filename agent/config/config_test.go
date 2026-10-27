@@ -12,7 +12,7 @@ import (
 const sample = `{
 	"dir": "/var/lib/writ-agent",
 	"genesis": "/etc/writ/genesis.json",
-	"anchors": [{"rpc": "tcp://10.0.0.1:26657", "fresh": "http://10.0.0.1:26670"}, {"rpc": "tcp://10.0.0.2:26657", "fresh": "http://10.0.0.2:26670"}],
+	"anchors": [{"rpc": "tcp://10.0.0.1:26657", "fresh": "http://10.0.0.1:26670", "reflect": "10.0.0.1:26670"}, {"rpc": "tcp://10.0.0.2:26657", "fresh": "http://10.0.0.2:26670"}],
 	"light": {"trust_height": 7, "trust_hash": "` + "0101010101010101010101010101010101010101010101010101010101010101" + `"},
 	"freshness": {"ttl": "2m"},
 	"tunnel": {"listen_port": 51820},
@@ -38,6 +38,10 @@ func TestLoad(t *testing.T) {
 		len(c.TrustHash()) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 {
 		t.Fatalf("%+v", c)
 	}
+	refl, err := c.Reflectors()
+	if err != nil || len(refl) != 1 || refl[0].String() != "10.0.0.1:26670" {
+		t.Fatalf("reflectors %v %v", refl, err)
+	}
 	adv, err := c.Advertised()
 	if err != nil || len(adv) != 2 || !adv[1].Addr().Is4() {
 		t.Fatalf("advertised %v %v", adv, err)
@@ -55,9 +59,17 @@ func TestLoadRefuses(t *testing.T) {
 		{"fractional TTL", `"ttl": "2m"`, `"ttl": "2500ms"`},
 		{"advertised without a port", `"192.0.2.1:51820"`, `"192.0.2.1"`},
 		{"advertised port 0", `"192.0.2.1:51820"`, `"192.0.2.1:0"`},
+		{"reflector by name", `"reflect": "10.0.0.1:26670"`, `"reflect": "anchor:26670"`},
+		{"reflector with a zone", `"reflect": "10.0.0.1:26670"`, `"reflect": "[2001:db8::1%en0]:26670"`},
+		{"reflector unspecified", `"reflect": "10.0.0.1:26670"`, `"reflect": "0.0.0.0:26670"`},
+		{"reflector port 0", `"reflect": "10.0.0.1:26670"`, `"reflect": "10.0.0.1:0"`},
+		{"switch below the handshake retry", `"endpoints": {`, `"endpoints": {"switch": "7s", `},
+		{"session shorter than WireGuard's", `"endpoints": {`, `"endpoints": {"session": "185s", `},
 		{"no endpoint interval", `"endpoints": {`, `"endpoints": {"interval": "0s", `},
 		{"relative socket", `"/run/writ-agent.sock"`, `"writ-agent.sock"`},
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
+		{"fractional keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "1500ms", `},
+		{"long keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "19h", `},
 		{"small MTU", `"tunnel": {`, `"tunnel": {"mtu": 1200, `},
 		{"trailing data", "\n}", "\n} {}"},
 	} {

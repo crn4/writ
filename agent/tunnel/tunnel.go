@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/filter"
@@ -34,14 +35,23 @@ type Endpoints interface {
 type Config struct {
 	PrivateKey [32]byte
 	ListenPort uint16
+	Keepalive  uint16
 }
 
 type Tunnel struct {
-	mu    sync.Mutex
-	dev   *device.Device
-	flt   Swapper
-	ends  Endpoints
-	peers []dataplane.Peer
+	mu        sync.Mutex
+	dev       *device.Device
+	flt       Swapper
+	ends      Endpoints
+	peers     []dataplane.Peer
+	keepalive string
+}
+
+type Stat struct {
+	WireGuard [32]byte
+	Endpoint  netip.AddrPort
+	Last      time.Time
+	Tx        uint64
 }
 
 func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints, log *device.Logger) (*Tunnel, error) {
@@ -56,7 +66,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	return &Tunnel{dev: dev, flt: flt, ends: ends}, nil
+	return &Tunnel{dev: dev, flt: flt, ends: ends, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
 }
 
 func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
@@ -119,6 +129,7 @@ func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
 		b.WriteString("endpoint=")
 		b.WriteString(e.String())
 		b.WriteString("\n")
+		b.WriteString(t.keepalive)
 	}
 }
 
@@ -128,7 +139,52 @@ func (t *Tunnel) SetEndpoint(key *[32]byte, a netip.AddrPort) error {
 	if !slices.ContainsFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key }) {
 		return nil
 	}
-	return t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a.String() + "\n")
+	if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a.String() + "\n" + t.keepalive); err != nil {
+		return err
+	}
+	t.kick(key)
+	time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })
+	return nil
+}
+
+func (t *Tunnel) kick(key *[32]byte) {
+	if p := t.dev.LookupPeer(device.NoisePublicKey(*key)); p != nil {
+		p.SendHandshakeInitiation(false)
+	}
+}
+
+func (t *Tunnel) Stats(dst []Stat) ([]Stat, error) {
+	cfg, err := t.dev.IpcGet()
+	if err != nil {
+		return dst, err
+	}
+	var sec int64
+	for line := range strings.SplitSeq(cfg, "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		switch k {
+		case "public_key":
+			var st Stat
+			if _, err := hex.Decode(st.WireGuard[:], []byte(v)); err != nil {
+				return dst, err
+			}
+			dst = append(dst, st)
+		case "endpoint":
+			if len(dst) > 0 {
+				dst[len(dst)-1].Endpoint, _ = netip.ParseAddrPort(v)
+			}
+		case "last_handshake_time_sec":
+			sec, _ = strconv.ParseInt(v, 10, 64)
+		case "tx_bytes":
+			if len(dst) > 0 {
+				dst[len(dst)-1].Tx, _ = strconv.ParseUint(v, 10, 64)
+			}
+		case "last_handshake_time_nsec":
+			if n, _ := strconv.ParseInt(v, 10, 64); len(dst) > 0 && (sec != 0 || n != 0) {
+				dst[len(dst)-1].Last = time.Unix(sec, n)
+			}
+		}
+	}
+	return dst, nil
 }
 
 func (t *Tunnel) Port() (uint16, error) {
