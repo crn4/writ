@@ -279,6 +279,10 @@ MUTANTS = {
     "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if false && ok && b.cur >= b.n && b.n > 0 {")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
     "runNoRegister": [("agent/run/run.go", "\t\t\ta.register(ctx)\n", "")],
+    "netwatchNoCoalesce": [("agent/netwatch/netwatch.go", "\t\tselect {\n\t\tcase ch <- struct{}{}:\n\t\tdefault:\n\t\t}\n", "\t\tch <- struct{}{}\n")],
+    "netwatchNoClose": [("agent/netwatch/netwatch.go", "\t\t<-ctx.Done()\n\t\tf.Close()\n", "\t\t<-ctx.Done()\n")],
+    "netwatchAnyMessage": [("agent/netwatch/netwatch.go", "\t\t\tif relevant(buf[:n]) {\n", "\t\t\tif n > 0 {\n")],
+    "netwatchAnyRoute": [("agent/netwatch/netwatch_darwin.go", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn false", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn true")],
     "reflexNoHello": [("agent/reflex/relay.go", "\t\t\tb.Bind.Send([][]byte{hello}, dst)\n", "\t\t\t_, _ = dst, hello\n")],
     "reflexRelayOwnMax": [("agent/reflex/relay.go", "relay.ParseData(buf[:*size], len(buf)-relay.HeaderSize)", "relay.ParseData(buf[:*size], b.max)")],
     "pingNoTime": [("agent/reflex/ping.go", "d > peers.Window || d < -peers.Window {", "false && d > peers.Window {")],
@@ -375,6 +379,7 @@ PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "reflexRelayOwnMax", "pingNoTime", "reflexRelayAnyVia", "reflexRelayAnySender", "reflexRelayNoHeader", "reflexRelayKeepsHeader", "reflexPassesJunk", "reflexRegisterAnyAck", "pingAnyTarget", "pingNoVerify", "pingNoRate")})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
+PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})

@@ -102,12 +102,19 @@ func (p *Policy) Candidates(port uint16, l *Local) []netip.AddrPort {
 	if !p.Discover {
 		return out
 	}
-	for _, ifc := range l.Interfaces {
-		if !ifc.Up || ifc.Name == p.Own || skipped(ifc.Name, p.Skip) {
-			continue
-		}
+	for _, ifc := range p.Relevant(l.Interfaces) {
 		for _, ip := range ifc.Addrs {
 			add(netip.AddrPortFrom(ip, port))
+		}
+	}
+	return out
+}
+
+func (p *Policy) Relevant(ifcs []Interface) []Interface {
+	out := make([]Interface, 0, len(ifcs))
+	for _, ifc := range ifcs {
+		if ifc.Up && ifc.Name != p.Own && !skipped(ifc.Name, p.Skip) {
+			out = append(out, ifc)
 		}
 	}
 	return out
@@ -460,6 +467,8 @@ func (w *Worker) apply(snap *Snapshot) {
 		}
 	}
 }
+
+func (w *Worker) Relevant(ifcs []Interface) []Interface { return w.cfg.Policy.Relevant(ifcs) }
 
 func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 	now := w.cfg.Now()

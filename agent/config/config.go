@@ -86,6 +86,7 @@ type Endpoints struct {
 	Session    Duration `json:"session"`
 	Direct     Duration `json:"direct_retry"`
 	Keepalive  Duration `json:"relay_keepalive"`
+	Settle     Duration `json:"settle"`
 	PingWindow Duration `json:"ping_window"`
 	PongRate   float64  `json:"pongs_per_second"`
 	Discover   bool     `json:"discover"`
@@ -125,7 +126,7 @@ func Default() Config {
 			IdleICMP: Duration(30 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
 		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820, Keepalive: Duration(25 * time.Second)},
-		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
+		Endpoints: Endpoints{Interval: Duration(time.Minute), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), Settle: Duration(500 * time.Millisecond), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
 	}
@@ -186,7 +187,7 @@ func (c *Config) Validate() error {
 	}
 	switch {
 	case c.Filter.Capacity < 1, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP),
-		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
+		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1:
 		return ErrInvalid
 	}

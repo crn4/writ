@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
@@ -218,6 +219,14 @@ func (a *Agent) endpoints(ctx context.Context) {
 	defer direct.Stop()
 	hello := time.NewTicker(time.Duration(a.cfg.Endpoints.Keepalive))
 	defer hello.Stop()
+	changes, err := netwatch.Watch(ctx)
+	if err != nil {
+		a.log.Warn("network changes", "err", err)
+	}
+	settle := time.NewTimer(time.Hour)
+	settle.Stop()
+	defer settle.Stop()
+	settling := false
 	var snap reach.Snapshot
 	var have bool
 	ifcs := a.interfaces()
@@ -252,9 +261,17 @@ func (a *Agent) endpoints(ctx context.Context) {
 				if have {
 					a.retryDirect(ctx, &snap)
 				}
+			case <-changes:
+				if !settling {
+					settle.Reset(time.Duration(a.cfg.Endpoints.Settle))
+					settling = true
+				}
+			case <-settle.C:
+				settling = false
+				next = a.changed(&ifcs)
 			case <-check.C:
-				if now, ok := a.interfacesNow(); ok && !slices.EqualFunc(now, ifcs, sameInterface) {
-					ifcs, next = now, true
+				if a.changed(&ifcs) {
+					next = true
 				} else if have {
 					var err error
 					if raw, err = a.tun.Stats(raw[:0]); err != nil {
@@ -280,6 +297,15 @@ func convert(dst []reach.Stat, raw []tunnel.Stat) []reach.Stat {
 	return dst
 }
 
+func (a *Agent) changed(ifcs *[]reach.Interface) bool {
+	now, ok := a.interfacesNow()
+	if !ok || slices.EqualFunc(now, *ifcs, sameInterface) {
+		return false
+	}
+	*ifcs = now
+	return true
+}
+
 func (a *Agent) interfaces() []reach.Interface {
 	ifcs, _ := a.interfacesNow()
 	return ifcs
@@ -294,7 +320,7 @@ func (a *Agent) interfacesNow() ([]reach.Interface, bool) {
 		a.log.Warn("interfaces", "err", err)
 		return nil, false
 	}
-	return ifcs, true
+	return a.reach.Relevant(ifcs), true
 }
 
 func (a *Agent) pingPeers(snap *reach.Snapshot) *reflex.Peers {
