@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.35)
+# Private WireGuard network: distributed ordering, decentralized authority (2.36)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -169,6 +169,7 @@ Everything below is built only from facts in force on nodes in force, according 
 | Removed anchors | anchor set and response keys — from the node's own state; keys are erased | collusion of a third or more of the anchors of the set the node considers current, within P — outside the model, as with the light client |
 | A third or more of the anchors unavailable | Regenesis | after TTL tunnels are torn down; operations after H are re-signed |
 | A node's wall clock off by more than `endpoints.ping_window` | — | its pings go unanswered and it answers none, so peers it reaches only through a relay stay there |
+| An anchor slows down the nodes' following of the chain (stays behind, answers slowly, lies about its head) | a node verifies the (f+1)-th highest head of the anchors; an anchor that stays behind, is slow or fails is set aside for a doubling time; a header is accepted only with 2/3 of the signatures and the same hash from another anchor | a delay of at most `light.witness_timeout` (2 s) once per set-aside period |
 
 **Residual risks:**
 - Revocation or term expiry of an admin's era shuts off the admin's honest work until Adopt; for an era from the root — until Adopt by another admin or a root ceremony. Mitigation: a second admin with an overlapping area is a guard of the first admin's era.
