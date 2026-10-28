@@ -9,4 +9,7 @@ func freebind(fd, family int) error {
 	return unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_FREEBIND, 1)
 }
 
-const freebinds = true
+const (
+	freebinds = true
+	reuseUDP  = false
+)
