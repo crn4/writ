@@ -16,6 +16,8 @@ type Conn struct {
 	timeout time.Duration
 }
 
+var ErrTimeout = errors.New("nft: no answer from the kernel in time")
+
 func Dial(timeout time.Duration) (*Conn, error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW|unix.SOCK_CLOEXEC, unix.NETLINK_NETFILTER)
 	if err != nil {
@@ -25,28 +27,49 @@ func Dial(timeout time.Duration) (*Conn, error) {
 		unix.Close(fd)
 		return nil, err
 	}
-	tv := unix.NsecToTimeval(timeout.Nanoseconds())
-	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
-		unix.Close(fd)
-		return nil, err
-	}
 	return &Conn{fd: fd, timeout: timeout}, nil
+}
+
+func (c *Conn) recv(buf []byte, deadline time.Time) (int, error) {
+	for {
+		left := time.Until(deadline)
+		if left <= 0 {
+			return 0, ErrTimeout
+		}
+		tv := unix.NsecToTimeval(left.Nanoseconds())
+		if err := unix.SetsockoptTimeval(c.fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+			return 0, err
+		}
+		n, _, err := unix.Recvfrom(c.fd, buf, 0)
+		if errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) {
+			continue
+		}
+		return n, err
+	}
 }
 
 func (c *Conn) Close() error { return unix.Close(c.fd) }
 
-func (c *Conn) Send(bt *Batch, first uint32) error {
+func (c *Conn) Send(bt *Batch) error {
 	msg := bt.Bytes()
-	if err := unix.Sendto(c.fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return err
+	deadline := time.Now().Add(c.timeout)
+	for {
+		err := unix.Sendto(c.fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+		if !errors.Is(err, unix.EINTR) {
+			if err != nil {
+				return err
+			}
+			break
+		}
 	}
+	first, last := bt.Commands()
 	pending := map[uint32]bool{}
-	for seq := first + 1; seq < bt.Seq()-1; seq++ {
+	for seq := first; seq <= last; seq++ {
 		pending[seq] = true
 	}
 	buf := make([]byte, 1<<16)
 	for len(pending) > 0 {
-		n, _, err := unix.Recvfrom(c.fd, buf, 0)
+		n, err := c.recv(buf, deadline)
 		if err != nil {
 			return err
 		}

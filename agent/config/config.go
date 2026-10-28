@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/crn4/writ/endpoint"
@@ -129,8 +130,11 @@ type DNS struct {
 }
 
 type Gateway struct {
-	Enabled bool `json:"enabled"`
-	SNAT    bool `json:"snat"`
+	Enabled bool     `json:"enabled"`
+	SNAT    bool     `json:"snat"`
+	State   string   `json:"state"`
+	Timeout Duration `json:"timeout"`
+	Mark    uint32   `json:"bridge_mark"`
 }
 
 type Privsep struct {
@@ -170,7 +174,7 @@ func Default() Config {
 		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
 			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Pause: Duration(10 * time.Millisecond)},
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
-		Gateway: Gateway{SNAT: true},
+		Gateway: Gateway{SNAT: true, State: "/run/writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000},
 	}
 }
 
@@ -237,9 +241,9 @@ func (c *Config) Validate() error {
 	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP, c.Filter.FragIdle),
 		c.Filter.Frags < 4, c.Filter.Frags&(c.Filter.Frags-1) != 0, c.Filter.FragPeer < 1, c.Filter.FragPeer > c.Filter.Frags,
 		!pos(c.Endpoints.Interval, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
-		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,
+		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.MTU > 65535, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,
 		c.DNS.Port == 0, c.DNS.TTL < Duration(time.Second), c.DNS.TTL > Duration(time.Hour), c.DNS.TTL%Duration(time.Second) != 0, c.DNS.TCPClients < 1, !pos(c.DNS.TCPIdle, c.DNS.Refresh, c.DNS.BusTimeout, c.DNS.Pause),
-		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, c.Gateway.Enabled && runtime.GOOS != "linux":
+		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, c.Gateway.Enabled && runtime.GOOS != "linux", !strings.HasPrefix(c.Gateway.State, "/run/"), filepath.Clean(c.Gateway.State) != c.Gateway.State, !pos(c.Gateway.Timeout), c.Gateway.Mark == 0, c.Gateway.Mark&(c.Gateway.Mark-1) != 0:
 		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {

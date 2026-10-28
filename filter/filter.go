@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
+	"math/bits"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,7 +85,7 @@ type Filter struct {
 	sh     [shardCount]shard
 	frags  fragments
 	now    func() int64
-	seed   uint64
+	seed   *seeds
 	counts []atomic.Int32
 }
 
@@ -95,11 +96,11 @@ func New(cfg Config, now func() int64) (*Filter, error) {
 		cfg.FragIdle <= 0 || now == nil {
 		return nil, ErrConfig
 	}
-	var seed [8]byte
+	var seed [16]byte
 	if _, err := rand.Read(seed[:]); err != nil {
 		return nil, err
 	}
-	f := &Filter{cfg: cfg, now: now, seed: binary.LittleEndian.Uint64(seed[:])}
+	f := &Filter{cfg: cfg, now: now, seed: &seeds{binary.LittleEndian.Uint64(seed[:8]), binary.LittleEndian.Uint64(seed[8:])}}
 	for i := range f.sh {
 		f.sh[i].slots, f.sh[i].spare = make([]flow, per), make([]flow, per)
 	}
@@ -107,18 +108,28 @@ func New(cfg Config, now func() int64) (*Filter, error) {
 	return f, nil
 }
 
-func mix(h uint64, a *[16]byte) uint64 {
-	for _, b := range a {
-		h = (h ^ uint64(b)) * 1099511628211
-	}
-	return h
+const (
+	k1 = 0xa0761d6478bd642f
+	k2 = 0xe7037ed1a0b428db
+	k3 = 0x8ebc6af09c88c6e3
+	k4 = 0x589965cc75374cc3
+)
+
+func mum(a, b uint64) uint64 {
+	hi, lo := bits.Mul64(a, b)
+	return hi ^ lo
 }
 
-func hash(seed uint64, k *key) uint64 {
-	h := mix(mix(uint64(14695981039346656037)^seed, &k.local), &k.remote)
-	h = (h ^ uint64(k.proto)) * 1099511628211
-	h = (h ^ uint64(k.lport)) * 1099511628211
-	h = (h ^ uint64(k.rport)) * 1099511628211
+type seeds [2]uint64
+
+func pair(s *seeds, a, b *[16]byte, x uint64) uint64 {
+	l0, l1 := binary.LittleEndian.Uint64(a[:8]), binary.LittleEndian.Uint64(a[8:])
+	r0, r1 := binary.LittleEndian.Uint64(b[:8]), binary.LittleEndian.Uint64(b[8:])
+	return mum(mum(l0^s[0], l1^s[1]^k1)^mum(r0^s[1]^k2, r1^s[0]), x^k3^s[0]) ^ k4
+}
+
+func hash(s *seeds, k *key) uint64 {
+	h := pair(s, &k.local, &k.remote, uint64(k.proto)|uint64(k.lport)<<8|uint64(k.rport)<<24)
 	return h ^ h>>29
 }
 
@@ -155,7 +166,7 @@ func (s *shard) insert(fl flow, h uint64) bool {
 	return true
 }
 
-func (s *shard) keep(seed uint64, ok func(*flow) bool) {
+func (s *shard) keep(seed *seeds, ok func(*flow) bool) {
 	clear(s.spare)
 	n := 0
 	for i := range s.slots {

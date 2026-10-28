@@ -12,6 +12,7 @@ const (
 	MetaOIFName = 7
 	MetaPktType = 19
 	MetaSKUID   = 10
+	MetaMark    = 3
 
 	CmpEq  = 0
 	CmpNeq = 1
@@ -29,6 +30,7 @@ const (
 
 	attrMetaDreg = 1
 	attrMetaKey  = 2
+	attrMetaSreg = 3
 
 	attrCmpSreg = 1
 	attrCmpOp   = 2
@@ -68,6 +70,13 @@ func Meta(key uint32) Expr {
 	}}
 }
 
+func SetMeta(key uint32) Expr {
+	return Expr{"meta", func(bt *Batch) {
+		bt.u32(attrMetaKey, key)
+		bt.u32(attrMetaSreg, Reg1)
+	}}
+}
+
 func Cmp(op uint32, data []byte) Expr {
 	return Expr{"cmp", func(bt *Batch) {
 		bt.u32(attrCmpSreg, Reg1)
@@ -83,13 +92,15 @@ func CtState() Expr {
 	}}
 }
 
-func Bitwise(mask []byte) Expr {
+func Bitwise(mask []byte) Expr { return BitwiseXor(mask, make([]byte, len(mask))) }
+
+func BitwiseXor(mask, xor []byte) Expr {
 	return Expr{"bitwise", func(bt *Batch) {
 		bt.u32(attrBitwiseSreg, Reg1)
 		bt.u32(attrBitwiseDreg, Reg1)
 		bt.u32(attrBitwiseLen, uint32(len(mask)))
 		bt.nest(attrBitwiseMask, func() { bt.attr(attrDataValue, mask) })
-		bt.nest(attrBitwiseXor, func() { bt.attr(attrDataValue, make([]byte, len(mask))) })
+		bt.nest(attrBitwiseXor, func() { bt.attr(attrDataValue, xor) })
 	}}
 }
 

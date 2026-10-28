@@ -673,6 +673,57 @@ GATEWAY_MUTANTS.update({
     'fwdNoNetwork': [('filter/forward.go', '\tfw.Blocked.Insert(own, 48)\n', '')],
     'fwdNoLocals': [('filter/forward.go', '\tfor _, a := range locals {', '\tfor _, a := range locals[:0] {')],
 })
+KERNEL_MUTANTS = {
+    'fwdRestoreOverwrites': [('agent/forwarding/sysctl.go', ' && now == w.Wrote && w.Before != w.Wrote {', ' && now == now && w.Before != w.Wrote {')],
+    'fwdNoState': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\tin.apply(Removal(1))\n\t\treturn err\n\t}\n', '')],
+    'fwdStateAnyPath': [('agent/forwarding/sysctl.go', 'if strings.HasPrefix(w.Path, filepath.Join(in.root, "net")+"/") && !strings.Contains(w.Path, "..") && in.savedAt(w.Path) < 0 {', 'if in.savedAt(w.Path) < 0 {')],
+    'fwdForgetsOwnRA': [('agent/forwarding/sysctl.go', ' || in.savedAt(ra) >= 0 {', ' {')],
+    'fwdForwardBeforeRules': [('agent/forwarding/sysctl.go', '\tif err := in.apply(Batch(&c, 1)); err != nil {\n\t\treturn err\n\t}\n', ''), ('agent/forwarding/sysctl.go', '\treturn nil\n}\n\nfunc read(', '\treturn in.apply(Batch(&c, 1))\n}\n\nfunc read(')],
+    'fwdStateFollowsLinks': [('agent/forwarding/sysctl.go', '\tfd, err := unix.Open(in.state, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)', '\tfd, err := unix.Open(in.state, unix.O_RDONLY|unix.O_CLOEXEC, 0)'), ('agent/forwarding/sysctl.go', 'unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_NOFOLLOW|unix.O_CLOEXEC', 'unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC|unix.O_CLOEXEC')],
+    'rulesNoBackstop': [('agent/forwarding/rules.go', '\tfor _, p := range append([]netip.Prefix{own}, backstop...) {', '\tfor _, p := range []netip.Prefix{own} {')],
+    'rulesInvalidAccepted': [('agent/forwarding/rules.go', 'nft.Bitwise(u32(nft.CtInvalid)), nft.Cmp(nft.CmpNeq, u32(0))}, then(nft.Drop))', 'nft.Bitwise(u32(nft.CtInvalid)), nft.Cmp(nft.CmpNeq, u32(0))}, then(nft.Accept))')],
+    'rulesSNATIgnored': [('agent/forwarding/rules.go', '\tif c.SNAT {', '\tif true {')],
+    'nftNestLength': [('agent/nft/nft.go', '\tbinary.NativeEndian.PutUint16(bt.b[start:], uint16(len(bt.b)-start))\n\tbinary.NativeEndian.PutUint16(bt.b[start+2:], typ|nested)', '\tbinary.NativeEndian.PutUint16(bt.b[start:], uint16(len(bt.b)-start+4))\n\tbinary.NativeEndian.PutUint16(bt.b[start+2:], typ|nested)')],
+    'nftNoPadding': [('agent/nft/nft.go', '\tfor len(bt.b)%4 != 0 {\n\t\tbt.b = append(bt.b, 0)\n\t}', '')],
+    'nftSeqStuck': [('agent/nft/nft.go', '\tbt.seq++\n', '')],
+}
+KERNEL_MUTANTS.update({
+    'hashUnkeyedWord': [('filter/filter.go', 'mum(l0^s[0], l1^s[1]^k1)', 'mum(l0^s[0], l1^k1)')],
+    'fwdSavesLate': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\tin.apply(Removal(1))\n\t\treturn err\n\t}\n\tfor _, w := range writes {', '\tfor _, w := range writes {'), ('agent/forwarding/sysctl.go', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t\tin.save()\n\t}\n\treturn nil\n}')],
+    'fwdNoIsolation': [('agent/forwarding/sysctl.go', '\t\t\tc.Isolate4 = w.Before == "0"', '\t\t\tc.Isolate4 = false')],
+    'fwdDropsAwaySaved': [('agent/forwarding/sysctl.go', '\t\t\tin.set = append([]sysctl{w}, in.set...)', '\t\t\t_ = w')],
+    'fwdNeedsIPv6': [('agent/forwarding/sysctl.go', '\tif _, err := os.Stat(filepath.Join(in.root, "net/ipv6")); errors.Is(err, os.ErrNotExist) {\n\t\treturn writes\n\t}\n', '')],
+    'configStateAnywhere': [('agent/config/config.go', ', !strings.HasPrefix(c.Gateway.State, "/run/"),', ', !strings.HasPrefix(c.Gateway.State, "/"),')],
+})
+PACKAGES.update({"hashUnkeyedWord": "./filter/", "configStateAnywhere": "agent/config:Test.*"})
+KERNEL_MUTANTS["rulesBridgesCut"] = [('agent/forwarding/rules.go', 'nft.Cmp(nft.CmpEq, nft.IfName("bridge"))}, then(nft.Accept))', 'nft.Cmp(nft.CmpEq, nft.IfName("bridge"))}, then(nft.Drop))')]
+PACKAGES.update({"rulesBridgesCut": "agent/forwarding:Test.*"})
+KERNEL_MUTANTS.update({
+    'rulesBridgeUnmarked': [('agent/forwarding/rules.go', 'nft.BitwiseXor(u32(^c.Mark), u32(c.Mark)), nft.SetMeta(nft.MetaMark))', 'nft.BitwiseXor(u32(^c.Mark), u32(0)), nft.SetMeta(nft.MetaMark))')],
+    'fwdMarkUnchecked': [('agent/forwarding/sysctl.go', '\tif cfg.Mark == 0 || cfg.Mark&(cfg.Mark-1) != 0 {', '\tif false {')],
+    'fwdNoSideEffects': [('agent/forwarding/sysctl.go', '\t\t\tif restored[w.Kernel] {', '\t\t\tif false && restored[w.Kernel] {')],
+    'fwdRemovesOnFailure': [('agent/forwarding/sysctl.go', '\tif err := errors.Join(errs...); err != nil {\n\t\treturn err\n\t}\n\tif err := in.apply(Removal(1, in.bridge)); err != nil {', '\tif err := in.apply(Removal(1, in.bridge)); err != nil {')],
+    'fwdSourceRouteLate': [('agent/forwarding/sysctl.go', '\twrites := []sysctl{{Path: in.path("net/ipv4/conf/all/accept_source_route"), Wrote: "0"}}', '\tvar writes []sysctl'), ('agent/forwarding/sysctl.go', '\twrites = append(writes, sysctl{Path: v4, Wrote: "1"})', '\twrites = append(writes, sysctl{Path: v4, Wrote: "1"}, sysctl{Path: in.path("net/ipv4/conf/all/accept_source_route"), Wrote: "0"})')],
+})
+PACKAGES.update({name: "agent/forwarding:Test.*" for name in ("rulesBridgeUnmarked", "fwdMarkUnchecked", "fwdNoSideEffects", "fwdRemovesOnFailure", "fwdSourceRouteLate")})
+KERNEL_MUTANTS.update({
+    'fwdRestoreOverwrites': [('agent/forwarding/sysctl.go', '\t\tif now == w.Wrote && w.Before != w.Wrote {', '\t\tif now == now && w.Before != w.Wrote {')],
+    'fwdNoState': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\treturn err\n\t}\n', '')],
+    'fwdSavesLate': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\treturn err\n\t}\n', ''), ('agent/forwarding/sysctl.go', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t\tin.save()\n\t}\n\treturn nil\n}')],
+    'fwdNeedsIPv6': [('agent/forwarding/sysctl.go', '\tif _, err := os.Stat(in.path("net/ipv6")); errors.Is(err, os.ErrNotExist) {\n\t\treturn writes\n\t}\n', '')],
+})
+del KERNEL_MUTANTS['rulesBridgesCut']
+MUTANTS.pop('rulesBridgesCut', None)
+KERNEL_MUTANTS.update({
+    'rulesMarkNotCleared': [('agent/forwarding/rules.go', '\t\tbt.AddRule(nft.FamilyBridge, Table, "leaving", nft.Meta(nft.MetaMark), nft.Bitwise(u32(^c.Mark)), nft.SetMeta(nft.MetaMark))\n', '')],
+    'rulesMarkNotClearedOnArrival': [('agent/forwarding/rules.go', '\t\tbt.AddRule(nft.FamilyInet, Table, "arriving", nft.Meta(nft.MetaMark), nft.Bitwise(u32(^c.Mark)), nft.SetMeta(nft.MetaMark))\n', '')],
+    'fwdBornInterfaceKept': [('agent/forwarding/sysctl.go', '\t\tif w.Kernel != "" && in.savedAt(w.Kernel) >= 0 && in.savedAt(w.Path) < 0 {', '\t\tif false {')],
+    'fwdStaleBridgeKept': [('agent/forwarding/sysctl.go', '\tif !in.bridge {\n\t\tin.apply(BridgeRemoval(1))\n\t}\n', '')],
+})
+PACKAGES.update({name: "agent/forwarding:Test.*" for name in ("rulesMarkNotCleared", "rulesMarkNotClearedOnArrival", "fwdBornInterfaceKept", "fwdStaleBridgeKept")})
+MUTANTS.update(KERNEL_MUTANTS)
+PACKAGES.update({name: "agent/forwarding:Test.*" for name in KERNEL_MUTANTS if not name.startswith(("nft", "hash", "config"))})
+PACKAGES.update({name: "agent/nft:Test.*" for name in KERNEL_MUTANTS if name.startswith("nft")})
 MUTANTS.update(GATEWAY_MUTANTS)
 GATEWAY_FIXES = {
     'gwOptions': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if f.view.Load() != v || !own && v.Forward == nil {')],

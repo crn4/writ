@@ -30,13 +30,12 @@ type fragments struct {
 	addr   [16]byte
 }
 
-func fragHash(seed uint64, k *fragKey) uint64 {
-	h := mix(mix(uint64(14695981039346656037)^seed, &k.src), &k.dst)
-	h = (h ^ uint64(k.proto)) * 1099511628211
+func fragHash(seed *seeds, k *fragKey) uint64 {
+	x := uint64(k.proto) | uint64(k.id)<<8
 	if k.out {
-		h = (h ^ 1) * 1099511628211
+		x |= 1 << 40
 	}
-	h = (h ^ uint64(k.id)) * 1099511628211
+	h := pair(seed, &k.src, &k.dst, x)
 	return h ^ h>>29
 }
 

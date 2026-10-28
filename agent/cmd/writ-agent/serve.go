@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/forwarding"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netcfg"
 	"github.com/crn4/writ/agent/privsep"
@@ -106,10 +107,30 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		return err
 	}
 	ops, res := parentOps(cfg, name, p.NetworkName.Bytes())
+	if res != nil {
+		defer func() {
+			if err := res.Close(); err != nil {
+				fmt.Fprintln(os.Stderr, "writ-agent: DNS integration not removed:", err)
+			}
+		}()
+	}
 	ps, err := privsep.NewParent(name, p.NetworkPrefix, ops)
 	if err != nil {
 		td.Close()
 		return err
+	}
+	if cfg.Gateway.Enabled {
+		fw, err := forwarding.Install(&forwarding.Config{Interface: name, Network: p.NetworkPrefix, MTU: cfg.Tunnel.MTU, SNAT: cfg.Gateway.SNAT, Mark: cfg.Gateway.Mark},
+			cfg.Gateway.State, time.Duration(cfg.Gateway.Timeout))
+		if err != nil {
+			td.Close()
+			return fmt.Errorf("gateway: %w", err)
+		}
+		defer func() {
+			if err := fw.Remove(); err != nil {
+				fmt.Fprintln(os.Stderr, "writ-agent: gateway not removed:", err)
+			}
+		}()
 	}
 	parent, child, err := privsep.Pair()
 	if err != nil {
@@ -142,11 +163,6 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 	err = cmd.Wait()
 	parent.Close()
 	<-served
-	if res != nil {
-		if cerr := res.Close(); cerr != nil {
-			fmt.Fprintln(os.Stderr, "writ-agent: DNS integration not removed:", cerr)
-		}
-	}
 	return err
 }
 

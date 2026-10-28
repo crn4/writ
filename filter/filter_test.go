@@ -358,3 +358,45 @@ func BenchmarkInboundFirst(b *testing.B) {
 		}
 	}
 }
+
+func TestHashSpreadsShards(t *testing.T) {
+	f, _ := newFilter(t, 64)
+	var counts [shardCount]int
+	const n = 16000
+	for i := range n {
+		k := key{local: addr(me), remote: addr(state.FID(1 + i%3)), proto: protoTCP, lport: 22, rport: uint16(1024 + i)}
+		counts[hash(f.seed, &k)>>60]++
+	}
+	for i, c := range counts {
+		if c < n/shardCount/2 || c > n/shardCount*2 {
+			t.Fatalf("shard %d holds %d of %d keys", i, c, n)
+		}
+	}
+	a, b := key{local: addr(me), remote: addr(1), proto: protoTCP, lport: 22, rport: 5000}, key{local: addr(1), remote: addr(me), proto: protoTCP, lport: 5000, rport: 22}
+	if hash(f.seed, &a) == hash(f.seed, &b) {
+		t.Fatal("swapped addresses hash alike")
+	}
+}
+
+func TestHashHasNoKeylessZero(t *testing.T) {
+	f, _ := newFilter(t, 64)
+	for _, word := range []int{0, 1, 2, 3} {
+		seen := map[uint64]bool{}
+		for i := range 64 {
+			k := key{local: addr(me), remote: addr(1), proto: protoUDP, lport: 53, rport: 5000}
+			for _, c := range []uint64{k1, k2, k3, k4, 0} {
+				w := &k.local
+				if word >= 2 {
+					w = &k.remote
+				}
+				binary.LittleEndian.PutUint64(w[8*(word%2):], c)
+				other := 8 * (1 - word%2)
+				binary.LittleEndian.PutUint64(w[other:], uint64(i))
+				seen[hash(f.seed, &k)] = true
+			}
+		}
+		if len(seen) < 64*5-1 {
+			t.Fatalf("word %d: %d distinct hashes of %d keys", word, len(seen), 64*5)
+		}
+	}
+}

@@ -20,7 +20,8 @@ const (
 
 	nested = 0x8000
 
-	FamilyInet = 1
+	FamilyInet   = 1
+	FamilyBridge = 7
 
 	attrTableName = 1
 
@@ -62,24 +63,34 @@ const (
 )
 
 type Batch struct {
-	b   []byte
-	seq uint32
+	b      []byte
+	first  uint32
+	seq    uint32
+	closed bool
 }
 
 func NewBatch(seq uint32) *Batch {
-	bt := &Batch{seq: seq}
+	bt := &Batch{first: seq, seq: seq}
 	bt.message(msgBatchBegin, flagRequest, 0, func() {})
 	binary.BigEndian.PutUint16(bt.b[len(bt.b)-2:], subsysNFTables)
 	return bt
 }
 
 func (bt *Batch) Bytes() []byte {
-	bt.message(msgBatchEnd, flagRequest, 0, func() {})
-	binary.BigEndian.PutUint16(bt.b[len(bt.b)-2:], subsysNFTables)
+	if !bt.closed {
+		bt.message(msgBatchEnd, flagRequest, 0, func() {})
+		binary.BigEndian.PutUint16(bt.b[len(bt.b)-2:], subsysNFTables)
+		bt.closed = true
+	}
 	return bt.b
 }
 
 func (bt *Batch) Seq() uint32 { return bt.seq }
+
+func (bt *Batch) Commands() (first, last uint32) {
+	bt.Bytes()
+	return bt.first + 1, bt.seq - 2
+}
 
 func (bt *Batch) message(typ uint16, flags uint16, family uint8, body func()) {
 	start := len(bt.b)
