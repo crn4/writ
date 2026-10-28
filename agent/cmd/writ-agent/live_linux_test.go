@@ -34,7 +34,7 @@ func cleanDescriptors() error {
 		targets = append(targets, e.Name()+"="+target)
 	}
 	slices.Sort(fds)
-	if !slices.Equal(fds, []int{0, 1, 2, 3, 4}) {
+	if !slices.Equal(fds, []int{0, 1, 2, 3, 4, 5}) {
 		return fmt.Errorf("inherited descriptors %v", targets)
 	}
 	return nil

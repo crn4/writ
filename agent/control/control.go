@@ -40,7 +40,14 @@ type Status struct {
 	Peers     int    `json:"peers"`
 	Symmetric bool   `json:"symmetric"`
 	Relayed   int    `json:"relayed"`
-	DNS       string `json:"dns"`
+	DNS       string  `json:"dns"`
+	Routes    []Route `json:"routes"`
+}
+
+type Route struct {
+	Gateway string `json:"gateway"`
+	Prefix  string `json:"prefix"`
+	State   string `json:"state"`
 }
 
 type Handler interface {

@@ -33,6 +33,16 @@ type reference struct {
 	gateway bool
 	via     []viaGrant
 	fwd     map[refFwd]bool
+	routes  []routeTo
+	cvia    []clientGrant
+	routed  map[refRouted]state.FID
+}
+
+type refRouted struct {
+	target int
+	proto  uint8
+	lport  uint16
+	tport  uint16
 }
 
 type refFwd struct {
@@ -63,6 +73,64 @@ func (r *reference) permittedVia(node state.FID, target int, proto uint8, port u
 		}
 	}
 	return false
+}
+
+var (
+	routeUniverse = []routeTo{
+		{opPrefix("10.1.0.0/16"), 1}, {opPrefix("192.168.0.0/16"), 2}, {opPrefix("8.8.8.0/24"), 3}, {opPrefix("127.0.0.0/8"), 1},
+	}
+	clientUniverse = []clientGrant{
+		{1, opPrefix("10.1.0.0/16"), protoTCP, 443}, {2, opPrefix("192.168.0.0/16"), protoUDP, 53}, {3, opPrefix("8.8.8.0/24"), protoICMP, 0},
+		{1, opPrefix("10.0.0.0/8"), protoTCP, 22}, {2, opPrefix("10.1.0.0/16"), protoTCP, 443}, {1, opPrefix("127.0.0.0/8"), protoTCP, 443},
+	}
+)
+
+func (r *reference) viaOf(target int) (state.FID, bool) {
+	a, size := family(ptr(ip(lanTargets[target])))
+	for _, rt := range r.routes {
+		if rt.prefix.Size == size && within(&rt.prefix, &a) {
+			return rt.node, true
+		}
+	}
+	return 0, false
+}
+
+func (r *reference) clientPermitted(gw state.FID, target int, proto uint8, port uint16) bool {
+	if proto != protoTCP && proto != protoUDP {
+		port = 0
+	}
+	a, _ := family(ptr(ip(lanTargets[target])))
+	for _, g := range r.cvia {
+		if g.gw == gw && g.proto == proto && (g.port == 0 || g.port == port) && within(&g.prefix, &a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *reference) routedOut(target int, proto uint8, lport, tport uint16, reply bool) bool {
+	gw, ok := r.viaOf(target)
+	if !r.live || !ok {
+		return false
+	}
+	k := refRouted{target, proto, lport, tport}
+	if node, open := r.routed[k]; open {
+		return node == gw && (proto != protoICMP || !reply)
+	}
+	if reply || !r.clientPermitted(gw, target, proto, tport) {
+		return false
+	}
+	r.routed[k] = gw
+	return true
+}
+
+func (r *reference) routedIn(peer state.FID, check bool, target int, proto uint8, lport, tport uint16, reply bool) bool {
+	gw, ok := r.viaOf(target)
+	if !r.live || !ok || check && peer != gw {
+		return false
+	}
+	node, open := r.routed[refRouted{target, proto, lport, tport}]
+	return open && node == gw && (proto != protoICMP || reply)
 }
 
 func ptr(a [16]byte) *[16]byte { return &a }
@@ -101,6 +169,11 @@ func (r *reference) swap(live bool, grants map[grant]bool) {
 	for k := range r.fwd {
 		if !live || !r.gateway || !lanOpen[k.target] || !r.permittedVia(k.node, k.target, k.proto, k.tport) {
 			delete(r.fwd, k)
+		}
+	}
+	for k, gw := range r.routed {
+		if node, ok := r.viaOf(k.target); !live || !ok || node != gw || !r.clientPermitted(gw, k.target, k.proto, k.tport) {
+			delete(r.routed, k)
 		}
 	}
 	for k, fl := range r.flows {
@@ -175,9 +248,9 @@ func FuzzFilter(f *testing.F) {
 	f.Add([]byte{0, 0x3f, 2, 1, 1, 2, 2, 1, 1, 1, 0, 0, 0, 0x01, 1, 1, 0, 3, 3, 2, 0})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		flt, _ := newFilter(t, 4096)
-		r := &reference{flows: map[refKey]refFlow{}, fwd: map[refFwd]bool{}}
-		for len(data) >= 6 && len(r.flows)+len(r.fwd) < 1000 {
-			op, a, b, c, d, e := data[0]%5, data[1], data[2], data[3], data[4], data[5]
+		r := &reference{flows: map[refKey]refFlow{}, fwd: map[refFwd]bool{}, routed: map[refRouted]state.FID{}}
+		for len(data) >= 6 && len(r.flows)+len(r.fwd)+len(r.routed) < 1000 {
+			op, a, b, c, d, e := data[0]%7, data[1], data[2], data[3], data[4], data[5]
 			data = data[6:]
 			switch op {
 			case 0:
@@ -195,6 +268,19 @@ func FuzzFilter(f *testing.F) {
 						r.via = append(r.via, g)
 					}
 				}
+				r.routes, r.cvia = nil, nil
+				if !r.gateway {
+					for i, rt := range routeUniverse {
+						if d&(1<<i) != 0 {
+							r.routes = append(r.routes, rt)
+						}
+					}
+					for i, g := range clientUniverse {
+						if e&(1<<i) != 0 {
+							r.cvia = append(r.cvia, g)
+						}
+					}
+				}
 				r.swap(live, grants)
 				switch {
 				case !live:
@@ -202,7 +288,7 @@ func FuzzFilter(f *testing.F) {
 				case r.gateway:
 					flt.Swap(gatewayView(gateway{policy: pol, via: r.via}, "10.0.0.0/8", "192.168.1.128/25"))
 				default:
-					flt.Swap(view(pol))
+					flt.Swap(clientView(client{policy: pol, via: r.cvia}, r.routes...))
 				}
 			case 1, 2:
 				protos := []uint8{protoTCP, protoUDP, protoICMPv6}
@@ -260,9 +346,39 @@ func FuzzFilter(f *testing.F) {
 						t.Fatalf("LAN %s to %d, proto %d %d→%d: got %v, want %v", lanTargets[target], node, proto, tport, cport, got, want)
 					}
 				}
+			case 5, 6:
+				protos := []uint8{protoTCP, protoUDP, protoICMP}
+				proto := protos[int(a)%len(protos)]
+				target := int(b) % len(lanTargets)
+				lport, tport := fuzzPorts[int(c)%len(fuzzPorts)]+2000, []uint16{443, 53, 22}[int(d)%3]
+				if proto == protoICMP {
+					tport = lport
+				}
+				reply := e&1 != 0 && proto == protoICMP
+				lan := ip(lanTargets[target])
+				if op == 5 {
+					want := r.routedOut(target, proto, lport, tport, reply)
+					if got := flt.Outbound(build(proto, v4(me), lan, lport, tport, reply, false)); got != want {
+						t.Fatalf("routed to %s, proto %d %d→%d: got %v, want %v", lanTargets[target], proto, lport, tport, got, want)
+					}
+					break
+				}
+				pkt := build(proto, lan, v4(me), tport, lport, reply, false)
+				if e>>1%4 == 3 {
+					want := r.routedIn(0, false, target, proto, lport, tport, reply)
+					if got := flt.Received(pkt); got != want {
+						t.Fatalf("routed reply from %s, proto %d: got %v, want %v", lanTargets[target], proto, got, want)
+					}
+					break
+				}
+				peer := state.FID(e>>1%4 + 1)
+				want := r.routedIn(peer, true, target, proto, lport, tport, reply)
+				if got := flt.Inbound(pkt, peer); got != want {
+					t.Fatalf("routed reply from %s via %d, proto %d: got %v, want %v", lanTargets[target], peer, proto, got, want)
+				}
 			}
-			if flt.Len() != len(r.flows)+len(r.fwd) {
-				t.Fatalf("%d flows, reference %d + %d", flt.Len(), len(r.flows), len(r.fwd))
+			if flt.Len() != len(r.flows)+len(r.fwd)+len(r.routed) {
+				t.Fatalf("%d flows, reference %d + %d + %d", flt.Len(), len(r.flows), len(r.fwd), len(r.routed))
 			}
 		}
 	})

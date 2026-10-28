@@ -34,7 +34,7 @@ func TestOverlap(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for _, ab := range [][2]op.Prefix{{c.a, c.b}, {c.b, c.a}} {
-				got, ok := overlap(&ab[0], &ab[1])
+				got, ok := Overlap(&ab[0], &ab[1])
 				if ok != c.ok || ok && got != c.want {
 					t.Fatalf("overlap(%v, %v) = %v, %v; want %v, %v", ab[0], ab[1], got, ok, c.want, c.ok)
 				}

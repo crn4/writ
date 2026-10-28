@@ -100,6 +100,17 @@ func TestLoadRefuses(t *testing.T) {
 		{"no gateway timeout", `"tunnel": {`, `"gateway": {"timeout": "0s"}, "tunnel": {`},
 		{"no bridge mark", `"tunnel": {`, `"gateway": {"bridge_mark": 0}, "tunnel": {`},
 		{"a bridge mark of two bits", `"tunnel": {`, `"gateway": {"bridge_mark": 12288}, "tunnel": {`},
+		{"a relative route file", `"tunnel": {`, `"routes": {"file": "routes.json"}, "tunnel": {`},
+		{"an unclean route file", `"tunnel": {`, `"routes": {"file": "/etc/writ/../routes.json"}, "tunnel": {`},
+		{"no route entries", `"tunnel": {`, `"routes": {"max": 0}, "tunnel": {`},
+		{"too many route entries", `"tunnel": {`, `"routes": {"max": 4097}, "tunnel": {`},
+		{"the main table", `"tunnel": {`, `"routes": {"table": 254}, "tunnel": {`},
+		{"table zero", `"tunnel": {`, `"routes": {"table": 0}, "tunnel": {`},
+		{"rule priority zero", `"tunnel": {`, `"routes": {"priority": 0}, "tunnel": {`},
+		{"rule priority after main", `"tunnel": {`, `"routes": {"priority": 32766}, "tunnel": {`},
+		{"a pid file outside run", `"tunnel": {`, `"routes": {"pid": "/tmp/writ.pid"}, "tunnel": {`},
+		{"a lock outside run", `"tunnel": {`, `"routes": {"lock": "/var/writ.lock"}, "tunnel": {`},
+		{"route state outside run", `"tunnel": {`, `"routes": {"state": "/var/writ.routes"}, "tunnel": {`},
 		{"DNS on port 0", `"tunnel": {`, `"dns": {"port": 0}, "tunnel": {`},
 		{"no DNS TTL", `"tunnel": {`, `"dns": {"ttl": "0s"}, "tunnel": {`},
 		{"a fractional DNS TTL", `"tunnel": {`, `"dns": {"ttl": "1500ms"}, "tunnel": {`},
@@ -150,5 +161,14 @@ func TestGatewayOnlyOnLinux(t *testing.T) {
 	c, err := Load(write(t, sample))
 	if err != nil || c.Gateway.Enabled || !c.Gateway.SNAT {
 		t.Fatalf("defaults %+v %v", c.Gateway, err)
+	}
+}
+
+func TestRunDirExists(t *testing.T) {
+	c := Default()
+	for _, p := range []string{c.Routes.Pid, c.Routes.Lock, c.Routes.State} {
+		if info, err := os.Stat(filepath.Dir(p)); err != nil || !info.IsDir() {
+			t.Fatalf("%s: the run directory of this system is missing: %v", p, err)
+		}
 	}
 }

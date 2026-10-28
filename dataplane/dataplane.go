@@ -8,7 +8,9 @@ import (
 	"slices"
 
 	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/prefix"
 	"github.com/crn4/writ/state"
 )
 
@@ -22,6 +24,7 @@ type Peer struct {
 	IPv6      [16]byte
 	HasIPv4   bool
 	IPv4      [4]byte
+	Routes    []op.Prefix
 }
 
 type entry struct {
@@ -37,6 +40,7 @@ type Config struct {
 	IPv4    [4]byte
 	Peers   []Peer
 	byAddr  []entry
+	via     *prefix.Trie
 }
 
 func Address(prefix params.ULA, nodeKey []byte) [16]byte {
@@ -54,7 +58,7 @@ func Mapped(v4 [4]byte) [16]byte {
 	return [16]byte{10: 0xff, 11: 0xff, 12: v4[0], 13: v4[1], 14: v4[2], 15: v4[3]}
 }
 
-func Build(s *state.State, t *access.Table, self state.FID) (*Config, error) {
+func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*Config, error) {
 	if !t.InForce(self) {
 		return nil, ErrNotInForce
 	}
@@ -94,12 +98,30 @@ func Build(s *state.State, t *access.Table, self state.FID) (*Config, error) {
 		copy(p.WireGuard[:], s.Key(pn.WireGuard).Raw())
 		c.Peers = append(c.Peers, p)
 	}
-	c.Index()
+	c.sort()
+	if err := c.route(s, t, choice); err != nil {
+		return nil, err
+	}
+	c.index()
 	return c, nil
 }
 
 func (c *Config) Index() {
+	c.sort()
+	c.index()
+}
+
+func (c *Config) sort() {
 	slices.SortFunc(c.Peers, func(a, b Peer) int { return cmp.Compare(a.Node, b.Node) })
+}
+
+func (c *Config) index() {
+	c.via = prefix.New()
+	for j := range c.Peers {
+		for _, p := range c.Peers[j].Routes {
+			c.via.Insert(p, int32(j))
+		}
+	}
 	n := len(c.Peers)
 	for i := range c.Peers {
 		if c.Peers[i].HasIPv4 {

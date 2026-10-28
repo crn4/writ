@@ -26,7 +26,7 @@ func cleanDescriptors() error {
 			open = append(open, fd)
 		}
 	}
-	if len(open) != 5 || open[4] != 4 {
+	if len(open) != 6 || open[5] != 5 {
 		return fmt.Errorf("open descriptors %v", open)
 	}
 	return nil

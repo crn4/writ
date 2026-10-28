@@ -122,6 +122,11 @@ func liveConfig() *config.Config {
 	return &c
 }
 
+func liveSupervise(t *testing.T, uid, gid uint32) error {
+	c := liveConfig()
+	return supervise(c, uid, gid, liveParams(), exe(t), []string{"live-child"}, newParentRoutes(c, uid, livePrefix), &hangup{})
+}
+
 func liveParams() params.Params {
 	p := params.Default()
 	p.NetworkPrefix, p.NetworkName = livePrefix, params.MustLabel("writlive")
@@ -191,7 +196,7 @@ func until(t *testing.T, what string, ok func() bool) {
 func TestLiveSupervise(t *testing.T) {
 	uid, gid := liveIDs(t)
 	done := make(chan error, 1)
-	go func() { done <- supervise(liveConfig(), uid, gid, liveParams(), exe(t), []string{"live-child"}) }()
+	go func() { done <- liveSupervise(t, uid, gid) }()
 	var name string
 	until(t, "the interface was not configured", func() bool { name = configured(t); return name != "" })
 	checkRoutes(t, name)
@@ -213,7 +218,7 @@ func TestLiveSupervise(t *testing.T) {
 func TestLiveKilledChild(t *testing.T) {
 	uid, gid := liveIDs(t)
 	done := make(chan error, 1)
-	go func() { done <- supervise(liveConfig(), uid, gid, liveParams(), exe(t), []string{"live-child"}) }()
+	go func() { done <- liveSupervise(t, uid, gid) }()
 	var name string
 	until(t, "the interface was not configured", func() bool { name = configured(t); return name != "" })
 	if err := syscall.Kill(child(t), syscall.SIGKILL); err != nil {

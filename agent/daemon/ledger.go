@@ -11,30 +11,47 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-type Ledger struct {
-	l    *ledger.Ledger
-	node op.KeyID
-	ttl  uint32
+type Chooser interface {
+	Choice() ([]dataplane.Choice, uint64)
 }
 
-func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32) (*Ledger, error) {
-	if l == nil || node == (op.KeyID{}) || ttl == 0 {
+type Ledger struct {
+	l      *ledger.Ledger
+	node   op.KeyID
+	ttl    uint32
+	choice Chooser
+	table  uint64
+	chosen uint64
+	gen    uint64
+}
+
+func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32, choice Chooser) (*Ledger, error) {
+	if l == nil || node == (op.KeyID{}) || ttl == 0 || choice == nil {
 		return nil, ErrConfig
 	}
-	return &Ledger{l: l, node: node, ttl: ttl}, nil
+	return &Ledger{l: l, node: node, ttl: ttl, choice: choice}, nil
 }
 
 func (s *Ledger) Height() uint64 { return s.l.Height() }
 
 func (s *Ledger) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.State()) }
 
-func (s *Ledger) Generation() uint64 { return s.l.Chain().Table().Generation() }
+func (s *Ledger) Generation() uint64 {
+	_, chosen := s.choice.Choice()
+	if table := s.l.Chain().Table().Generation(); table != s.table || chosen != s.chosen {
+		s.table, s.chosen = table, chosen
+		s.gen++
+	}
+	return s.gen
+}
 
 type Plan struct {
 	Config *dataplane.Config
 	Policy filter.Policy
 	Names  *dns.Table
 	Routes []op.Prefix
+	Choice []dataplane.Choice
+	Chosen []dataplane.ChoiceState
 }
 
 type Installer interface {
@@ -54,9 +71,10 @@ func (s *Ledger) Plan() (Plan, error) {
 	if !ok || st.Key(kid).Role != state.RoleNode {
 		return Plan{}, ErrNotEnrolled
 	}
-	c, err := dataplane.Build(st, tbl, state.FID(st.Key(kid).Owner))
+	choice, _ := s.choice.Choice()
+	c, err := dataplane.Build(st, tbl, state.FID(st.Key(kid).Owner), choice)
 	if err != nil {
 		return Plan{}, err
 	}
-	return Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self)}, nil
+	return Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self), choice, c.Explain(st, tbl, choice)}, nil
 }

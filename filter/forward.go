@@ -11,12 +11,6 @@ import (
 
 var ErrPrefix = errors.New("filter: invalid prefix for forwarding")
 
-var unroutable = [...]op.Prefix{
-	{Addr: [16]byte{0}, Size: 4, Bits: 8},
-	{Addr: [16]byte{240}, Size: 4, Bits: 4},
-	{Size: 16, Bits: 128},
-}
-
 func host(a netip.Addr) op.Prefix {
 	a = a.Unmap()
 	if a.Is4() {
@@ -50,7 +44,7 @@ func NewForward(network params.ULA, locals []netip.Addr, connected, routes []op.
 	for _, p := range op.Reserved() {
 		fw.blocked.Insert(p, int32(p.Bits))
 	}
-	for _, p := range unroutable {
+	for _, p := range op.Unroutable() {
 		fw.blocked.Insert(p, int32(p.Bits))
 	}
 	for _, a := range locals {

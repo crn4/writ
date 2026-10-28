@@ -772,6 +772,106 @@ PACKAGES.update({"runNamesKeptStale": "agent/run:TestAddressed", "runNamesBefore
                  "runNoListen": "agent/run:TestAgentFromConfig", "planNoNames": "agent/run:TestAgentFromConfig",
                  "paramsNameUnchecked": "./params/", "genesisDefaultName": "./genesis/", "configDNSTTLUnchecked": "agent/config:Test.*"})
 
+ROUTES_MUTANTS = {
+    'filterRecheckReverse': [('filter/filter.go', '\t\tcase fl.out:\n\t\t\tok = permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))\n\t\tdefault:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))', '\t\tcase fl.out:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))\n\t\tdefault:\n\t\t\tok = permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))')],
+    'filterOutboundUnchecked': [('filter/filter.go', '\tif !own || p.reply || !permitted(v, node, routed, &k.remote, &s.fam, p.proto, port(p.proto, p.dport)) {', '\tif !own || p.reply {')],
+    'gwLanOpensFlow': [('filter/filter.go', '\tif !own || p.reply || !permitted(v, node, routed, &k.remote, &s.fam, p.proto, port(p.proto, p.dport)) {', '\tif p.reply || !permitted(v, node, routed, &k.remote, &s.fam, p.proto, port(p.proto, p.dport)) {')],
+    'filterReplyOpens': [('filter/filter.go', '\tif p.reply || routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{', '\tif routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{')],
+    'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range op.Unroutable() {\n\t\tfw.blocked.Insert(p, int32(p.Bits))\n\t}\n', '')],
+    'viewNotRecheckedError': [('filter/filter.go', '\tif f.view.Load() != v {\n\t\treturn false\n\t}\n\ti := s.find(k, h)\n\tif i < 0 {', '\ti := s.find(k, h)\n\tif i < 0 {')],
+    'errNotMatched': [('filter/filter.go', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn false\n\t}\n\tfl := &s.slots[i]\n\tif check && fl.node != peer {', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn true\n\t}\n\tfl := &s.slots[i]\n\tif check && fl.node != peer {')],
+    'errAnyPeer': [('filter/filter.go', '\tif node, _, ok := v.Peers.Peer(&s.addr); ok && node == fl.node {', '\tif _, _, ok := v.Peers.Peer(&s.addr); ok {')],
+    'routedOpensInbound': [('filter/filter.go', '\tif p.reply || routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{', '\tif p.reply || routed && false {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{')],
+    'replyAnyGateway': [('filter/filter.go', '\t\tif check && fl.node != peer || !echoDirection(p, fl.out, false) {', '\t\tif !echoDirection(p, fl.out, false) {')],
+    'routedEchoAny': [('filter/filter.go', '\t\tif !echoDirection(p, fl.out, true) {', '\t\tif false {')],
+    'routedNoRecheck': [('filter/filter.go', '\t\t\tok = permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))', '\t\t\tok = fl.routed || permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))')],
+    'chooseKeepsFlows': [('filter/filter.go', '\t\tif !ok || node != fl.node {\n\t\t\treturn false\n\t\t}\n\t\tswitch {', '\t\tif !ok && !fl.routed || node != fl.node && !fl.routed {\n\t\t\treturn false\n\t\t}\n\t\tswitch {')],
+    'routedAsOwnPermit': [('filter/filter.go', '\tif !routed {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}', '\tif true {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}')],
+    'laterRoutedByPeer': [('filter/fragments.go', '\tif t.slots[i].routed {\n\t\tnode, _, ok = v.Peers.Via(&t.addr)', '\tif false {\n\t\tnode, _, ok = v.Peers.Via(&t.addr)')],
+    'errOuterAny': [('filter/filter.go', '\tnode, _, ok := v.Peers.Via(&s.addr)\n\treturn ok && node == fl.node', '\treturn true')],
+    'errViaOnOwn': [('filter/filter.go', '\tif !fl.routed {\n\t\treturn false\n\t}\n\tnode, _, ok := v.Peers.Via(&s.addr)', '\tnode, _, ok := v.Peers.Via(&s.addr)')],
+    'recordUnrouted': [('filter/filter.go', '\t\tf.frags.record(f, v, &p, true, node, slot, routed)', '\t\tf.frags.record(f, v, &p, true, node, slot, routed && false)')],
+    'routeWithoutChoice': [('dataplane/routes.go', '\t\t\tif p, ok := access.Overlap(&ch.Prefix, &r); ok && !blocked(&net, &p) {', '\t\t\tif p, ok := r, true; ok && !blocked(&net, &p) {')],
+    'routeNotIntersected': [('dataplane/routes.go', '\t\t\tif p, ok := access.Overlap(&ch.Prefix, &r); ok && !blocked(&net, &p) {', '\t\t\tif p, ok := ch.Prefix, r.Bits == r.Bits; ok && !blocked(&net, &p) {')],
+    'buildOverlapAllowed': [('dataplane/routes.go', '\tif !disjoint(all) {\n\t\treturn ErrChoice\n\t}\n\treturn nil\n}\n\nfunc (c *Config) Via', '\treturn nil\n}\n\nfunc (c *Config) Via')],
+    'routeAnyNode': [('dataplane/routes.go', '\t\tif !ok || s.Key(kid).Role != state.RoleNode {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(', '\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(')],
+    'routeDuplicates': [('dataplane/routes.go', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok {\n\t\t\t\t\tcontinue', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok && false {\n\t\t\t\t\tcontinue')],
+    'choiceOverlapAllowed': [('dataplane/routes.go', '\tif !disjoint(ps) {\n\t\treturn ErrChoice\n\t}\n\treturn nil\n}', '\treturn nil\n}')],
+    'choiceNetworkAllowed': [('dataplane/routes.go', '\tnet := network(ula)\n', '\tnet := op.Prefix{}\n')],
+    'choiceHostBits': [('dataplane/routes.go', ' || !canonical(p) || blocked(&net, p) {', ' || !prefix.Valid(*p) || blocked(&net, p) {')],
+    'choiceNoLimit': [('dataplane/routes.go', '\tif len(choice) > max {\n\t\treturn ErrChoice\n\t}\n\tnet := network(ula)', '\tnet := network(ula)')],
+    'choiceNoUnroutable': [('dataplane/routes.go', '\tfor _, r := range op.Unroutable() {\n\t\tif _, ok := access.Overlap(&r, p); ok {\n\t\t\treturn true\n\t\t}\n\t}\n', '')],
+    'choiceNoReserved': [('dataplane/routes.go', '\tfor _, r := range op.Reserved() {\n\t\tif _, ok := access.Overlap(&r, p); ok {\n\t\t\treturn true\n\t\t}\n\t}\n', '')],
+}
+MUTANTS.update(ROUTES_MUTANTS)
+PACKAGES.update({name: "./filter/" for name in ROUTES_MUTANTS})
+PACKAGES.update({name: "./dataplane/" for name in ROUTES_MUTANTS if name.startswith("choice")})
+ROUTES_MUTANTS.update({
+    'tunnelShrinkAfterSwap': [('agent/tunnel/tunnel.go', '\t\t\tif !same(&old[i], &cur[j]) {\n\t\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n', '\t\t\tif !same(&old[i], &cur[j]) {\n')],
+    'tunnelSetBeforeSwap': [('agent/tunnel/tunnel.go', '\tt.flt.Swap(t.view)\n\tt.peers = c.Peers\n\tif add.Len() == 0 {\n\t\treturn nil\n\t}\n\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\treturn t.fail(err)\n\t}\n\treturn nil', '\tif add.Len() > 0 {\n\t\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\t\treturn t.fail(err)\n\t\t}\n\t}\n\tt.flt.Swap(t.view)\n\tt.peers = c.Peers\n\treturn nil')],
+    'tunnelRoutesIgnored': [('agent/tunnel/tunnel.go', ' && slices.Equal(a.Routes, b.Routes)', '')],
+    'tunnelNoRoutes': [('agent/tunnel/tunnel.go', '\tfor _, r := range p.Routes {\n', '\tfor _, r := range p.Routes[:0] {\n')],
+})
+MUTANTS.update(ROUTES_MUTANTS)
+PACKAGES.update({name: "agent/tunnel:TestRouted.*" for name in ROUTES_MUTANTS if name.startswith("tunnel")})
+CHILD_ROUTES_MUTANTS = {
+    'wakeIgnored': [('agent/daemon/daemon.go', '\t\tcase <-d.wake:\n\t\t\tif err := d.Tick(ctx); err != nil {', '\t\tcase <-d.wake:\n\t\t\tif err := ctx.Err(); err != nil {')],
+    'watchInvalidClears': [('agent/routes/watch.go', '\tif err != nil {\n\t\tw.report(err)\n\t\treturn w.cur, w.gen\n\t}', '\tif err != nil {\n\t\tw.report(err)\n\t\tc = nil\n\t}')],
+    'watchUnsupportedTaken': [('agent/routes/watch.go', 'len(c) > 0 && !w.supported', 'len(c) < 0 && !w.supported')],
+    'watchCounterStuck': [('agent/routes/watch.go', '\t\tw.cur = c\n\t\tw.gen++\n', '\t\tw.cur = c\n')],
+    'routesFollowLinks': [('agent/routes/file_unix.go', 'unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC|unix.O_NONBLOCK', 'unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NONBLOCK')],
+    'routesAnyOwner': [('agent/routes/file_unix.go', ' && st.Uid == owner && st.Mode&0o022 == 0', ' && st.Mode&0o022 == 0')],
+    'routesGroupWritable': [('agent/routes/file_unix.go', ' && st.Uid == owner && st.Mode&0o022 == 0', ' && st.Uid == owner')],
+    'routesNotRegular': [('agent/routes/file_unix.go', '\treturn st.Mode&unix.S_IFMT == unix.S_IFREG && st.Uid == owner', '\treturn st.Uid == owner')],
+    'routesDirAnyMode': [('agent/routes/file_unix.go', ' || st.Uid != owner || st.Mode&0o022 != 0 {\n\t\treturn fmt.Errorf("%w: %s", ErrOwner, dir)', ' || st.Uid != owner {\n\t\treturn fmt.Errorf("%w: %s", ErrOwner, dir)')],
+    'routesNoSizeLimit': [('agent/routes/file_unix.go', '\tif int64(len(b)) > limit {\n\t\treturn nil, ErrFile\n\t}\n', '')],
+    'routesTrailing': [('agent/routes/routes.go', '\tif _, err := d.Token(); err != io.EOF {\n\t\treturn nil, ErrFile\n\t}\n', '\t_ = io.EOF\n')],
+    'routesUnknownFields': [('agent/routes/routes.go', '\td.DisallowUnknownFields()\n', '')],
+    'routesUnchecked': [('agent/routes/routes.go', '\tif err := dataplane.CheckChoice(network, choice, max); err != nil {\n\t\treturn nil, err\n\t}\n', '')],
+    'routesWriteWorldDir': [('agent/routes/file_unix.go', '\tdir := filepath.Dir(path)\n\tif err := checkDir(dir, owner); err != nil {\n\t\treturn err\n\t}\n', '\tdir := filepath.Dir(path)\n')],
+}
+ROUTES_MUTANTS.update(CHILD_ROUTES_MUTANTS)
+MUTANTS.update(CHILD_ROUTES_MUTANTS)
+PACKAGES.update({name: "agent/routes:Test.*" for name in CHILD_ROUTES_MUTANTS if name.startswith(("watch", "routes"))})
+PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "wakeIgnored": "agent/daemon:TestWakeRebuildsAtOnce"})
+PARENT_ROUTES_MUTANTS = {
+    'crNoUnreachable': [('agent/clientroute/plan.go', '\t\tout = append(out, rtnl.Route{Dst: p, Table: c.Table, Metric: blockedMetric, Unreachable: true})\n', '')],
+    'crTunnelBeforePin': [('agent/clientroute/plan.go', '\t\tif w.Link != 0 && src.IsValid() {', '\t\tif w.Link != 0 {')],
+    'crNotInverted': [('agent/clientroute/plan.go', 'UIDStart: c.UID, UIDEnd: c.UID, Invert: true}', 'UIDStart: c.UID, UIDEnd: c.UID}')],
+    'crDeletesReplaced': [('agent/clientroute/plan.go', '\t\tif !replaced && !slices.ContainsFunc(', '\t\tif replaced == replaced && !slices.ContainsFunc(')],
+    'crForeignKept': [('agent/clientroute/plan.go', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table {', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table && r.Metric != r.Metric {')],
+    'crRulesAnyTable': [('agent/clientroute/plan.go', '\tfor _, r := range rules {\n\t\tif r.Table == c.Table {', '\tfor _, r := range rules {\n\t\tif r.Table == r.Table {')],
+    'crRulesWithoutRoutes': [('agent/clientroute/plan.go', '\tif len(w.Prefixes) == 0 {\n\t\treturn nil\n\t}\n\tr := rtnl.Rule{', '\tr := rtnl.Rule{')],
+    'crUnreachableByLink': [('agent/clientroute/plan.go', '\treturn a.Unreachable || a.Oif == b.Oif && a.Src == b.Src', '\treturn a.Oif == b.Oif && a.Src == b.Src')],
+    'rpRestoreOverwrites': [('agent/clientroute/sysctl.go', '\tif cur, err := read(c.path()); err == nil && cur == "2" {', '\tif _, err := read(c.path()); err == nil {')],
+    'rtnlNoInvert': [('agent/rtnl/rtnl.go', '\t\tif r.Invert {\n\t\t\tfl = ruleInvert\n\t\t}', '')],
+    'rtnlDelTyped': [('agent/rtnl/rtnl.go', '\t\tcase typ == msgDelRoute:\n\t\t\tproto, kind, scope = 0, 0, scopeNowhere\n', '')],
+    'rtnlNoPrefSrc': [('agent/rtnl/rtnl.go', '\t\t\tif r.Src.IsValid() {\n\t\t\t\tw.attr(attrPrefSrc, r.Src.AsSlice())\n\t\t\t}', '')],
+    'rtnlSplitOverrun': [('agent/rtnl/rtnl.go', '\t\tif l < headerLen || l > len(b) {', '\t\tif l < headerLen {')],
+}
+MUTANTS.update(PARENT_ROUTES_MUTANTS)
+ROUTES_MUTANTS.update(PARENT_ROUTES_MUTANTS)
+PACKAGES.update({name: "agent/clientroute:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith(("cr", "rp"))})
+PACKAGES.update({name: "agent/rtnl:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith("rtnl")})
+REVIEW_ROUTES_MUTANTS = {
+    'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen {', 'table != s.table {')],
+    'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
+    'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
+    'keepsNetworkAddrs': [('dataplane/routes.go', '\t\t\tif p, ok := access.Overlap(&ch.Prefix, &r); ok && !blocked(&net, &p) {', '\t\t\tif p, ok := access.Overlap(&ch.Prefix, &r); ok && net == net {')],
+    'explainNoAllow': [('dataplane/routes.go', '\t\tif out[i] == ChoiceNoAllow && c.allowed(t, gw, &ch.Prefix) {', '\t\tif out[i] == ChoiceNoAllow {')],
+    'explainAllowAnySource': [('dataplane/routes.go', '\t\tif !t.Gateway(r) || !t.From(r, c.Self) {', '\t\tif !t.Gateway(r) {')],
+    'rtnlUIDsAlways': [('agent/rtnl/rtnl.go', '\t\tif r.UIDs {', '\t\tif true {')],
+    'rtnlRuleNoExcl': [('agent/rtnl/rtnl.go', 'flagAck|flagCreate|flagExcl, seq, r)', 'flagAck|flagCreate, seq, r)')],
+    'blockingIgnoresRules': [('agent/clientroute/plan.go', '\tif len(o.AddRules)+len(o.DelRules) != 0 {\n\t\treturn false\n\t}\n\tfor _, r := range o.AddRoutes {', '\tfor _, r := range o.AddRoutes {')],
+    'blockingIgnoresExtra': [('agent/clientroute/plan.go', '\tfor _, r := range o.DelRoutes {\n\t\tif r.Unreachable {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}', '\treturn true\n}')],
+}
+MUTANTS.update(REVIEW_ROUTES_MUTANTS)
+ROUTES_MUTANTS.update(REVIEW_ROUTES_MUTANTS)
+PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "rpSkipsOff": "agent/clientroute:Test.*", "viaOnGateway": "./filter/",
+                 "keepsNetworkAddrs": "fold:TestDataPlane.*", "explainNoAllow": "fold:TestDataPlane.*", "explainAllowAnySource": "fold:TestDataPlane.*",
+                 "rtnlUIDsAlways": "agent/rtnl:Test.*", "rtnlRuleNoExcl": "agent/rtnl:Test.*", "blockingIgnoresRules": "agent/clientroute:Test.*", "blockingIgnoresExtra": "agent/clientroute:Test.*"})
+PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("routeWithoutChoice", "routeNotIntersected", "buildOverlapAllowed", "routeAnyNode", "routeDuplicates")})
+
 
 if __name__ == "__main__":
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)

@@ -108,7 +108,7 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 			t.peer(&add, &cur[j])
 			j++
 		default:
-			if old[i] != cur[j] {
+			if !same(&old[i], &cur[j]) {
 				t.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))
 				t.peer(&add, &cur[j])
 			}
@@ -132,6 +132,10 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	return nil
 }
 
+func same(a, b *dataplane.Peer) bool {
+	return a.Node == b.Node && a.WireGuard == b.WireGuard && a.IPv6 == b.IPv6 && a.HasIPv4 == b.HasIPv4 && a.IPv4 == b.IPv4 && slices.Equal(a.Routes, b.Routes)
+}
+
 func (t *Tunnel) fail(err error) error {
 	t.stale()
 	return err
@@ -147,6 +151,11 @@ func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
 		b.WriteString("allowed_ip=")
 		b.WriteString(netip.AddrFrom4(p.IPv4).String())
 		b.WriteString("/32\n")
+	}
+	for _, r := range p.Routes {
+		b.WriteString("allowed_ip=")
+		b.WriteString(dataplane.NetPrefix(r).String())
+		b.WriteString("\n")
 	}
 	if e, ok := t.ends.Endpoint(&p.WireGuard); ok && t.valid(e) {
 		b.WriteString("endpoint=")

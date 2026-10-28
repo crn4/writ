@@ -207,7 +207,7 @@ func (b *Builder) reach(s *state.State, tb *Table, node state.FID, allowed op.Pr
 			rp := rc.Prefix()
 			for ac := allowed.Cursor(); ac.Next(); {
 				ap := ac.Prefix()
-				if p, ok := overlap(&rp, &ap); ok {
+				if p, ok := Overlap(&rp, &ap); ok {
 					b.scratch = append(b.scratch, p)
 				}
 			}

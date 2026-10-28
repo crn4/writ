@@ -154,7 +154,7 @@ func contains(p *op.Prefix, addr *[16]byte) bool {
 	return rest == 0 || (p.Addr[full]^addr[full])&(0xff<<(8-rest)) == 0
 }
 
-func overlap(a, b *op.Prefix) (op.Prefix, bool) {
+func Overlap(a, b *op.Prefix) (op.Prefix, bool) {
 	if a.Size != b.Size {
 		return op.Prefix{}, false
 	}

@@ -2,4 +2,7 @@
 
 package config
 
-const defaultInterface = "writ0"
+const (
+	defaultInterface = "writ0"
+	RunDir           = "/run/"
+)

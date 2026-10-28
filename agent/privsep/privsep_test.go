@@ -529,3 +529,52 @@ func TestDescriptorsChild(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestKickAndPinned(t *testing.T) {
+	parentEnd, child, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentEnd.Close()
+	r := &recorder{}
+	var reloads atomic.Int32
+	var pinned []netip.Addr
+	reloaded := make(chan struct{}, 8)
+	p := parent(t, Ops{Add: r.add, Pinned: func(a netip.Addr) { pinned = append(pinned, a) }, Reload: func() { reloads.Add(1); reloaded <- struct{}{} }})
+	p.Kick()
+	done := make(chan error, 1)
+	go func() { done <- p.Serve(parentEnd) }()
+	wait := func(what string) {
+		select {
+		case <-reloaded:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no reload", what)
+		}
+	}
+	wait("a kick before serving")
+	time.Sleep(50 * time.Millisecond)
+	p.Kick()
+	wait("a kick while reading")
+	p.Kick()
+	p.Kick()
+	wait("two kicks")
+	c, err := NewClient(child, time.Second)
+	child.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{"fd01:203:405::7", "fd01:203:405::7", "100.64.0.9"} {
+		if err := c.Address(netip.MustParseAddr(a)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.Close()
+	parentEnd.Close()
+	<-done
+	if len(pinned) != 2 || pinned[0] != netip.MustParseAddr("fd01:203:405::7") || pinned[1] != netip.MustParseAddr("100.64.0.9") {
+		t.Fatalf("pinned %v", pinned)
+	}
+	if n := reloads.Load(); n < 3 || n > 4 {
+		t.Fatalf("%d reloads", n)
+	}
+}

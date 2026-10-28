@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/crn4/writ/agent/privsep"
 	"github.com/crn4/writ/agent/run"
 	"github.com/crn4/writ/params"
+	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -33,12 +35,14 @@ import (
 const (
 	tunFD     = 3
 	privsepFD = 4
+	routesFD  = 5
 )
 
 var (
 	errNotRoot = errors.New("run starts as root and drops to the configured user")
 	errNoUser  = errors.New("config: user is required to run")
 	errRoot    = errors.New("the child must not run as root")
+	errNobody  = errors.New("the child needs a dedicated user, not nobody")
 )
 
 func lookup(name string) (uint32, uint32, error) {
@@ -50,6 +54,9 @@ func lookup(name string) (uint32, uint32, error) {
 	gid, err2 := strconv.ParseUint(u.Gid, 10, 32)
 	if err1 != nil || err2 != nil {
 		return 0, 0, fmt.Errorf("user %s: unusable ids", name)
+	}
+	if uid == 65534 || u.Username == "nobody" {
+		return 0, 0, errNobody
 	}
 	return uint32(uid), uint32(gid), nil
 }
@@ -82,7 +89,49 @@ func serve(cfg *config.Config, path string) error {
 	if err != nil {
 		return err
 	}
-	return supervise(cfg, uid, gid, g.Params, exe, []string{"child", "-config", path})
+	lock, err := lockInstance(cfg.Routes.Lock, time.Duration(cfg.Routes.LockWait))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	h := &hangup{}
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	go func() {
+		for range hup {
+			h.kick()
+		}
+	}()
+	unpid, err := writePid(cfg.Routes.Pid)
+	if err != nil {
+		return err
+	}
+	defer unpid()
+	rt := newParentRoutes(cfg, uid, g.Params.NetworkPrefix)
+	if err := rt.start(); err != nil {
+		return fmt.Errorf("routes: %w", err)
+	}
+	return supervise(cfg, uid, gid, g.Params, exe, []string{"child", "-config", path}, rt, h)
+}
+
+type hangup struct {
+	p       atomic.Pointer[privsep.Parent]
+	pending atomic.Bool
+}
+
+func (h *hangup) kick() {
+	h.pending.Store(true)
+	if p := h.p.Load(); p != nil {
+		p.Kick()
+	}
+}
+
+func (h *hangup) attach(p *privsep.Parent) {
+	h.p.Store(p)
+	if h.pending.Load() {
+		p.Kick()
+	}
 }
 
 type integrator interface {
@@ -91,7 +140,7 @@ type integrator interface {
 	Close() error
 }
 
-func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string, args []string) error {
+func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string, args []string, rt *parentRoutes, h *hangup) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	td, err := tun.CreateTUN(cfg.Tunnel.Interface, cfg.Tunnel.MTU)
@@ -102,11 +151,15 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 	if err == nil {
 		err = netcfg.Up(name)
 	}
+	if err == nil {
+		err = rt.link(name)
+	}
 	if err != nil {
 		td.Close()
 		return err
 	}
 	ops, res := parentOps(cfg, name, p.NetworkName.Bytes())
+	ops.Pinned, ops.Reload = rt.pinned, rt.reload
 	if res != nil {
 		defer func() {
 			if err := res.Close(); err != nil {
@@ -119,6 +172,7 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		td.Close()
 		return err
 	}
+	h.attach(ps)
 	if cfg.Gateway.Enabled {
 		fw, err := forwarding.Install(&forwarding.Config{Interface: name, Network: p.NetworkPrefix, MTU: cfg.Tunnel.MTU, SNAT: cfg.Gateway.SNAT, Mark: cfg.Gateway.Mark},
 			cfg.Gateway.State, time.Duration(cfg.Gateway.Timeout))
@@ -138,7 +192,22 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		return err
 	}
 	defer parent.Close()
-	cmd, err := privsep.Spawn(exe, args, uid, gid, td.File(), child)
+	notifyR, notifyW, err := os.Pipe()
+	if err != nil {
+		child.Close()
+		td.Close()
+		return err
+	}
+	defer notifyW.Close()
+	rt.notify = int(notifyW.Fd())
+	if err := unix.SetNonblock(rt.notify, true); err != nil {
+		notifyR.Close()
+		child.Close()
+		td.Close()
+		return err
+	}
+	cmd, err := privsep.Spawn(exe, args, uid, gid, td.File(), child, notifyR)
+	notifyR.Close()
 	child.Close()
 	td.Close()
 	if err != nil {
@@ -196,6 +265,20 @@ func parentOps(cfg *config.Config, ifname string, label []byte) (privsep.Ops, in
 	return ops, res
 }
 
+func announced(f *os.File, changed func()) {
+	defer f.Close()
+	buf := make([]byte, 64)
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			changed()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
 var errOwner = errors.New("must belong to its user and be writable by no one else")
 
 func owned(path string, uid uint32) error {
@@ -211,6 +294,7 @@ func owned(path string, uid uint32) error {
 }
 
 func childMain(cfg *config.Config) error {
+	signal.Ignore(syscall.SIGHUP)
 	if os.Geteuid() == 0 {
 		return errRoot
 	}
@@ -240,6 +324,7 @@ func childMain(cfg *config.Config) error {
 		td.Close()
 		return err
 	}
+	go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
 	if err := a.Run(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}

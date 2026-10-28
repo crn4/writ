@@ -1,3 +1,6 @@
 package config
 
-const defaultInterface = "utun"
+const (
+	defaultInterface = "utun"
+	RunDir           = "/var/run/"
+)

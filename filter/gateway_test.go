@@ -401,7 +401,7 @@ func TestViewChangeDuringPacket(t *testing.T) {
 	f.Swap(view(policy{}))
 	s := f.shard(h)
 	s.mu.Lock()
-	_, _, ok := f.inbound(old, s, &p, &k, h, 0, false)
+	_, _, _, ok := f.inbound(old, s, &p, &k, h, 0, false)
 	s.mu.Unlock()
 	if ok || f.Len() != 0 {
 		t.Fatal("a packet decided on a replaced view opened a flow")
@@ -484,7 +484,7 @@ func TestViewChangeEverywhere(t *testing.T) {
 		s := f.shard(h)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		_, _, ok := f.outbound(same, s, &p, &k, h)
+		_, _, _, ok := f.outbound(same, s, &p, &k, h)
 		return ok
 	}() {
 		t.Fatal("outbound decided on a replaced view")
@@ -503,7 +503,7 @@ func TestViewChangeEverywhere(t *testing.T) {
 		t.Fatal("a later fragment decided on a replaced view")
 	}
 	parse(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4002, 53)), 0x2000, 9), &p)
-	f.frags.record(f, same, &p, false, 1, 0)
+	f.frags.record(f, same, &p, false, 1, 0, false)
 	parse(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4002, 53)), 0x0010, 9), &p)
 	if f.later(f.view.Load(), &p, false, 0, false) {
 		t.Fatal("a fragment recorded on a replaced view")

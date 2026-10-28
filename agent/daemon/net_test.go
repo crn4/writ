@@ -163,7 +163,7 @@ func (a *agent) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := NewLedger(l, anchortest.Pub(&a.node).ID(), 5)
+	src, err := NewLedger(l, anchortest.Pub(&a.node).ID(), 5, noChoice{})
 	if err != nil {
 		t.Fatal(err)
 	}

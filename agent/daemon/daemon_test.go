@@ -4,15 +4,22 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 )
 
 type world struct {
@@ -93,7 +100,11 @@ func (w *world) Height() uint64 { return 1 }
 
 func (w *world) Anchors() ([]fresh.Anchor, error) { return nil, w.anchErr }
 
-func (w *world) Generation() uint64 { return w.gen }
+func (w *world) Generation() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.gen
+}
 
 func (w *world) Plan() (Plan, error) {
 	w.mu.Lock()
@@ -376,7 +387,88 @@ func TestNewRefuses(t *testing.T) {
 	if _, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, nil, w, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
 		t.Fatalf("nil source: got %v", err)
 	}
-	if _, err := NewLedger(nil, op.KeyID{}, 5); !errors.Is(err, ErrConfig) {
+	if _, err := NewLedger(nil, op.KeyID{}, 5, noChoice{}); !errors.Is(err, ErrConfig) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+type noChoice struct{}
+
+func (noChoice) Choice() ([]dataplane.Choice, uint64) { return nil, 0 }
+
+func (w *world) applies() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := 0
+	for _, e := range w.events {
+		if e == "apply" {
+			n++
+		}
+	}
+	return n
+}
+
+func TestWakeRebuildsAtOnce(t *testing.T) {
+	w := &world{fresh: true}
+	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	if err := d.Do(ctx, func() {}); err != nil || w.applies() != 1 {
+		t.Fatalf("first tick: %v, %d applies", err, w.applies())
+	}
+	d.Wake()
+	if err := d.Do(ctx, func() {}); err != nil || w.applies() != 1 {
+		t.Fatalf("a wake without a change rebuilt: %v, %d applies", err, w.applies())
+	}
+	w.mu.Lock()
+	w.gen++
+	w.mu.Unlock()
+	d.Wake()
+	d.Wake()
+	deadline := time.Now().Add(5 * time.Second)
+	for w.applies() != 2 && time.Now().Before(deadline) {
+		if err := d.Do(ctx, func() {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.applies() != 2 {
+		t.Fatalf("a wake after a change did not rebuild before the tick: %d applies", w.applies())
+	}
+}
+
+type counted struct{ gen uint64 }
+
+func (c *counted) Choice() ([]dataplane.Choice, uint64) { return nil, c.gen }
+
+func TestLedgerGenerationFollowsChoice(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ledger")
+	root, fresh := anchortest.Key(t, "root"), anchortest.Key(t, "fresh")
+	gen := genesis.Genesis{ChainID: "writ-test", Time: 1700000000, Params: params.Default(), Threshold: 1,
+		RootKeys: []genesis.Key{genesis.KeyOf(anchortest.Pub(&root))},
+		Anchors:  []genesis.Anchor{{Validator: strings.Repeat("00", 32), Freshness: genesis.KeyOf(anchortest.Pub(&fresh))}}}
+	if err := ledger.Init(dir, &gen); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Open(dir, fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &counted{}
+	s, err := NewLedger(l, op.KeyID{1}, 5, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := s.Generation()
+	if s.Generation() != g {
+		t.Fatal("the generation moved without a change")
+	}
+	c.gen++
+	if s.Generation() == g {
+		t.Fatal("a changed choice left the generation")
 	}
 }

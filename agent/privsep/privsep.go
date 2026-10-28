@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/params"
@@ -42,6 +43,8 @@ type Ops struct {
 	Integrate func(served []netip.Addr) error
 	Refresh   func() error
 	Every     time.Duration
+	Pinned    func(a netip.Addr)
+	Reload    func()
 }
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
@@ -55,6 +58,8 @@ type Parent struct {
 	dns6, dns4   bool
 	served       []netip.Addr
 	integrated   bool
+	kicked       atomic.Bool
+	conn         atomic.Pointer[net.UnixConn]
 }
 
 func NewParent(ifname string, prefix params.ULA, ops Ops) (*Parent, error) {
@@ -158,19 +163,45 @@ func (p *Parent) address(req []byte) error {
 		return err
 	}
 	*done = true
+	if p.ops.Pinned != nil {
+		p.ops.Pinned(a)
+	}
 	return nil
+}
+
+func (p *Parent) Kick() {
+	p.kicked.Store(true)
+	if c := p.conn.Load(); c != nil {
+		c.SetReadDeadline(time.Now())
+	}
+}
+
+func (p *Parent) reload() {
+	if p.kicked.Swap(false) && p.ops.Reload != nil {
+		p.ops.Reload()
+	}
 }
 
 func (p *Parent) Serve(c *net.UnixConn) error {
 	buf := make([]byte, maxRequest+1)
 	oob := make([]byte, maxControl)
+	p.conn.Store(c)
+	defer p.conn.Store(nil)
 	for {
+		p.reload()
 		if p.ops.Refresh != nil {
 			c.SetReadDeadline(time.Now().Add(p.ops.Every))
+		} else {
+			c.SetReadDeadline(time.Time{})
+		}
+		if p.kicked.Load() {
+			continue
 		}
 		n, oobn, flags, _, err := c.ReadMsgUnix(buf, oob)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			p.refresh()
+			if !p.kicked.Load() {
+				p.refresh()
+			}
 			continue
 		}
 		if err != nil {

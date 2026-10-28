@@ -24,6 +24,7 @@ type Policy interface {
 
 type Peers interface {
 	Peer(addr *[16]byte) (node state.FID, slot int, ok bool)
+	Via(addr *[16]byte) (node state.FID, slot int, ok bool)
 	Count() int
 }
 
@@ -61,13 +62,14 @@ type key struct {
 }
 
 type flow struct {
-	key  key
-	node state.FID
-	slot int32
-	out  bool
-	fwd  bool
-	used bool
-	last int64
+	key    key
+	node   state.FID
+	slot   int32
+	out    bool
+	fwd    bool
+	routed bool
+	used   bool
+	last   int64
 }
 
 type shard struct {
@@ -250,47 +252,55 @@ func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	node, slot, ok := f.inbound(v, s, &p, &k, h, peer, check)
+	node, slot, routed, ok := f.inbound(v, s, &p, &k, h, peer, check)
 	s.mu.Unlock()
 	if ok && p.frag == first {
-		f.frags.record(f, v, &p, false, node, slot)
+		f.frags.record(f, v, &p, false, node, slot, routed)
 	}
 	return ok
 }
 
-func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) (state.FID, int, bool) {
+func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) (state.FID, int, bool, bool) {
 	own := self(v, &p.dst)
 	if f.view.Load() != v || !own && (v.Forward == nil || p.options) {
-		return 0, 0, false
-	}
-	s.addr = p.src
-	node, slot, ok := v.Peers.Peer(&s.addr)
-	if !ok || check && node != peer {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	if i := s.find(k, h); i >= 0 {
 		fl := &s.slots[i]
-		if fl.node != node || fl.fwd == own || !echoDirection(p, fl.out, false) {
-			return 0, 0, false
+		if check && fl.node != peer || !echoDirection(p, fl.out, false) {
+			return 0, 0, false, false
 		}
 		fl.last = f.now()
-		return node, slot, true
+		return fl.node, int(fl.slot), fl.routed, true
 	}
-	if p.reply {
-		return 0, 0, false
+	s.addr = p.src
+	node, slot, routed, ok := resolve(v, &s.addr)
+	if !ok || check && node != peer {
+		return 0, 0, false, false
+	}
+	if p.reply || routed {
+		return 0, 0, false, false
 	}
 	fl := flow{key: *k, node: node, slot: int32(slot), used: true, last: f.now()}
 	if own {
 		if !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 	} else {
 		if !via(v, node, k, &s.fam) {
-			return 0, 0, false
+			return 0, 0, false, false
 		}
 		fl.fwd = true
 	}
-	return node, slot, f.open(s, fl, h)
+	return node, slot, false, f.open(s, fl, h)
+}
+
+func resolve(v *View, a *[16]byte) (state.FID, int, bool, bool) {
+	if node, slot, ok := v.Peers.Peer(a); ok {
+		return node, slot, false, true
+	}
+	node, slot, ok := v.Peers.Via(a)
+	return node, slot, ok, ok
 }
 
 func (f *Filter) Outbound(b []byte) bool {
@@ -310,36 +320,45 @@ func (f *Filter) Outbound(b []byte) bool {
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	node, slot, ok := f.outbound(v, s, &p, &k, h)
+	node, slot, routed, ok := f.outbound(v, s, &p, &k, h)
 	s.mu.Unlock()
 	if ok && p.frag == first {
-		f.frags.record(f, v, &p, true, node, slot)
+		f.frags.record(f, v, &p, true, node, slot, routed)
 	}
 	return ok
 }
 
-func (f *Filter) outbound(v *View, s *shard, p *packet, k *key, h uint64) (state.FID, int, bool) {
+func (f *Filter) outbound(v *View, s *shard, p *packet, k *key, h uint64) (state.FID, int, bool, bool) {
 	own := self(v, &p.src)
 	if f.view.Load() != v || !own && p.options {
-		return 0, 0, false
-	}
-	s.addr = p.dst
-	node, slot, ok := v.Peers.Peer(&s.addr)
-	if !ok {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	if i := s.find(k, h); i >= 0 {
 		fl := &s.slots[i]
-		if fl.node != node || fl.fwd == own || !echoDirection(p, fl.out, true) {
-			return 0, 0, false
+		if !echoDirection(p, fl.out, true) {
+			return 0, 0, false, false
 		}
 		fl.last = f.now()
-		return node, slot, true
+		return fl.node, int(fl.slot), fl.routed, true
 	}
-	if !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {
-		return 0, 0, false
+	s.addr = p.dst
+	node, slot, routed, ok := resolve(v, &s.addr)
+	if !ok {
+		return 0, 0, false, false
 	}
-	return node, slot, f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, used: true, last: f.now()}, h)
+	if !own || p.reply || !permitted(v, node, routed, &k.remote, &s.fam, p.proto, port(p.proto, p.dport)) {
+		return 0, 0, false, false
+	}
+	return node, slot, routed, f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, routed: routed, used: true, last: f.now()}, h)
+}
+
+func permitted(v *View, node state.FID, routed bool, remote, scratch *[16]byte, proto uint8, port uint16) bool {
+	if !routed {
+		return v.Policy.Permitted(v.Self, node, proto, port)
+	}
+	var size uint8
+	*scratch, size = family(remote)
+	return v.Policy.PermittedVia(v.Self, node, scratch, size, proto, port)
 }
 
 func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, peer state.FID, check bool) bool {
@@ -353,13 +372,23 @@ func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, peer s
 	if f.view.Load() != v {
 		return false
 	}
-	s.addr = *peerAddr
-	node, _, ok := v.Peers.Peer(&s.addr)
-	if !ok || check && node != peer {
+	i := s.find(k, h)
+	if i < 0 {
 		return false
 	}
-	i := s.find(k, h)
-	return i >= 0 && s.slots[i].node == node
+	fl := &s.slots[i]
+	if check && fl.node != peer {
+		return false
+	}
+	s.addr = *peerAddr
+	if node, _, ok := v.Peers.Peer(&s.addr); ok && node == fl.node {
+		return true
+	}
+	if !fl.routed {
+		return false
+	}
+	node, _, ok := v.Peers.Via(&s.addr)
+	return ok && node == fl.node
 }
 
 func echoDirection(p *packet, out, sending bool) bool {
@@ -402,6 +431,9 @@ func (f *Filter) Swap(v *View) {
 			return false
 		}
 		node, slot, ok := v.Peers.Peer(&fl.key.remote)
+		if fl.routed {
+			node, slot, ok = v.Peers.Via(&fl.key.remote)
+		}
 		if !ok || node != fl.node {
 			return false
 		}
@@ -411,7 +443,7 @@ func (f *Filter) Swap(v *View) {
 		case !self(v, &fl.key.local):
 			ok = false
 		case fl.out:
-			ok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))
+			ok = permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))
 		default:
 			ok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))
 		}

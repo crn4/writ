@@ -72,6 +72,7 @@ type Daemon[V any] struct {
 	peers  int
 	status atomic.Pointer[Status]
 	calls  chan func()
+	wake   chan struct{}
 }
 
 func New[V any](cfg Config, src Source[V], f Follower, g Gate, t Tunnel[V], sw Sweeper, log *slog.Logger) (*Daemon[V], error) {
@@ -79,12 +80,19 @@ func New[V any](cfg Config, src Source[V], f Follower, g Gate, t Tunnel[V], sw S
 		return nil, ErrConfig
 	}
 	t.Stale()
-	d := &Daemon[V]{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func())}
+	d := &Daemon[V]{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func()), wake: make(chan struct{}, 1)}
 	d.status.Store(&Status{})
 	return d, nil
 }
 
 func (d *Daemon[V]) Status() Status { return *d.status.Load() }
+
+func (d *Daemon[V]) Wake() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
 
 func (d *Daemon[V]) Do(ctx context.Context, f func()) error {
 	done := make(chan struct{})
@@ -124,6 +132,10 @@ func (d *Daemon[V]) Run(ctx context.Context) error {
 			d.sw.Sweep()
 		case f := <-d.calls:
 			f()
+		case <-d.wake:
+			if err := d.Tick(ctx); err != nil {
+				return err
+			}
 		case <-tick.C:
 			if err := d.Tick(ctx); err != nil {
 				return err

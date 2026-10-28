@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
+	"github.com/crn4/writ/agent/routes"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
@@ -80,6 +82,8 @@ type Agent struct {
 	gw      *gateway
 	names   *dnsd.Server
 	served  atomic.Int32
+	choice  *routes.Watch
+	chosen  atomic.Pointer[[]control.Route]
 }
 
 type Parent interface {
@@ -90,12 +94,18 @@ type Parent interface {
 
 func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path) }
 
+func (a *Agent) RoutesChanged() {
+	a.choice.Wake()
+	a.d.Wake()
+}
+
 type addressed struct {
 	daemon.Installer
 	assign func(netip.Addr) error
 	listen func()
 	names  func(*dns.Table)
 	routes func([]op.Prefix)
+	chosen func(c []dataplane.Choice, s []dataplane.ChoiceState)
 	v6, v4 bool
 }
 
@@ -119,6 +129,9 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	}
 	if t.routes != nil {
 		t.routes(v.Routes)
+	}
+	if t.chosen != nil {
+		t.chosen(v.Choice, v.Chosen)
 	}
 	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
 	if err == nil && t.names != nil {
@@ -160,7 +173,8 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.light.Close()
 		return nil, err
 	}
-	src, err := daemon.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second))
+	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, runtime.GOOS == "linux" && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
+	src, err := daemon.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second), a.choice)
 	if err != nil {
 		a.close()
 		return nil, err
@@ -170,7 +184,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.close()
 		return nil, err
 	}
-	inst := &addressed{Installer: a.tun}
+	inst := &addressed{Installer: a.tun, chosen: a.setChosen}
 	if parent != nil {
 		inst.assign = parent.Address
 	}
@@ -579,7 +593,41 @@ func (a *Agent) Status() control.Status {
 	st := a.d.Status()
 	id, wg := a.keys.NodePublic().ID(), a.keys.WireGuardPublic()
 	return control.Status{Node: hex.EncodeToString(id[:]), WireGuard: hex.EncodeToString(wg[:]), Height: st.Height, Fresh: st.Fresh,
-		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load()), DNS: a.dnsState()}
+		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load()), DNS: a.dnsState(), Routes: a.routeStatus()}
+}
+
+func (a *Agent) setChosen(c []dataplane.Choice, s []dataplane.ChoiceState) {
+	out := make([]control.Route, len(c))
+	for i := range c {
+		out[i] = control.Route{Gateway: hex.EncodeToString(c[i].Gateway[:]), Prefix: dataplane.NetPrefix(c[i].Prefix).String(), State: s[i].String()}
+	}
+	a.chosen.Store(&out)
+}
+
+func (a *Agent) routeStatus() []control.Route {
+	p := a.chosen.Load()
+	if p == nil {
+		return nil
+	}
+	out := slices.Clone(*p)
+	var ends []netip.Addr
+	if stats, err := a.tun.Stats(nil); err == nil {
+		for _, s := range stats {
+			if e, err := netip.ParseAddrPort(s.Endpoint); err == nil {
+				ends = append(ends, e.Addr().Unmap())
+			}
+		}
+	}
+	for _, e := range slices.Concat(a.reflect, a.relays) {
+		ends = append(ends, e.Addr().Unmap())
+	}
+	for i := range out {
+		pfx, err := netip.ParsePrefix(out[i].Prefix)
+		if err == nil && slices.ContainsFunc(ends, pfx.Contains) {
+			out[i].State += ", an endpoint inside"
+		}
+	}
+	return out
 }
 
 func (a *Agent) Sign(b []byte) ([]byte, error) {

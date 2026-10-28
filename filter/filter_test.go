@@ -65,6 +65,8 @@ func (p peers) Peer(a *[16]byte) (state.FID, int, bool) {
 
 func (p peers) Count() int { return 3 }
 
+func (p peers) Via(a *[16]byte) (state.FID, int, bool) { return 0, 0, false }
+
 func addr(n state.FID) [16]byte { return [16]byte{0xfd, 15: byte(n)} }
 
 func v4(n state.FID) [16]byte { return [16]byte{10: 0xff, 11: 0xff, 12: 100, 13: 64, 15: byte(n)} }

@@ -27,7 +27,9 @@ const (
 	usage = `writ-agent run [-config FILE]
 writ-agent init [-config FILE]
 writ-agent status [-config FILE]
-writ-agent sign FILE [-config FILE] [-yes]`
+writ-agent sign FILE [-config FILE] [-yes]
+writ-agent route add|del GATEWAY PREFIX [-config FILE] [-replace]
+writ-agent route list [-config FILE]`
 	defaultConfig = "/etc/writ/agent.json"
 	callTimeout   = 15 * time.Second
 )
@@ -49,10 +51,15 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	fs.SetOutput(io.Discard)
 	path := fs.String("config", defaultConfig, "agent config")
 	yes := fs.Bool("yes", false, "sign without asking")
+	replace := fs.Bool("replace", false, "move a chosen prefix to another gateway")
 	var file string
+	var words []string
 	rest := args[1:]
 	if args[0] == "sign" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 		file, rest = rest[0], rest[1:]
+	}
+	for args[0] == "route" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		words, rest = append(words, rest[0]), rest[1:]
 	}
 	if err := fs.Parse(rest); err != nil || fs.NArg() != 0 {
 		return errUsage
@@ -74,7 +81,12 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\nrelayed %d\nsymmetric nat %v\ndns %s\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers, s.Relayed, s.Symmetric, s.DNS)
+		for _, r := range s.Routes {
+			fmt.Fprintf(out, "route %s via %s: %s\n", r.Prefix, r.Gateway, r.State)
+		}
 		return nil
+	case "route":
+		return route(&cfg, words, *replace, out)
 	case "sign":
 		if file == "" {
 			return errUsage
