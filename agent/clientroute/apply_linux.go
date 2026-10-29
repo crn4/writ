@@ -266,3 +266,5 @@ func Remove(c *Config) error {
 	conn.Send(BridgeRemoval(seq + 100))
 	return conn.Send(Removal(seq))
 }
+
+func Unrouted(w *Want) (bool, error) { return true, nil }

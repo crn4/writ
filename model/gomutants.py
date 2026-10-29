@@ -614,7 +614,7 @@ DNS_MUTANTS = {
     'dnsAuthoritativeRefusal': [('dns/message.go', 'high == 0 && (rcode == rcodeOK || rcode == rcodeNXDomain)', 'high == 0')],
     'dnsAWithoutIPv4': [('dns/message.go', 'f == exact && q.qtype == typeA && e.hasIPv4:', 'f == exact && q.qtype == typeA:')],
     'dnsdNoClientLimit': [('agent/dnsd/dnsd.go', '\t\tselect {\n\t\tcase slot = <-s.free:\n\t\tdefault:\n\t\t\tc.Close()\n\t\t\tcontinue\n\t\t}', '\t\tslot = <-s.free')],
-    'dnsdNoIdle': [('agent/dnsd/dnsd.go', '\t\tc.SetDeadline(time.Now().Add(s.cfg.Idle))\n', '')],
+    'dnsdNoIdle': [('agent/dnsd/dnsd.go', '\tfor {\n\t\tc.SetDeadline(time.Now().Add(s.cfg.Idle))\n', '\tfor {\n')],
     'dnsdSlotKept': [('agent/dnsd/dnsd.go', '\t\t\tc.Close()\n\t\t\ts.free <- slot\n\t\t}()', '\t\t\tc.Close()\n\t\t}()')],
     'dnsdOversizedDatagram': [('agent/dnsd/dnsd.go', '\t\tif err != nil || n > MaxQuery {', '\t\tif err != nil {')],
     'dnsdNoTCPClose': [('agent/dnsd/dnsd.go', '\tfor _, c := range s.conns {\n\t\tif c != nil {\n\t\t\tc.Close()', '\tfor _, c := range s.conns {\n\t\tif false && c != nil {\n\t\t\tc.Close()')],
@@ -840,7 +840,7 @@ PARENT_ROUTES_MUTANTS = {
     'crNotInverted': [('agent/clientroute/plan.go', 'UIDStart: c.UID, UIDEnd: c.UID, Invert: true}', 'UIDStart: c.UID, UIDEnd: c.UID}')],
     'crDeletesReplaced': [('agent/clientroute/plan.go', '\t\tif !replaced && !slices.ContainsFunc(', '\t\tif replaced == replaced && !slices.ContainsFunc(')],
     'crForeignKept': [('agent/clientroute/plan.go', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table {', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table && r.Metric != r.Metric {')],
-    'crRulesAnyTable': [('agent/clientroute/plan.go', '\tfor _, r := range rules {\n\t\tif r.Table == c.Table {', '\tfor _, r := range rules {\n\t\tif r.Table == r.Table {')],
+    'crRulesAnyTable': [('agent/clientroute/plan.go', '\t\tif r.Table == c.Table || r.Table == mainTable', '\t\tif r.Table == r.Table || r.Table == mainTable')],
     'crRulesWithoutRoutes': [('agent/clientroute/plan.go', '\tif len(w.Prefixes) == 0 {\n\t\treturn nil\n\t}\n\tr := rtnl.Rule{', '\tr := rtnl.Rule{')],
     'crUnreachableByLink': [('agent/clientroute/plan.go', '\treturn a.Unreachable || a.Oif == b.Oif && a.Src == b.Src', '\treturn a.Oif == b.Oif && a.Src == b.Src')],
     'rpRestoreOverwrites': [('agent/clientroute/sysctl.go', '\tif cur, err := read(c.path()); err == nil && cur == "2" {', '\tif _, err := read(c.path()); err == nil {')],
@@ -959,6 +959,75 @@ PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_REREVIEW_MUTA
 PACKAGES.update({"unsafeCNAME": "./dns/", "unsafeHints": "./dns/", "unsafeOpen": "./dns/", "resolvedStaleDot": "agent/resolver:Test.*"})
 PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("routeWithoutChoice", "routeNotIntersected", "buildOverlapAllowed", "routeAnyNode", "routeDuplicates")})
 
+
+MAC_MUTANTS = {
+    'pfTunState': [('agent/pf/ruleset.go', 'line("pass out quick on %s all no state", r.Tun)', 'line("pass out quick on %s all keep state", r.Tun)')],
+    'pfLoState': [('agent/pf/ruleset.go', 'line("pass quick on lo0 all no state")', 'line("pass quick on lo0 all")')],
+    'pfOwnSourceOpen': [('agent/pf/ruleset.go', '\t\tline("block drop out quick on ! %s from %s to any", r.Tun, a)\n', '\t\t_ = a\n')],
+    'pfForwardedDNS': [('agent/pf/ruleset.go', '\t\tline("block drop out quick proto { udp tcp } from any to any port 53 user unknown")\n', '')],
+    'pfDNSAfterTunnel': [('agent/pf/ruleset.go', '\tif v4 {\n\t\tline("pass out quick on ! lo0 route-to', '\tline("pass out quick on %s all no state", r.Tun)\n\tif v4 {\n\t\tline("pass out quick on ! lo0 route-to')],
+    'pfNegatedList': [('agent/pf/ruleset.go', 'to ! <writ-nodns4> port 53', 'to ! { 127.0.0.0/8 100.64.0.0/10 } port 53')],
+    'pfResolversRedirected': [('agent/pf/ruleset.go', 'append([]netip.Prefix{loopback4, carrierGrade}, r.resolvers(false)...)', '[]netip.Prefix{loopback4, carrierGrade}')],
+    'pfLinkLocalRedirected': [('agent/pf/ruleset.go', 'netip.MustParsePrefix("::1/128"), linkLocal6, r.Network}', 'netip.MustParsePrefix("::1/128"), r.Network}')],
+    'pfChildAnywhereInGuard': [('agent/pf/ruleset.go', 'line("pass out quick proto udp from any to %s user %d keep state", list(closed), r.Child)', 'line("pass out quick proto udp from any to any user %d keep state", r.Child)')],
+    'pfDHCPAnyUser': [('agent/pf/ruleset.go', 'port 68 to any port 67 user root keep state', 'port 68 to any port 67 keep state')],
+    'pfNoKillSwitch': [('agent/pf/ruleset.go', '\tline("block drop out quick all")\n', '')],
+    'pfIcmpToOwn': [('agent/pf/ruleset.go', '\t\tto = "! " + r.V4.String()\n', '')],
+    'pfV4WithoutAddress': [('agent/pf/ruleset.go', 'v4, v6 := r.Exit && r.V4.IsValid(), r.Exit && r.V6.IsValid()', 'v4, v6 := r.Exit, r.Exit && r.V6.IsValid()')],
+    'pfChosenUnderExit': [('agent/pf/ruleset.go', '\t\tclosed = closed[:2]\n', '')],
+    'pfInboundOwn': [('agent/pf/ruleset.go', '\t\tline("block drop in quick on ! %s from any to %s", r.Tun, list(own))\n', '')],
+    'pfHookAnyOrder': [('agent/pf/parse.go', '\t\treturn rdr && l == "anchor "+hook', '\t\tif l == "anchor "+hook {\n\t\t\treturn rdr\n\t\t}')],
+    'pfHookNoRdr': [('agent/pf/parse.go', '\t\treturn rdr && l == "anchor "+hook', '\t\treturn (rdr || true) && l == "anchor "+hook')],
+    'rtsockOursUnmarked': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && r.Index == index {', '\t\tif r.Static && !r.Gateway && r.Index == index {')],
+    'rtsockPrimaryScoped': [('agent/rtsock/rtsock.go', 'r.Gateway && !r.Scoped && r.Index > 0', 'r.Gateway && r.Index > 0')],
+    'rtsockUnmarkedAdd': [('agent/rtsock/rtsock_darwin.go', 'Flags: unix.RTF_UP | unix.RTF_STATIC | unix.RTF_PROTO1, Index', 'Flags: unix.RTF_UP | unix.RTF_STATIC, Index')],
+    'routesBeforeChild': [('agent/clientroute/apply_darwin.go', '\tcase !w.Bound:\n\t\treturn nil\n', '')],
+    'tokenKeptWhenOff': [('agent/clientroute/apply_darwin.go', '\treturn enabled && saved && pf.Referenced(refs, token)', '\treturn saved && pf.Referenced(refs, token)')],
+    'flushWhenOff': [('agent/clientroute/apply_darwin.go', '\treturn st.Enabled && st.Hooked && pf.Killing(loaded)', '\treturn pf.Killing(loaded)')],
+    'reportBeforeRebind': [('agent/run/bound.go', '\tif err := s.b.Rebind(); err != nil {\n\t\treturn err\n\t}', '\ts.b.Rebind()')],
+    'reportUnready': [('agent/run/bound.go', '\tif ifc.Index(false) == 0 || ifc.Index(true) == 0 || s.report == nil {', '\tif s.report == nil {')],
+    'forwardAnySource': [('agent/dnsd/forward.go', '\tif u.Local != nil && !u.Local(a) {', '\tif false && u.Local != nil && !u.Local(a) {')],
+    'netwatchAnyRoute': [('agent/netwatch/netwatch_darwin.go', '\tif !unspecified(m.Addrs[unix.RTAX_DST]) {\n\t\treturn false\n\t}\n', '')],
+    'boundFamilySwap': [('agent/bound/bound.go', '\tv6 := strings.HasSuffix(network, "6")', '\tv6 := !strings.HasSuffix(network, "6")')],
+    'childTrustedAtStart': [('agent/privsep/privsep.go', '\tif p.ops.Child != nil {\n\t\tp.ops.Child()\n\t}\n', '')],
+}
+MAC_MUTANTS.update({
+    'crashKillDropped': [('agent/clientroute/apply_darwin.go', 'Link: pinned.Link, Exit: pf.Killing(loaded)}', 'Link: pinned.Link}')],
+    'conflictIgnored': [('agent/clientroute/apply_darwin.go', '\t\treturn fmt.Errorf("%w: %s", ErrConflict, p)', '\t\t_ = fmt.Sprint(p)\n\t\treturn nil')],
+    'bridgePhysical': [('agent/clientroute/apply_darwin.go', '\t\tif !strings.HasPrefix(f[1], "vmenet") {\n\t\t\treturn false\n\t\t}\n', '')],
+    'v4HalvesAlways': [('agent/clientroute/apply_darwin.go', '\tcase w.Exit && w.V4.IsValid():', '\tcase w.Exit:')],
+    'dialerKeepsOld': [('agent/bound/dialer.go', '\tfor _, t := range live {\n\t\tt.Conn.Close()\n\t}\n', '\t_ = live\n')],
+    'endpointFresh': [('agent/bound/bind_darwin.go', '\tif e := slot.Load(); e != nil && e.AddrPort == a {\n\t\treturn e\n\t}\n', '')],
+    'tokenAnyField': [('agent/pf/parse.go', '\t\tfor _, x := range f[1:] {', '\t\tfor _, x := range f {')],
+    'rebindSkipsReport': [('agent/run/bound.go', '\treturn s.report(true, s.epoch)\n}', '\treturn nil\n}')],
+    'rebindEveryTime': [('agent/run/bound.go', '\tif s.done != nil && *s.done == now {\n\t\treturn nil\n\t}\n', '')],
+})
+MAC_MUTANTS.update({
+    'epochIgnored': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on')],
+    'readNoConfirm': [('agent/run/bound.go', '\tif s.done == nil {\n\t\treturn nil\n\t}\n\treturn s.apply()\n}', '\treturn nil\n}')],
+    'readConfirmsChanged': [('agent/run/bound.go', '\tif changed || s.pending != nil {', '\tif false {')],
+    'watchEpochLate': [('agent/routes/watch.go', '\tepoch := byte(w.epoch.Load())\n\tc, err := Read(w.path, w.owner, w.network, w.max)', '\tc, err := Read(w.path, w.owner, w.network, w.max)\n\tepoch := byte(w.epoch.Load() + 1)')],
+    'settledAlwaysV4': [('agent/clientroute/apply_darwin.go', '\tif strings.Contains(loaded, "<writ-nodns4>") {', '\tif true {')],
+    'startAnyHook': [('agent/cmd/writ-agent/routes_parent.go', '\t\tif !only(e, target) {\n\t\t\treturn false\n\t\t}', '\t\tif errors.Is(e, target) {\n\t\t\treturn true\n\t\t}')],
+    'dialAfterReset': [('agent/bound/dialer.go', '\tif gen != d.gen {', '\tif gen != d.gen && false {')],
+})
+MAC_MUTANTS.update({
+    'unbindBeforeAnswer': [('agent/run/bound.go', '\t\tif s.report != nil {\n\t\t\tif err := s.report(false, s.epoch); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t\tifc.Set(0, 0)\n\t\treturn s.rebind(boundAs{})', '\t\tifc.Set(0, 0)\n\t\tif err := s.rebind(boundAs{}); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif s.report != nil {\n\t\t\treturn s.report(false, s.epoch)\n\t\t}\n\t\treturn nil')],
+    'unboundNeedsEpoch': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on && epoch == r.epoch')],
+    'pendingAdoptedEarly': [('agent/run/bound.go', '\tif changed || s.pending != nil {\n\t\ts.pending = &epoch\n\t\treturn nil\n\t}\n\ts.epoch = epoch', '\ts.epoch = epoch\n\tif changed {\n\t\treturn nil\n\t}')],
+})
+MAC_MUTANTS['refreshSkipsRefusedOff'] = [('agent/run/bound.go', '\tif !s.on && s.done != nil && *s.done == (boundAs{}) {', '\tif !s.on && (s.done == nil || *s.done == boundAs{}) {')]
+PACKAGES["refreshSkipsRefusedOff"] = "agent/run:TestBound.*"
+PACKAGES.update({"unbindBeforeAnswer": "agent/run:TestBound.*", "unboundNeedsEpoch": "agent/cmd/writ-agent:TestParent.*", "pendingAdoptedEarly": "agent/run:TestBound.*"})
+MUTANTS.update(MAC_MUTANTS)
+PACKAGES.update({"epochIgnored": "agent/cmd/writ-agent:TestParent.*", "startAnyHook": "agent/cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
+                 "readConfirmsChanged": "agent/run:TestBound.*", "watchEpochLate": "agent/routes:Test.*", "settledAlwaysV4": "agent/clientroute:Test.*", "dialAfterReset": "agent/bound:Test.*"})
+PACKAGES.update({name: "agent/pf:Test.*" for name in MAC_MUTANTS if name.startswith("pf")})
+PACKAGES.update({name: "agent/rtsock:Test.*" for name in MAC_MUTANTS if name.startswith("rtsock")})
+PACKAGES.update({name: "agent/clientroute:Test.*" for name in ("routesBeforeChild", "tokenKeptWhenOff", "flushWhenOff", "crashKillDropped", "bridgePhysical", "v4HalvesAlways")})
+PACKAGES.update({"dialerKeepsOld": "agent/bound:Test.*", "endpointFresh": "agent/bound:Test.*", "tokenAnyField": "agent/pf:Test.*", "rebindSkipsReport": "agent/run:TestBound.*", "rebindEveryTime": "agent/run:TestBound.*", "conflictIgnored": "agent/clientroute:Test.*"})
+PACKAGES.update({"reportBeforeRebind": "agent/run:TestBound.*", "reportUnready": "agent/run:TestBound.*", "forwardAnySource": "agent/dnsd:Test.*",
+                 "netwatchAnyRoute": "agent/netwatch:Test.*", "boundFamilySwap": "agent/bound:Test.*", "childTrustedAtStart": "agent/privsep:Test.*"})
 
 if __name__ == "__main__":
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)

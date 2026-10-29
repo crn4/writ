@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/crn4/writ/agent/clientroute"
@@ -26,7 +25,7 @@ var (
 )
 
 func checkExit(cfg *config.Config, network params.ULA) error {
-	if runtime.GOOS != "linux" {
+	if !routesSupported() {
 		return errExitSystem
 	}
 	rs, err := cfg.ExitResolvers()
@@ -51,13 +50,76 @@ type parentRoutes struct {
 	known    bool
 	want     clientroute.Want
 	notify   int
+	epoch    byte
 	resolver func(on bool) error
 }
 
 func newParentRoutes(cfg *config.Config, uid uint32, network params.ULA) *parentRoutes {
 	return &parentRoutes{conf: cfg, cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
 		Sys: "/sys", Timeout: time.Duration(cfg.Privsep.Timeout), Interface: cfg.Tunnel.Interface, Network: network, DNSPort: cfg.DNS.Port,
-		BridgeMark: cfg.Gateway.Mark}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1}
+		BridgeMark: cfg.Gateway.Mark, Resolvers: resolvers(cfg)}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1}
+}
+
+func only(err, target error) bool {
+	if err == target {
+		return true
+	}
+	j, ok := err.(interface{ Unwrap() []error })
+	if !ok || len(j.Unwrap()) == 0 {
+		return false
+	}
+	for _, e := range j.Unwrap() {
+		if !only(e, target) {
+			return false
+		}
+	}
+	return true
+}
+
+func resolvers(cfg *config.Config) []netip.Addr {
+	rs, _ := cfg.ExitResolvers()
+	return rs
+}
+
+func (r *parentRoutes) accepts(on bool, epoch byte) bool {
+	return r.want.Bound != on && (!on || epoch == r.epoch)
+}
+
+var errStillRouted = errors.New("the chosen routes are still installed")
+
+func (r *parentRoutes) bound(on bool, epoch byte) error {
+	if r.accepts(on, epoch) {
+		r.want.Bound = on
+		if err := r.apply(); err != nil {
+			fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+		}
+	}
+	if on {
+		return nil
+	}
+	gone, err := clientroute.Unrouted(&r.want)
+	if err != nil || !gone {
+		return errors.Join(errStillRouted, err)
+	}
+	return nil
+}
+
+func (r *parentRoutes) child() {
+	r.epoch++
+	r.want.Bound = false
+	if err := r.apply(); err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+	}
+	r.announce()
+}
+
+func (r *parentRoutes) announce() {
+	if r.notify < 0 {
+		return
+	}
+	if _, err := unix.Write(r.notify, []byte{r.epoch}); err != nil && !errors.Is(err, unix.EAGAIN) {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes not announced to the child:", err)
+	}
 }
 
 func prefixes(c []dataplane.Choice) []netip.Prefix {
@@ -83,6 +145,9 @@ func (r *parentRoutes) load() error {
 		}
 	}
 	r.want.Prefixes, r.want.Exit, r.known = prefixes(c), exit, true
+	if len(c) == 0 {
+		r.want.Bound = false
+	}
 	return nil
 }
 
@@ -111,7 +176,12 @@ func (r *parentRoutes) start() error {
 	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
 	}
-	return r.apply()
+	if err := r.apply(); only(err, clientroute.ErrNotHooked) {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+	} else if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (r *parentRoutes) link(ifname string) error {
@@ -139,12 +209,9 @@ func (r *parentRoutes) reload() {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
 		return
 	}
+	r.epoch++
 	if err := r.apply(); err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
 	}
-	if r.notify >= 0 {
-		if _, err := unix.Write(r.notify, []byte{1}); err != nil && !errors.Is(err, unix.EAGAIN) {
-			fmt.Fprintln(os.Stderr, "writ-agent: routes not announced to the child:", err)
-		}
-	}
+	r.announce()
 }

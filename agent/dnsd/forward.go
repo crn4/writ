@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/crn4/writ/dns"
@@ -20,12 +21,17 @@ type Upstream struct {
 	Port      uint16
 	Network   []netip.Prefix
 	Timeout   time.Duration
+	Control   func(network, address string, c syscall.RawConn) error
+	Local     func(netip.Addr) bool
 }
 
 func (u *Upstream) allowed(a netip.Addr) bool {
 	a = a.Unmap()
 	if a == u.V4 || a == u.V6 {
 		return true
+	}
+	if u.Local != nil && !u.Local(a) {
+		return false
 	}
 	return !slices.ContainsFunc(u.Network, func(p netip.Prefix) bool { return p.Contains(a) })
 }
@@ -68,7 +74,7 @@ func (u *Upstream) ask(ctx context.Context, q []byte, src, dst netip.Addr, strea
 	}
 	out := append([]byte(nil), q...)
 	copy(out, id[:])
-	d := net.Dialer{Timeout: u.Timeout}
+	d := net.Dialer{Timeout: u.Timeout, Control: u.Control}
 	network := "udp"
 	if stream {
 		network = "tcp"

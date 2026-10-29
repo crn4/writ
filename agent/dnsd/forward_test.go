@@ -172,6 +172,12 @@ func TestForwardSources(t *testing.T) {
 			t.Errorf("%s: got %v", c.addr, !c.ok)
 		}
 	}
+	up.Local = func(a netip.Addr) bool { return a == netip.MustParseAddr("192.168.1.5") }
+	for addr, ok := range map[string]bool{"192.168.1.5": true, "192.168.1.6": false, "fd01:203:405::9": true, "100.64.0.7": false} {
+		if up.allowed(netip.MustParseAddr(addr)) != ok {
+			t.Errorf("only the host's addresses: %s got %v", addr, !ok)
+		}
+	}
 }
 
 func TestForwardLargeTCP(t *testing.T) {

@@ -53,7 +53,9 @@ func exitHelper(args []string) int {
 			target = args[2]
 			d.Control = func(_, _ string, c syscall.RawConn) error {
 				var err error
-				c.Control(func(fd uintptr) { err = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, dev) })
+				c.Control(func(fd uintptr) {
+					err = syscall.SetsockoptString(int(fd), syscall.SOL_SOCKET, syscall.SO_BINDTODEVICE, dev)
+				})
 				return err
 			}
 		}

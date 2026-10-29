@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package clientroute
 
@@ -21,5 +21,7 @@ func Apply(c *Config, w *Want) error {
 }
 
 func EnsureGuard(c *Config, pinned *Want) error { return nil }
+
+func Unrouted(w *Want) (bool, error) { return true, nil }
 
 func Remove(c *Config) error { return nil }

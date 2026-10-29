@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,6 +36,7 @@ type Params struct {
 	Anchors   []config.Anchor
 	Light     config.Light
 	Freshness config.Freshness
+	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 type Chain struct {
@@ -100,14 +102,14 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return c.Gate.Now()
 	}
 	tc := anchortls.Client(c.ChainID, c.Keys, c.Now)
-	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute}}
+	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}}
 	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout)}
 	var rpcs []string
 	var sources []follow.Source
 	var endpoints []gate.Endpoint
 	for _, an := range p.Anchors {
 		rpcs = append(rpcs, an.URL)
-		s, err := follow.NewRPC(an.URL, time.Duration(p.Light.Timeout), p.Light.MaxAnswer, tc)
+		s, err := follow.NewRPC(an.URL, time.Duration(p.Light.Timeout), p.Light.MaxAnswer, tc, p.Dial)
 		if err != nil {
 			return nil, err
 		}
@@ -122,7 +124,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if c.Light, err = follow.NewLight(follow.LightConfig{ChainID: g.ChainID, TrustHeight: lc.TrustHeight, TrustHash: hash,
 		TrustPeriod: time.Duration(lc.TrustPeriod), ClockDrift: time.Duration(lc.ClockDrift), BlockLag: time.Duration(lc.BlockLag),
 		Timeout: time.Duration(lc.Timeout), MaxAnswer: lc.MaxAnswer, Stall: time.Duration(lc.Stall),
-		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs, TLS: tc}); err != nil {
+		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs, TLS: tc, Dial: p.Dial}); err != nil {
 		return nil, err
 	}
 	fp := fresh.Params{TTL: uint64(time.Duration(p.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(p.Freshness.Slack) / time.Second)}

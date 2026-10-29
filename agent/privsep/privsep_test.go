@@ -610,3 +610,65 @@ func TestTickSurvivesAChattyChild(t *testing.T) {
 		t.Fatalf("%d ticks in 500ms of requests every 5ms", n)
 	}
 }
+
+func TestParentBound(t *testing.T) {
+	type call struct {
+		on    bool
+		epoch byte
+	}
+	var got []call
+	p := parent(t, Ops{Add: (&recorder{}).add, Bound: func(on bool, e byte) error {
+		got = append(got, call{on, e})
+		if !on && e == 9 {
+			return errors.New("still routed")
+		}
+		return nil
+	}})
+	for _, c := range []struct {
+		req  []byte
+		want error
+	}{{[]byte{cmdBound, 1, 7}, nil}, {[]byte{cmdBound, 0, 8}, nil}, {[]byte{cmdBound, 2, 0}, ErrRequest}, {[]byte{cmdBound, 1}, ErrRequest}} {
+		if _, _, _, err := p.handle(c.req); !errors.Is(err, c.want) {
+			t.Fatalf("%v: %v", c.req, err)
+		}
+	}
+	if len(got) != 2 || got[0] != (call{true, 7}) || got[1] != (call{false, 8}) {
+		t.Fatalf("calls %v", got)
+	}
+	if _, _, _, err := p.handle([]byte{cmdBound, 0, 9}); err == nil {
+		t.Fatal("an unbinding the parent could not confirm was answered OK")
+	}
+	q := parent(t, Ops{Add: (&recorder{}).add})
+	if _, _, _, err := q.handle([]byte{cmdBound, 1, 0}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a parent without Bound accepted: %v", err)
+	}
+}
+
+func TestNewChildStartsUnbound(t *testing.T) {
+	parentEnd, child, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentEnd.Close()
+	calls := make(chan string, 4)
+	go parent(t, Ops{Add: (&recorder{}).add, Child: func() { calls <- "child" }, Bound: func(bool, byte) error { calls <- "bound"; return nil }}).Serve(parentEnd)
+	c, err := NewClient(child, time.Second)
+	child.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Bound(true, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"child", "bound"} {
+		select {
+		case got := <-calls:
+			if got != want {
+				t.Fatalf("a child's binding was trusted before the parent reset it: got %s, want %s", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the parent did not reset the binding of a new child")
+		}
+	}
+}

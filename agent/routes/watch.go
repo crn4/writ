@@ -19,8 +19,10 @@ type Watch struct {
 	supported bool
 	report    func(error)
 	pending   atomic.Bool
+	epoch     atomic.Uint32
 	cur       []dataplane.Choice
 	gen       uint64
+	OnRead    func(epoch byte, changed bool)
 }
 
 func NewWatch(path string, owner uint32, network params.ULA, max int, supported bool, report func(error)) *Watch {
@@ -29,12 +31,16 @@ func NewWatch(path string, owner uint32, network params.ULA, max int, supported 
 	return w
 }
 
-func (w *Watch) Wake() { w.pending.Store(true) }
+func (w *Watch) Wake(epoch byte) {
+	w.epoch.Store(uint32(epoch))
+	w.pending.Store(true)
+}
 
 func (w *Watch) Choice() ([]dataplane.Choice, uint64) {
 	if !w.pending.Swap(false) {
 		return w.cur, w.gen
 	}
+	epoch := byte(w.epoch.Load())
 	c, err := Read(w.path, w.owner, w.network, w.max)
 	if err == nil && len(c) > 0 && !w.supported {
 		err = ErrUnsupported
@@ -43,9 +49,13 @@ func (w *Watch) Choice() ([]dataplane.Choice, uint64) {
 		w.report(err)
 		return w.cur, w.gen
 	}
-	if !slices.Equal(c, w.cur) {
+	changed := !slices.Equal(c, w.cur)
+	if changed {
 		w.cur = c
 		w.gen++
+	}
+	if w.OnRead != nil {
+		w.OnRead(epoch, changed)
 	}
 	return w.cur, w.gen
 }

@@ -1,6 +1,7 @@
 package clientroute
 
 import (
+	"errors"
 	"net/netip"
 	"slices"
 	"time"
@@ -15,6 +16,11 @@ const (
 	blockedMetric = 1 << 30
 )
 
+var (
+	ErrNotHooked = errors.New("clientroute: pf does not evaluate the com.apple anchors; another tool replaced its main ruleset")
+	ErrConflict  = errors.New("clientroute: another route holds a chosen prefix")
+)
+
 type Config struct {
 	Table      uint32
 	Priority   uint32
@@ -27,6 +33,7 @@ type Config struct {
 	Network    params.ULA
 	DNSPort    uint16
 	BridgeMark uint32
+	Resolvers  []netip.Addr
 }
 
 type Want struct {
@@ -35,6 +42,7 @@ type Want struct {
 	Local    []netip.Prefix
 	Link     uint32
 	V6, V4   netip.Addr
+	Bound    bool
 }
 
 type Ops struct {

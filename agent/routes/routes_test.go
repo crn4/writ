@@ -203,24 +203,24 @@ func TestWatch(t *testing.T) {
 	if c, gen := w.Choice(); len(c) != 0 || gen != 0 {
 		t.Fatal("read without a notification")
 	}
-	w.Wake()
+	w.Wake(0)
 	c, gen := w.Choice()
 	if len(c) != 1 || gen != 1 {
 		t.Fatalf("after a notification: %v %d", c, gen)
 	}
-	w.Wake()
+	w.Wake(0)
 	if _, again := w.Choice(); again != gen {
 		t.Fatal("the same content moved the counter")
 	}
 	os.WriteFile(path, []byte("broken"), 0o644)
-	w.Wake()
+	w.Wake(0)
 	if c, again := w.Choice(); len(c) != 1 || again != gen || len(errs) != 1 {
 		t.Fatalf("an invalid file replaced the last valid choice: %v %d %v", c, again, errs)
 	}
 	if err := Write(path, owner, nil); err != nil {
 		t.Fatal(err)
 	}
-	w.Wake()
+	w.Wake(0)
 	if c, again := w.Choice(); len(c) != 0 || again != gen+1 {
 		t.Fatalf("emptied: %v %d", c, again)
 	}
@@ -247,6 +247,40 @@ func TestTrusted(t *testing.T) {
 	} {
 		if trusted(&c.st, 0) != c.ok {
 			t.Errorf("%s: got %v", c.name, !c.ok)
+		}
+	}
+}
+
+func TestWatchReportsTheEpochItRead(t *testing.T) {
+	path, owner := setup(t)
+	w := NewWatch(path, owner, network, 8, true, func(error) {})
+	type read struct {
+		epoch   byte
+		changed bool
+	}
+	var got []read
+	w.OnRead = func(e byte, changed bool) { got = append(got, read{e, changed}) }
+	one, _ := Parse([]byte(doc(route(gwA, "10.1.0.0/16"))), network, 8)
+	w.Choice()
+	if err := Write(path, owner, one); err != nil {
+		t.Fatal(err)
+	}
+	w.Wake(3)
+	w.Choice()
+	w.Choice()
+	w.Wake(4)
+	w.Wake(5)
+	w.Choice()
+	os.WriteFile(path, []byte("broken"), 0o644)
+	w.Wake(6)
+	w.Choice()
+	want := []read{{0, false}, {3, true}, {5, false}}
+	if len(got) != len(want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("%v, want %v", got, want)
 		}
 	}
 }

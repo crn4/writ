@@ -122,7 +122,7 @@ func (a *agent) start() {
 	for i := range 4 {
 		rpcs = append(rpcs, c.URL(i))
 		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
-		s, err := follow.NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
+		s, err := follow.NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

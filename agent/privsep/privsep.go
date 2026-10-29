@@ -17,6 +17,7 @@ const (
 	cmdAddress  = 1
 	cmdDNS      = 2
 	cmdResolver = 3
+	cmdBound    = 4
 	replyOK     = 0
 	replyErr    = 1
 	headLen     = 2
@@ -46,6 +47,8 @@ type Ops struct {
 	Pinned    func(a netip.Addr)
 	Reload    func()
 	Tick      func()
+	Bound     func(on bool, epoch byte) error
+	Child     func()
 }
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
@@ -84,6 +87,11 @@ func (p *Parent) handle(req []byte) ([]*os.File, []byte, func(), error) {
 			integrated = 1
 		}
 		return nil, []byte{integrated}, nil, nil
+	case len(req) == 3 && req[0] == cmdBound && req[1] <= 1:
+		if p.ops.Bound == nil {
+			return nil, nil, nil, ErrRefused
+		}
+		return nil, nil, nil, p.ops.Bound(req[1] == 1, req[2])
 	}
 	return nil, nil, nil, p.address(req)
 }
@@ -188,6 +196,9 @@ func (p *Parent) Serve(c *net.UnixConn) error {
 	oob := make([]byte, maxControl)
 	p.conn.Store(c)
 	defer p.conn.Store(nil)
+	if p.ops.Child != nil {
+		p.ops.Child()
+	}
 	periodic := p.ops.Refresh != nil || p.ops.Tick != nil
 	next := time.Now().Add(p.ops.Every)
 	for {
@@ -370,6 +381,19 @@ func (c *Client) Resolver() (bool, error) {
 		return false, ErrFiles
 	}
 	return payload[0] == 1, nil
+}
+
+func (c *Client) Bound(on bool, epoch byte) error {
+	arg := byte(0)
+	if on {
+		arg = 1
+	}
+	fds, payload, err := c.call(cmdBound, []byte{arg, epoch})
+	if err == nil && (len(fds) > 0 || len(payload) > 0) {
+		closeAll(fds)
+		return ErrFiles
+	}
+	return err
 }
 
 func (c *Client) Close() error { return c.c.Close() }

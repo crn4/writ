@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/crn4/writ/agent/bound"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/forwarding"
 	"github.com/crn4/writ/agent/keys"
@@ -28,7 +29,6 @@ import (
 	"github.com/crn4/writ/agent/run"
 	"github.com/crn4/writ/params"
 	"golang.org/x/sys/unix"
-	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -165,6 +165,9 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		rt.resolver(rt.want.Exit)
 	}
 	ops.Pinned, ops.Reload, ops.Tick = rt.pinned, rt.reload, rt.tick
+	if bound.Needed {
+		ops.Bound, ops.Child = rt.bound, rt.child
+	}
 	if ops.Every <= 0 {
 		ops.Every = time.Duration(cfg.DNS.Refresh)
 	}
@@ -273,13 +276,13 @@ func parentOps(cfg *config.Config, ifname string, label []byte) (privsep.Ops, in
 	return ops, res
 }
 
-func announced(f *os.File, changed func()) {
+func announced(f *os.File, changed func(epoch byte)) {
 	defer f.Close()
 	buf := make([]byte, 64)
 	for {
 		n, err := f.Read(buf)
 		if n > 0 {
-			changed()
+			changed(buf[n-1])
 		}
 		if err != nil {
 			return
@@ -327,7 +330,7 @@ func childMain(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
-	a, err := run.Open(*cfg, k, td, conn.NewDefaultBind(), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
+	a, err := run.Open(*cfg, k, td, newBind(cfg.Tunnel.Buffer), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
 	if err != nil {
 		td.Close()
 		return err

@@ -1,0 +1,51 @@
+package pf
+
+import "testing"
+
+const mainRules = `scrub-anchor "com.apple/*" all fragment reassemble
+scrub-anchor "com.apple.internet-sharing" all fragment reassemble
+anchor "com.apple/*" all
+anchor "com.apple.internet-sharing" all
+`
+
+const mainNat = `nat-anchor "com.apple/*" all
+nat-anchor "com.apple.internet-sharing" all
+rdr-anchor "com.apple/*" all
+rdr-anchor "com.apple.internet-sharing" all
+`
+
+func TestHooked(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		nat, rules string
+		want       bool
+	}{
+		{"system", mainNat, mainRules, true},
+		{"no rdr anchor", "nat-anchor \"com.apple/*\" all\n", mainRules, false},
+		{"a rule before the anchor", mainNat, "scrub-anchor \"com.apple/*\" all\npass out quick all\nanchor \"com.apple/*\" all\n", false},
+		{"reloaded without anchors", "", "pass all\n", false},
+		{"empty", "", "", false},
+	} {
+		if got := Hooked(c.nat, c.rules); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestEnabledTokenReferences(t *testing.T) {
+	if !Enabled("Status: Enabled for 1 days 00:16:23           Debug: Urgent\n") || Enabled("Status: Disabled for 0 days\n") || Enabled("") {
+		t.Fatal("status")
+	}
+	if tok, ok := Token("pf enabled\nToken : 16653358775526204241\n"); !ok || tok != "16653358775526204241" {
+		t.Fatalf("token %q", tok)
+	}
+	for _, bad := range []string{"", "Token : \n", "Token : 12x\n", "pf enabled\n"} {
+		if _, ok := Token(bad); ok {
+			t.Fatalf("token from %q", bad)
+		}
+	}
+	refs := "TOKENS:\nPID      Process Name                 TOKEN                    TIMESTAMP\n68773    pfd                          821564611304153909       1 days 00:45:59\n"
+	if !Referenced(refs, "821564611304153909") || Referenced(refs, "16653358775526204241") || Referenced(refs, "68773") {
+		t.Fatal("references")
+	}
+}

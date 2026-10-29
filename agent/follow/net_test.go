@@ -110,7 +110,7 @@ func TestFollowsAnchors(t *testing.T) {
 	}
 	defer headers.Close()
 	source := func(addr string) Source {
-		s, err := NewRPC(addr, 5*time.Second, 64<<20, c.TLS())
+		s, err := NewRPC(addr, 5*time.Second, 64<<20, c.TLS(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +187,7 @@ func TestFreshnessGate(t *testing.T) {
 	}
 	var sources []Source
 	for i := range 4 {
-		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
+		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +339,7 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 	defer headers.Close()
 	var sources []Source
 	for i := 2; i < 4; i++ {
-		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS())
+		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

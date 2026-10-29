@@ -82,7 +82,7 @@ func route(cfg *config.Config, args []string, replace bool, out io.Writer) error
 		switch {
 		case cfg.Gateway.Enabled:
 			return errGatewayRoutes
-		case runtime.GOOS != "linux":
+		case !routesSupported():
 			return routes.ErrUnsupported
 		case dataplane.IsExit(cur):
 			return errExclusive
@@ -125,13 +125,15 @@ func route(cfg *config.Config, args []string, replace bool, out io.Writer) error
 	return applyRoutes(cfg, next)
 }
 
+func routesSupported() bool { return runtime.GOOS == "linux" || runtime.GOOS == "darwin" }
+
 func applyRoutes(cfg *config.Config, c []dataplane.Choice) error {
 	lock, idle, err := tryLock(cfg.Routes.Lock)
 	if err != nil {
 		return err
 	}
 	if !idle {
-		if runtime.GOOS != "linux" {
+		if !routesSupported() {
 			return nil
 		}
 		if err := signalParent(cfg.Routes.Pid); err != nil {
@@ -140,7 +142,7 @@ func applyRoutes(cfg *config.Config, c []dataplane.Choice) error {
 		return settled(cfg, c)
 	}
 	defer lock.Close()
-	if runtime.GOOS != "linux" {
+	if !routesSupported() {
 		return nil
 	}
 	uid, _, err := lookup(cfg.User)

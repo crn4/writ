@@ -7,3 +7,4 @@ model/_apalache-out/
 model/diff_gen.qnt
 model/__pycache__/
 *.exe
+agent/writ-agent

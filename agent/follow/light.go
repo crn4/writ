@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -49,6 +50,7 @@ type LightConfig struct {
 	Dir            string
 	RPC            []string
 	TLS            *tls.Config
+	Dial           func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 type Light struct {
@@ -80,7 +82,7 @@ func NewLight(cfg LightConfig) (*Light, error) {
 	}
 	l := &Light{cfg: cfg, db: db, pool: newPool(&cfg)}
 	for _, addr := range cfg.RPC {
-		r, err := NewRPC(addr, cfg.Timeout, cfg.MaxAnswer, cfg.TLS)
+		r, err := NewRPC(addr, cfg.Timeout, cfg.MaxAnswer, cfg.TLS, cfg.Dial)
 		if err != nil {
 			db.Close()
 			return nil, err
@@ -251,11 +253,11 @@ type RPC struct {
 	timeout time.Duration
 }
 
-func NewRPC(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*RPC, error) {
+func NewRPC(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*RPC, error) {
 	if timeout <= 0 || maxAnswer <= 0 || tc == nil {
 		return nil, ErrConfig
 	}
-	rt := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute}
+	rt := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: dial}
 	hc := &http.Client{Transport: &limitTransport{rt: rt, max: maxAnswer, timeout: timeout}}
 	c, err := rpchttp.NewWithClient(addr, "/websocket", hc)
 	if err != nil {

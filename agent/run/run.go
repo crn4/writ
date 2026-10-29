@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/agent/bound"
 	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
@@ -79,6 +80,7 @@ type Agent struct {
 	sym     atomic.Bool
 	relayed atomic.Int32
 	parent  Parent
+	bound   boundState
 	gw      *gateway
 	names   *dnsd.Server
 	served  atomic.Int32
@@ -94,8 +96,8 @@ type Parent interface {
 
 func Genesis(path string) (*genesis.Genesis, error) { return chain.Genesis(path) }
 
-func (a *Agent) RoutesChanged() {
-	a.choice.Wake()
+func (a *Agent) RoutesChanged(epoch byte) {
+	a.choice.Wake(epoch)
 	a.d.Wake()
 }
 
@@ -151,12 +153,29 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
+	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}
+	rb, rebinding := bind.(rebinder)
+	var dialer *bound.Dialer
+	if rebinding {
+		dialer = bound.NewDialer(rb.Interfaces())
+		cp.Dial = dialer.DialContext
+	}
+	ch, err := chain.Open(cp, log)
 	if err != nil {
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
 	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, log: log, parent: parent}
+	if rebinding {
+		a.bound.b, a.bound.idle = rb, dialer.Reset
+		a.bound.hostAddresses()
+		a.bound.tun, _ = td.Name()
+		if pb, ok := parent.(interface {
+			Bound(on bool, epoch byte) error
+		}); ok {
+			a.bound.report = pb.Bound
+		}
+	}
 	start := time.Now()
 	fc := cfg.Filter
 	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
@@ -173,7 +192,12 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.light.Close()
 		return nil, err
 	}
-	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, runtime.GOOS == "linux" && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
+	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
+	a.choice.OnRead = func(epoch byte, changed bool) {
+		if err := a.bound.read(epoch, changed); err != nil {
+			a.log.Warn("sockets outside the tunnel", "err", err)
+		}
+	}
 	src, err := daemon.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second), a.choice)
 	if err != nil {
 		a.close()
@@ -352,10 +376,16 @@ func (a *Agent) endpoints(ctx context.Context) {
 				}
 			case <-settle.C:
 				settling = false
+				if err := a.bound.refresh(); err != nil {
+					a.log.Warn("sockets outside the tunnel", "err", err)
+				}
 				next = a.changed(&ifcs)
 			case <-check.C:
 				if a.changed(&ifcs) || !have {
 					next = true
+					if err := a.bound.refresh(); err != nil {
+						a.log.Warn("sockets outside the tunnel", "err", err)
+					}
 				} else {
 					var err error
 					if raw, err = a.tun.Stats(raw[:0]); err != nil {
@@ -615,8 +645,17 @@ func exitUpstream(cfg *config.Config, p *dataplane.Config, c []dataplane.Choice,
 }
 
 func (a *Agent) setChosen(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState) {
+	if err := a.bound.set(len(c) > 0); err != nil {
+		a.log.Warn("sockets outside the tunnel", "err", err)
+	}
 	if a.names != nil {
-		a.names.SetUpstream(exitUpstream(&a.cfg, p, c, s))
+		up := exitUpstream(&a.cfg, p, c, s)
+		if up != nil && a.bound.b != nil {
+			if up.Control, up.Local = a.bound.tunnel(), a.bound.local; up.Control == nil {
+				up = nil
+			}
+		}
+		a.names.SetUpstream(up)
 	}
 	out := make([]control.Route, len(c))
 	for i := range c {
