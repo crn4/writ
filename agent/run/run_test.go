@@ -14,6 +14,7 @@ import (
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
@@ -91,7 +92,7 @@ func TestAddressed(t *testing.T) {
 }
 
 func TestServeDNSChecksSockets(t *testing.T) {
-	names, err := dnsd.New(dnsd.Config{Zone: dns.Zone([]byte("writ")), Clients: 1, Idle: time.Second, Pause: time.Millisecond})
+	names, err := dnsd.New(dnsd.Config{Zone: dns.Zone([]byte("writ")), Clients: 1, Idle: time.Second, Pause: time.Millisecond, Inflight: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,5 +190,35 @@ func TestAddressedRoutes(t *testing.T) {
 	r := []op.Prefix{{Size: 4, Bits: 0}}
 	if _, err := a.Apply(daemon.Plan{Config: &dataplane.Config{}, Routes: r}); err != nil || len(got) != 1 || len(got[0]) != 1 {
 		t.Fatalf("routes %v %v", got, err)
+	}
+}
+
+func TestExitUpstream(t *testing.T) {
+	cfg := config.Default()
+	cfg.Exit.Resolvers = []string{"8.8.8.8", "2001:4860::8888"}
+	p := &dataplane.Config{IPv6: [16]byte{0xfd, 1, 2, 3, 4, 5, 15: 9}, HasIPv4: true, IPv4: [4]byte{100, 64, 0, 9}, Network: params.ULA{0xfd, 1, 2, 3, 4, 5}}
+	exit := []dataplane.Choice{{Gateway: op.KeyID{1}, Prefix: op.Prefix{Size: 4}}, {Gateway: op.KeyID{1}, Prefix: op.Prefix{Size: 16}}}
+	in := []dataplane.ChoiceState{dataplane.ChoiceInForce, dataplane.ChoiceInForce}
+	up := exitUpstream(&cfg, p, exit, in)
+	if up == nil || len(up.Resolvers) != 2 || up.V4 != netip.MustParseAddr("100.64.0.9") || up.V6 != netip.MustParseAddr("fd01:203:405::9") || up.Port != 53 {
+		t.Fatalf("upstream %+v", up)
+	}
+	if len(up.Network) != 2 || !up.Network[1].Contains(netip.MustParseAddr("fd01:203:405::7")) || !up.Network[0].Contains(netip.MustParseAddr("100.100.0.1")) {
+		t.Fatalf("network ranges %v", up.Network)
+	}
+	if exitUpstream(&cfg, p, exit, []dataplane.ChoiceState{dataplane.ChoiceNoAllow, dataplane.ChoiceInForce}) != nil ||
+		exitUpstream(&cfg, p, exit, []dataplane.ChoiceState{dataplane.ChoiceInForce, dataplane.ChoiceNoRoute}) != nil {
+		t.Fatal("forwarding while the exit is not in force")
+	}
+	if exitUpstream(&cfg, p, exit[:1], in[:1]) != nil {
+		t.Fatal("forwarding without an exit")
+	}
+	p.HasIPv4 = false
+	if up := exitUpstream(&cfg, p, exit, in); up.V4.IsValid() {
+		t.Fatal("an IPv4 source without a pinned IPv4 address")
+	}
+	cfg.Exit.Resolvers = nil
+	if exitUpstream(&cfg, p, exit, in) != nil {
+		t.Fatal("forwarding without resolvers")
 	}
 }

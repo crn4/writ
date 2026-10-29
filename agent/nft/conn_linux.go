@@ -96,3 +96,54 @@ func (c *Conn) Send(bt *Batch) error {
 	}
 	return nil
 }
+
+func (c *Conn) Exists(family uint8, name string, seq uint32) (bool, error) {
+	msg := GetTable(seq, family, name)
+	for {
+		err := unix.Sendto(c.fd, msg, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK})
+		if !errors.Is(err, unix.EINTR) {
+			if err != nil {
+				return false, err
+			}
+			break
+		}
+	}
+	deadline := time.Now().Add(c.timeout)
+	buf := make([]byte, 1<<16)
+	found := false
+	for {
+		n, err := c.recv(buf, deadline)
+		if err != nil {
+			return false, err
+		}
+		for b := buf[:n]; len(b) > 0; {
+			if len(b) < unix.NLMSG_HDRLEN {
+				return false, ErrReply
+			}
+			l := int(binary.NativeEndian.Uint32(b))
+			if l < unix.NLMSG_HDRLEN || l > len(b) {
+				return false, ErrReply
+			}
+			typ, s := binary.NativeEndian.Uint16(b[4:]), binary.NativeEndian.Uint32(b[8:])
+			if s == seq {
+				switch {
+				case typ == unix.NLMSG_ERROR:
+					if l < unix.NLMSG_HDRLEN+4 {
+						return false, ErrReply
+					}
+					code := int32(binary.NativeEndian.Uint32(b[unix.NLMSG_HDRLEN:]))
+					if code == 0 {
+						return found, nil
+					}
+					if syscall.Errno(-code) == unix.ENOENT {
+						return false, nil
+					}
+					return false, syscall.Errno(-code)
+				case typ == subsysNFTables<<8|msgNewTable:
+					found = true
+				}
+			}
+			b = b[min((l+3)&^3, len(b)):]
+		}
+	}
+}

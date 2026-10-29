@@ -6,24 +6,33 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/rtnl"
+	"github.com/crn4/writ/params"
 )
 
 const (
+	mainTable     = 254
 	tunnelMetric  = 100
 	blockedMetric = 1 << 30
 )
 
 type Config struct {
-	Table    uint32
-	Priority uint32
-	UID      uint32
-	State    string
-	Root     string
-	Timeout  time.Duration
+	Table      uint32
+	Priority   uint32
+	UID        uint32
+	State      string
+	Root       string
+	Sys        string
+	Timeout    time.Duration
+	Interface  string
+	Network    params.ULA
+	DNSPort    uint16
+	BridgeMark uint32
 }
 
 type Want struct {
 	Prefixes []netip.Prefix
+	Exit     bool
+	Local    []netip.Prefix
 	Link     uint32
 	V6, V4   netip.Addr
 }
@@ -46,7 +55,21 @@ func wantedRules(c *Config, w *Want) []rtnl.Rule {
 	r := rtnl.Rule{Priority: c.Priority, Table: c.Table, UIDs: true, UIDStart: c.UID, UIDEnd: c.UID, Invert: true}
 	v6 := r
 	v6.V6 = true
-	return []rtnl.Rule{r, v6}
+	out := []rtnl.Rule{r, v6}
+	if w.Exit {
+		for _, v6 := range []bool{false, true} {
+			out = append(out, rtnl.Rule{V6: v6, Iif: c.Interface, Priority: c.Priority - 2, Table: mainTable})
+		}
+		for _, p := range w.Local {
+			out = append(out, rtnl.Rule{V6: p.Addr().Is6(), Dst: p.Masked(), Priority: c.Priority - 3, Table: mainTable})
+		}
+		for _, a := range []netip.Addr{w.V4, w.V6} {
+			if a.IsValid() {
+				out = append(out, rtnl.Rule{V6: a.Is6(), Src: netip.PrefixFrom(a, a.BitLen()), Priority: c.Priority - 1, Table: c.Table})
+			}
+		}
+	}
+	return out
 }
 
 func wantedRoutes(c *Config, w *Want) []rtnl.Route {
@@ -80,7 +103,7 @@ func Plan(c *Config, w *Want, routes []rtnl.Route, rules []rtnl.Rule) Ops {
 	wantRules, wantRoutes := wantedRules(c, w), wantedRoutes(c, w)
 	var ours []rtnl.Rule
 	for _, r := range rules {
-		if r.Table == c.Table {
+		if r.Table == c.Table || r.Table == mainTable && (r.Iif == c.Interface && r.Priority == c.Priority-2 || r.Dst.IsValid() && r.Priority == c.Priority-3) {
 			ours = append(ours, r)
 		}
 	}
@@ -115,6 +138,7 @@ func Plan(c *Config, w *Want, routes []rtnl.Route, rules []rtnl.Rule) Ops {
 }
 
 func blocking(c *Config, prefixes []netip.Prefix, routes []rtnl.Route, rules []rtnl.Rule) bool {
+	rules = slices.DeleteFunc(slices.Clone(rules), func(r rtnl.Rule) bool { return r.Src.IsValid() || r.Dst.IsValid() || r.Iif != "" })
 	o := Plan(c, &Want{Prefixes: prefixes}, routes, rules)
 	if len(o.AddRules)+len(o.DelRules) != 0 {
 		return false

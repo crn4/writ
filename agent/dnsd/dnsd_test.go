@@ -31,7 +31,7 @@ func rcode(t *testing.T, b []byte, id uint16) int {
 
 func start(t *testing.T, clients int, idle time.Duration) (*Server, *net.UDPConn, *net.TCPListener) {
 	t.Helper()
-	s, err := New(Config{Zone: zone, Clients: clients, Idle: idle, Pause: time.Millisecond})
+	s, err := New(Config{Zone: zone, Clients: clients, Idle: idle, Pause: time.Millisecond, Inflight: 4})
 	if err != nil {
 		t.Fatal(err)
 	}

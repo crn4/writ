@@ -5,6 +5,7 @@ import "encoding/binary"
 const (
 	regVerdict = 0
 	Reg1       = 1
+	Reg2       = 2
 
 	MetaNFProto = 15
 	MetaL4Proto = 16
@@ -61,6 +62,12 @@ const (
 	attrExthdrOp     = 6
 	attrExthdrSreg   = 7
 	exthdrOpTCPOpt   = 1
+
+	attrNatType        = 1
+	attrNatFamily      = 2
+	attrNatRegAddrMin  = 3
+	attrNatRegProtoMin = 5
+	natDNAT            = 1
 )
 
 func Meta(key uint32) Expr {
@@ -122,10 +129,21 @@ func Then(v Verdict) Expr {
 	}}
 }
 
-func Immediate(data []byte) Expr {
+func Immediate(data []byte) Expr { return ImmediateTo(Reg1, data) }
+
+func ImmediateTo(reg uint32, data []byte) Expr {
 	return Expr{"immediate", func(bt *Batch) {
-		bt.u32(attrImmediateDreg, Reg1)
+		bt.u32(attrImmediateDreg, reg)
 		bt.nest(attrImmediateData, func() { bt.attr(attrDataValue, data) })
+	}}
+}
+
+func DNAT(family uint8, addr, port uint32) Expr {
+	return Expr{"nat", func(bt *Batch) {
+		bt.u32(attrNatType, natDNAT)
+		bt.u32(attrNatFamily, uint32(family))
+		bt.u32(attrNatRegAddrMin, addr)
+		bt.u32(attrNatRegProtoMin, port)
 	}}
 }
 

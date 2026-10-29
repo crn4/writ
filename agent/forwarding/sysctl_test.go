@@ -4,6 +4,7 @@ package forwarding
 
 import (
 	"errors"
+	"github.com/crn4/writ/agent/nft/nfttest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -184,7 +185,7 @@ func TestSysctlsWithoutIPv6(t *testing.T) {
 
 func TestIsolationFollowsTheHost(t *testing.T) {
 	isolated := func(b []byte, fam string) bool {
-		rs := rules(t, b)["forward"]
+		rs := nfttest.Rules(b)[Table+"/forward"]
 		for i, r := range rs {
 			if r == "nfproto == "+fam+" iifname != writ9 oifname != writ9 drop" {
 				return i > 0 && rs[i-1] == "nfproto == "+fam+" mark & 00200000 == 00200000 accept"
@@ -200,14 +201,14 @@ func TestIsolationFollowsTheHost(t *testing.T) {
 	if !isolated(proc.last, "02") || !isolated(proc.last, "0a") {
 		t.Fatal("a host that did not forward got forwarding between its other interfaces")
 	}
-	bridge := rules(t, proc.last)
+	bridge := nfttest.Rules(proc.last)
 	for chain, want := range map[string]string{
 		"switched": "mark & ffdfffff ^ 00200000 set mark",
 		"leaving":  "mark & ffdfffff set mark",
 		"arriving": "mark & ffdfffff set mark",
 	} {
-		if len(bridge[chain]) != 1 || bridge[chain][0] != want {
-			t.Errorf("chain %s: %v, want %q", chain, bridge[chain], want)
+		if len(bridge[Table+"/"+chain]) != 1 || bridge[Table+"/"+chain][0] != want {
+			t.Errorf("chain %s: %v, want %q", chain, bridge[Table+"/"+chain], want)
 		}
 	}
 	in.Remove()

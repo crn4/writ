@@ -9,7 +9,7 @@ import (
 	"github.com/crn4/writ/agent/rtnl"
 )
 
-var cfg = Config{Table: 0x7772, Priority: 5100, UID: 991}
+var cfg = Config{Table: 0x7772, Priority: 5100, UID: 991, Interface: "writ0"}
 
 func p(s string) netip.Prefix { return netip.MustParsePrefix(s) }
 
@@ -177,5 +177,56 @@ func TestBlocking(t *testing.T) {
 	}
 	if !blocking(&cfg, nil, nil, nil) {
 		t.Fatal("an empty table")
+	}
+}
+
+func TestPlanExitSourceRules(t *testing.T) {
+	w := Want{Prefixes: []netip.Prefix{p("0.0.0.0/0"), p("::/0")}, Exit: true, V4: v4, V6: v6}
+	o := Plan(&cfg, &w, nil, nil)
+	var from, back []rtnl.Rule
+	for _, r := range o.AddRules {
+		if r.Src.IsValid() {
+			from = append(from, r)
+		}
+		if r.Iif != "" {
+			back = append(back, r)
+		}
+	}
+	if len(back) != 2 || back[0].Iif != "writ0" || back[0].Table != 254 || back[0].Priority != 5098 || !back[1].V6 {
+		t.Fatalf("tunnel replies to main: %+v", back)
+	}
+	if len(from) != 2 || from[0].Src != netip.PrefixFrom(v4, 32) || from[1].Src != netip.PrefixFrom(v6, 128) || from[0].Priority != 5099 || from[1].V6 != true || from[0].Table != cfg.Table {
+		t.Fatalf("source rules %+v", from)
+	}
+	all := append(append(rules(), from...), back...)
+	if o := Plan(&cfg, &Want{Prefixes: w.Prefixes}, nil, all); len(o.DelRules) != 4 {
+		t.Fatalf("leaving exit keeps source rules: %+v", o.DelRules)
+	}
+	have := []rtnl.Route{blocked("0.0.0.0/0"), blocked("::/0")}
+	if !blocking(&cfg, w.Prefixes, have, all) {
+		t.Fatal("source rules counted against a settled exit")
+	}
+	if o := Plan(&cfg, &Want{Prefixes: w.Prefixes, Exit: true, V4: v4}, nil, nil); len(o.AddRules) != 5 {
+		t.Fatalf("a source rule for an unpinned family: %+v", o.AddRules)
+	}
+}
+
+func TestPlanLocalBridges(t *testing.T) {
+	w := Want{Prefixes: []netip.Prefix{p("0.0.0.0/0"), p("::/0")}, Exit: true, Local: []netip.Prefix{p("172.17.0.0/16"), p("fd00:d0c::/64")}}
+	o := Plan(&cfg, &w, nil, nil)
+	var local []rtnl.Rule
+	for _, r := range o.AddRules {
+		if r.Dst.IsValid() {
+			local = append(local, r)
+		}
+	}
+	if len(local) != 2 || local[0].Dst != p("172.17.0.0/16") || local[0].Table != 254 || local[0].Priority != 5097 || !local[1].V6 {
+		t.Fatalf("local bridge rules %+v", local)
+	}
+	if o := Plan(&cfg, &Want{}, nil, local); len(o.DelRules) != 2 {
+		t.Fatalf("local bridge rules outlive the exit: %+v", o.DelRules)
+	}
+	if o := Plan(&cfg, &Want{Prefixes: []netip.Prefix{p("10.1.0.0/16")}, Local: w.Local}, nil, nil); len(o.AddRules) != 2 {
+		t.Fatalf("local bridge rules without exit: %+v", o.AddRules)
 	}
 }

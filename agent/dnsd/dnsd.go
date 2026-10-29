@@ -1,10 +1,12 @@
 package dnsd
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,10 +22,11 @@ const (
 var ErrConfig = errors.New("dnsd: invalid configuration")
 
 type Config struct {
-	Zone    []byte
-	Clients int
-	Idle    time.Duration
-	Pause   time.Duration
+	Zone     []byte
+	Clients  int
+	Idle     time.Duration
+	Pause    time.Duration
+	Inflight int
 }
 
 type Server struct {
@@ -35,13 +38,18 @@ type Server struct {
 	closers []io.Closer
 	closed  bool
 	wg      sync.WaitGroup
+	up      atomic.Pointer[Upstream]
+	slots   chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
 }
 
 func New(cfg Config) (*Server, error) {
-	if len(cfg.Zone) == 0 || cfg.Clients < 1 || cfg.Idle <= 0 || cfg.Pause <= 0 {
+	if len(cfg.Zone) == 0 || cfg.Clients < 1 || cfg.Idle <= 0 || cfg.Pause <= 0 || cfg.Inflight < 1 {
 		return nil, ErrConfig
 	}
-	s := &Server{cfg: cfg, free: make(chan int, cfg.Clients), conns: make([]net.Conn, cfg.Clients)}
+	s := &Server{cfg: cfg, free: make(chan int, cfg.Clients), conns: make([]net.Conn, cfg.Clients), slots: make(chan struct{}, cfg.Inflight)}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
 	for i := range cfg.Clients {
 		s.free <- i
 	}
@@ -49,6 +57,16 @@ func New(cfg Config) (*Server, error) {
 }
 
 func (s *Server) Set(t *dns.Table) { s.table.Store(t) }
+
+func (s *Server) SetUpstream(u *Upstream) { s.up.Store(u) }
+
+func (s *Server) forward(from netip.Addr, q []byte) *Upstream {
+	up := s.up.Load()
+	if up == nil || !up.allowed(from) || !dns.Forwardable(q) {
+		return nil
+	}
+	return up
+}
 
 func (s *Server) Serve(udp *net.UDPConn, tcp *net.TCPListener) error {
 	s.mu.Lock()
@@ -72,6 +90,7 @@ func (s *Server) Serve(udp *net.UDPConn, tcp *net.TCPListener) error {
 }
 
 func (s *Server) Close() {
+	s.cancel()
 	s.mu.Lock()
 	s.closed = true
 	for _, c := range s.closers {
@@ -95,6 +114,10 @@ func (s *Server) serveUDP(c *net.UDPConn) {
 			return
 		}
 		if err != nil || n > MaxQuery {
+			continue
+		}
+		if up := s.forward(from.Addr(), in[:n]); up != nil {
+			s.relay(c, from, up, in[:n])
 			continue
 		}
 		if reply := dns.Respond(s.table.Load(), s.cfg.Zone, in[:n], out[:]); reply != nil {
@@ -157,6 +180,17 @@ func (s *Server) serveConn(c *net.TCPConn) {
 		if _, err := io.ReadFull(c, in[:n]); err != nil {
 			return
 		}
+		if up := s.forward(remote(c), in[:n]); up != nil {
+			reply := up.exchange(s.ctx, in[:n], true)
+			if reply == nil {
+				return
+			}
+			c.SetDeadline(time.Now().Add(s.cfg.Idle))
+			if _, err := c.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(reply))), reply...)); err != nil {
+				return
+			}
+			continue
+		}
 		reply := dns.Respond(s.table.Load(), s.cfg.Zone, in[:n], out[lengthPrefix:])
 		if reply == nil {
 			return
@@ -166,4 +200,36 @@ func (s *Server) serveConn(c *net.TCPConn) {
 			return
 		}
 	}
+}
+
+func remote(c *net.TCPConn) netip.Addr {
+	a, ok := c.RemoteAddr().(*net.TCPAddr)
+	if !ok {
+		return netip.Addr{}
+	}
+	return a.AddrPort().Addr()
+}
+
+func (s *Server) relay(c *net.UDPConn, to netip.AddrPort, up *Upstream, in []byte) {
+	select {
+	case s.slots <- struct{}{}:
+	default:
+		return
+	}
+	q := append([]byte(nil), in...)
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		<-s.slots
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		defer func() { <-s.slots }()
+		if reply := up.exchange(s.ctx, q, false); reply != nil {
+			c.WriteToUDPAddrPort(reply, to)
+		}
+	}()
 }

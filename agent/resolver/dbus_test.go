@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -26,6 +27,7 @@ type fakeBus struct {
 	path   string
 	mu     sync.Mutex
 	linked bool
+	dot    bool
 	calls  []call
 	refuse map[string]bool
 	stall  bool
@@ -103,11 +105,12 @@ func (f *fakeBus) serve(c net.Conn) {
 		c.Write(returnMessage(serial, 0, 4, "", "", nil))
 		f.mu.Lock()
 		f.calls = append(f.calls, call{m.member, m.signature, m.body})
-		refused, linked, stall := f.refuse[m.member], f.linked, f.stall
+		refused, linked, stall, dot := f.refuse[m.member], f.linked, f.stall, f.dot
 		switch {
 		case refused:
 		case m.member == "SetLinkDomains":
 			f.linked = true
+			f.dot = bytes.Contains(m.body, []byte{1, 0, 0, 0, '.', 0})
 		case m.member == "RevertLink":
 			f.linked = false
 		}
@@ -127,7 +130,11 @@ func (f *fakeBus) serve(c net.Conn) {
 			out.str("/org/freedesktop/resolve1/link/_39")
 			c.Write(returnMessage(serial, m.serial, msgReturn, "", "o", out.b))
 		case m.member == "Get":
-			c.Write(returnMessage(serial, m.serial, msgReturn, "", "v", domainsVariant(linked, "home.internal")))
+			v := domainsVariant(linked, "home.internal")
+			if dot {
+				v = domainsVariant(linked, "home.internal", ".")
+			}
+			c.Write(returnMessage(serial, m.serial, msgReturn, "", "v", v))
 		default:
 			c.Write(returnMessage(serial, m.serial, msgReturn, "", "", nil))
 		}
@@ -142,7 +149,7 @@ func (f *fakeBus) take() []call {
 	return c
 }
 
-func domainsVariant(linked bool, domain string) []byte {
+func domainsVariant(linked bool, domain string, routes ...string) []byte {
 	var e enc
 	e.sig("a(sb)")
 	e.array(8, func() {
@@ -155,6 +162,11 @@ func domainsVariant(linked bool, domain string) []byte {
 		if linked {
 			e.pad(8)
 			e.str(domain)
+			e.bool(true)
+		}
+		for _, r := range routes {
+			e.pad(8)
+			e.str(r)
 			e.bool(true)
 		}
 	})
@@ -339,4 +351,70 @@ func FuzzRead(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestResolvedExit(t *testing.T) {
+	f := newFakeBus(t)
+	lo := loopback(t)
+	r, err := NewResolved(f.path, lo.Name, []byte("home"), 53, 0, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetExit(true); err != nil || members(f.take()) != "" {
+		t.Fatalf("exit before any address: %v", err)
+	}
+	if err := r.Integrate([]netip.Addr{netip.MustParseAddr("100.64.0.7")}); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.take()
+	index := binary.LittleEndian.AppendUint32(nil, uint32(lo.Index))
+	domains := append(bytes.Clone(index), 36, 0, 0, 0, 13, 0, 0, 0)
+	domains = append(domains, "home.internal\x00\x00\x00"...)
+	domains = append(domains, 1, 0, 0, 0, 1, 0, 0, 0, '.', 0, 0, 0, 1, 0, 0, 0)
+	if !bytes.Equal(calls[2].body, domains) {
+		t.Fatalf("SetLinkDomains under exit %x\nwant %x", calls[2].body, domains)
+	}
+	if want := append(bytes.Clone(index), 1, 0, 0, 0); !bytes.Equal(calls[3].body, want) {
+		t.Fatalf("SetLinkDefaultRoute under exit %x", calls[3].body)
+	}
+	if err := r.SetExit(true); err != nil || members(f.take()) != "" {
+		t.Fatal("the same exit applied again")
+	}
+	if err := r.SetExit(false); err != nil {
+		t.Fatal(err)
+	}
+	calls = f.take()
+	i := slices.IndexFunc(calls, func(c call) bool { return c.member == "SetLinkDefaultRoute" })
+	if want := append(bytes.Clone(index), 0, 0, 0, 0); i < 0 || !bytes.Equal(calls[i].body, want) {
+		t.Fatalf("exit lifted, default route kept: %s", members(calls))
+	}
+}
+
+func TestResolvedExitRepair(t *testing.T) {
+	f := newFakeBus(t)
+	lo := loopback(t)
+	r, err := NewResolved(f.path, lo.Name, []byte("home"), 53, 0, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetExit(true)
+	if err := r.Integrate([]netip.Addr{netip.MustParseAddr("100.64.0.7")}); err != nil {
+		t.Fatal(err)
+	}
+	f.take()
+	if err := r.Refresh(); err != nil || members(f.take()) != "GetLink Get" {
+		t.Fatal("an integrated exit was reapplied")
+	}
+	f.refuse["SetLinkDomains"] = true
+	if err := r.SetExit(false); err == nil {
+		t.Fatal("a refused revert reported success")
+	}
+	f.take()
+	delete(f.refuse, "SetLinkDomains")
+	if err := r.Refresh(); err != nil || members(f.take()) != "GetLink Get "+setLink {
+		t.Fatalf("a routing domain left after exit was not repaired: %v", err)
+	}
+	if err := r.Refresh(); err != nil || members(f.take()) != "GetLink Get" {
+		t.Fatal("still not settled after the repair")
+	}
 }

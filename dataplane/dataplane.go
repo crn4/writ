@@ -39,6 +39,7 @@ type Config struct {
 	HasIPv4 bool
 	IPv4    [4]byte
 	Peers   []Peer
+	Network params.ULA
 	byAddr  []entry
 	via     *prefix.Trie
 }
@@ -64,7 +65,7 @@ func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*C
 	}
 	prefix := s.Params().NetworkPrefix
 	n := s.Node(self)
-	c := &Config{Self: self, IPv6: Address(prefix, s.Key(n.Key).Raw()), HasIPv4: n.HasIPv4, IPv4: n.IPv4}
+	c := &Config{Self: self, Network: prefix, IPv6: Address(prefix, s.Key(n.Key).Raw()), HasIPv4: n.HasIPv4, IPv4: n.IPv4}
 	peer := make([]bool, s.Facts())
 	rules := t.Rules(self)
 	for i := range rules {
@@ -117,9 +118,17 @@ func (c *Config) sort() {
 
 func (c *Config) index() {
 	c.via = prefix.New()
+	routed := false
 	for j := range c.Peers {
 		for _, p := range c.Peers[j].Routes {
 			c.via.Insert(p, int32(j))
+			routed = true
+		}
+	}
+	if routed {
+		net := network(c.Network)
+		for _, p := range excluded(&net) {
+			c.via.Insert(p, sentinel)
 		}
 	}
 	n := len(c.Peers)

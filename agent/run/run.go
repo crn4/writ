@@ -105,7 +105,7 @@ type addressed struct {
 	listen func()
 	names  func(*dns.Table)
 	routes func([]op.Prefix)
-	chosen func(c []dataplane.Choice, s []dataplane.ChoiceState)
+	chosen func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
 	v6, v4 bool
 }
 
@@ -131,7 +131,7 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 		t.routes(v.Routes)
 	}
 	if t.chosen != nil {
-		t.chosen(v.Choice, v.Chosen)
+		t.chosen(v.Config, v.Choice, v.Chosen)
 	}
 	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
 	if err == nil && t.names != nil {
@@ -191,7 +191,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	if cfg.DNS.Enabled {
 		p := g.Params
 		if a.names, err = dnsd.New(dnsd.Config{Zone: dns.Zone(p.NetworkName.Bytes()), Clients: cfg.DNS.TCPClients, Idle: time.Duration(cfg.DNS.TCPIdle),
-			Pause: time.Duration(cfg.DNS.Pause)}); err != nil {
+			Pause: time.Duration(cfg.DNS.Pause), Inflight: cfg.Exit.Inflight}); err != nil {
 			a.close()
 			return nil, err
 		}
@@ -596,7 +596,28 @@ func (a *Agent) Status() control.Status {
 		Up: st.Up, Peers: st.Peers, Symmetric: a.sym.Load(), Relayed: int(a.relayed.Load()), DNS: a.dnsState(), Routes: a.routeStatus()}
 }
 
-func (a *Agent) setChosen(c []dataplane.Choice, s []dataplane.ChoiceState) {
+func exitUpstream(cfg *config.Config, p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState) *dnsd.Upstream {
+	if !dataplane.IsExit(c) || slices.ContainsFunc(s, func(x dataplane.ChoiceState) bool { return x != dataplane.ChoiceInForce }) {
+		return nil
+	}
+	rs, err := cfg.ExitResolvers()
+	if err != nil || len(rs) == 0 {
+		return nil
+	}
+	var own [16]byte
+	copy(own[:], p.Network[:])
+	up := &dnsd.Upstream{Resolvers: rs, V6: netip.AddrFrom16(p.IPv6), Port: cfg.Exit.Port, Timeout: time.Duration(cfg.Exit.Timeout),
+		Network: []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.PrefixFrom(netip.AddrFrom16(own), 48)}}
+	if p.HasIPv4 {
+		up.V4 = netip.AddrFrom4(p.IPv4)
+	}
+	return up
+}
+
+func (a *Agent) setChosen(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState) {
+	if a.names != nil {
+		a.names.SetUpstream(exitUpstream(&a.cfg, p, c, s))
+	}
 	out := make([]control.Route, len(c))
 	for i := range c {
 		out[i] = control.Route{Gateway: hex.EncodeToString(c[i].Gateway[:]), Prefix: dataplane.NetPrefix(c[i].Prefix).String(), State: s[i].String()}

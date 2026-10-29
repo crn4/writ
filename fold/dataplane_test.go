@@ -205,7 +205,7 @@ func TestDataPlaneRoutes(t *testing.T) {
 	}
 	n.okErr(n.assertRoute("A", "a", "gw", prefix4(10, 0, 0, 0, 8), prefix4(10, 1, 0, 0, 16), prefix4(192, 168, 0, 0, 16)))
 	n.okErr(n.assertRoute("A", "a", "gw2", prefix4(172, 16, 0, 0, 12), prefix4(10, 0, 0, 0, 8)))
-	n.okErr(n.assertRoute("A", "a", "gw3", prefix4(0, 0, 0, 0, 0)))
+	n.okErr(n.assertRoute("A", "a", "gw3", prefix4(0, 0, 0, 0, 0), prefix6(0)))
 	n.okErr(n.assertGateway("A", "a", "t1", "t1", prefix4(10, 0, 0, 0, 8)))
 	tb := access.NewBuilder().Build(n.s, n.now)
 	choice := []dataplane.Choice{
@@ -266,6 +266,42 @@ func TestDataPlaneRoutes(t *testing.T) {
 	unchecked := []dataplane.Choice{{Gateway: n.id("gw3"), Prefix: prefix4(100, 64, 1, 0, 24)}, {Gateway: n.id("gw3"), Prefix: prefix4(127, 0, 0, 0, 8)}}
 	if c, err := dataplane.Build(n.s, tb, n.fid("client"), unchecked); err != nil || slices.ContainsFunc(c.Peers, func(p dataplane.Peer) bool { return len(p.Routes) != 0 }) {
 		t.Fatalf("a reserved prefix through a default Route: %v", err)
+	}
+	exit := []dataplane.Choice{{Gateway: n.id("gw3"), Prefix: prefix4(0, 0, 0, 0, 0)}, {Gateway: n.id("gw3"), Prefix: prefix6(0)}}
+	if err := dataplane.CheckChoice(n.s.Params().NetworkPrefix, exit, 8); err != nil {
+		t.Fatal(err)
+	}
+	ex, err := dataplane.Build(n.s, tb, n.fid("client"), exit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw3 := n.fid("gw3")
+	for _, p := range ex.Peers {
+		if p.Node == gw3 && !slices.Equal(p.Routes, []op.Prefix{prefix4(0, 0, 0, 0, 0), prefix6(0)}) || p.Node != gw3 && len(p.Routes) != 0 {
+			t.Fatalf("exit routes of %d: %v", p.Node, p.Routes)
+		}
+	}
+	netAddr := dataplane.Address(n.s.Params().NetworkPrefix, n.pub("nobody").Bytes)
+	for _, x := range []struct {
+		addr [16]byte
+		ok   bool
+	}{
+		{dataplane.Mapped([4]byte{8, 8, 8, 8}), true},
+		{[16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 1}, true},
+		{dataplane.Mapped([4]byte{100, 64, 0, 9}), false},
+		{netAddr, false},
+		{dataplane.Mapped([4]byte{169, 254, 1, 1}), false},
+		{dataplane.Mapped([4]byte{224, 0, 0, 251}), false},
+		{dataplane.Mapped([4]byte{127, 0, 0, 1}), false},
+		{dataplane.Mapped([4]byte{255, 255, 255, 255}), false},
+		{[16]byte{0xfe, 0x80, 15: 1}, false},
+		{[16]byte{0xff, 0x02, 15: 1}, false},
+		{[16]byte{15: 1}, false},
+	} {
+		node, _, ok := ex.Via(&x.addr)
+		if ok != x.ok || ok && node != gw3 {
+			t.Errorf("exit via %x: %v %v", x.addr, node, ok)
+		}
 	}
 	if far, err := dataplane.Build(n.s, tb, n.fid("far"), nil); err != nil || far.Explain(n.s, tb, choice[:1])[0] != dataplane.ChoiceInForce {
 		t.Fatalf("far: %v", err)

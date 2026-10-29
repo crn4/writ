@@ -62,6 +62,12 @@ func TestCheckChoice(t *testing.T) {
 		{"duplicate", []Choice{{a, pfx("10.1.0.0/16")}, {a, pfx("10.1.0.0/16")}}, false},
 		{"nested same gateway", []Choice{{a, pfx("10.0.0.0/8")}, {a, pfx("10.1.0.0/16")}}, false},
 		{"nested two gateways", []Choice{{a, pfx("10.1.2.0/24")}, {b, pfx("10.0.0.0/8")}}, false},
+		{"exit", []Choice{{a, pfx("0.0.0.0/0")}, {a, pfx("::/0")}}, true},
+		{"exit in the other order", []Choice{{a, pfx("::/0")}, {a, pfx("0.0.0.0/0")}}, true},
+		{"exit through two gateways", []Choice{{a, pfx("0.0.0.0/0")}, {b, pfx("::/0")}}, false},
+		{"exit of one family", one("0.0.0.0/0"), false},
+		{"exit with another route", []Choice{{a, pfx("0.0.0.0/0")}, {a, pfx("::/0")}, {b, pfx("10.1.0.0/16")}}, false},
+		{"two IPv4 defaults", []Choice{{a, pfx("0.0.0.0/0")}, {a, pfx("0.0.0.0/0")}}, false},
 		{"overlap far apart in order", []Choice{{a, pfx("10.0.0.0/8")}, {b, pfx("11.0.0.0/8")}, {b, pfx("10.200.0.0/16")}}, false},
 	} {
 		err := CheckChoice(net, c.choice, 4)

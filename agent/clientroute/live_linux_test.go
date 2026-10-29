@@ -45,7 +45,7 @@ func link(t *testing.T) uint32 {
 }
 
 func TestLiveClientRoutes(t *testing.T) {
-	c := &Config{Table: 0x7772, Priority: 5100, UID: 991, State: t.TempDir() + "/state", Root: "/proc/sys", Timeout: 5 * time.Second}
+	c := &Config{Table: 0x7772, Priority: 5100, UID: 991, State: t.TempDir() + "/state", Root: "/proc/sys", Sys: "/sys", Timeout: 5 * time.Second, Interface: "writ0", BridgeMark: 0x2000, DNSPort: 53}
 	os.WriteFile("/proc/sys/net/ipv4/conf/all/rp_filter", []byte("1"), 0)
 	w := &Want{Prefixes: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("2001:db8::/32")}}
 	if err := Apply(c, w); err != nil {
@@ -108,10 +108,10 @@ func TestLiveClientRoutes(t *testing.T) {
 	if out := ip(t, "route", "show", "table", "30578"); strings.Contains(out, "10.9.0.0") {
 		t.Fatalf("a foreign route stayed in the table: %s", out)
 	}
-	if ok, err := Settled(c, w.Prefixes); err != nil || !ok {
+	if ok, err := Settled(c, w.Prefixes, false); err != nil || !ok {
 		t.Fatalf("settled %v %v", ok, err)
 	}
-	if ok, _ := Settled(c, w.Prefixes[:1]); ok {
+	if ok, _ := Settled(c, w.Prefixes[:1], false); ok {
 		t.Fatal("a prefix too many counted as settled")
 	}
 	ip(t, "link", "del", "writ0")

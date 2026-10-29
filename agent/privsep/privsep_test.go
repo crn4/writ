@@ -540,7 +540,9 @@ func TestKickAndPinned(t *testing.T) {
 	var reloads atomic.Int32
 	var pinned []netip.Addr
 	reloaded := make(chan struct{}, 8)
-	p := parent(t, Ops{Add: r.add, Pinned: func(a netip.Addr) { pinned = append(pinned, a) }, Reload: func() { reloads.Add(1); reloaded <- struct{}{} }})
+	var ticks atomic.Int32
+	p := parent(t, Ops{Add: r.add, Pinned: func(a netip.Addr) { pinned = append(pinned, a) }, Reload: func() { reloads.Add(1); reloaded <- struct{}{} },
+		Tick: func() { ticks.Add(1) }, Every: 20 * time.Millisecond})
 	p.Kick()
 	done := make(chan error, 1)
 	go func() { done <- p.Serve(parentEnd) }()
@@ -576,5 +578,35 @@ func TestKickAndPinned(t *testing.T) {
 	}
 	if n := reloads.Load(); n < 3 || n > 4 {
 		t.Fatalf("%d reloads", n)
+	}
+	if ticks.Load() == 0 {
+		t.Fatal("the tick never ran")
+	}
+}
+
+func TestTickSurvivesAChattyChild(t *testing.T) {
+	parentEnd, child, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentEnd.Close()
+	r := &recorder{}
+	var ticks atomic.Int32
+	p := parent(t, Ops{Add: r.add, Tick: func() { ticks.Add(1) }, Every: 50 * time.Millisecond})
+	done := make(chan error, 1)
+	go func() { done <- p.Serve(parentEnd) }()
+	c, err := NewClient(child, time.Second)
+	child.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for start := time.Now(); time.Since(start) < 500*time.Millisecond; time.Sleep(5 * time.Millisecond) {
+		c.Address(netip.MustParseAddr("fd01:203:405::7"))
+	}
+	c.Close()
+	parentEnd.Close()
+	<-done
+	if n := ticks.Load(); n < 5 {
+		t.Fatalf("%d ticks in 500ms of requests every 5ms", n)
 	}
 }

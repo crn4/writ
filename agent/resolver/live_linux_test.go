@@ -105,6 +105,26 @@ func TestLiveResolved(t *testing.T) {
 	if out := resolvectl("query", "-6", "srv.t1.home.internal"); !strings.Contains(out, liveAnswer) {
 		t.Fatalf("query after a restart: %s", out)
 	}
+	if err := r.SetExit(true); err != nil {
+		t.Fatal(err)
+	}
+	if out := resolvectl("domain", liveInterface); !strings.Contains(out, "~.") || !strings.Contains(out, "~home.internal") {
+		t.Fatalf("link domains under exit: %s", out)
+	}
+	if out := resolvectl("default-route", liveInterface); !strings.Contains(out, "yes") {
+		t.Fatalf("default route under exit: %s", out)
+	}
+	before = asked.Load()
+	resolvectl("query", "example.com")
+	if asked.Load() == before {
+		t.Fatal("under exit a name outside the network did not reach the agent")
+	}
+	if err := r.SetExit(false); err != nil {
+		t.Fatal(err)
+	}
+	if out := resolvectl("domain", liveInterface); strings.Contains(out, "~.") {
+		t.Fatalf("the routing domain outlived the exit: %s", out)
+	}
 	if err := r.Close(); err != nil {
 		t.Fatal(err)
 	}

@@ -31,6 +31,7 @@ type Resolved struct {
 	index   int32
 	applied bool
 	served  []netip.Addr
+	exit    bool
 }
 
 func NewResolved(busPath, ifname string, label []byte, port uint16, uid int, timeout time.Duration) (*Resolved, error) {
@@ -42,6 +43,18 @@ func NewResolved(busPath, ifname string, label []byte, port uint16, uid int, tim
 
 func (r *Resolved) Integrate(served []netip.Addr) error {
 	r.served = append(r.served[:0], served...)
+	r.start()
+	return r.apply()
+}
+
+func (r *Resolved) SetExit(on bool) error {
+	if r.exit == on {
+		return nil
+	}
+	r.exit = on
+	if len(r.served) == 0 {
+		return nil
+	}
 	r.start()
 	return r.apply()
 }
@@ -125,7 +138,12 @@ func (r *Resolved) linked() (bool, error) {
 	if body, err = r.call(link, properties, "Get", "ss", q.b); err != nil {
 		return false, err
 	}
-	return hasDomain(body, r.domain)
+	ok, err := hasDomain(body, r.domain)
+	if err != nil || !ok {
+		return ok, err
+	}
+	dot, err := hasDomain(body, ".")
+	return err == nil && dot == r.exit, err
 }
 
 func hasDomain(variant []byte, domain string) (bool, error) {
@@ -214,9 +232,14 @@ func (r *Resolved) calls() []linkCall {
 		domains.pad(8)
 		domains.str(r.domain)
 		domains.bool(true)
+		if r.exit {
+			domains.pad(8)
+			domains.str(".")
+			domains.bool(true)
+		}
 	})
 	route := index()
-	route.bool(false)
+	route.bool(r.exit)
 	setting := func(member string) linkCall {
 		e := index()
 		e.str("no")

@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/crn4/writ/agent/clientroute"
@@ -18,22 +19,45 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-var errGatewayRoutes = errors.New("client routes and gateway.enabled on one node are refused")
+var (
+	errGatewayRoutes = errors.New("client routes and gateway.enabled on one node are refused")
+	errExitResolvers = errors.New("exit needs exit.resolvers outside the network and dns.enabled")
+	errExitSystem    = errors.New("exit is not supported on this system yet")
+)
+
+func checkExit(cfg *config.Config, network params.ULA) error {
+	if runtime.GOOS != "linux" {
+		return errExitSystem
+	}
+	rs, err := cfg.ExitResolvers()
+	if err != nil || len(rs) == 0 || !cfg.DNS.Enabled {
+		return errExitResolvers
+	}
+	for _, a := range rs {
+		if b := a.As16(); a.Is6() && [6]byte(b[:6]) == [6]byte(network) {
+			return errExitResolvers
+		}
+	}
+	return nil
+}
 
 type parentRoutes struct {
-	cfg     clientroute.Config
-	file    string
-	max     int
-	network params.ULA
-	gateway bool
-	known   bool
-	want    clientroute.Want
-	notify  int
+	conf     *config.Config
+	cfg      clientroute.Config
+	file     string
+	max      int
+	network  params.ULA
+	gateway  bool
+	known    bool
+	want     clientroute.Want
+	notify   int
+	resolver func(on bool) error
 }
 
 func newParentRoutes(cfg *config.Config, uid uint32, network params.ULA) *parentRoutes {
-	return &parentRoutes{cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
-		Timeout: time.Duration(cfg.Privsep.Timeout)}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1}
+	return &parentRoutes{conf: cfg, cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
+		Sys: "/sys", Timeout: time.Duration(cfg.Privsep.Timeout), Interface: cfg.Tunnel.Interface, Network: network, DNSPort: cfg.DNS.Port,
+		BridgeMark: cfg.Gateway.Mark}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1}
 }
 
 func prefixes(c []dataplane.Choice) []netip.Prefix {
@@ -52,15 +76,33 @@ func (r *parentRoutes) load() error {
 	if r.gateway && len(c) > 0 {
 		return errGatewayRoutes
 	}
-	r.want.Prefixes, r.known = prefixes(c), true
+	exit := dataplane.IsExit(c)
+	if exit {
+		if err := checkExit(r.conf, r.network); err != nil {
+			return err
+		}
+	}
+	r.want.Prefixes, r.want.Exit, r.known = prefixes(c), exit, true
 	return nil
 }
 
 func (r *parentRoutes) apply() error {
 	if !r.known {
-		return nil
+		return clientroute.EnsureGuard(&r.cfg, &r.want)
 	}
-	return clientroute.Apply(&r.cfg, &r.want)
+	if err := clientroute.Apply(&r.cfg, &r.want); err != nil {
+		return err
+	}
+	if r.resolver != nil {
+		return r.resolver(r.want.Exit)
+	}
+	return nil
+}
+
+func (r *parentRoutes) tick() {
+	if err := r.apply(); err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+	}
 }
 
 func (r *parentRoutes) start() error {
@@ -68,7 +110,6 @@ func (r *parentRoutes) start() error {
 		return err
 	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
-		return nil
 	}
 	return r.apply()
 }

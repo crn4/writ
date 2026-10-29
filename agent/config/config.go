@@ -148,6 +148,13 @@ type Routes struct {
 	LockWait Duration `json:"lock_wait"`
 }
 
+type Exit struct {
+	Resolvers []string `json:"resolvers"`
+	Port      uint16   `json:"resolver_port"`
+	Inflight  int      `json:"dns_inflight"`
+	Timeout   Duration `json:"dns_timeout"`
+}
+
 type Privsep struct {
 	Timeout Duration `json:"timeout"`
 }
@@ -168,6 +175,7 @@ type Config struct {
 	Privsep   Privsep   `json:"privsep"`
 	Gateway   Gateway   `json:"gateway"`
 	Routes    Routes    `json:"routes"`
+	Exit      Exit      `json:"exit"`
 }
 
 func Default() Config {
@@ -188,6 +196,7 @@ func Default() Config {
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
 		Gateway: Gateway{SNAT: true, State: "/run/writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000},
 		Routes:  Routes{File: "/etc/writ/routes.json", Max: 256, Table: 0x7772, Priority: 5100, Pid: RunDir + "writ-agent.pid", Lock: RunDir + "writ-agent.lock", State: RunDir + "writ-agent.routes", LockWait: Duration(10 * time.Second)},
+		Exit:    Exit{Port: 53, Inflight: 256, Timeout: Duration(3 * time.Second)},
 	}
 }
 
@@ -258,7 +267,7 @@ func (c *Config) Validate() error {
 		c.DNS.Port == 0, c.DNS.TTL < Duration(time.Second), c.DNS.TTL > Duration(time.Hour), c.DNS.TTL%Duration(time.Second) != 0, c.DNS.TCPClients < 1, !pos(c.DNS.TCPIdle, c.DNS.Refresh, c.DNS.BusTimeout, c.DNS.Pause),
 		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, c.Gateway.Enabled && runtime.GOOS != "linux", !strings.HasPrefix(c.Gateway.State, "/run/"), filepath.Clean(c.Gateway.State) != c.Gateway.State, !pos(c.Gateway.Timeout), c.Gateway.Mark == 0, c.Gateway.Mark&(c.Gateway.Mark-1) != 0,
 		!filepath.IsAbs(c.Routes.File), filepath.Clean(c.Routes.File) != c.Routes.File, c.Routes.Max < 1, c.Routes.Max > 4096, c.Routes.Table == 0, c.Routes.Table >= 253 && c.Routes.Table <= 255,
-		c.Routes.Priority == 0, c.Routes.Priority >= 32766, !strings.HasPrefix(c.Routes.Pid, RunDir), filepath.Clean(c.Routes.Pid) != c.Routes.Pid, !strings.HasPrefix(c.Routes.Lock, RunDir), filepath.Clean(c.Routes.Lock) != c.Routes.Lock,
+		c.Routes.Priority < 4, c.Routes.Priority >= 32766, c.Exit.Inflight < 1, c.Exit.Port == 0, !pos(c.Exit.Timeout), len(c.Exit.Resolvers) > 8, !strings.HasPrefix(c.Routes.Pid, RunDir), filepath.Clean(c.Routes.Pid) != c.Routes.Pid, !strings.HasPrefix(c.Routes.Lock, RunDir), filepath.Clean(c.Routes.Lock) != c.Routes.Lock,
 		!strings.HasPrefix(c.Routes.State, RunDir), filepath.Clean(c.Routes.State) != c.Routes.State, !pos(c.Routes.LockWait):
 		return ErrInvalid
 	}
@@ -271,7 +280,24 @@ func (c *Config) Validate() error {
 	if _, err := c.Relays(); err != nil {
 		return err
 	}
+	if _, err := c.ExitResolvers(); err != nil {
+		return err
+	}
 	return nil
+}
+
+var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
+
+func (c *Config) ExitResolvers() ([]netip.Addr, error) {
+	out := make([]netip.Addr, 0, len(c.Exit.Resolvers))
+	for _, s := range c.Exit.Resolvers {
+		a, err := netip.ParseAddr(s)
+		if err != nil || a.Zone() != "" || a.Is4In6() || !a.IsGlobalUnicast() && !a.IsPrivate() || carrierGrade.Contains(a) {
+			return nil, ErrInvalid
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 func (c *Config) Reflectors() ([]netip.AddrPort, error) {
@@ -290,7 +316,7 @@ func (c *Config) addrs(field func(*Anchor) string) ([]netip.AddrPort, error) {
 			continue
 		}
 		a, err := netip.ParseAddrPort(s)
-		if err != nil || !endpoint.Valid(a) {
+		if err != nil || !endpoint.Valid(a) || carrierGrade.Contains(a.Addr().Unmap()) {
 			return nil, ErrInvalid
 		}
 		out = append(out, a)
@@ -326,6 +352,6 @@ func serviceURL(s string) bool {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
 		return false
 	}
-	_, err = netip.ParseAddr(u.Hostname())
-	return err == nil
+	a, err := netip.ParseAddr(u.Hostname())
+	return err == nil && !carrierGrade.Contains(a.Unmap())
 }

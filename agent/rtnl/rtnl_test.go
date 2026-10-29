@@ -33,7 +33,8 @@ func TestRouteRoundTrip(t *testing.T) {
 }
 
 func TestRuleRoundTrip(t *testing.T) {
-	for _, r := range []Rule{{Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 991, UIDEnd: 991, Invert: true}, {V6: true, Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 5, UIDEnd: 9}, {Priority: 4000, Table: 0x7772}} {
+	for _, r := range []Rule{{Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 991, UIDEnd: 991, Invert: true}, {V6: true, Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 5, UIDEnd: 9}, {Priority: 4000, Table: 0x7772}, {Priority: 5099, Table: 0x7772, Src: netip.MustParsePrefix("100.64.0.9/32")},
+		{V6: true, Priority: 5099, Table: 0x7772, Src: netip.MustParsePrefix("fd01:203:405::9/128")}, {Priority: 5098, Table: 254, Iif: "writ0"}, {Priority: 5097, Table: 254, Dst: netip.MustParsePrefix("172.17.0.0/16")}} {
 		msgs, err := Split(AddRule(DelRule(nil, 1, &r), 2, &r))
 		if err != nil || len(msgs) != 2 || msgs[1].Seq != 2 {
 			t.Fatalf("%v %v", msgs, err)
@@ -91,4 +92,26 @@ func FuzzParse(f *testing.F) {
 			Errno(&m)
 		}
 	})
+}
+
+func TestParseAddr(t *testing.T) {
+	body := []byte{familyInet, 16, addrPermanent, 0, 5, 0, 0, 0}
+	w := builder{body}
+	w.attr(addrAttrAddress, []byte{172, 17, 0, 1})
+	a, err := ParseAddr(w.b)
+	if err != nil || a.Prefix != netip.MustParsePrefix("172.17.0.1/16") || a.Index != 5 || !a.Permanent {
+		t.Fatalf("%+v %v", a, err)
+	}
+	w.u32(addrAttrFlags, 0)
+	if a, err := ParseAddr(w.b); err != nil || a.Permanent {
+		t.Fatalf("IFA_FLAGS did not override the header flags: %+v %v", a, err)
+	}
+	six := builder{[]byte{familyInet6, 64, 0, 0, 7, 0, 0, 0}}
+	six.attr(addrAttrAddress, netip.MustParseAddr("fd00:d0c::1").AsSlice())
+	if a, err := ParseAddr(six.b); err != nil || a.Prefix != netip.MustParsePrefix("fd00:d0c::1/64") || a.Permanent {
+		t.Fatalf("%+v %v", a, err)
+	}
+	if _, err := ParseAddr(six.b[:6]); err == nil {
+		t.Fatal("a short address")
+	}
 }

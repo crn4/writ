@@ -137,6 +137,7 @@ func (h *hangup) attach(p *privsep.Parent) {
 type integrator interface {
 	Integrate(served []netip.Addr) error
 	Refresh() error
+	SetExit(on bool) error
 	Close() error
 }
 
@@ -159,7 +160,14 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		return err
 	}
 	ops, res := parentOps(cfg, name, p.NetworkName.Bytes())
-	ops.Pinned, ops.Reload = rt.pinned, rt.reload
+	if res != nil {
+		rt.resolver = res.SetExit
+		rt.resolver(rt.want.Exit)
+	}
+	ops.Pinned, ops.Reload, ops.Tick = rt.pinned, rt.reload, rt.tick
+	if ops.Every <= 0 {
+		ops.Every = time.Duration(cfg.DNS.Refresh)
+	}
 	if res != nil {
 		defer func() {
 			if err := res.Close(); err != nil {

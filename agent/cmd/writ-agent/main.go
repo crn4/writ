@@ -29,7 +29,10 @@ writ-agent init [-config FILE]
 writ-agent status [-config FILE]
 writ-agent sign FILE [-config FILE] [-yes]
 writ-agent route add|del GATEWAY PREFIX [-config FILE] [-replace]
-writ-agent route list [-config FILE]`
+writ-agent route exit GATEWAY [-config FILE]
+writ-agent route none [-config FILE]
+writ-agent route list [-config FILE]
+writ-agent uninstall [-config FILE]`
 	defaultConfig = "/etc/writ/agent.json"
 	callTimeout   = 15 * time.Second
 )
@@ -85,6 +88,8 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 			fmt.Fprintf(out, "route %s via %s: %s\n", r.Prefix, r.Gateway, r.State)
 		}
 		return nil
+	case "uninstall":
+		return uninstall(&cfg)
 	case "route":
 		return route(&cfg, words, *replace, out)
 	case "sign":

@@ -45,6 +45,7 @@ type Ops struct {
 	Every     time.Duration
 	Pinned    func(a netip.Addr)
 	Reload    func()
+	Tick      func()
 }
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
@@ -63,7 +64,7 @@ type Parent struct {
 }
 
 func NewParent(ifname string, prefix params.ULA, ops Ops) (*Parent, error) {
-	if ops.Add == nil || ops.Refresh != nil && ops.Every <= 0 {
+	if ops.Add == nil || (ops.Refresh != nil || ops.Tick != nil) && ops.Every <= 0 {
 		return nil, ErrOps
 	}
 	return &Parent{ifname: ifname, prefix: prefix, ops: ops}, nil
@@ -187,10 +188,19 @@ func (p *Parent) Serve(c *net.UnixConn) error {
 	oob := make([]byte, maxControl)
 	p.conn.Store(c)
 	defer p.conn.Store(nil)
+	periodic := p.ops.Refresh != nil || p.ops.Tick != nil
+	next := time.Now().Add(p.ops.Every)
 	for {
 		p.reload()
-		if p.ops.Refresh != nil {
-			c.SetReadDeadline(time.Now().Add(p.ops.Every))
+		if periodic && !time.Now().Before(next) {
+			next = time.Now().Add(p.ops.Every)
+			p.refresh()
+			if p.ops.Tick != nil {
+				p.ops.Tick()
+			}
+		}
+		if periodic {
+			c.SetReadDeadline(next)
 		} else {
 			c.SetReadDeadline(time.Time{})
 		}
@@ -199,9 +209,6 @@ func (p *Parent) Serve(c *net.UnixConn) error {
 		}
 		n, oobn, flags, _, err := c.ReadMsgUnix(buf, oob)
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			if !p.kicked.Load() {
-				p.refresh()
-			}
 			continue
 		}
 		if err != nil {

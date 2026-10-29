@@ -6,3 +6,4 @@ model/_apalache-out/
 .DS_Store
 model/diff_gen.qnt
 model/__pycache__/
+*.exe

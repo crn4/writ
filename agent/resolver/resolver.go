@@ -94,3 +94,5 @@ func private(dir string) error {
 	}
 	return nil
 }
+
+func (f *Files) SetExit(bool) error { return nil }

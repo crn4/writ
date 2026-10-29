@@ -9,7 +9,9 @@ import (
 
 var ErrUnsupported = errors.New("clientroute: client routes need Linux")
 
-func Settled(c *Config, prefixes []netip.Prefix) (bool, error) { return len(prefixes) == 0, nil }
+func Settled(c *Config, prefixes []netip.Prefix, exit bool) (bool, error) {
+	return len(prefixes) == 0 && !exit, nil
+}
 
 func Apply(c *Config, w *Want) error {
 	if len(w.Prefixes) == 0 {
@@ -17,3 +19,7 @@ func Apply(c *Config, w *Want) error {
 	}
 	return ErrUnsupported
 }
+
+func EnsureGuard(c *Config, pinned *Want) error { return nil }
+
+func Remove(c *Config) error { return nil }

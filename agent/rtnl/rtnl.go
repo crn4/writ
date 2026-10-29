@@ -4,12 +4,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"net/netip"
+	"strings"
 )
 
 const (
 	msgNewRoute = 24
 	msgDelRoute = 25
 	msgGetRoute = 26
+	msgNewAddr  = 20
+	msgGetAddr  = 22
 	msgNewRule  = 32
 	msgDelRule  = 33
 	msgGetRule  = 34
@@ -45,6 +48,9 @@ const (
 	attrPrefSrc  = 7
 	attrTable    = 15
 
+	ruleAttrDst      = 1
+	ruleAttrSrc      = 2
+	ruleAttrIifName  = 3
 	ruleAttrPriority = 6
 	ruleAttrTable    = 15
 	ruleAttrUIDRange = 20
@@ -68,6 +74,9 @@ type Route struct {
 
 type Rule struct {
 	V6       bool
+	Src      netip.Prefix
+	Dst      netip.Prefix
+	Iif      string
 	Priority uint32
 	Table    uint32
 	UIDs     bool
@@ -158,8 +167,24 @@ func rule(b []byte, typ, flags uint16, seq uint32, r *Rule) []byte {
 		if r.Invert {
 			fl = ruleInvert
 		}
-		w.b = append(w.b, family(r.V6), 0, 0, 0, 0, 0, 0, ruleToTable)
+		srcLen, dstLen := byte(0), byte(0)
+		if r.Src.IsValid() {
+			srcLen = byte(r.Src.Bits())
+		}
+		if r.Dst.IsValid() {
+			dstLen = byte(r.Dst.Bits())
+		}
+		w.b = append(w.b, family(r.V6), dstLen, srcLen, 0, 0, 0, 0, ruleToTable)
 		w.b = binary.NativeEndian.AppendUint32(w.b, fl)
+		if r.Src.IsValid() {
+			w.attr(ruleAttrSrc, r.Src.Addr().AsSlice())
+		}
+		if r.Dst.IsValid() {
+			w.attr(ruleAttrDst, r.Dst.Addr().AsSlice())
+		}
+		if r.Iif != "" {
+			w.attr(ruleAttrIifName, append([]byte(r.Iif), 0))
+		}
 		w.u32(ruleAttrPriority, r.Priority)
 		w.u32(ruleAttrTable, r.Table)
 		if r.UIDs {
@@ -281,6 +306,7 @@ func ParseRule(body []byte) (Rule, error) {
 		return r, ErrReply
 	}
 	r.V6, r.Table = body[0] == familyInet6, uint32(body[4])
+	srcLen, dstLen := int(body[2]), int(body[1])
 	r.Invert = binary.NativeEndian.Uint32(body[8:])&ruleInvert != 0
 	err := attrs(body[bodyLen:], func(typ uint16, data []byte) {
 		switch {
@@ -288,6 +314,16 @@ func ParseRule(body []byte) (Rule, error) {
 			r.Priority = binary.NativeEndian.Uint32(data)
 		case typ == ruleAttrTable && len(data) == 4:
 			r.Table = binary.NativeEndian.Uint32(data)
+		case typ == ruleAttrSrc:
+			if a, ok := netip.AddrFromSlice(data); ok && a.Is6() == r.V6 {
+				r.Src = netip.PrefixFrom(a, srcLen)
+			}
+		case typ == ruleAttrDst:
+			if a, ok := netip.AddrFromSlice(data); ok && a.Is6() == r.V6 {
+				r.Dst = netip.PrefixFrom(a, dstLen)
+			}
+		case typ == ruleAttrIifName:
+			r.Iif = strings.TrimRight(string(data), "\x00")
 		case typ == ruleAttrUIDRange && len(data) == 8:
 			r.UIDs, r.UIDStart, r.UIDEnd = true, binary.NativeEndian.Uint32(data), binary.NativeEndian.Uint32(data[4:])
 		}
@@ -306,4 +342,59 @@ func Errno(m *Message) (int32, bool) {
 		return 0, false
 	}
 	return -int32(binary.NativeEndian.Uint32(m.Body)), true
+}
+
+const (
+	addrAttrAddress = 1
+	addrAttrLocal   = 2
+	addrAttrFlags   = 8
+	addrPermanent   = 0x80
+)
+
+type Addr struct {
+	Prefix    netip.Prefix
+	Index     uint32
+	Permanent bool
+}
+
+func DumpAddrs(b []byte, seq uint32, v6 bool) []byte {
+	w := builder{b}
+	w.message(msgGetAddr, flagDump, seq, func() {
+		w.b = append(w.b, family(v6), 0, 0, 0, 0, 0, 0, 0)
+	})
+	return w.b
+}
+
+func IsAddr(m *Message) bool { return m.Type == msgNewAddr }
+
+func ParseAddr(body []byte) (Addr, error) {
+	var a Addr
+	if len(body) < 8 || body[0] != familyInet && body[0] != familyInet6 {
+		return a, ErrReply
+	}
+	bits, flags := int(body[1]), uint32(body[2])
+	a.Index = binary.NativeEndian.Uint32(body[4:])
+	var addr, local netip.Addr
+	err := attrs(body[8:], func(typ uint16, data []byte) {
+		switch {
+		case typ == addrAttrAddress:
+			addr, _ = netip.AddrFromSlice(data)
+		case typ == addrAttrLocal:
+			local, _ = netip.AddrFromSlice(data)
+		case typ == addrAttrFlags && len(data) == 4:
+			flags = binary.NativeEndian.Uint32(data)
+		}
+	})
+	if err != nil {
+		return a, err
+	}
+	if local.IsValid() {
+		addr = local
+	}
+	a.Prefix = netip.PrefixFrom(addr, bits)
+	if !a.Prefix.IsValid() || addr.Is6() != (body[0] == familyInet6) {
+		return a, ErrReply
+	}
+	a.Permanent = flags&addrPermanent != 0
+	return a, nil
 }

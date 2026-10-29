@@ -60,6 +60,27 @@ func blocked(net, p *op.Prefix) bool {
 	return false
 }
 
+const sentinel = int32(1<<31 - 1)
+
+func excluded(net *op.Prefix) []op.Prefix {
+	r, u := op.Reserved(), op.Unroutable()
+	return slices.Concat([]op.Prefix{*net}, r[:], u[:])
+}
+
+func inside(p, of *op.Prefix) bool {
+	n, ok := access.Overlap(p, of)
+	return ok && n == *p
+}
+
+func isDefault(p *op.Prefix) bool { return p.Bits == 0 && (p.Size == 4 || p.Size == 16) }
+
+func IsExit(choice []Choice) bool {
+	if len(choice) != 2 || choice[0].Gateway != choice[1].Gateway || !isDefault(&choice[0].Prefix) || !isDefault(&choice[1].Prefix) {
+		return false
+	}
+	return choice[0].Prefix.Size != choice[1].Prefix.Size
+}
+
 func comparePrefix(a, b *op.Prefix) int {
 	if c := cmp.Compare(a.Size, b.Size); c != 0 {
 		return c
@@ -85,6 +106,14 @@ func disjoint(ps []op.Prefix) bool {
 func CheckChoice(ula params.ULA, choice []Choice, max int) error {
 	if len(choice) > max {
 		return ErrChoice
+	}
+	if IsExit(choice) {
+		for i := range choice {
+			if choice[i].Gateway == (op.KeyID{}) || !canonical(&choice[i].Prefix) {
+				return ErrChoice
+			}
+		}
+		return nil
 	}
 	net := network(ula)
 	ps := make([]op.Prefix, len(choice))
@@ -118,7 +147,7 @@ func (c *Config) route(s *state.State, t *access.Table, choice []Choice) error {
 			continue
 		}
 		for _, r := range t.Routes(c.Peers[j].Node) {
-			if p, ok := access.Overlap(&ch.Prefix, &r); ok && !blocked(&net, &p) {
+			if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {
 				c.Peers[j].Routes = append(c.Peers[j].Routes, p)
 			}
 		}
@@ -150,7 +179,7 @@ func (c *Config) Via(addr *[16]byte) (state.FID, int, bool) {
 		return 0, 0, false
 	}
 	j, ok := c.via.Lookup(addr)
-	if !ok {
+	if !ok || j == sentinel {
 		return 0, 0, false
 	}
 	return c.Peers[j].Node, int(j), true

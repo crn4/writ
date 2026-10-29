@@ -59,7 +59,7 @@ func standHelper(args []string) int {
 	case "hold":
 		return hold(args[1])
 	}
-	return 2
+	return exitHelper(args)
 }
 
 func serveEcho(proto, addr string) int {
@@ -163,9 +163,13 @@ func background(t *testing.T, c *exec.Cmd) {
 	})
 }
 
-func leaks() bool { return reaches("hc", "tcp", lanHost+":8443", 16) || reaches("hc", "tcp", "["+lanHost6+"]:8443", 16) }
+func leaks() bool {
+	return reaches("hc", "tcp", lanHost+":8443", 16) || reaches("hc", "tcp", "["+lanHost6+"]:8443", 16)
+}
 
-func leaksBoth() bool { return reaches("hc", "tcp", lanHost+":8443", 16) && reaches("hc", "tcp", "["+lanHost6+"]:8443", 16) }
+func leaksBoth() bool {
+	return reaches("hc", "tcp", lanHost+":8443", 16) && reaches("hc", "tcp", "["+lanHost6+"]:8443", 16)
+}
 
 func reaches(ns, proto, addr string, size int) bool {
 	return helper(ns, "dial", proto, addr, strconv.Itoa(size)).Run() == nil
@@ -215,6 +219,8 @@ func standNet(t *testing.T) {
 	for _, n := range []struct{ ns, wan string }{{"hc", "198.51.100.21"}, {"hg", "198.51.100.22"}} {
 		netns(t, n.ns)
 		run(t, "ip", "link", "add", "w"+n.ns, "type", "veth", "peer", "name", "b"+n.ns)
+		bridgeEnd := "b" + n.ns
+		t.Cleanup(func() { exec.Command("ip", "link", "del", bridgeEnd).Run() })
 		run(t, "ip", "link", "set", "w"+n.ns, "netns", n.ns)
 		run(t, inNS(n.ns, "ip", "link", "set", "w"+n.ns, "up")...)
 		run(t, "ip", "link", "set", "b"+n.ns, "master", "wan0", "up")
@@ -397,7 +403,35 @@ func (h *held) gone() bool {
 	return h.dead || time.Since(h.last) > 3*time.Second
 }
 
-func TestStandClientGatewayLAN(t *testing.T) {
+type stand struct {
+	t       *testing.T
+	c       *anchortest.Cluster
+	ad      *admin
+	bin     string
+	gw, cli *standNode
+	gwRef   op.FactRef
+}
+
+func (s *stand) assert(f op.Fact) op.FactRef {
+	d, ref := s.ad.draft(op.KindAssert, func(b *op.Body) { b.Assert = op.Assert{Fact: f} })
+	submit(s.c, d.Append(nil))
+	return ref
+}
+
+func (s *stand) retract(refs ...op.FactRef) {
+	d, _ := s.ad.draft(op.KindRetract, func(b *op.Body) { b.Retract = op.Retract{Facts: must(op.NewFactRefs(refs...))} })
+	submit(s.c, d.Append(nil))
+}
+
+func (s *stand) pfx(p string) op.Prefix {
+	o, err := routes.ParsePrefix(p)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return o
+}
+
+func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	if os.Getuid() != 0 {
 		t.Skip("needs root")
 	}
@@ -417,7 +451,7 @@ func TestStandClientGatewayLAN(t *testing.T) {
 	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
-		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActRoute, Area: area})),
+		Caps:      must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActRoute, Area: area})),
 		NodeLimit: 16, DeviceLimit: 16, FactLimit: 40, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
@@ -426,8 +460,10 @@ func TestStandClientGatewayLAN(t *testing.T) {
 
 	gw := newStandNode(t, c, gen, "hg", "gw", "198.51.100.22", uid)
 	gw.cfg.Gateway.Enabled = true
-	gw.write(t)
 	cli := newStandNode(t, c, gen, "hc", "cli", "198.51.100.21", uid)
+	prepare(gw, cli)
+	gw.write(t)
+	cli.write(t)
 	gw.start(t, bin)
 	cli.start(t, bin)
 	within(t, 90*time.Second, "fresh", func() bool { return cli.status().Fresh && gw.status().Fresh })
@@ -446,22 +482,12 @@ func TestStandClientGatewayLAN(t *testing.T) {
 	}
 	gwRef := enroll(gw, "gw", 1)
 	enroll(cli, "cli", 2)
-	assert := func(f op.Fact) op.FactRef {
-		d, ref := ad.draft(op.KindAssert, func(b *op.Body) { b.Assert = op.Assert{Fact: f} })
-		submit(c, d.Append(nil))
-		return ref
-	}
-	retract := func(refs ...op.FactRef) {
-		d, _ := ad.draft(op.KindRetract, func(b *op.Body) { b.Retract = op.Retract{Facts: must(op.NewFactRefs(refs...))} })
-		submit(c, d.Append(nil))
-	}
-	pfx := func(s string) op.Prefix {
-		p, err := routes.ParsePrefix(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
+	return &stand{t: t, c: c, ad: ad, bin: bin, gw: gw, cli: cli, gwRef: gwRef}
+}
+
+func TestStandClientGatewayLAN(t *testing.T) {
+	sd := newStand(t, func(*standNode, *standNode) {})
+	c, bin, gw, cli, gwRef, assert, retract, pfx := sd.c, sd.bin, sd.gw, sd.cli, sd.gwRef, sd.assert, sd.retract, sd.pfx
 	route := assert(op.Fact{Kind: op.FactRoute, Node: gwRef, Prefixes: must(op.NewPrefixes(pfx("10.200.0.0/24"), pfx("2001:db8:200::/64")))})
 	allowFact := op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "gw")},
 		Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 443, High: 443}, op.PortRange{Proto: op.ProtoUDP, Low: 53, High: 53},
@@ -499,7 +525,9 @@ func TestStandClientGatewayLAN(t *testing.T) {
 		{"a fragmented UDP datagram", true, func() bool { return reaches("hc", "udp", lanHost+":53", 3000) }},
 		{"200 KB over TCP", true, func() bool { return reaches("hc", "tcp", lanHost+":443", 200000) }},
 		{"IPv6 into the LAN", true, func() bool { return reaches("hc", "tcp", "["+lanHost6+"]:443", 16) }},
-		{"ping into the LAN", true, func() bool { return exec.Command("ip", "netns", "exec", "hc", "ping", "-c1", "-W2", lanHost).Run() == nil }},
+		{"ping into the LAN", true, func() bool {
+			return exec.Command("ip", "netns", "exec", "hc", "ping", "-c1", "-W2", lanHost).Run() == nil
+		}},
 		{"a port the Allow does not name", false, func() bool { return reaches("hc", "tcp", lanHost+":80", 16) }},
 		{"the gateway's own LAN address", false, func() bool { return reaches("hc", "tcp", lanGW+":443", 16) }},
 		{"a chosen prefix without a Route in force", false, func() bool { return reaches("hc", "tcp", lanOther+":443", 16) }},

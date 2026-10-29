@@ -10,6 +10,7 @@ const (
 	msgBatchEnd    = 0x11
 
 	msgNewTable = 0
+	msgGetTable = 1
 	msgDelTable = 2
 	msgNewChain = 3
 	msgNewRule  = 6
@@ -136,6 +137,12 @@ func (bt *Batch) nest(typ uint16, body func()) {
 
 func (bt *Batch) AddTable(family uint8, name string) {
 	bt.command(msgNewTable, flagCreate, family, func() { bt.str(attrTableName, name) })
+}
+
+func GetTable(seq uint32, family uint8, name string) []byte {
+	bt := &Batch{seq: seq}
+	bt.message(subsysNFTables<<8|msgGetTable, flagRequest|flagAck, family, func() { bt.str(attrTableName, name) })
+	return bt.b
 }
 
 func (bt *Batch) DelTable(family uint8, name string) {
