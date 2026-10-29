@@ -284,3 +284,21 @@ func TestWatchReportsTheEpochItRead(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchRefusesExitWhereUnsupported(t *testing.T) {
+	path, owner := setup(t)
+	var errs []error
+	w := NewWatch(path, owner, network, 8, true, func(err error) { errs = append(errs, err) })
+	w.NoExit = true
+	exit, err := Parse([]byte(doc(route(gwA, "0.0.0.0/0"), route(gwA, "::/0"))), network, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Write(path, owner, exit); err != nil {
+		t.Fatal(err)
+	}
+	w.Wake(1)
+	if c, _ := w.Choice(); len(c) != 0 || len(errs) != 1 || !errors.Is(errs[0], ErrNoExit) {
+		t.Fatalf("exit taken: %v %v", c, errs)
+	}
+}

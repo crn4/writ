@@ -24,4 +24,6 @@ func EnsureGuard(c *Config, pinned *Want) error { return nil }
 
 func Unrouted(w *Want) (bool, error) { return true, nil }
 
+func Refresh(w *Want) error { return nil }
+
 func Remove(c *Config) error { return nil }

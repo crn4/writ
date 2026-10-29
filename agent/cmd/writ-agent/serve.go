@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/bound"
+	"github.com/crn4/writ/agent/clientroute"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/forwarding"
 	"github.com/crn4/writ/agent/keys"
@@ -109,6 +110,7 @@ func serve(cfg *config.Config, path string) error {
 	}
 	defer unpid()
 	rt := newParentRoutes(cfg, uid, g.Params.NetworkPrefix)
+	defer clientroute.Refresh(&clientroute.Want{})
 	if err := rt.start(); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}

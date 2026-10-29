@@ -1019,6 +1019,28 @@ MAC_MUTANTS.update({
 MAC_MUTANTS['refreshSkipsRefusedOff'] = [('agent/run/bound.go', '\tif !s.on && s.done != nil && *s.done == (boundAs{}) {', '\tif !s.on && (s.done == nil || *s.done == boundAs{}) {')]
 PACKAGES["refreshSkipsRefusedOff"] = "agent/run:TestBound.*"
 PACKAGES.update({"unbindBeforeAnswer": "agent/run:TestBound.*", "unboundNeedsEpoch": "agent/cmd/writ-agent:TestParent.*", "pendingAdoptedEarly": "agent/run:TestBound.*"})
+MAC_MUTANTS.update({
+    'scopedAlways': [('agent/clientroute/apply_darwin.go', '\tif len(routes) == 0 {\n\t\treturn nil\n\t}\n\treturn rtsock.WantScoped(have)', '\treturn rtsock.WantScoped(have)')],
+    'scopedFromScoped': [('agent/rtsock/rtsock.go', 'r.Prefix.Addr().Is6() == v6 && r.Gateway && !r.Scoped && r.Index > 0 && r.Via.IsValid() {', 'r.Prefix.Addr().Is6() == v6 && r.Gateway && r.Index > 0 && r.Via.IsValid() {')],
+    'scopedNoZone': [('agent/rtsock/rtsock.go', 'Via: r.Via, Zone: r.Zone})\n\t\t\t\tbreak', 'Via: r.Via})\n\t\t\t\tbreak')],
+    'scopedNeverDropped': [('agent/rtsock/rtsock.go', '\tfor i := range own {\n\t\tif !slices.ContainsFunc(want, func(r Route) bool { return same(&r, &own[i]) }) {\n\t\t\tdel = append(del, own[i])\n\t\t}\n\t}', '')],
+    'scopedCountedAsTunnel': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && !r.Scoped && r.Index == index {', '\t\tif r.Ours && r.Index == index {')],
+    'reflectNothing': [('agent/tunnel/guard.go', '\t\tif o != nil && o.local(p) {', '\t\tif false && o != nil && o.local(p) {')],
+    'reflectV4Unpinned': [('agent/tunnel/guard.go', '\t\treturn o.has4 && len(p) >= 20 && [4]byte(p[16:20]) == o.v4', '\t\treturn len(p) >= 20 && [4]byte(p[16:20]) == o.v4')],
+    'reflectBySource': [('agent/tunnel/guard.go', '\t\treturn len(p) >= 40 && [16]byte(p[24:40]) == o.v6', '\t\treturn len(p) >= 40 && [16]byte(p[8:24]) == o.v6')],
+    'exitOnMac': [('agent/cmd/writ-agent/routes_parent.go', '\tcase "darwin":\n\t\treturn errExitMac\n', '')],
+    'oursAnyUser': [('agent/cmd/writ-agent/instance_darwin.go', ' || p.Eproc.Ucred.Uid != 0 {', ' {')],
+    'procPathOffset': [('agent/cmd/writ-agent/instance_darwin.go', '\treturn string(args[4 : 4+end]), true', '\treturn string(args[:4+end]), true')],
+})
+PACKAGES.update({"scopedAlways": "agent/clientroute:Test.*", "scopedFromScoped": "agent/rtsock:Test.*", "scopedNoZone": "agent/rtsock:Test.*", "scopedNeverDropped": "agent/rtsock:Test.*",
+                 "scopedCountedAsTunnel": "agent/rtsock:Test.*", "reflectNothing": "agent/tunnel:TestGuard.*", "reflectV4Unpinned": "agent/tunnel:TestGuard.*", "reflectBySource": "agent/tunnel:TestGuard.*",
+                 "exitOnMac": "agent/cmd/writ-agent:TestExit.*", "oursAnyUser": "agent/cmd/writ-agent:Test(Ours|ProcPath).*", "procPathOffset": "agent/cmd/writ-agent:Test(Ours|ProcPath).*"})
+MAC_MUTANTS.update({
+    'displacedLate': [('agent/rtsock/rtsock.go', '\t\tif slices.ContainsFunc(add, func(a Route) bool { return a.Prefix == d.Prefix && a.Index == d.Index }) {', '\t\tif false {')],
+    'zoneNotEmbedded': [('agent/rtsock/rtsock_darwin.go', '\t\tb[2], b[3] = byte(zone>>8), byte(zone)\n', '')],
+    'watchTakesExit': [('agent/routes/watch.go', '\tif err == nil && w.NoExit && dataplane.IsExit(c) {', '\tif false && w.NoExit && dataplane.IsExit(c) {')],
+})
+PACKAGES.update({"displacedLate": "agent/rtsock:Test.*", "zoneNotEmbedded": "agent/rtsock:Test.*", "watchTakesExit": "agent/routes:Test.*"})
 MUTANTS.update(MAC_MUTANTS)
 PACKAGES.update({"epochIgnored": "agent/cmd/writ-agent:TestParent.*", "startAnyHook": "agent/cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
                  "readConfirmsChanged": "agent/run:TestBound.*", "watchEpochLate": "agent/routes:Test.*", "settledAlwaysV4": "agent/clientroute:Test.*", "dialAfterReset": "agent/bound:Test.*"})

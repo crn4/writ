@@ -9,7 +9,10 @@ import (
 	"github.com/crn4/writ/params"
 )
 
-var ErrUnsupported = errors.New("routes: client routes are not supported on this system yet")
+var (
+	ErrUnsupported = errors.New("routes: client routes are not supported on this system yet")
+	ErrNoExit      = errors.New("routes: exit is not supported on this system")
+)
 
 type Watch struct {
 	path      string
@@ -23,6 +26,7 @@ type Watch struct {
 	cur       []dataplane.Choice
 	gen       uint64
 	OnRead    func(epoch byte, changed bool)
+	NoExit    bool
 }
 
 func NewWatch(path string, owner uint32, network params.ULA, max int, supported bool, report func(error)) *Watch {
@@ -44,6 +48,9 @@ func (w *Watch) Choice() ([]dataplane.Choice, uint64) {
 	c, err := Read(w.path, w.owner, w.network, w.max)
 	if err == nil && len(c) > 0 && !w.supported {
 		err = ErrUnsupported
+	}
+	if err == nil && w.NoExit && dataplane.IsExit(c) {
+		err = ErrNoExit
 	}
 	if err != nil {
 		w.report(err)

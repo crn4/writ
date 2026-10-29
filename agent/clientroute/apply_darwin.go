@@ -181,28 +181,57 @@ func tunnelRoutes(w *Want) []netip.Prefix {
 	return w.Prefixes
 }
 
-func tunnel(w *Want) error {
-	if w.Link == 0 {
+func scopedFor(routes []netip.Prefix, have []rtsock.Route) []rtsock.Route {
+	if len(routes) == 0 {
 		return nil
 	}
+	return rtsock.WantScoped(have)
+}
+
+func tunnel(w *Want) error {
 	have, err := rtsock.Dump()
 	if err != nil {
 		return err
 	}
-	add, del := rtsock.Plan(tunnelRoutes(w), int(w.Link), have)
+	want := tunnelRoutes(w)
+	if w.Link == 0 {
+		want = nil
+	}
+	sAdd, sDel := rtsock.PlanScoped(scopedFor(want, have), have)
+	sFirst, sDel := rtsock.Displaced(sAdd, sDel)
 	var errs []error
-	for _, p := range del {
-		if err := rtsock.Delete(p, int(w.Link)); err != nil && !errors.Is(err, unix.ESRCH) {
+	for i := range sFirst {
+		if err := rtsock.DeleteScoped(&sFirst[i]); err != nil && !errors.Is(err, unix.ESRCH) {
 			errs = append(errs, err)
 		}
 	}
-	for _, p := range add {
-		if err := added(p, rtsock.Add(p, int(w.Link))); err != nil {
+	for i := range sAdd {
+		if err := rtsock.AddScoped(&sAdd[i]); err != nil && !errors.Is(err, unix.EEXIST) {
+			errs = append(errs, err)
+		}
+	}
+	if w.Link != 0 {
+		add, del := rtsock.Plan(want, int(w.Link), have)
+		for _, p := range del {
+			if err := rtsock.Delete(p, int(w.Link)); err != nil && !errors.Is(err, unix.ESRCH) {
+				errs = append(errs, err)
+			}
+		}
+		for _, p := range add {
+			if err := added(p, rtsock.Add(p, int(w.Link))); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	for i := range sDel {
+		if err := rtsock.DeleteScoped(&sDel[i]); err != nil && !errors.Is(err, unix.ESRCH) {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
+
+func Refresh(w *Want) error { return tunnel(w) }
 
 func added(p netip.Prefix, err error) error {
 	if errors.Is(err, unix.EEXIST) {
@@ -292,7 +321,7 @@ func keepKilling(pinned *Want, loaded string) *Want {
 
 func Remove(c *Config) error {
 	k := ctl(c)
-	err := k.Clear()
+	err := errors.Join(tunnel(&Want{}), k.Clear())
 	if tok, ok := savedToken(c); ok {
 		k.Release(tok)
 	}

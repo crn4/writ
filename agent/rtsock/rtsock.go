@@ -12,12 +12,14 @@ type Route struct {
 	Gateway bool
 	Scoped  bool
 	Ours    bool
+	Via     netip.Addr
+	Zone    int
 }
 
 func Ours(have []Route, index int) []netip.Prefix {
 	var out []netip.Prefix
 	for _, r := range have {
-		if r.Ours && r.Index == index {
+		if r.Ours && !r.Scoped && r.Index == index {
 			out = append(out, r.Prefix)
 		}
 	}
@@ -46,4 +48,57 @@ func Primary(have []Route, v6 bool) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+func OwnScoped(have []Route) []Route {
+	var out []Route
+	for _, r := range have {
+		if r.Ours && r.Scoped && r.Prefix.Bits() == 0 {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func WantScoped(have []Route) []Route {
+	var out []Route
+	for _, v6 := range []bool{false, true} {
+		for _, r := range have {
+			if r.Prefix.Bits() == 0 && r.Prefix.Addr().Is6() == v6 && r.Gateway && !r.Scoped && r.Index > 0 && r.Via.IsValid() {
+				out = append(out, Route{Prefix: r.Prefix, Index: r.Index, Gateway: true, Scoped: true, Ours: true, Static: true, Via: r.Via, Zone: r.Zone})
+				break
+			}
+		}
+	}
+	return out
+}
+
+func same(a, b *Route) bool {
+	return a.Prefix == b.Prefix && a.Index == b.Index && a.Via == b.Via && a.Zone == b.Zone
+}
+
+func Displaced(add, del []Route) (first, last []Route) {
+	for _, d := range del {
+		if slices.ContainsFunc(add, func(a Route) bool { return a.Prefix == d.Prefix && a.Index == d.Index }) {
+			first = append(first, d)
+		} else {
+			last = append(last, d)
+		}
+	}
+	return first, last
+}
+
+func PlanScoped(want, have []Route) (add, del []Route) {
+	own := OwnScoped(have)
+	for i := range want {
+		if !slices.ContainsFunc(own, func(r Route) bool { return same(&r, &want[i]) }) {
+			add = append(add, want[i])
+		}
+	}
+	for i := range own {
+		if !slices.ContainsFunc(want, func(r Route) bool { return same(&r, &own[i]) }) {
+			del = append(del, own[i])
+		}
+	}
+	return add, del
 }

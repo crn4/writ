@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/crn4/writ/agent/clientroute"
@@ -22,10 +23,15 @@ var (
 	errGatewayRoutes = errors.New("client routes and gateway.enabled on one node are refused")
 	errExitResolvers = errors.New("exit needs exit.resolvers outside the network and dns.enabled")
 	errExitSystem    = errors.New("exit is not supported on this system yet")
+	errExitMac       = errors.New("exit on macOS needs the NetworkExtension build: pf does not see every flow, so it cannot be a kill switch")
 )
 
 func checkExit(cfg *config.Config, network params.ULA) error {
-	if !routesSupported() {
+	switch runtime.GOOS {
+	case "linux":
+	case "darwin":
+		return errExitMac
+	default:
 		return errExitSystem
 	}
 	rs, err := cfg.ExitResolvers()
@@ -91,6 +97,10 @@ func (r *parentRoutes) bound(on bool, epoch byte) error {
 	if r.accepts(on, epoch) {
 		r.want.Bound = on
 		if err := r.apply(); err != nil {
+			fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+		}
+	} else if on && r.want.Bound && epoch == r.epoch {
+		if err := clientroute.Refresh(&r.want); err != nil {
 			fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
 		}
 	}

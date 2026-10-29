@@ -5,6 +5,7 @@ import (
 	"net/netip"
 
 	"github.com/crn4/writ/agent/pf"
+	"github.com/crn4/writ/agent/rtsock"
 	"golang.org/x/sys/unix"
 	"slices"
 	"testing"
@@ -125,5 +126,15 @@ func TestSettledHalvesFollowTheLoadedFamilies(t *testing.T) {
 	}
 	if got := settledHalves(v6.Text()); !slices.Equal(got, exitHalves[2:]) {
 		t.Fatalf("without IPv4 the exit never settles: %v", got)
+	}
+}
+
+func TestScopedDefaultsOnlyWithTunnelRoutes(t *testing.T) {
+	have := []rtsock.Route{{Prefix: netip.MustParsePrefix("0.0.0.0/0"), Index: 5, Gateway: true, Via: netip.MustParseAddr("192.168.0.1")}}
+	if got := scopedFor(nil, have); got != nil {
+		t.Fatalf("scoped defaults without client routes: %v", got)
+	}
+	if got := scopedFor([]netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")}, have); len(got) != 1 || got[0].Index != 5 || !got[0].Scoped {
+		t.Fatalf("no scoped default under client routes: %v", got)
 	}
 }

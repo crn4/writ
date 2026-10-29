@@ -54,3 +54,50 @@ func TestPrimary(t *testing.T) {
 		t.Error("a scoped default or a half default counted as the primary interface")
 	}
 }
+
+func TestScopedDefaults(t *testing.T) {
+	pp, pa := netip.MustParsePrefix, netip.MustParseAddr
+	gw4, gw6 := pa("192.168.0.1"), pa("fe80::1")
+	have := []Route{
+		{Prefix: pp("0.0.0.0/1"), Index: 9, Static: true, Ours: true},
+		{Prefix: pp("0.0.0.0/0"), Index: 7, Gateway: true, Scoped: true, Via: pa("10.0.0.1")},
+		{Prefix: pp("0.0.0.0/0"), Index: 5, Gateway: true, Via: gw4},
+		{Prefix: pp("::/0"), Index: 5, Gateway: true, Via: gw6, Zone: 5},
+		{Prefix: pp("0.0.0.0/0"), Index: 4, Gateway: true, Scoped: true, Ours: true, Via: pa("192.168.9.1")},
+	}
+	want := WantScoped(have)
+	if len(want) != 2 || want[0].Index != 5 || want[0].Via != gw4 || !want[0].Scoped || !want[0].Ours || want[1].Via != gw6 || want[1].Zone != 5 {
+		t.Fatalf("want %+v", want)
+	}
+	add, del := PlanScoped(want, have)
+	if len(add) != 2 || len(del) != 1 || del[0].Index != 4 {
+		t.Fatalf("add %+v del %+v", add, del)
+	}
+	have = append(have, add...)
+	if add, del := PlanScoped(want, have); len(add) != 0 || len(del) != 1 {
+		t.Fatalf("installed: add %+v del %+v", add, del)
+	}
+	if add, del := PlanScoped(nil, have); len(add) != 0 || len(del) != 3 {
+		t.Fatalf("lifted: add %+v del %+v", add, del)
+	}
+	if got := Ours(have, 5); len(got) != 0 {
+		t.Fatalf("scoped defaults counted as tunnel routes: %v", got)
+	}
+	if _, ok := Primary(have, false); !ok {
+		t.Fatal("primary lost")
+	}
+	if i, _ := Primary(have, false); i != 5 {
+		t.Fatalf("a scoped default became the primary: %d", i)
+	}
+}
+
+func TestDisplaced(t *testing.T) {
+	pp, pa := netip.MustParsePrefix, netip.MustParseAddr
+	old := Route{Prefix: pp("0.0.0.0/0"), Index: 5, Via: pa("192.168.0.1")}
+	other := Route{Prefix: pp("0.0.0.0/0"), Index: 7, Via: pa("10.0.0.1")}
+	add := []Route{{Prefix: pp("0.0.0.0/0"), Index: 5, Via: pa("192.168.0.254")}}
+	first, last := Displaced(add, []Route{old, other})
+	if len(first) != 1 || first[0] != old || len(last) != 1 || last[0] != other {
+		t.Fatalf("a new router on the same interface left the old route in the way: %v %v", first, last)
+	}
+}

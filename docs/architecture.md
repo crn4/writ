@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.43)
+# Private WireGuard network: distributed ordering, decentralized authority (2.44)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -192,7 +192,7 @@ Everything below is built only from facts in force on nodes in force, according 
 - Under exit the clock is corrected only through the tunnel: a clock off by more than the light client's drift leaves the node stale; a captive portal blocks the tunnel. The own LAN and VMs bridged onto it are unreachable under exit; containers and VMs behind NAT use the exit.
 - A LAN host can blindly inject packets with internet sources into a node's exit flows.
 - Removing the agent without `writ-agent uninstall` leaves its firewall tables, and under exit the host offline.
-- On macOS under exit, DNS servers with a link-local IPv6 address are not redirected but blocked (the system falls back to IPv4), and a VM that sends DNS straight to an outside server has no DNS; only the host's DNS proxy works for it.
+- macOS offers no exit until a NetworkExtension build: pf does not see flows of Apple's user-space network stack and of VPN clients built on NetworkExtension (seen on a test Mac: AirPlay, another VPN's transport, connections opened before the exit), so it cannot be a kill switch, and the network-address guard does not cover such flows either.
 - After a restart — seconds without tunnels until the first round; without more than 2/3 of the anchors, tunnels do not come up.
 - A node that, while powered off, missed the replacement of a third or more of its anchor set cannot complete a freshness round in one step: within P it catches up with the anchor set by sequential `light` verification; beyond P — a trusted header from a human.
 - A chain halt longer than P — a new trusted header from a human, or Regenesis.

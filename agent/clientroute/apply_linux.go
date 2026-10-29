@@ -268,3 +268,5 @@ func Remove(c *Config) error {
 }
 
 func Unrouted(w *Want) (bool, error) { return true, nil }
+
+func Refresh(w *Want) error { return nil }

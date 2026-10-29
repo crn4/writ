@@ -54,8 +54,17 @@ func parse(m *route.RouteMessage) (Route, bool) {
 	if err != nil {
 		return Route{}, false
 	}
-	return Route{Prefix: p, Index: m.Index, Static: m.Flags&unix.RTF_STATIC != 0, Gateway: m.Flags&unix.RTF_GATEWAY != 0,
-		Scoped: m.Flags&unix.RTF_IFSCOPE != 0, Ours: m.Flags&unix.RTF_PROTO1 != 0}, true
+	r := Route{Prefix: p, Index: m.Index, Static: m.Flags&unix.RTF_STATIC != 0, Gateway: m.Flags&unix.RTF_GATEWAY != 0,
+		Scoped: m.Flags&unix.RTF_IFSCOPE != 0, Ours: m.Flags&unix.RTF_PROTO1 != 0}
+	if len(m.Addrs) > unix.RTAX_GATEWAY {
+		switch g := m.Addrs[unix.RTAX_GATEWAY].(type) {
+		case *route.Inet4Addr:
+			r.Via = netip.AddrFrom4(g.IP)
+		case *route.Inet6Addr:
+			r.Via, r.Zone = netip.AddrFrom16(g.IP), g.ZoneID
+		}
+	}
+	return r, true
 }
 
 func addr(a route.Addr) (netip.Addr, bool) {
@@ -105,6 +114,32 @@ func send(typ int, p netip.Prefix, index int) error {
 	if err != nil {
 		return err
 	}
+	return write(b)
+}
+
+func Add(p netip.Prefix, index int) error { return send(unix.RTM_ADD, p, index) }
+
+func scopedMessage(typ int, r *Route) ([]byte, error) {
+	addrs := make([]route.Addr, unix.RTAX_NETMASK+1)
+	if r.Prefix.Addr().Is4() {
+		addrs[unix.RTAX_DST], addrs[unix.RTAX_GATEWAY], addrs[unix.RTAX_NETMASK] = &route.Inet4Addr{}, &route.Inet4Addr{IP: r.Via.As4()}, &route.Inet4Addr{}
+	} else {
+		addrs[unix.RTAX_DST], addrs[unix.RTAX_GATEWAY], addrs[unix.RTAX_NETMASK] = &route.Inet6Addr{}, &route.Inet6Addr{IP: embedded(r.Via, r.Zone), ZoneID: r.Zone}, &route.Inet6Addr{}
+	}
+	rm := route.RouteMessage{Version: syscall.RTM_VERSION, Type: typ, Flags: unix.RTF_UP | unix.RTF_STATIC | unix.RTF_PROTO1 | unix.RTF_GATEWAY | unix.RTF_IFSCOPE,
+		Index: r.Index, ID: uintptr(unix.Getpid()), Seq: int(seq.Add(1)), Addrs: addrs}
+	return rm.Marshal()
+}
+
+func embedded(a netip.Addr, zone int) [16]byte {
+	b := a.As16()
+	if a.IsLinkLocalUnicast() {
+		b[2], b[3] = byte(zone>>8), byte(zone)
+	}
+	return b
+}
+
+func write(b []byte) error {
 	syscall.ForkLock.RLock()
 	fd, err := unix.Socket(unix.AF_ROUTE, unix.SOCK_RAW, unix.AF_UNSPEC)
 	if err == nil {
@@ -119,6 +154,20 @@ func send(typ int, p netip.Prefix, index int) error {
 	return err
 }
 
-func Add(p netip.Prefix, index int) error { return send(unix.RTM_ADD, p, index) }
+func AddScoped(r *Route) error {
+	b, err := scopedMessage(unix.RTM_ADD, r)
+	if err != nil {
+		return err
+	}
+	return write(b)
+}
+
+func DeleteScoped(r *Route) error {
+	b, err := scopedMessage(unix.RTM_DELETE, r)
+	if err != nil {
+		return err
+	}
+	return write(b)
+}
 
 func Delete(p netip.Prefix, index int) error { return send(unix.RTM_DELETE, p, index) }

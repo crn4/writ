@@ -49,6 +49,7 @@ type Tunnel struct {
 	keepalive string
 	fw        *filter.Forward
 	view      *filter.View
+	guard     *guard
 }
 
 type Stat struct {
@@ -60,7 +61,8 @@ type Stat struct {
 
 func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints, log *device.Logger) (*Tunnel, error) {
 	flt.Swap(nil)
-	dev := device.NewDevice(&guard{Device: td, f: flt}, bind, log)
+	g := &guard{Device: td, f: flt, back: make([][]byte, 1)}
+	dev := device.NewDevice(g, bind, log)
 	set := "private_key=" + hex.EncodeToString(cfg.PrivateKey[:]) + "\nlisten_port=" + strconv.Itoa(int(cfg.ListenPort)) + "\n"
 	if err := dev.IpcSet(set); err != nil {
 		dev.Close()
@@ -70,7 +72,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	return &Tunnel{dev: dev, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
+	return &Tunnel{dev: dev, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
 }
 
 func (t *Tunnel) PrepareForward(fw *filter.Forward) {
@@ -121,6 +123,7 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 		addrs = append(addrs, dataplane.Mapped(c.IPv4))
 	}
 	t.view = &filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs, Forward: t.fw}
+	t.guard.own.Store(&own{v6: c.IPv6, v4: c.IPv4, has4: c.HasIPv4})
 	t.flt.Swap(t.view)
 	t.peers = c.Peers
 	if add.Len() == 0 {

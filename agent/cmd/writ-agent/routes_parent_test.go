@@ -4,9 +4,12 @@ package main
 
 import (
 	"errors"
+	"runtime"
 	"testing"
 
 	"github.com/crn4/writ/agent/clientroute"
+	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/params"
 )
 
 func TestParentAcceptsOnlyTheCurrentEpoch(t *testing.T) {
@@ -47,5 +50,17 @@ func TestStartGoesOnOnlyWithoutTheHook(t *testing.T) {
 		if got := only(c.err, clientroute.ErrNotHooked); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+}
+
+func TestExitRefusedOnMac(t *testing.T) {
+	cfg := config.Default()
+	cfg.Exit.Resolvers = []string{"9.9.9.9"}
+	err := checkExit(&cfg, params.ULA{0xfd})
+	if runtime.GOOS == "darwin" && !errors.Is(err, errExitMac) {
+		t.Fatalf("exit on macOS without the NetworkExtension build: %v", err)
+	}
+	if runtime.GOOS == "linux" && err != nil {
+		t.Fatalf("exit on Linux: %v", err)
 	}
 }

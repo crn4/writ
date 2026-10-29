@@ -193,6 +193,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
+	a.choice.NoExit = runtime.GOOS == "darwin"
 	a.choice.OnRead = func(epoch byte, changed bool) {
 		if err := a.bound.read(epoch, changed); err != nil {
 			a.log.Warn("sockets outside the tunnel", "err", err)
