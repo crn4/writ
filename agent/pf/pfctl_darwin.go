@@ -84,7 +84,8 @@ func (c *Ctl) FlushStates() error {
 
 type Status struct {
 	Enabled bool
-	Hooked  bool
+	Filter  bool
+	Rdr     bool
 }
 
 func (c *Ctl) Status() (Status, error) {
@@ -100,7 +101,7 @@ func (c *Ctl) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Enabled: Enabled(info), Hooked: Hooked(nat, rules)}, nil
+	return Status{Enabled: Enabled(info), Filter: FilterHooked(rules), Rdr: RdrHooked(nat)}, nil
 }
 
 func (c *Ctl) Enable() (string, error) {
@@ -122,3 +123,5 @@ func (c *Ctl) Release(token string) error {
 func (c *Ctl) References() (string, error) {
 	return c.run("", "-q", "-s", "References")
 }
+
+func (s Status) Hooked(exit bool) bool { return s.Filter && (!exit || s.Rdr) }

@@ -15,7 +15,12 @@ import (
 	"golang.zx2c4.com/wireguard/conn"
 )
 
-const endpoints = 1024
+const ways = 4
+
+type ways4 struct {
+	slot [ways]atomic.Pointer[conn.StdNetEndpoint]
+	next atomic.Uint32
+}
 
 type sockets struct {
 	v4, v6 *net.UDPConn
@@ -27,11 +32,11 @@ type Bind struct {
 	mu     sync.Mutex
 	open   atomic.Pointer[sockets]
 	seed   maphash.Seed
-	seen   [endpoints]atomic.Pointer[conn.StdNetEndpoint]
+	seen   []ways4
 }
 
-func NewBind(ifc *Interfaces, buffer int) *Bind {
-	return &Bind{ifc: ifc, buffer: buffer, seed: maphash.MakeSeed()}
+func NewBind(ifc *Interfaces, buffer, cache int) *Bind {
+	return &Bind{ifc: ifc, buffer: buffer, seed: maphash.MakeSeed(), seen: make([]ways4, max(1, cache/ways))}
 }
 
 func (b *Bind) Interfaces() *Interfaces { return b.ifc }
@@ -96,12 +101,25 @@ func (b *Bind) Open(uport uint16) ([]conn.ReceiveFunc, uint16, error) {
 }
 
 func (b *Bind) endpoint(a netip.AddrPort) *conn.StdNetEndpoint {
-	slot := &b.seen[maphash.Comparable(b.seed, a)%endpoints]
-	if e := slot.Load(); e != nil && e.AddrPort == a {
-		return e
+	s := &b.seen[maphash.Comparable(b.seed, a)%uint64(len(b.seen))]
+	free := -1
+	for i := range s.slot {
+		e := s.slot[i].Load()
+		if e == nil {
+			if free < 0 {
+				free = i
+			}
+			continue
+		}
+		if e.AddrPort == a {
+			return e
+		}
+	}
+	if free < 0 {
+		free = int(s.next.Add(1) % ways)
 	}
 	e := &conn.StdNetEndpoint{AddrPort: a}
-	slot.Store(e)
+	s.slot[free].Store(e)
 	return e
 }
 

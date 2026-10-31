@@ -3,6 +3,7 @@ package clientroute
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,7 +33,7 @@ func TestRulesetExit(t *testing.T) {
 	got := nfttest.Rules(Ruleset(rulesetConfig(), w, &Kernel{DHCP: true, Physical: []string{"eth0"}, Virtual: []Bridge{{"virbr0", []netip.Prefix{netip.MustParsePrefix("192.168.122.0/24")}}}}, 1).Bytes())
 	net4, net6 := nfttest.Dst("100.64.0.0/10"), nfttest.Dst("fd01:203:405::/48")
 	want := map[string][]string{
-		"writ-guard/output":   {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", net4 + " drop", net6 + " drop"},
+		"writ-guard/output":   {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", "nfproto == 02 l4proto == 11 payload 2/0/2 == 0044 payload 2/2/2 == 0043 accept", net4 + " drop", net6 + " drop"},
 		"writ-guard/arriving": guardInput("fd01:203:405::9", "100.64.0.9"),
 		"writ-guard/forward":  guardForward,
 		"writ-exit/output": {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", "oifname == virbr0 " + nfttest.Dst("192.168.122.0/24") + " accept",
@@ -90,7 +91,7 @@ func TestRulesetClientRoutes(t *testing.T) {
 	got := nfttest.Rules(Ruleset(rulesetConfig(), w, &Kernel{DHCP: true}, 1).Bytes())
 	net4, net6 := nfttest.Dst("100.64.0.0/10"), nfttest.Dst("fd01:203:405::/48")
 	compare(t, got, map[string][]string{
-		"writ-guard/output":   {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", net4 + " drop", net6 + " drop", nfttest.Dst("10.1.0.0/16") + " drop"},
+		"writ-guard/output":   {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", "nfproto == 02 l4proto == 11 payload 2/0/2 == 0044 payload 2/2/2 == 0043 accept", net4 + " drop", net6 + " drop", nfttest.Dst("10.1.0.0/16") + " drop"},
 		"writ-guard/arriving": guardInput("", "100.64.0.9"),
 		"writ-guard/forward":  guardForward,
 	})
@@ -107,10 +108,10 @@ func TestRulesetWithoutDHCPExemption(t *testing.T) {
 	if len(got["writ-exit/redirect"]) != 0 {
 		t.Fatal("a redirect without a pinned address")
 	}
-	if got := nfttest.Rules(GuardOnly(rulesetConfig(), &Want{}, 1).Bytes()); len(got["writ-guard/output"]) != 5 || len(got["writ-guard/arriving"]) != 4 || len(got) != 3 {
+	if got := nfttest.Rules(GuardOnly(rulesetConfig(), &Want{}, false, 1).Bytes()); len(got["writ-guard/output"]) != 5 || len(got["writ-guard/arriving"]) != 4 || len(got) != 3 {
 		t.Fatalf("guard only: %v", got)
 	}
-	if got := nfttest.Rules(GuardOnly(rulesetConfig(), &Want{V4: netip.MustParseAddr("100.64.0.9")}, 1).Bytes()); len(got["writ-guard/arriving"]) != 5 {
+	if got := nfttest.Rules(GuardOnly(rulesetConfig(), &Want{V4: netip.MustParseAddr("100.64.0.9")}, false, 1).Bytes()); len(got["writ-guard/arriving"]) != 5 {
 		t.Fatalf("guard only: %v", got)
 	}
 }
@@ -152,9 +153,20 @@ func TestLocalPrefix(t *testing.T) {
 
 func TestGuardLetsForwardedRepliesToClients(t *testing.T) {
 	w := &Want{V6: netip.MustParseAddr("fd01:203:405::9"), V4: netip.MustParseAddr("100.64.0.9")}
-	for _, r := range nfttest.Rules(GuardOnly(rulesetConfig(), w, 1).Bytes())["writ-guard/arriving"] {
+	for _, r := range nfttest.Rules(GuardOnly(rulesetConfig(), w, false, 1).Bytes())["writ-guard/arriving"] {
 		if strings.Contains(r, nfttest.Dst("fd01:203:405::/48")) {
 			t.Fatalf("arriving packets to every network address are dropped, also replies a no-SNAT gateway forwards to clients: %s", r)
 		}
+	}
+}
+
+func TestGuardLetsRootRenewDHCP(t *testing.T) {
+	dh := "nfproto == 02 l4proto == 11 payload 2/0/2 == 0044 payload 2/2/2 == 0043 accept"
+	with := nfttest.Rules(GuardOnly(rulesetConfig(), &Want{}, true, 1).Bytes())["writ-guard/output"]
+	if !slices.Contains(with, dh) || slices.Index(with, dh) > slices.Index(with, nfttest.Dst("100.64.0.0/10")+" drop") {
+		t.Fatalf("a renewal to a DHCP server in 100.64.0.0/10 is dropped: %v", with)
+	}
+	if slices.Contains(nfttest.Rules(GuardOnly(rulesetConfig(), &Want{}, false, 1).Bytes())["writ-guard/output"], dh) {
+		t.Fatal("DHCP passes while any user may bind its ports")
 	}
 }

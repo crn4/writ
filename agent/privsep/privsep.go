@@ -63,6 +63,7 @@ type Parent struct {
 	served       []netip.Addr
 	integrated   bool
 	kicked       atomic.Bool
+	nudged       atomic.Bool
 	conn         atomic.Pointer[net.UnixConn]
 }
 
@@ -185,6 +186,13 @@ func (p *Parent) Kick() {
 	}
 }
 
+func (p *Parent) Nudge() {
+	p.nudged.Store(true)
+	if c := p.conn.Load(); c != nil {
+		c.SetReadDeadline(time.Now())
+	}
+}
+
 func (p *Parent) reload() {
 	if p.kicked.Swap(false) && p.ops.Reload != nil {
 		p.ops.Reload()
@@ -203,6 +211,9 @@ func (p *Parent) Serve(c *net.UnixConn) error {
 	next := time.Now().Add(p.ops.Every)
 	for {
 		p.reload()
+		if p.nudged.Swap(false) && p.ops.Tick != nil {
+			p.ops.Tick()
+		}
 		if periodic && !time.Now().Before(next) {
 			next = time.Now().Add(p.ops.Every)
 			p.refresh()
@@ -215,7 +226,7 @@ func (p *Parent) Serve(c *net.UnixConn) error {
 		} else {
 			c.SetReadDeadline(time.Time{})
 		}
-		if p.kicked.Load() {
+		if p.kicked.Load() || p.nudged.Load() {
 			continue
 		}
 		n, oobn, flags, _, err := c.ReadMsgUnix(buf, oob)

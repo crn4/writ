@@ -17,21 +17,24 @@ func Enabled(info string) bool {
 	return false
 }
 
-func Hooked(nat, rules string) bool {
-	rdr := false
+func RdrHooked(nat string) bool {
 	sc := bufio.NewScanner(strings.NewReader(nat))
 	for sc.Scan() {
 		if strings.TrimSpace(sc.Text()) == "rdr-anchor "+hook {
-			rdr = true
+			return true
 		}
 	}
-	sc = bufio.NewScanner(strings.NewReader(rules))
+	return false
+}
+
+func FilterHooked(rules string) bool {
+	sc := bufio.NewScanner(strings.NewReader(rules))
 	for sc.Scan() {
 		l := strings.TrimSpace(sc.Text())
 		if l == "" || strings.HasPrefix(l, "scrub") {
 			continue
 		}
-		return rdr && l == "anchor "+hook
+		return l == "anchor "+hook
 	}
 	return false
 }

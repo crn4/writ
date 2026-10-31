@@ -26,6 +26,7 @@ import (
 	"github.com/crn4/writ/agent/forwarding"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netcfg"
+	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/privsep"
 	"github.com/crn4/writ/agent/run"
 	"github.com/crn4/writ/params"
@@ -168,7 +169,7 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 	}
 	ops.Pinned, ops.Reload, ops.Tick = rt.pinned, rt.reload, rt.tick
 	if bound.Needed {
-		ops.Bound, ops.Child = rt.bound, rt.child
+		ops.Bound, ops.Child, rt.confirms = rt.bound, rt.child, true
 	}
 	if ops.Every <= 0 {
 		ops.Every = time.Duration(cfg.DNS.Refresh)
@@ -186,6 +187,11 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		return err
 	}
 	h.attach(ps)
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	if changes, err := netwatch.Watch(watchCtx); err == nil {
+		go afterSettle(watchCtx, changes, time.Duration(cfg.Routes.Settle), ps.Nudge)
+	}
 	if cfg.Gateway.Enabled {
 		fw, err := forwarding.Install(&forwarding.Config{Interface: name, Network: p.NetworkPrefix, MTU: cfg.Tunnel.MTU, SNAT: cfg.Gateway.SNAT, Mark: cfg.Gateway.Mark},
 			cfg.Gateway.State, time.Duration(cfg.Gateway.Timeout))
@@ -332,7 +338,7 @@ func childMain(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
-	a, err := run.Open(*cfg, k, td, newBind(cfg.Tunnel.Buffer), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
+	a, err := run.Open(*cfg, k, td, newBind(&cfg.Tunnel), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
 	if err != nil {
 		td.Close()
 		return err
@@ -342,4 +348,23 @@ func childMain(cfg *config.Config) error {
 		return err
 	}
 	return nil
+}
+
+func afterSettle(ctx context.Context, changes <-chan struct{}, settle time.Duration, then func()) {
+	t := time.NewTimer(settle)
+	t.Stop()
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-changes:
+			if !ok {
+				return
+			}
+			t.Reset(settle)
+		case <-t.C:
+			then()
+		}
+	}
 }

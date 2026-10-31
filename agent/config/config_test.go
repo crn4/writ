@@ -182,3 +182,23 @@ func TestRunDirExists(t *testing.T) {
 		}
 	}
 }
+
+func TestKernelTimeoutBelowPrivsep(t *testing.T) {
+	c, err := Load(write(t, sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("the sample itself: %v", err)
+	}
+	k := c
+	k.Routes.Kernel = c.Privsep.Timeout
+	if err := k.Validate(); err == nil {
+		t.Fatal("the parent may wait on the kernel as long as the child waits on the parent")
+	}
+	e := c
+	e.Tunnel.Endpoints = 8
+	if err := e.Validate(); err == nil {
+		t.Fatal("a tiny endpoint cache accepted")
+	}
+}

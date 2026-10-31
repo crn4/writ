@@ -672,3 +672,22 @@ func TestNewChildStartsUnbound(t *testing.T) {
 		}
 	}
 }
+
+func TestNudgeRunsTheTickNow(t *testing.T) {
+	parentEnd, child, err := Pair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parentEnd.Close()
+	defer child.Close()
+	ticks := make(chan struct{}, 4)
+	p := parent(t, Ops{Add: (&recorder{}).add, Tick: func() { ticks <- struct{}{} }, Every: time.Hour})
+	go p.Serve(parentEnd)
+	time.Sleep(50 * time.Millisecond)
+	p.Nudge()
+	select {
+	case <-ticks:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a nudge did not run the tick before the period")
+	}
+}

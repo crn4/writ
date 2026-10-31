@@ -130,11 +130,7 @@ func Apply(c *Config, want *Want) error {
 }
 
 func kernel(c *Config) (*Kernel, error) {
-	k := &Kernel{}
-	if v, err := read(filepath.Join(c.Root, "net/ipv4/ip_unprivileged_port_start")); err == nil {
-		n, err := strconv.Atoi(v)
-		k.DHCP = err == nil && n > 547
-	}
+	k := &Kernel{DHCP: dhcpPrivileged(c)}
 	base := filepath.Join(c.Sys, "class/net")
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -145,7 +141,7 @@ func kernel(c *Config) (*Kernel, error) {
 		return nil, err
 	}
 	defer unix.Close(fd)
-	physical := map[string]bool{}
+	physical, ported := map[string]bool{}, map[string]bool{}
 	var bridges []string
 	for _, e := range entries {
 		name, dir := e.Name(), filepath.Join(base, e.Name())
@@ -155,14 +151,17 @@ func kernel(c *Config) (*Kernel, error) {
 		if _, err := os.Stat(filepath.Join(dir, "brport")); err != nil {
 			continue
 		}
+		master := ""
+		if m, err := os.Readlink(filepath.Join(dir, "master")); err == nil {
+			master = filepath.Base(m)
+			ported[master] = true
+		}
 		info, err := unix.IoctlGetEthtoolDrvinfo(fd, name)
 		if err == nil && (unix.ByteSliceToString(info.Driver[:]) == "veth" || unix.ByteSliceToString(info.Driver[:]) == "tun") {
 			continue
 		}
 		k.Physical = append(k.Physical, name)
-		if master, err := os.Readlink(filepath.Join(dir, "master")); err == nil {
-			physical[filepath.Base(master)] = true
-		}
+		physical[master] = true
 	}
 	conn, err := rtnl.Dial(c.Timeout)
 	if err != nil {
@@ -186,7 +185,7 @@ func kernel(c *Config) (*Kernel, error) {
 		}
 	}
 	for _, b := range bridges {
-		if physical[b] {
+		if !Virtual(physical[b], ported[b]) {
 			continue
 		}
 		br := Bridge{Name: b}
@@ -250,7 +249,16 @@ func EnsureGuard(c *Config, pinned *Want) error {
 		return err
 	}
 	defer conn.Close()
-	return conn.Send(GuardOnly(c, pinned, uint32(time.Now().UnixNano())))
+	return conn.Send(GuardOnly(c, pinned, dhcpPrivileged(c), uint32(time.Now().UnixNano())))
+}
+
+func dhcpPrivileged(c *Config) bool {
+	v, err := read(filepath.Join(c.Root, "net/ipv4/ip_unprivileged_port_start"))
+	if err != nil {
+		return false
+	}
+	n, err := strconv.Atoi(v)
+	return err == nil && n > 547
 }
 
 func Remove(c *Config) error {
@@ -270,3 +278,14 @@ func Remove(c *Config) error {
 func Unrouted(w *Want) (bool, error) { return true, nil }
 
 func Refresh(w *Want) error { return nil }
+
+func Verify(c *Config, w *Want) error {
+	ok, err := Settled(c, w.Prefixes, w.Exit)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotInstalled
+	}
+	return nil
+}

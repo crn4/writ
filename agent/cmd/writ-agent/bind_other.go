@@ -2,6 +2,9 @@
 
 package main
 
-import "golang.zx2c4.com/wireguard/conn"
+import (
+	"github.com/crn4/writ/agent/config"
+	"golang.zx2c4.com/wireguard/conn"
+)
 
-func newBind(int) conn.Bind { return conn.NewDefaultBind() }
+func newBind(*config.Tunnel) conn.Bind { return conn.NewDefaultBind() }

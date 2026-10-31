@@ -18,16 +18,17 @@ func TestHooked(t *testing.T) {
 	for _, c := range []struct {
 		name       string
 		nat, rules string
-		want       bool
+		filter     bool
+		rdr        bool
 	}{
-		{"system", mainNat, mainRules, true},
-		{"no rdr anchor", "nat-anchor \"com.apple/*\" all\n", mainRules, false},
-		{"a rule before the anchor", mainNat, "scrub-anchor \"com.apple/*\" all\npass out quick all\nanchor \"com.apple/*\" all\n", false},
-		{"reloaded without anchors", "", "pass all\n", false},
-		{"empty", "", "", false},
+		{"system", mainNat, mainRules, true, true},
+		{"no rdr anchor", "nat-anchor \"com.apple/*\" all\n", mainRules, true, false},
+		{"a rule before the anchor", mainNat, "scrub-anchor \"com.apple/*\" all\npass out quick all\nanchor \"com.apple/*\" all\n", false, true},
+		{"reloaded without anchors", "", "pass all\n", false, false},
+		{"empty", "", "", false, false},
 	} {
-		if got := Hooked(c.nat, c.rules); got != c.want {
-			t.Errorf("%s: %v", c.name, got)
+		if FilterHooked(c.rules) != c.filter || RdrHooked(c.nat) != c.rdr {
+			t.Errorf("%s: filter %v rdr %v", c.name, FilterHooked(c.rules), RdrHooked(c.nat))
 		}
 	}
 }

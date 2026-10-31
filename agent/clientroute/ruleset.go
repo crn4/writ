@@ -141,7 +141,7 @@ func LocalPrefix(c *Config, p netip.Prefix) bool {
 
 func Ruleset(c *Config, w *Want, k *Kernel, seq uint32) *nft.Batch {
 	bt := nft.NewBatch(seq)
-	guard(bt, c, w)
+	guard(bt, c, w, k.DHCP)
 	replace(bt, nft.FamilyInet, Exit, w.Exit)
 	if w.Exit {
 		replace(bt, nft.FamilyBridge, Exit, true)
@@ -163,13 +163,13 @@ func Removal(seq uint32) *nft.Batch {
 	return bt
 }
 
-func GuardOnly(c *Config, pinned *Want, seq uint32) *nft.Batch {
+func GuardOnly(c *Config, pinned *Want, dhcp bool, seq uint32) *nft.Batch {
 	bt := nft.NewBatch(seq)
-	guard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6})
+	guard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, dhcp)
 	return bt
 }
 
-func guard(bt *nft.Batch, c *Config, w *Want) {
+func guard(bt *nft.Batch, c *Config, w *Want, dhcp bool) {
 	replace(bt, nft.FamilyInet, Guard, true)
 	bt.AddChain(nft.FamilyInet, nft.Chain{Table: Guard, Name: "output", Type: "filter", Hook: nft.HookOutput, Policy: nft.Accept})
 	bt.AddChain(nft.FamilyInet, nft.Chain{Table: Guard, Name: "arriving", Type: "filter", Hook: nft.HookPrerouting, Priority: guardPriority, Policy: nft.Accept})
@@ -179,6 +179,9 @@ func guard(bt *nft.Batch, c *Config, w *Want) {
 	rule("output", ifname(nft.MetaOIFName, nft.CmpEq, "lo"), then(nft.Accept))
 	rule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))
 	rule("output", uid(nft.CmpEq, c.UID), then(nft.Accept))
+	if dhcp {
+		rule("output", fam(false), l4(protoUDP), port(0, 68), port(2, 67), then(nft.Accept))
+	}
 	for _, p := range []netip.Prefix{carrierGrade, own} {
 		rule("output", addr(p, false, nft.CmpEq), then(nft.Drop))
 	}

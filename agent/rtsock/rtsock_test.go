@@ -101,3 +101,23 @@ func TestDisplaced(t *testing.T) {
 		t.Fatalf("a new router on the same interface left the old route in the way: %v %v", first, last)
 	}
 }
+
+func TestAbandonedScopedDefaultsGoToTheSystem(t *testing.T) {
+	pp, pa := netip.MustParsePrefix, netip.MustParseAddr
+	have := []Route{{Prefix: pp("0.0.0.0/0"), Index: 7, Gateway: true, Via: pa("10.0.0.1")}}
+	old := Route{Prefix: pp("0.0.0.0/0"), Index: 5, Gateway: true, Scoped: true, Ours: true, Via: pa("192.168.0.1")}
+	same := Route{Prefix: pp("0.0.0.0/0"), Index: 7, Gateway: true, Scoped: true, Ours: true, Via: pa("10.0.0.1")}
+	handover, drop := Abandoned([]Route{old, same}, have)
+	if len(handover) != 1 || handover[0] != old || len(drop) != 1 || drop[0] != same {
+		t.Fatalf("handover %v drop %v", handover, drop)
+	}
+}
+
+func TestScopedZoneFromADumpWithoutOne(t *testing.T) {
+	pp, pa := netip.MustParsePrefix, netip.MustParseAddr
+	want := []Route{{Prefix: pp("::/0"), Index: 5, Gateway: true, Scoped: true, Ours: true, Via: pa("fe80::1"), Zone: 5}}
+	have := []Route{{Prefix: pp("::/0"), Index: 5, Gateway: true, Scoped: true, Ours: true, Via: pa("fe80::1")}}
+	if add, del := PlanScoped(want, have); len(add)+len(del) != 0 {
+		t.Fatalf("an installed route replaced again because the dump left out its zone: %v %v", add, del)
+	}
+}

@@ -1,6 +1,7 @@
 package rtsock
 
 import (
+	"errors"
 	"net/netip"
 	"sync/atomic"
 	"syscall"
@@ -120,13 +121,17 @@ func send(typ int, p netip.Prefix, index int) error {
 func Add(p netip.Prefix, index int) error { return send(unix.RTM_ADD, p, index) }
 
 func scopedMessage(typ int, r *Route) ([]byte, error) {
+	return scopedFlags(typ, r, unix.RTF_UP|unix.RTF_STATIC|unix.RTF_PROTO1|unix.RTF_GATEWAY|unix.RTF_IFSCOPE)
+}
+
+func scopedFlags(typ int, r *Route, flags int) ([]byte, error) {
 	addrs := make([]route.Addr, unix.RTAX_NETMASK+1)
 	if r.Prefix.Addr().Is4() {
 		addrs[unix.RTAX_DST], addrs[unix.RTAX_GATEWAY], addrs[unix.RTAX_NETMASK] = &route.Inet4Addr{}, &route.Inet4Addr{IP: r.Via.As4()}, &route.Inet4Addr{}
 	} else {
 		addrs[unix.RTAX_DST], addrs[unix.RTAX_GATEWAY], addrs[unix.RTAX_NETMASK] = &route.Inet6Addr{}, &route.Inet6Addr{IP: embedded(r.Via, r.Zone), ZoneID: r.Zone}, &route.Inet6Addr{}
 	}
-	rm := route.RouteMessage{Version: syscall.RTM_VERSION, Type: typ, Flags: unix.RTF_UP | unix.RTF_STATIC | unix.RTF_PROTO1 | unix.RTF_GATEWAY | unix.RTF_IFSCOPE,
+	rm := route.RouteMessage{Version: syscall.RTM_VERSION, Type: typ, Flags: flags,
 		Index: r.Index, ID: uintptr(unix.Getpid()), Seq: int(seq.Add(1)), Addrs: addrs}
 	return rm.Marshal()
 }
@@ -160,6 +165,20 @@ func AddScoped(r *Route) error {
 		return err
 	}
 	return write(b)
+}
+
+func HandOver(r *Route) error {
+	if err := DeleteScoped(r); err != nil {
+		return err
+	}
+	b, err := scopedFlags(unix.RTM_ADD, r, unix.RTF_UP|unix.RTF_STATIC|unix.RTF_GATEWAY|unix.RTF_IFSCOPE)
+	if err != nil {
+		return err
+	}
+	if err := write(b); err != nil && !errors.Is(err, unix.EEXIST) {
+		return err
+	}
+	return nil
 }
 
 func DeleteScoped(r *Route) error {

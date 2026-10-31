@@ -136,6 +136,7 @@ func (c *Config) slot(node state.FID) (int, bool) {
 
 func (c *Config) route(s *state.State, t *access.Table, choice []Choice) error {
 	net := network(s.Params().NetworkPrefix)
+	ex := excluded(&net)
 	for i := range choice {
 		ch := &choice[i]
 		kid, ok := s.KeyByID(ch.Gateway)
@@ -147,7 +148,7 @@ func (c *Config) route(s *state.State, t *access.Table, choice []Choice) error {
 			continue
 		}
 		for _, r := range t.Routes(c.Peers[j].Node) {
-			if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {
+			if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {
 				c.Peers[j].Routes = append(c.Peers[j].Routes, p)
 			}
 		}

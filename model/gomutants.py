@@ -147,7 +147,7 @@ MUTANTS = {
     "dpSelfNotInForce": [("dataplane/dataplane.go", "\tif !t.InForce(self) {\n\t\treturn nil, ErrNotInForce", "\tif false {\n\t\treturn nil, ErrNotInForce")],
     "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
     "dpIndexNoIPv4": [("dataplane/dataplane.go", "\t\tif p.HasIPv4 {\n\t\t\tc.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), p.Node, i})\n\t\t}\n", "")],
-    "tunnelOutboundOpen": [("agent/tunnel/guard.go", "\t\tif sizes[i] > 0 && !g.f.Outbound(", "\t\tif sizes[i] > 0 && false && !g.f.Outbound(")],
+    "tunnelOutboundOpen": [("agent/tunnel/guard.go", "\t\tif !g.f.Outbound(p) {", "\t\tif false && !g.f.Outbound(p) {")],
     "tunnelReceivedOpen": [("agent/tunnel/guard.go", "\t\tif g.f.Received(bufs[i][offset:]) {", "\t\tif true || g.f.Received(bufs[i][offset:]) {")],
     "tunnelKeepsGone": [("agent/tunnel/tunnel.go", "\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n\t\t\ti++\n", "\t\t\ti++\n")],
     "tunnelStaleKeepsPeers": [("agent/tunnel/tunnel.go", "\tt.dev.RemoveAllPeers()\n", "")],
@@ -791,8 +791,8 @@ ROUTES_MUTANTS = {
     'errOuterAny': [('filter/filter.go', '\tnode, _, ok := v.Peers.Via(&s.addr)\n\treturn ok && node == fl.node', '\treturn true')],
     'errViaOnOwn': [('filter/filter.go', '\tif !fl.routed {\n\t\treturn false\n\t}\n\tnode, _, ok := v.Peers.Via(&s.addr)', '\tnode, _, ok := v.Peers.Via(&s.addr)')],
     'recordUnrouted': [('filter/filter.go', '\t\tf.frags.record(f, v, &p, true, node, slot, routed)', '\t\tf.frags.record(f, v, &p, true, node, slot, routed && false)')],
-    'routeWithoutChoice': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := r, true; ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {')],
-    'routeNotIntersected': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := ch.Prefix, r.Bits == r.Bits; ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {')],
+    'routeWithoutChoice': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := r, true; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
+    'routeNotIntersected': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := ch.Prefix, r.Bits == r.Bits; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
     'buildOverlapAllowed': [('dataplane/routes.go', '\tif !disjoint(all) {\n\t\treturn ErrChoice\n\t}\n\treturn nil\n}\n\nfunc (c *Config) Via', '\treturn nil\n}\n\nfunc (c *Config) Via')],
     'routeAnyNode': [('dataplane/routes.go', '\t\tif !ok || s.Key(kid).Role != state.RoleNode {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(', '\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(')],
     'routeDuplicates': [('dataplane/routes.go', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok {\n\t\t\t\t\tcontinue', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok && false {\n\t\t\t\t\tcontinue')],
@@ -857,7 +857,7 @@ REVIEW_ROUTES_MUTANTS = {
     'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen {', 'table != s.table {')],
     'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
     'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
-    'keepsNetworkAddrs': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(excluded(&net), func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && net == net {')],
+    'keepsNetworkAddrs': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && len(ex) >= 0 {')],
     'explainNoAllow': [('dataplane/routes.go', '\t\tif out[i] == ChoiceNoAllow && c.allowed(t, gw, &ch.Prefix) {', '\t\tif out[i] == ChoiceNoAllow {')],
     'explainAllowAnySource': [('dataplane/routes.go', '\t\tif !t.Gateway(r) || !t.From(r, c.Self) {', '\t\tif !t.Gateway(r) {')],
     'rtnlUIDsAlways': [('agent/rtnl/rtnl.go', '\t\tif r.UIDs {', '\t\tif true {')],
@@ -910,7 +910,7 @@ PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "a
                  "forwardKeptNames": "./dns/"})
 PACKAGES.update({name: "agent/dnsd:Test.*" for name in ("forwardAnySource", "forwardNoQuestionCheck", "forwardNoQRCheck", "forwardKeepsID")})
 EXIT_REVIEW_MUTANTS = {
-    'guardChildLate': [('agent/clientroute/ruleset.go', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\trule("output", uid(nft.CmpEq, c.UID), then(nft.Accept))\n\tfor _, p := range []netip.Prefix{carrierGrade, own} {', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\tfor _, p := range []netip.Prefix{carrierGrade, own} {')],
+    'guardChildLate': [('agent/clientroute/ruleset.go', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\trule("output", uid(nft.CmpEq, c.UID), then(nft.Accept))\n\tif dhcp {', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\tif dhcp {')],
     'guardInputNoPinned': [('agent/clientroute/ruleset.go', '\tfor _, a := range []netip.Addr{w.V6, w.V4} {', '\tfor _, a := range []netip.Addr{w.V6} {')],
     'exitNoVirtualOut': [('agent/clientroute/ruleset.go', '\tfor _, b := range k.Virtual {\n\t\tfor _, p := range b.Local {', '\tfor _, b := range k.Virtual[:0] {\n\t\tfor _, p := range b.Local {')],
     'exitNoVirtualForward': [('agent/clientroute/ruleset.go', '\tfor _, b := range k.Virtual {\n\t\trule("forward"', '\tfor _, b := range k.Virtual[:0] {\n\t\trule("forward"')],
@@ -940,7 +940,7 @@ EXIT_REREVIEW_MUTANTS = {
     'localAnyPrefix': [('agent/clientroute/ruleset.go', '\t\tif q.Contains(p.Addr()) && p.Bits() >= q.Bits() {', '\t\tif q.Bits() >= 0 {')],
     'localWide': [('agent/clientroute/ruleset.go', 'if p.Addr().Is4() && p.Bits() < 8 || p.Addr().Is6() && p.Bits() < 48 || p.Overlaps(carrierGrade)', 'if p.Overlaps(carrierGrade)')],
     'exitAnyBridgeDst': [('agent/clientroute/ruleset.go', 'rule("output", ifname(nft.MetaOIFName, nft.CmpEq, b.Name), addr(p, false, nft.CmpEq), then(nft.Accept))', 'rule("output", ifname(nft.MetaOIFName, nft.CmpEq, b.Name), then(nft.Accept))\n\t\t\t_ = p')],
-    'guardOnlyUnpinned': [('agent/clientroute/ruleset.go', '\tguard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6})', '\tguard(bt, c, &Want{})')],
+    'guardOnlyUnpinned': [('agent/clientroute/ruleset.go', '\tguard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, dhcp)', '\tguard(bt, c, &Want{}, dhcp)')],
     'unsafeCNAME': [('dns/forward.go', '\t\t\tif !ok || keptName(name) {\n\t\t\t\treturn true\n\t\t\t}', '\t\t\tif !ok && keptName(name) {\n\t\t\t\treturn true\n\t\t\t}')],
     'unsafeHints': [('dns/forward.go', '\t\t\tif bad, ok := hints(reply[i:i+n], inside); bad || !ok {', '\t\t\tif bad, ok := hints(reply[i:i+n], inside); bad && !ok {')],
     'unsafeOpen': [('dns/forward.go', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn true\n\t\t}', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn false\n\t\t}')],
@@ -976,14 +976,14 @@ MAC_MUTANTS = {
     'pfV4WithoutAddress': [('agent/pf/ruleset.go', 'v4, v6 := r.Exit && r.V4.IsValid(), r.Exit && r.V6.IsValid()', 'v4, v6 := r.Exit, r.Exit && r.V6.IsValid()')],
     'pfChosenUnderExit': [('agent/pf/ruleset.go', '\t\tclosed = closed[:2]\n', '')],
     'pfInboundOwn': [('agent/pf/ruleset.go', '\t\tline("block drop in quick on ! %s from any to %s", r.Tun, list(own))\n', '')],
-    'pfHookAnyOrder': [('agent/pf/parse.go', '\t\treturn rdr && l == "anchor "+hook', '\t\tif l == "anchor "+hook {\n\t\t\treturn rdr\n\t\t}')],
-    'pfHookNoRdr': [('agent/pf/parse.go', '\t\treturn rdr && l == "anchor "+hook', '\t\treturn (rdr || true) && l == "anchor "+hook')],
-    'rtsockOursUnmarked': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && r.Index == index {', '\t\tif r.Static && !r.Gateway && r.Index == index {')],
-    'rtsockPrimaryScoped': [('agent/rtsock/rtsock.go', 'r.Gateway && !r.Scoped && r.Index > 0', 'r.Gateway && r.Index > 0')],
+    'pfHookAnyOrder': [('agent/pf/parse.go', '\t\treturn l == "anchor "+hook\n\t}\n\treturn false\n}', '\t\tif l == "anchor "+hook {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false\n}')],
+    'pfHookNoRdr': [('agent/pf/parse.go', '\t\tif strings.TrimSpace(sc.Text()) == "rdr-anchor "+hook {\n\t\t\treturn true', '\t\tif true {\n\t\t\treturn true')],
+    'rtsockOursUnmarked': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && !r.Scoped && r.Index == index {', '\t\tif r.Static && !r.Gateway && !r.Scoped && r.Index == index {')],
+    'rtsockPrimaryScoped': [('agent/rtsock/rtsock.go', '\t\tif r.Prefix.Bits() == 0 && r.Prefix.Addr().Is6() == v6 && r.Gateway && !r.Scoped && r.Index > 0 {', '\t\tif r.Prefix.Bits() == 0 && r.Prefix.Addr().Is6() == v6 && r.Gateway && r.Index > 0 {')],
     'rtsockUnmarkedAdd': [('agent/rtsock/rtsock_darwin.go', 'Flags: unix.RTF_UP | unix.RTF_STATIC | unix.RTF_PROTO1, Index', 'Flags: unix.RTF_UP | unix.RTF_STATIC, Index')],
     'routesBeforeChild': [('agent/clientroute/apply_darwin.go', '\tcase !w.Bound:\n\t\treturn nil\n', '')],
     'tokenKeptWhenOff': [('agent/clientroute/apply_darwin.go', '\treturn enabled && saved && pf.Referenced(refs, token)', '\treturn saved && pf.Referenced(refs, token)')],
-    'flushWhenOff': [('agent/clientroute/apply_darwin.go', '\treturn st.Enabled && st.Hooked && pf.Killing(loaded)', '\treturn pf.Killing(loaded)')],
+    'flushWhenOff': [('agent/clientroute/apply_darwin.go', '\treturn st.Enabled && st.Hooked(true) && pf.Killing(loaded)', '\treturn pf.Killing(loaded)')],
     'reportBeforeRebind': [('agent/run/bound.go', '\tif err := s.b.Rebind(); err != nil {\n\t\treturn err\n\t}', '\ts.b.Rebind()')],
     'reportUnready': [('agent/run/bound.go', '\tif ifc.Index(false) == 0 || ifc.Index(true) == 0 || s.report == nil {', '\tif s.report == nil {')],
     'forwardAnySource': [('agent/dnsd/forward.go', '\tif u.Local != nil && !u.Local(a) {', '\tif false && u.Local != nil && !u.Local(a) {')],
@@ -997,7 +997,7 @@ MAC_MUTANTS.update({
     'bridgePhysical': [('agent/clientroute/apply_darwin.go', '\t\tif !strings.HasPrefix(f[1], "vmenet") {\n\t\t\treturn false\n\t\t}\n', '')],
     'v4HalvesAlways': [('agent/clientroute/apply_darwin.go', '\tcase w.Exit && w.V4.IsValid():', '\tcase w.Exit:')],
     'dialerKeepsOld': [('agent/bound/dialer.go', '\tfor _, t := range live {\n\t\tt.Conn.Close()\n\t}\n', '\t_ = live\n')],
-    'endpointFresh': [('agent/bound/bind_darwin.go', '\tif e := slot.Load(); e != nil && e.AddrPort == a {\n\t\treturn e\n\t}\n', '')],
+    'endpointFresh': [('agent/bound/bind_darwin.go', '\t\tif e.AddrPort == a {\n\t\t\treturn e\n\t\t}', '\t\t_ = e')],
     'tokenAnyField': [('agent/pf/parse.go', '\t\tfor _, x := range f[1:] {', '\t\tfor _, x := range f {')],
     'rebindSkipsReport': [('agent/run/bound.go', '\treturn s.report(true, s.epoch)\n}', '\treturn nil\n}')],
     'rebindEveryTime': [('agent/run/bound.go', '\tif s.done != nil && *s.done == now {\n\t\treturn nil\n\t}\n', '')],
@@ -1041,6 +1041,33 @@ MAC_MUTANTS.update({
     'watchTakesExit': [('agent/routes/watch.go', '\tif err == nil && w.NoExit && dataplane.IsExit(c) {', '\tif false && w.NoExit && dataplane.IsExit(c) {')],
 })
 PACKAGES.update({"displacedLate": "agent/rtsock:Test.*", "zoneNotEmbedded": "agent/rtsock:Test.*", "watchTakesExit": "agent/routes:Test.*"})
+FABLE_FIX_MUTANTS = {
+    'startIgnoresRefused': [('agent/cmd/writ-agent/routes_parent.go', 'errors.Is(err, errExitResolvers) || errors.Is(err, errExitMac)', 'errors.Is(err, errExitMac)')],
+    'neverReannounce': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.confirms && r.known && len(r.want.Prefixes) > 0 && !r.want.Bound', '\treturn false')],
+    'rulesByPriority': [('agent/clientroute/plan.go', '\t\tif r.Table == c.Table || r.Table == mainTable && r.Proto == rulesProtocol {', '\t\tif r.Table == c.Table || r.Table == mainTable && (r.Priority == c.Priority-2 || r.Priority == c.Priority-3) {')],
+    'ruleProtoDropped': [('agent/rtnl/rtnl.go', '\t\tif r.Proto != 0 {\n\t\t\tw.attr(ruleAttrProtocol, []byte{r.Proto})\n\t\t}\n', '')],
+    'portlessVirtual': [('agent/clientroute/plan.go', 'func Virtual(physicalPort, anyPort bool) bool { return anyPort && !physicalPort }', 'func Virtual(physicalPort, anyPort bool) bool { return !physicalPort }')],
+    'guardNoDHCP': [('agent/clientroute/ruleset.go', '\tif dhcp {\n\t\trule("output", fam(false), l4(protoUDP), port(0, 68), port(2, 67), then(nft.Accept))\n\t}\n', '')],
+    'nudgeIgnored': [('agent/privsep/privsep.go', '\t\tif p.nudged.Swap(false) && p.ops.Tick != nil {', '\t\tif p.nudged.Swap(false) && false {')],
+    'kernelTimeoutUnchecked': [('agent/config/config.go', ', c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle):', ', !pos(c.Routes.Settle):')],
+    'hookedNeedsRdr': [('agent/pf/pfctl_darwin.go', 'func (s Status) Hooked(exit bool) bool { return s.Filter && (!exit || s.Rdr) }', 'func (s Status) Hooked(exit bool) bool { return s.Filter && s.Rdr }')],
+    'settledAnyTunnel': [('agent/clientroute/apply_darwin.go', '\t\tif i < 0 || index >= 0 && have[i].Index != index {', '\t\tif i < 0 {')],
+    'zoneStrict': [('agent/rtsock/rtsock.go', '(a.Zone == b.Zone || a.Zone == 0 || b.Zone == 0)', 'a.Zone == b.Zone')],
+    'handoverNever': [('agent/rtsock/rtsock.go', '\t\tif p, ok := Primary(have, d.Prefix.Addr().Is6()); ok && p != d.Index {', '\t\tif p, ok := Primary(have, d.Prefix.Addr().Is6()); ok && p != d.Index && false {')],
+    'endpointOneWay': [('agent/bound/bind_darwin.go', '\tfor i := range s.slot {\n\t\te := s.slot[i].Load()', '\tfor i := range s.slot[:1] {\n\t\te := s.slot[i].Load()')],
+}
+FABLE_FIX_MUTANTS.update({
+    'reloadAnnouncesFailure': [('agent/cmd/writ-agent/routes_parent.go', '\t\tr.want, r.known = prev, known\n\t\tif err := r.apply(); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, "writ-agent: routes:", err)\n\t\t}\n\t\treturn\n', '\t\t_, _ = prev, known\n')],
+    'startSkipsVerify': [('agent/cmd/writ-agent/routes_parent.go', '\t\treturn r.verify(&r.cfg, &r.want)', '\t\treturn nil')],
+})
+PACKAGES.update({"reloadAnnouncesFailure": "agent/cmd/writ-agent:Test.*", "startSkipsVerify": "agent/cmd/writ-agent:Test.*"})
+FABLE_FIX_MUTANTS['settleSkipped'] = [('agent/cmd/writ-agent/serve.go', '\t\t\tt.Reset(settle)', '\t\t\tthen()')]
+PACKAGES["settleSkipped"] = "agent/cmd/writ-agent:TestNudge.*"
+MUTANTS.update(FABLE_FIX_MUTANTS)
+PACKAGES.update({"startIgnoresRefused": "agent/cmd/writ-agent:TestParent.*", "neverReannounce": "agent/cmd/writ-agent:TestParent.*", "rulesByPriority": "agent/clientroute:Test.*",
+                 "ruleProtoDropped": "agent/rtnl:Test.*", "portlessVirtual": "agent/clientroute:Test.*", "guardNoDHCP": "agent/clientroute:Test.*", "nudgeIgnored": "agent/privsep:Test.*",
+                 "kernelTimeoutUnchecked": "agent/config:Test.*", "hookedNeedsRdr": "agent/clientroute:Test.*", "settledAnyTunnel": "agent/clientroute:Test.*", "zoneStrict": "agent/rtsock:Test.*",
+                 "handoverNever": "agent/rtsock:Test.*", "endpointOneWay": "agent/bound:Test.*"})
 MUTANTS.update(MAC_MUTANTS)
 PACKAGES.update({"epochIgnored": "agent/cmd/writ-agent:TestParent.*", "startAnyHook": "agent/cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
                  "readConfirmsChanged": "agent/run:TestBound.*", "watchEpochLate": "agent/routes:Test.*", "settledAlwaysV4": "agent/clientroute:Test.*", "dialAfterReset": "agent/bound:Test.*"})
@@ -1051,7 +1078,26 @@ PACKAGES.update({"dialerKeepsOld": "agent/bound:Test.*", "endpointFresh": "agent
 PACKAGES.update({"reportBeforeRebind": "agent/run:TestBound.*", "reportUnready": "agent/run:TestBound.*", "forwardAnySource": "agent/dnsd:Test.*",
                  "netwatchAnyRoute": "agent/netwatch:Test.*", "boundFamilySwap": "agent/bound:Test.*", "childTrustedAtStart": "agent/privsep:Test.*"})
 
+def stale():
+    out = []
+    for name, edits in MUTANTS.items():
+        for f, old, _ in edits:
+            try:
+                n = open(os.path.join(ROOT, f)).read().count(old)
+            except FileNotFoundError:
+                n = -1
+            if n != 1:
+                out.append((name, f, n))
+    return out
+
+
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        bad = stale()
+        for name, f, n in bad:
+            print(f"{name}: pattern found {n} times in {f}")
+        print(f"{len(MUTANTS) - len({b[0] for b in bad})} of {len(MUTANTS)} mutants apply")
+        sys.exit(1 if bad else 0)
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv

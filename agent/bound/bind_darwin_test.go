@@ -15,7 +15,7 @@ func TestBindRoundTripAndRebind(t *testing.T) {
 	}
 	var ifc Interfaces
 	ifc.Set(lo.Index, lo.Index)
-	b := NewBind(&ifc, 1<<20)
+	b := NewBind(&ifc, 1<<20, 1024)
 	fns, port, err := b.Open(0)
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestControlPicksTheFamily(t *testing.T) {
 
 func TestReceiveDoesNotAllocate(t *testing.T) {
 	var ifc Interfaces
-	b := NewBind(&ifc, 1<<20)
+	b := NewBind(&ifc, 1<<20, 1024)
 	fns, port, err := b.Open(0)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestReceiveDoesNotAllocate(t *testing.T) {
 
 func BenchmarkReceive(b *testing.B) {
 	var ifc Interfaces
-	bd := NewBind(&ifc, 1<<20)
+	bd := NewBind(&ifc, 1<<20, 1024)
 	fns, port, err := bd.Open(0)
 	if err != nil {
 		b.Fatal(err)
@@ -118,5 +118,36 @@ func BenchmarkReceiveStd(b *testing.B) {
 	for b.Loop() {
 		bd.Send(msg, to)
 		fns[0](bufs, sizes, eps)
+	}
+}
+
+func TestEndpointsSharingASetDoNotAllocate(t *testing.T) {
+	var ifc Interfaces
+	b := NewBind(&ifc, 1<<20, ways)
+	fns, port, err := b.Open(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	to := net.UDPAddrFromAddrPort(netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port))
+	var senders []*net.UDPConn
+	for range 2 {
+		c, err := net.DialUDP("udp4", nil, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		senders = append(senders, c)
+	}
+	bufs, sizes, eps := [][]byte{make([]byte, 64)}, make([]int, 1), make([]conn.Endpoint, 1)
+	round := func() {
+		for _, c := range senders {
+			c.Write([]byte("x"))
+			fns[0](bufs, sizes, eps)
+		}
+	}
+	round()
+	if a := testing.AllocsPerRun(100, round); a != 0 {
+		t.Fatalf("%v allocations per round: two peers in one set evict each other", a)
 	}
 }

@@ -54,6 +54,7 @@ const (
 	ruleAttrPriority = 6
 	ruleAttrTable    = 15
 	ruleAttrUIDRange = 20
+	ruleAttrProtocol = 21
 	ruleToTable      = 1
 	ruleInvert       = 0x2
 )
@@ -83,6 +84,7 @@ type Rule struct {
 	UIDStart uint32
 	UIDEnd   uint32
 	Invert   bool
+	Proto    uint8
 }
 
 func family(v6 bool) uint8 {
@@ -189,6 +191,9 @@ func rule(b []byte, typ, flags uint16, seq uint32, r *Rule) []byte {
 		w.u32(ruleAttrTable, r.Table)
 		if r.UIDs {
 			w.attr(ruleAttrUIDRange, binary.NativeEndian.AppendUint32(binary.NativeEndian.AppendUint32(nil, r.UIDStart), r.UIDEnd))
+		}
+		if r.Proto != 0 {
+			w.attr(ruleAttrProtocol, []byte{r.Proto})
 		}
 	})
 	return w.b
@@ -326,6 +331,8 @@ func ParseRule(body []byte) (Rule, error) {
 			r.Iif = strings.TrimRight(string(data), "\x00")
 		case typ == ruleAttrUIDRange && len(data) == 8:
 			r.UIDs, r.UIDStart, r.UIDEnd = true, binary.NativeEndian.Uint32(data), binary.NativeEndian.Uint32(data[4:])
+		case typ == ruleAttrProtocol && len(data) == 1:
+			r.Proto = data[0]
 		}
 	})
 	return r, err

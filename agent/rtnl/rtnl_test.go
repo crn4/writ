@@ -34,7 +34,7 @@ func TestRouteRoundTrip(t *testing.T) {
 
 func TestRuleRoundTrip(t *testing.T) {
 	for _, r := range []Rule{{Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 991, UIDEnd: 991, Invert: true}, {V6: true, Priority: 5100, Table: 0x7772, UIDs: true, UIDStart: 5, UIDEnd: 9}, {Priority: 4000, Table: 0x7772}, {Priority: 5099, Table: 0x7772, Src: netip.MustParsePrefix("100.64.0.9/32")},
-		{V6: true, Priority: 5099, Table: 0x7772, Src: netip.MustParsePrefix("fd01:203:405::9/128")}, {Priority: 5098, Table: 254, Iif: "writ0"}, {Priority: 5097, Table: 254, Dst: netip.MustParsePrefix("172.17.0.0/16")}} {
+		{V6: true, Priority: 5099, Table: 0x7772, Src: netip.MustParsePrefix("fd01:203:405::9/128")}, {Priority: 5098, Table: 254, Iif: "writ0"}, {Priority: 5097, Table: 254, Dst: netip.MustParsePrefix("172.17.0.0/16")}, {Priority: 5098, Table: 254, Iif: "writ0", Proto: 0x77}} {
 		msgs, err := Split(AddRule(DelRule(nil, 1, &r), 2, &r))
 		if err != nil || len(msgs) != 2 || msgs[1].Seq != 2 {
 			t.Fatalf("%v %v", msgs, err)

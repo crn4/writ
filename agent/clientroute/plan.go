@@ -14,11 +14,13 @@ const (
 	mainTable     = 254
 	tunnelMetric  = 100
 	blockedMetric = 1 << 30
+	rulesProtocol = 0x77
 )
 
 var (
-	ErrNotHooked = errors.New("clientroute: pf does not evaluate the com.apple anchors; another tool replaced its main ruleset")
-	ErrConflict  = errors.New("clientroute: another route holds a chosen prefix")
+	ErrNotHooked    = errors.New("clientroute: pf does not evaluate the com.apple anchors; another tool replaced its main ruleset")
+	ErrConflict     = errors.New("clientroute: another route holds a chosen prefix")
+	ErrNotInstalled = errors.New("clientroute: the kernel does not hold the routes, rules and tables just installed")
 )
 
 type Config struct {
@@ -66,10 +68,10 @@ func wantedRules(c *Config, w *Want) []rtnl.Rule {
 	out := []rtnl.Rule{r, v6}
 	if w.Exit {
 		for _, v6 := range []bool{false, true} {
-			out = append(out, rtnl.Rule{V6: v6, Iif: c.Interface, Priority: c.Priority - 2, Table: mainTable})
+			out = append(out, rtnl.Rule{V6: v6, Iif: c.Interface, Priority: c.Priority - 2, Table: mainTable, Proto: rulesProtocol})
 		}
 		for _, p := range w.Local {
-			out = append(out, rtnl.Rule{V6: p.Addr().Is6(), Dst: p.Masked(), Priority: c.Priority - 3, Table: mainTable})
+			out = append(out, rtnl.Rule{V6: p.Addr().Is6(), Dst: p.Masked(), Priority: c.Priority - 3, Table: mainTable, Proto: rulesProtocol})
 		}
 		for _, a := range []netip.Addr{w.V4, w.V6} {
 			if a.IsValid() {
@@ -111,7 +113,7 @@ func Plan(c *Config, w *Want, routes []rtnl.Route, rules []rtnl.Rule) Ops {
 	wantRules, wantRoutes := wantedRules(c, w), wantedRoutes(c, w)
 	var ours []rtnl.Rule
 	for _, r := range rules {
-		if r.Table == c.Table || r.Table == mainTable && (r.Iif == c.Interface && r.Priority == c.Priority-2 || r.Dst.IsValid() && r.Priority == c.Priority-3) {
+		if r.Table == c.Table || r.Table == mainTable && r.Proto == rulesProtocol {
 			ours = append(ours, r)
 		}
 	}
@@ -163,3 +165,5 @@ func blocking(c *Config, prefixes []netip.Prefix, routes []rtnl.Route, rules []r
 	}
 	return true
 }
+
+func Virtual(physicalPort, anyPort bool) bool { return anyPort && !physicalPort }

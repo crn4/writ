@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/crn4/writ/agent/clientroute"
@@ -57,13 +58,20 @@ type parentRoutes struct {
 	want     clientroute.Want
 	notify   int
 	epoch    byte
+	confirms bool
 	resolver func(on bool) error
+	read     func() ([]dataplane.Choice, error)
+	kernel   func(*clientroute.Config, *clientroute.Want) error
+	verify   func(*clientroute.Config, *clientroute.Want) error
 }
 
 func newParentRoutes(cfg *config.Config, uid uint32, network params.ULA) *parentRoutes {
-	return &parentRoutes{conf: cfg, cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
-		Sys: "/sys", Timeout: time.Duration(cfg.Privsep.Timeout), Interface: cfg.Tunnel.Interface, Network: network, DNSPort: cfg.DNS.Port,
-		BridgeMark: cfg.Gateway.Mark, Resolvers: resolvers(cfg)}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1}
+	r := &parentRoutes{conf: cfg, cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
+		Sys: "/sys", Timeout: time.Duration(cfg.Routes.Kernel), Interface: cfg.Tunnel.Interface, Network: network, DNSPort: cfg.DNS.Port,
+		BridgeMark: cfg.Gateway.Mark, Resolvers: resolvers(cfg)}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1,
+		kernel: clientroute.Apply, verify: clientroute.Verify}
+	r.read = func() ([]dataplane.Choice, error) { return routes.Read(r.file, 0, r.network, r.max) }
+	return r
 }
 
 func only(err, target error) bool {
@@ -141,7 +149,7 @@ func prefixes(c []dataplane.Choice) []netip.Prefix {
 }
 
 func (r *parentRoutes) load() error {
-	c, err := routes.Read(r.file, 0, r.network, r.max)
+	c, err := r.read()
 	if err != nil {
 		return err
 	}
@@ -165,11 +173,13 @@ func (r *parentRoutes) apply() error {
 	if !r.known {
 		return clientroute.EnsureGuard(&r.cfg, &r.want)
 	}
-	if err := clientroute.Apply(&r.cfg, &r.want); err != nil {
+	if err := r.kernel(&r.cfg, &r.want); err != nil {
 		return err
 	}
 	if r.resolver != nil {
-		return r.resolver(r.want.Exit)
+		if err := r.resolver(r.want.Exit); err != nil {
+			fmt.Fprintln(os.Stderr, "writ-agent: DNS integration:", err)
+		}
 	}
 	return nil
 }
@@ -178,18 +188,34 @@ func (r *parentRoutes) tick() {
 	if err := r.apply(); err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
 	}
+	if r.unconfirmed() {
+		r.announce()
+	}
 }
 
+func (r *parentRoutes) unconfirmed() bool {
+	return r.confirms && r.known && len(r.want.Prefixes) > 0 && !r.want.Bound
+}
+
+func refused(err error) bool {
+	return errors.Is(err, errGatewayRoutes) || errors.Is(err, errExitResolvers) || errors.Is(err, errExitMac) || errors.Is(err, errExitSystem)
+}
+
+func applied(err error) bool { return err == nil || only(err, clientroute.ErrNotHooked) }
+
 func (r *parentRoutes) start() error {
-	if err := r.load(); errors.Is(err, errGatewayRoutes) {
+	if err := r.load(); refused(err) {
 		return err
 	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
 	}
-	if err := r.apply(); only(err, clientroute.ErrNotHooked) {
-		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
-	} else if err != nil {
+	if err := r.apply(); !applied(err) {
 		return err
+	} else if err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+	}
+	if r.known {
+		return r.verify(&r.cfg, &r.want)
 	}
 	return nil
 }
@@ -215,13 +241,22 @@ func (r *parentRoutes) pinned(a netip.Addr) {
 }
 
 func (r *parentRoutes) reload() {
+	prev, known := r.want, r.known
+	prev.Prefixes = slices.Clone(r.want.Prefixes)
 	if err := r.load(); err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
 		return
 	}
-	r.epoch++
-	if err := r.apply(); err != nil {
+	if err := r.apply(); !applied(err) {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes kept as installed:", err)
+		r.want, r.known = prev, known
+		if err := r.apply(); err != nil {
+			fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+		}
+		return
+	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
 	}
+	r.epoch++
 	r.announce()
 }

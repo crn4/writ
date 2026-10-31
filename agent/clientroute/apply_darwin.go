@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -123,7 +124,7 @@ func keepToken(enabled, saved bool, refs, token string) bool {
 }
 
 func killing(st pf.Status, loaded string) bool {
-	return st.Enabled && st.Hooked && pf.Killing(loaded)
+	return st.Enabled && st.Hooked(true) && pf.Killing(loaded)
 }
 
 func hold(c *Config, k *pf.Ctl, enabled bool) error {
@@ -163,7 +164,7 @@ func enforce(c *Config, r *pf.Rules) (bool, error) {
 	if r.Exit && !enforced {
 		flushed = k.FlushStates()
 	}
-	if !st.Hooked {
+	if !st.Hooked(r.Exit) {
 		return true, errors.Join(held, flushed, ErrNotHooked)
 	}
 	return true, errors.Join(held, flushed)
@@ -223,8 +224,14 @@ func tunnel(w *Want) error {
 			}
 		}
 	}
-	for i := range sDel {
-		if err := rtsock.DeleteScoped(&sDel[i]); err != nil && !errors.Is(err, unix.ESRCH) {
+	handover, drop := rtsock.Abandoned(sDel, have)
+	for i := range handover {
+		if err := rtsock.HandOver(&handover[i]); err != nil && !errors.Is(err, unix.ESRCH) {
+			errs = append(errs, err)
+		}
+	}
+	for i := range drop {
+		if err := rtsock.DeleteScoped(&drop[i]); err != nil && !errors.Is(err, unix.ESRCH) {
 			errs = append(errs, err)
 		}
 	}
@@ -282,7 +289,7 @@ func Settled(c *Config, prefixes []netip.Prefix, exit bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if !st.Enabled || !st.Hooked || loaded == "" || pf.Killing(loaded) != exit {
+	if !st.Enabled || !st.Hooked(exit) || loaded == "" || pf.Killing(loaded) != exit {
 		return false, nil
 	}
 	if exit {
@@ -292,18 +299,22 @@ func Settled(c *Config, prefixes []netip.Prefix, exit bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	return onOneTunnel(prefixes, have, func(index int) bool {
+		ifc, err := net.InterfaceByIndex(index)
+		return err == nil && ifc.Flags&net.FlagUp != 0
+	}), nil
+}
+
+func onOneTunnel(prefixes []netip.Prefix, have []rtsock.Route, up func(int) bool) bool {
+	index := -1
 	for _, p := range prefixes {
-		found := false
-		for _, r := range have {
-			if r.Prefix == p && r.Ours {
-				found = true
-			}
+		i := slices.IndexFunc(have, func(r rtsock.Route) bool { return r.Prefix == p && r.Ours && !r.Scoped })
+		if i < 0 || index >= 0 && have[i].Index != index {
+			return false
 		}
-		if !found {
-			return false, nil
-		}
+		index = have[i].Index
 	}
-	return true, nil
+	return index < 0 || up(index)
 }
 
 func EnsureGuard(c *Config, pinned *Want) error {
@@ -330,3 +341,5 @@ func Remove(c *Config) error {
 	}
 	return err
 }
+
+func Verify(c *Config, w *Want) error { return nil }

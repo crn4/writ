@@ -74,7 +74,7 @@ func WantScoped(have []Route) []Route {
 }
 
 func same(a, b *Route) bool {
-	return a.Prefix == b.Prefix && a.Index == b.Index && a.Via == b.Via && a.Zone == b.Zone
+	return a.Prefix == b.Prefix && a.Index == b.Index && a.Via == b.Via && (a.Zone == b.Zone || a.Zone == 0 || b.Zone == 0)
 }
 
 func Displaced(add, del []Route) (first, last []Route) {
@@ -101,4 +101,15 @@ func PlanScoped(want, have []Route) (add, del []Route) {
 		}
 	}
 	return add, del
+}
+
+func Abandoned(del, have []Route) (handover, drop []Route) {
+	for _, d := range del {
+		if p, ok := Primary(have, d.Prefix.Addr().Is6()); ok && p != d.Index {
+			handover = append(handover, d)
+		} else {
+			drop = append(drop, d)
+		}
+	}
+	return handover, drop
 }

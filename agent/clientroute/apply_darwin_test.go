@@ -69,10 +69,10 @@ func TestKillingNeedsEverything(t *testing.T) {
 		loaded string
 		want   bool
 	}{
-		{"enforced", pf.Status{Enabled: true, Hooked: true}, on, true},
-		{"pf off", pf.Status{Hooked: true}, on, false},
+		{"enforced", pf.Status{Enabled: true, Filter: true, Rdr: true}, on, true},
+		{"pf off", pf.Status{Filter: true, Rdr: true}, on, false},
 		{"anchor not evaluated", pf.Status{Enabled: true}, on, false},
-		{"no kill switch", pf.Status{Enabled: true, Hooked: true}, "pass quick on lo0 all no state\n", false},
+		{"no kill switch", pf.Status{Enabled: true, Filter: true, Rdr: true}, "pass quick on lo0 all no state\n", false},
 	} {
 		if got := killing(c.st, c.loaded); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
@@ -136,5 +136,36 @@ func TestScopedDefaultsOnlyWithTunnelRoutes(t *testing.T) {
 	}
 	if got := scopedFor([]netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")}, have); len(got) != 1 || got[0].Index != 5 || !got[0].Scoped {
 		t.Fatalf("no scoped default under client routes: %v", got)
+	}
+}
+
+func TestStatusHookedNeedsRdrOnlyForExit(t *testing.T) {
+	s := pf.Status{Enabled: true, Filter: true}
+	if !s.Hooked(false) || s.Hooked(true) || (pf.Status{Rdr: true}).Hooked(false) {
+		t.Fatal("hooked")
+	}
+}
+
+func TestSettledOnOneLiveTunnel(t *testing.T) {
+	a, b := netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("10.2.0.0/16")
+	ours := func(p netip.Prefix, i int) rtsock.Route {
+		return rtsock.Route{Prefix: p, Index: i, Static: true, Ours: true}
+	}
+	up := func(i int) bool { return i == 9 }
+	for _, c := range []struct {
+		name string
+		have []rtsock.Route
+		want bool
+	}{
+		{"both on the tunnel", []rtsock.Route{ours(a, 9), ours(b, 9)}, true},
+		{"one left on an old tunnel", []rtsock.Route{ours(a, 9), ours(b, 8)}, false},
+		{"all on a tunnel that is gone", []rtsock.Route{ours(a, 8), ours(b, 8)}, false},
+		{"the first on a tunnel that is gone", []rtsock.Route{ours(a, 8), ours(b, 9)}, false},
+		{"one missing", []rtsock.Route{ours(a, 9)}, false},
+		{"a scoped default is not a tunnel route", []rtsock.Route{ours(a, 9), {Prefix: b, Index: 9, Ours: true, Scoped: true}}, false},
+	} {
+		if got := onOneTunnel([]netip.Prefix{a, b}, c.have, up); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }

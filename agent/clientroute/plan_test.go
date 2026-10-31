@@ -230,3 +230,31 @@ func TestPlanLocalBridges(t *testing.T) {
 		t.Fatalf("local bridge rules without exit: %+v", o.AddRules)
 	}
 }
+
+func TestPlanLeavesForeignMainRules(t *testing.T) {
+	admin := []rtnl.Rule{{Iif: "writ0", Priority: cfg.Priority - 2, Table: mainTable}, {Dst: p("192.168.7.0/24"), Priority: cfg.Priority - 3, Table: mainTable}}
+	stale := rtnl.Rule{Dst: p("172.30.0.0/16"), Priority: cfg.Priority - 3, Table: mainTable, Proto: rulesProtocol}
+	o := Plan(&cfg, &Want{Prefixes: []netip.Prefix{p("10.1.0.0/16")}}, nil, append(append(rules(), admin...), stale))
+	for _, r := range o.DelRules {
+		for _, a := range admin {
+			if r == a {
+				t.Fatalf("an admin's rule at the agent's priority was removed: %+v", r)
+			}
+		}
+	}
+	if len(o.DelRules) != 1 || o.DelRules[0] != stale {
+		t.Fatalf("the agent's own stale rule kept: %+v", o.DelRules)
+	}
+}
+
+func TestVirtualBridge(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		physical, ports bool
+		want            bool
+	}{{"containers only", false, true, true}, {"a physical port", true, true, false}, {"no ports yet", false, false, false}} {
+		if Virtual(c.physical, c.ports) != c.want {
+			t.Errorf("%s: %v", c.name, !c.want)
+		}
+	}
+}
