@@ -90,7 +90,7 @@ func wantedRoutes(c *Config, w *Want) []rtnl.Route {
 		if p.Addr().Is6() {
 			src = w.V6
 		}
-		if w.Link != 0 && src.IsValid() {
+		if w.Link != 0 {
 			out = append(out, rtnl.Route{Dst: p, Table: c.Table, Metric: tunnelMetric, Oif: w.Link, Src: src})
 		}
 	}

@@ -72,8 +72,8 @@ func TestLiveClientRoutes(t *testing.T) {
 	if err := Apply(c, w); err != nil {
 		t.Fatal(err)
 	}
-	if out, failed := ipFails("route", "get", "10.1.2.3"); !failed {
-		t.Fatalf("IPv4 into the tunnel before the IPv4 pin: %s", out)
+	if out := ip(t, "route", "get", "10.1.2.3"); !strings.Contains(out, "dev writ0") {
+		t.Fatalf("before the IPv4 pin a chosen IPv4 prefix must go into the tunnel, so replies to the child pass the reverse-path check: %s", out)
 	}
 	if out := ip(t, "-6", "route", "get", "2001:db8::1"); !strings.Contains(out, "dev writ0") || !strings.Contains(out, "src fd01:203:405::9") {
 		t.Fatalf("IPv6 route: %s", out)

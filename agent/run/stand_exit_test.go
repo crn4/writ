@@ -347,6 +347,14 @@ func TestStandExit(t *testing.T) {
 		t.Errorf("status under exit: %+v", st.Routes)
 	}
 
+	cli.cmd.Process.Signal(syscall.SIGTERM)
+	cli.cmd.Wait()
+	if got := output("hc", "whoami", decoy+":443"); got != "" {
+		t.Errorf("a stopped agent under exit reached %s: %q", decoy, got)
+	}
+	cli.start(t, bin)
+	within(t, 60*time.Second, "a restarted agent reaches the anchors and the exit again", func() bool { return output("hc", "whoami", internet+":443") == "203.0.113.1" })
+
 	for i := range 4 {
 		sd.c.Kill(i)
 	}

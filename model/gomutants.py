@@ -836,7 +836,6 @@ PACKAGES.update({name: "agent/routes:Test.*" for name in CHILD_ROUTES_MUTANTS if
 PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "wakeIgnored": "agent/daemon:TestWakeRebuildsAtOnce"})
 PARENT_ROUTES_MUTANTS = {
     'crNoUnreachable': [('agent/clientroute/plan.go', '\t\tout = append(out, rtnl.Route{Dst: p, Table: c.Table, Metric: blockedMetric, Unreachable: true})\n', '')],
-    'crTunnelBeforePin': [('agent/clientroute/plan.go', '\t\tif w.Link != 0 && src.IsValid() {', '\t\tif w.Link != 0 {')],
     'crNotInverted': [('agent/clientroute/plan.go', 'UIDStart: c.UID, UIDEnd: c.UID, Invert: true}', 'UIDStart: c.UID, UIDEnd: c.UID}')],
     'crDeletesReplaced': [('agent/clientroute/plan.go', '\t\tif !replaced && !slices.ContainsFunc(', '\t\tif replaced == replaced && !slices.ContainsFunc(')],
     'crForeignKept': [('agent/clientroute/plan.go', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table {', '\tfor _, r := range routes {\n\t\tif r.Table == c.Table && r.Metric != r.Metric {')],
@@ -1088,6 +1087,8 @@ BRIDGE_REPLY_MUTANTS = {
     'ctDirectionAsState': [('agent/nft/expr.go', 'func CtDirection() Expr { return ct(ctKeyDir) }', 'func CtDirection() Expr { return ct(ctKeyState) }')],
 }
 MUTANTS.update(BRIDGE_REPLY_MUTANTS)
+MUTANTS['tunnelRouteWaitsForPin'] = [('agent/clientroute/plan.go', '\t\tif w.Link != 0 {\n', '\t\tif w.Link != 0 && src.IsValid() {\n')]
+PACKAGES['tunnelRouteWaitsForPin'] = 'agent/clientroute:Test.*'
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in BRIDGE_REPLY_MUTANTS})
 
 def stale():

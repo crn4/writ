@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/crn4/writ/agent/rtnl"
@@ -49,14 +50,19 @@ func TestPlanFromNothing(t *testing.T) {
 			t.Fatalf("rule %+v", r)
 		}
 	}
-	w.Link, w.V6 = 7, v6
+	w.Link = 7
 	o = Plan(&cfg, &w, []rtnl.Route{blocked("10.1.0.0/16"), blocked("2001:db8::/32")}, rules())
-	if len(o.AddRoutes) != 1 || o.AddRoutes[0] != tunneled("2001:db8::/32", v6) || !o.Empty() && len(o.DelRoutes)+len(o.DelRules)+len(o.AddRules) != 0 {
+	if !slices.Equal(o.AddRoutes, []rtnl.Route{tunneled("10.1.0.0/16", netip.Addr{}), tunneled("2001:db8::/32", netip.Addr{})}) || len(o.DelRoutes)+len(o.DelRules)+len(o.AddRules) != 0 {
+		t.Fatalf("the tunnel is up, nothing pinned: replies to the child must pass the reverse-path check: %+v", o)
+	}
+	w.V6 = v6
+	o = Plan(&cfg, &w, []rtnl.Route{blocked("10.1.0.0/16"), blocked("2001:db8::/32"), tunneled("10.1.0.0/16", netip.Addr{}), tunneled("2001:db8::/32", netip.Addr{})}, rules())
+	if !slices.Equal(o.AddRoutes, []rtnl.Route{tunneled("2001:db8::/32", v6)}) || len(o.DelRoutes) != 0 {
 		t.Fatalf("IPv6 pinned only: %+v", o)
 	}
 	w.V4 = v4
-	o = Plan(&cfg, &w, []rtnl.Route{blocked("10.1.0.0/16"), blocked("2001:db8::/32"), tunneled("2001:db8::/32", v6)}, rules())
-	if len(o.AddRoutes) != 1 || o.AddRoutes[0] != tunneled("10.1.0.0/16", v4) {
+	o = Plan(&cfg, &w, []rtnl.Route{blocked("10.1.0.0/16"), blocked("2001:db8::/32"), tunneled("10.1.0.0/16", netip.Addr{}), tunneled("2001:db8::/32", v6)}, rules())
+	if !slices.Equal(o.AddRoutes, []rtnl.Route{tunneled("10.1.0.0/16", v4)}) || len(o.DelRoutes) != 0 {
 		t.Fatalf("IPv4 pinned: %+v", o)
 	}
 }

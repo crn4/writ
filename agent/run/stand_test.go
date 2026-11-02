@@ -616,6 +616,13 @@ func TestStandClientGatewayLAN(t *testing.T) {
 	if st := cli.status(); !st.Fresh || !st.Up || !reaches("hc", "tcp", lanHost+":443", 16) {
 		t.Fatalf("anchors and the gateway's endpoint inside a chosen prefix broke the agent: %+v", st)
 	}
+	cli.cmd.Process.Signal(syscall.SIGTERM)
+	cli.cmd.Wait()
+	cli.start(t, bin)
+	within(t, 60*time.Second, "a restarted agent with the anchors inside a chosen prefix", func() bool {
+		st := cli.status()
+		return st.Fresh && st.Up && reaches("hc", "tcp", lanHost+":443", 16)
+	})
 	if err := cli.route(t, bin, "del", gw.key(), "198.51.100.0/24"); err != nil {
 		t.Fatal(err)
 	}
