@@ -58,6 +58,7 @@ type NodeConfig struct {
 	RPCMethods         []string       `json:"rpc_methods"`
 	MaxRPCBody         int64          `json:"max_rpc_body"`
 	Endpoints          EndpointConfig `json:"endpoints"`
+	Blocks             BlocksConfig   `json:"blocks"`
 	StateSync          *StateSync     `json:"state_sync,omitempty"`
 }
 
@@ -65,7 +66,7 @@ func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
 		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
-		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig()}
+		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
@@ -78,6 +79,9 @@ func (c *NodeConfig) Validate() error {
 	if err := c.Endpoints.Validate(); err != nil {
 		return err
 	}
+	if err := c.Blocks.Validate(); err != nil {
+		return err
+	}
 	return c.App.Validate()
 }
 
@@ -86,6 +90,7 @@ func (n *Node) handler() http.Handler {
 	m.Handle("POST /fresh", n.resp)
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
+	m.HandleFunc("POST /blocks", n.index.serve)
 	m.Handle("/", n.rpc)
 	return m
 }
@@ -162,6 +167,7 @@ type Node struct {
 	log   log.Logger
 	resp  *responder
 	ends  *endpoints
+	index *blockIndex
 	refl  *reflector
 }
 
@@ -200,6 +206,7 @@ func (n *Node) start() error {
 	}
 	n.stop = make(chan struct{})
 	go n.rotate()
+	go n.index.extend(n.Comet.BlockStore().Height())
 	n.srv = serve(tls.NewListener(l, anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond)
 	return nil
 }
@@ -280,6 +287,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			return nil, err
 		}
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
+		nd.index = newBlockIndex(c.Blocks, n.BlockStore())
 		if nd.rpc, err = rpcProxy(c.RPC, c.RPCMethods, c.MaxRPCBody); err != nil {
 			return nil, err
 		}

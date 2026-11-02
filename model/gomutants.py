@@ -1091,6 +1091,47 @@ MUTANTS['tunnelRouteWaitsForPin'] = [('agent/clientroute/plan.go', '\t\tif w.Lin
 PACKAGES['tunnelRouteWaitsForPin'] = 'agent/clientroute:Test.*'
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in BRIDGE_REPLY_MUTANTS})
 
+SPARSE_MUTANTS = {
+    'replicaSkipsTable': [('fold/chain.go', '\tif old := c.table.Load(); h == c.hash && t < old.ValidUntil() {', '\tif old := c.table.Load(); h == c.hash {')],
+    'tickNoop': [('fold/chain.go', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.Finalize(nil, t, nil)', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.hash, nil')],
+    'applyAtAnyHeight': [('ledger/ledger.go', '\tif height <= l.height {\n\t\treturn ErrHeight\n\t}\n\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.apply(height', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.apply(height')],
+    'tickAnyHeight': [('ledger/ledger.go', '\tif height <= l.height {\n\t\treturn ErrHeight\n\t}\n\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)')],
+    'tickBackInTime': [('ledger/ledger.go', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)', '\th, err := l.chain.Tick(t)')],
+    'checkpointAnyState': [('ledger/ledger.go', 't >= l.time && h == l.s.AppHash() {', 't >= l.time && h == h {')],
+    'checkpointOlder': [('ledger/ledger.go', 'if err == nil && height > l.height && t >= l.time', 'if err == nil && t >= l.time')],
+    'replayHeightsAnyOrder': [('ledger/ledger.go', '\t\tif err != nil || height <= l.height {\n\t\t\treturn ErrLog', '\t\tif err != nil {\n\t\t\treturn ErrLog')],
+    'catchUpIndexed': [('ledger/ledger.go', '\tif caught {\n\t\treturn h, nil\n\t}\n', '')],
+    'catchUpWritesBlocks': [('ledger/ledger.go', '\tc.log, c.caught, c.parent = CatchUpFile, true, l', '\tc.caught, c.parent = true, l')],
+    'parentNotFrozen': [('ledger/ledger.go', '\tif l.catching {\n\t\treturn ErrCatchUp\n\t}\n', '')],
+    'catchUpOfCatchUp': [('ledger/ledger.go', '\tif err := l.writable(); err != nil || l.caught {', '\tif err := l.writable(); err != nil {')],
+    'applyAtTimeBreaks': [('ledger/ledger.go', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.apply(height', '\th, err := l.apply(height')],
+    'catchUpStaleBase': [('ledger/ledger.go', '\tif c.height != l.height || c.s.AppHash() != l.s.AppHash() {', '\tif false {')],
+    'discardKeepsFrozen': [('ledger/ledger.go', '\tl.broken, l.parent.catching = true, false', '\tl.broken = true')],
+    'promoteKeepsCatchUp': [('ledger/ledger.go', '\tc.broken, c.caught, c.parent = true, false, nil\n', '\tc.caught, c.parent = false, nil\n')],
+    'discardTwice': [('ledger/ledger.go', '\tif !l.caught || l.parent == nil || l.broken {', '\tif !l.caught || l.parent == nil {')],
+    'anchorsAfterAlwaysKnown': [('ledger/ledger.go', '\treturn l.before, height+1 == l.block', '\treturn l.before, true')],
+    'openKeepsCatchUp': [('ledger/ledger.go', '\tif err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {\n\t\treturn nil, err\n\t}\n\treturn open(dir, v)', '\treturn open(dir, v)')],
+    'anchorsAfterCurrent': [('ledger/ledger.go', '\tif height >= l.block {\n\t\treturn l.s.Control().Anchors', '\tif true {\n\t\treturn l.s.Control().Anchors')],
+    'anchorsBeforeAfter': [('ledger/ledger.go', '\tbefore := slices.Clone(l.s.Control().Anchors)\n\th, err := finalize(txs, t, errs)\n\tif err != nil {\n\t\treturn h, err\n\t}\n', '\th, err := finalize(txs, t, errs)\n\tif err != nil {\n\t\treturn h, err\n\t}\n\tbefore := slices.Clone(l.s.Control().Anchors)\n')],
+    'discardGoesOn': [('ledger/ledger.go', '\tl.broken, l.parent.catching = true, false', '\tl.parent.catching = false')],
+}
+MUTANTS.update(SPARSE_MUTANTS)
+PACKAGES.update({name: "./ledger/" for name in SPARSE_MUTANTS})
+PACKAGES.update({"replicaSkipsTable": "./fold/", "tickNoop": "./fold/"})
+
+BLOCKS_MUTANTS = {
+    'blocksIndexEmpty': [('anchor/blocks.go', '\t\tif m.NumTxs > 0 {', '\t\tif m.NumTxs >= 0 {')],
+    'blocksBelowBase': [('anchor/blocks.go', '\tif from+1 < x.store.Base() {', '\tif from < x.store.Base()-2 {')],
+    'blocksAhead': [('anchor/blocks.go', '\tif to > top {\n\t\treturn nil, ErrAhead', '\tif to > top+1 {\n\t\treturn nil, ErrAhead')],
+    'blocksLastAlwaysTo': [('anchor/blocks.go', '\tif n == len(picked) && n < x.cfg.MaxBlocks {', '\tif true {')],
+    'blocksIncludesFrom': [('anchor/blocks.go', 'return x.heights[i] > from })', 'return x.heights[i] >= from })')],
+    'blocksTopCanonical': [('anchor/blocks.go', '\tif h == top {\n\t\tc = x.store.LoadSeenCommit(h)\n\t}\n', '')],
+    'blocksNoByteLimit': [('anchor/blocks.go', '\t\tif n > 0 && len(body)+len(rec) > x.cfg.MaxBytes {', '\t\tif false {')],
+    'blocksPruneKeeps': [('anchor/blocks.go', '\tif base := x.store.Base(); from < base-1 {', '\tif base := x.store.Base(); false && from < base-1 {')],
+}
+MUTANTS.update(BLOCKS_MUTANTS)
+PACKAGES.update({name: "anchor:TestBlocks.*" for name in BLOCKS_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

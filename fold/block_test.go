@@ -211,10 +211,32 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 	ref.f.verify, perm.f.verify = cache, cache
 	chain := NewChain(main.s, cache, start)
 	replay := NewChain(newNetAnchors(t, fuzzAnchors).s, must(NewSigCache(Ed25519P256{}, 10)), start)
+	sparseNet := newNetAnchors(t, fuzzAnchors)
+	sparse := NewReplica(sparseNet.s, must(NewSigCache(Ed25519P256{}, 10)), start)
 	lim := ref.s.Control().Params.Limits
 	var e op.Envelope
+	last, idle := uint64(start), false
+	quiet := func(at uint64) {
+		h, err := chain.Finalize(nil, at, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if idle || rng.IntN(2) == 0 {
+			return
+		}
+		if hs, err := sparse.Tick(at); err != nil || hs != h {
+			t.Fatalf("a tick changed the AppHash: %v", err)
+		}
+		if k, ok := sameFlows(tableFlows(sparse.Table(), sparseNet.s), tableFlows(chain.Table(), main.s)); !ok {
+			t.Fatalf("after a tick at %d the sparse table differs in %v", at, k)
+		}
+	}
 	for len(sent) > 0 {
 		now, size := sent[0].now, 1
+		idle = rng.IntN(4) == 0
+		for at := last + 1 + uint64(rng.IntN(7200)); at < now; at += 1 + uint64(rng.IntN(7200)) {
+			quiet(at)
+		}
 		for size < len(sent) && sent[size].now == now && rng.IntN(6) != 0 {
 			size++
 		}
@@ -257,6 +279,13 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 		if h != ref.s.Commit() {
 			t.Fatal("the block differs from the operations applied one by one")
 		}
+		if hs, err := sparse.Replay(txs, now, make([]error, size)); err != nil || hs != h {
+			t.Fatalf("the sparse replay differs after a block: %v", err)
+		}
+		if k, ok := sameFlows(tableFlows(sparse.Table(), sparseNet.s), tableFlows(chain.Table(), main.s)); !ok {
+			t.Fatalf("after a block the sparse table differs in %v", k)
+		}
+		last = now
 		order := shuffleRevokes(txs, rng, &e, &lim)
 		shuffled := make([][]byte, size)
 		for i, j := range order {
@@ -277,8 +306,22 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 			t.Fatalf("published table: %v differs", k)
 		}
 	}
+	idle = false
+	for _, gap := range []uint64{3600, 86400, 40 * 86400, 400 * 86400} {
+		last += gap
+		quiet(last)
+	}
+	if hs, err := sparse.Tick(last); err != nil || hs != chain.hash {
+		t.Fatalf("a final tick changed the AppHash: %v", err)
+	}
+	if k, ok := sameFlows(tableFlows(sparse.Table(), sparseNet.s), tableFlows(chain.Table(), main.s)); !ok {
+		t.Fatalf("after the last tick the sparse table differs in %v", k)
+	}
 	if err := main.s.CheckDerived(main.f.last); err != nil {
 		t.Fatalf("derived state: %v", err)
+	}
+	if err := sparseNet.s.CheckDerived(sparse.f.last); err != nil {
+		t.Fatalf("sparse derived state: %v", err)
 	}
 }
 

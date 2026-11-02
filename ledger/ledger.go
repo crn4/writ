@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
@@ -14,15 +15,19 @@ import (
 )
 
 const (
-	GenesisFile = "genesis.json"
-	BlocksFile  = "blocks"
-	BaseFile    = "base"
+	GenesisFile    = "genesis.json"
+	BlocksFile     = "blocks"
+	BaseFile       = "base"
+	CheckpointFile = "checkpoint"
+	CatchUpFile    = "catchup"
 )
 
 var (
 	ErrLog      = errors.New("ledger: block log does not replay")
 	ErrBroken   = errors.New("ledger: a block was applied but not written; reopen the ledger")
 	ErrDiverged = errors.New("ledger: the AppHash after a block differs from the next header")
+	ErrHeight   = errors.New("ledger: a block or a header at or below the ledger's height")
+	ErrCatchUp  = errors.New("ledger: only a catch-up ledger is promoted")
 )
 
 type opKey struct {
@@ -46,6 +51,12 @@ type Ledger struct {
 	broken   bool
 	lim      op.Limits
 	v        fold.Verifier
+	log      string
+	caught   bool
+	parent   *Ledger
+	catching bool
+	block    uint64
+	before   []state.Anchor
 }
 
 func Init(dir string, g *genesis.Genesis) error {
@@ -66,29 +77,59 @@ func Init(dir string, g *genesis.Genesis) error {
 }
 
 func Open(dir string, v fold.Verifier) (*Ledger, error) {
+	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return open(dir, v)
+}
+
+func open(dir string, v fold.Verifier) (*Ledger, error) {
 	g, s, height, t, err := startState(dir)
 	if err != nil {
 		return nil, err
 	}
-	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, included: map[opKey]Included{}, lim: s.Params().Limits, v: v}
-	l.chain = fold.NewChain(s, v, t)
-	log, err := os.ReadFile(filepath.Join(dir, BlocksFile))
+	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, included: map[opKey]Included{}, lim: s.Params().Limits, v: v, log: BlocksFile,
+		block: height, before: slices.Clone(s.Control().Anchors)}
+	l.chain = fold.NewReplica(s, v, t)
+	if err := l.replay(BlocksFile); err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, CheckpointFile))
+	if errors.Is(err, os.ErrNotExist) {
+		return l, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	d := codec.NewDecoder(log)
-	for d.Offset() < len(log) {
-		t, txs, want, err := decodeBlock(&d)
-		if err != nil {
-			return nil, ErrLog
+	d := codec.NewDecoder(b)
+	height, t, h, err := decodeCheckpoint(&d)
+	if err == nil && height > l.height && t >= l.time && h == l.s.AppHash() {
+		if _, err := l.chain.Tick(t); err != nil {
+			return nil, err
 		}
-		errs := make([]error, len(txs))
-		got, err := l.apply(txs, t, errs, true)
-		if err != nil || got != want {
-			return nil, ErrLog
-		}
+		l.height, l.time = height, t
 	}
 	return l, nil
+}
+
+func (l *Ledger) replay(name string) error {
+	log, err := os.ReadFile(filepath.Join(l.dir, name))
+	if err != nil {
+		return err
+	}
+	d := codec.NewDecoder(log)
+	for d.Offset() < len(log) {
+		height, t, txs, want, caught, err := decodeBlock(&d, l.height)
+		if err != nil || height <= l.height {
+			return ErrLog
+		}
+		errs := make([]error, len(txs))
+		got, err := l.apply(height, txs, t, errs, true, caught)
+		if err != nil || got != want {
+			return ErrLog
+		}
+	}
+	return nil
 }
 
 func startState(dir string) (genesis.Genesis, *state.State, uint64, uint64, error) {
@@ -128,17 +169,20 @@ func InitBase(dir string, base *snapshot.File) error {
 	return writeNew(filepath.Join(dir, BlocksFile), nil)
 }
 
-func (l *Ledger) apply(txs [][]byte, t uint64, errs []error, replay bool) ([32]byte, error) {
+func (l *Ledger) apply(height uint64, txs [][]byte, t uint64, errs []error, replay, caught bool) ([32]byte, error) {
 	finalize := l.chain.Finalize
 	if replay {
 		finalize = l.chain.Replay
 	}
+	before := slices.Clone(l.s.Control().Anchors)
 	h, err := finalize(txs, t, errs)
 	if err != nil {
 		return h, err
 	}
-	l.height++
-	l.time = t
+	l.height, l.time, l.block, l.before = height, t, height, before
+	if caught {
+		return h, nil
+	}
 	var e op.Envelope
 	for i, tx := range txs {
 		if errs[i] != nil || e.Decode(tx, &l.lim) != nil || e.Op.Kind.IsRevoke() {
@@ -150,16 +194,16 @@ func (l *Ledger) apply(txs [][]byte, t uint64, errs []error, replay bool) ([32]b
 }
 
 func (l *Ledger) Block(txs [][]byte, t uint64) ([]error, error) {
-	if l.broken {
-		return nil, ErrBroken
+	if err := l.writable(); err != nil {
+		return nil, err
 	}
 	errs := make([]error, len(txs))
-	h, err := l.apply(txs, t, errs, false)
+	h, err := l.apply(l.height+1, txs, t, errs, false, false)
 	if err != nil {
 		return nil, err
 	}
-	rec := appendBlock(nil, t, txs, h)
-	if err := appendSync(filepath.Join(l.dir, BlocksFile), rec); err != nil {
+	rec := appendBlock(nil, l.height, t, txs, h, false)
+	if err := appendSync(filepath.Join(l.dir, l.log), rec); err != nil {
 		l.broken = true
 		return errs, ErrBroken
 	}
@@ -167,10 +211,10 @@ func (l *Ledger) Block(txs [][]byte, t uint64) ([]error, error) {
 }
 
 func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
-	if l.broken {
-		return ErrBroken
+	if err := l.writable(); err != nil {
+		return err
 	}
-	h, err := l.apply(txs, t, make([]error, len(txs)), true)
+	h, err := l.apply(l.height+1, txs, t, make([]error, len(txs)), true, l.caught)
 	if err != nil {
 		l.broken = true
 		return err
@@ -179,7 +223,7 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 		l.broken = true
 		return ErrDiverged
 	}
-	if err := appendSync(filepath.Join(l.dir, BlocksFile), appendBlock(nil, t, txs, h)); err != nil {
+	if err := appendSync(filepath.Join(l.dir, l.log), appendBlock(nil, l.height, t, txs, h, l.caught)); err != nil {
 		l.broken = true
 		return ErrBroken
 	}
@@ -187,61 +231,215 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 }
 
 func (l *Ledger) Apply(txs [][]byte, t uint64) error {
-	if l.broken {
-		return ErrBroken
+	return l.ApplyAt(l.height+1, txs, t)
+}
+
+func (l *Ledger) ApplyAt(height uint64, txs [][]byte, t uint64) error {
+	if err := l.writable(); err != nil {
+		return err
 	}
-	h, err := l.apply(txs, t, make([]error, len(txs)), true)
+	if height <= l.height {
+		return ErrHeight
+	}
+	if t < l.time {
+		return fold.ErrTime
+	}
+	h, err := l.apply(height, txs, t, make([]error, len(txs)), true, l.caught)
 	if err != nil {
 		l.broken = true
 		return err
 	}
-	if err := appendSync(filepath.Join(l.dir, BlocksFile), appendBlock(nil, t, txs, h)); err != nil {
+	if err := appendSync(filepath.Join(l.dir, l.log), appendBlock(nil, height, t, txs, h, l.caught)); err != nil {
 		l.broken = true
 		return ErrBroken
 	}
 	return nil
 }
 
+func (l *Ledger) Tick(height, t uint64) error {
+	if err := l.writable(); err != nil {
+		return err
+	}
+	if height <= l.height {
+		return ErrHeight
+	}
+	if t < l.time {
+		return fold.ErrTime
+	}
+	h, err := l.chain.Tick(t)
+	if err != nil {
+		l.broken = true
+		return err
+	}
+	l.height, l.time = height, t
+	if l.caught {
+		return nil
+	}
+	return replaceFile(filepath.Join(l.dir, CheckpointFile), appendCheckpoint(nil, height, t, h), false)
+}
+
+func (l *Ledger) writable() error {
+	if l.broken {
+		return ErrBroken
+	}
+	if l.catching {
+		return ErrCatchUp
+	}
+	return nil
+}
+
+func (l *Ledger) CatchUp() (*Ledger, error) {
+	if err := l.writable(); err != nil || l.caught {
+		return nil, ErrCatchUp
+	}
+	path := filepath.Join(l.dir, CatchUpFile)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := writeNew(path, nil); err != nil {
+		return nil, err
+	}
+	c, err := open(l.dir, l.v)
+	if err != nil {
+		os.Remove(path)
+		return nil, err
+	}
+	if c.height != l.height || c.s.AppHash() != l.s.AppHash() {
+		os.Remove(path)
+		return nil, ErrLog
+	}
+	c.log, c.caught, c.parent = CatchUpFile, true, l
+	l.catching = true
+	return c, nil
+}
+
+func (l *Ledger) Promote(c *Ledger) error {
+	if c.parent != l || !c.caught || c.broken {
+		return ErrCatchUp
+	}
+	blocks, err := os.ReadFile(filepath.Join(l.dir, BlocksFile))
+	if err != nil {
+		return err
+	}
+	caught, err := os.ReadFile(filepath.Join(l.dir, CatchUpFile))
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(filepath.Join(l.dir, BlocksFile), append(blocks, caught...), true); err != nil {
+		return err
+	}
+	c.broken, c.caught, c.parent = true, false, nil
+	l.s, l.chain, l.height, l.time, l.included, l.lim, l.block, l.before = c.s, c.chain, c.height, c.time, c.included, c.lim, c.block, c.before
+	l.catching = false
+	os.Remove(filepath.Join(l.dir, CatchUpFile))
+	replaceFile(filepath.Join(l.dir, CheckpointFile), appendCheckpoint(nil, l.height, l.time, l.s.AppHash()), false)
+	return nil
+}
+
+func (l *Ledger) Discard() error {
+	if !l.caught || l.parent == nil || l.broken {
+		return ErrCatchUp
+	}
+	l.broken, l.parent.catching = true, false
+	return os.Remove(filepath.Join(l.dir, CatchUpFile))
+}
+
 func (l *Ledger) State() *state.State { return l.s }
-func (l *Ledger) Chain() *fold.Chain  { return l.chain }
-func (l *Ledger) Time() uint64        { return l.time }
-func (l *Ledger) Height() uint64      { return l.height }
+
+func (l *Ledger) AnchorsAfter(height uint64) ([]state.Anchor, bool) {
+	if height >= l.block {
+		return l.s.Control().Anchors, true
+	}
+	return l.before, height+1 == l.block
+}
+func (l *Ledger) Chain() *fold.Chain { return l.chain }
+func (l *Ledger) Time() uint64       { return l.time }
+func (l *Ledger) Height() uint64     { return l.height }
 
 func (l *Ledger) Included(author op.KeyID, counter uint64) (Included, bool) {
 	i, ok := l.included[opKey{author, counter}]
 	return i, ok
 }
 
-func appendBlock(dst []byte, t uint64, txs [][]byte, h [32]byte) []byte {
-	dst = codec.AppendArray(dst, 3)
+func appendBlock(dst []byte, height, t uint64, txs [][]byte, h [32]byte, caught bool) []byte {
+	if caught {
+		dst = codec.AppendArray(dst, 5)
+	} else {
+		dst = codec.AppendArray(dst, 4)
+	}
+	dst = codec.AppendUint(dst, height)
 	dst = codec.AppendUint(dst, t)
 	dst = codec.AppendArray(dst, uint64(len(txs)))
 	for _, tx := range txs {
 		dst = codec.AppendBytes(dst, tx)
 	}
-	return codec.AppendBytes(dst, h[:])
+	dst = codec.AppendBytes(dst, h[:])
+	if caught {
+		dst = codec.AppendBool(dst, true)
+	}
+	return dst
 }
 
-func decodeBlock(d *codec.Decoder) (uint64, [][]byte, [32]byte, error) {
+func decodeBlock(d *codec.Decoder, prev uint64) (uint64, uint64, [][]byte, [32]byte, bool, error) {
 	var h [32]byte
-	if err := d.ArrayOf(3); err != nil {
-		return 0, nil, h, err
+	fields, err := d.Array()
+	if err != nil || fields < 3 || fields > 5 {
+		return 0, 0, nil, h, false, ErrLog
+	}
+	height := prev + 1
+	if fields > 3 {
+		if height, err = d.Uint(); err != nil {
+			return 0, 0, nil, h, false, err
+		}
 	}
 	t, err := d.Uint()
 	if err != nil {
-		return 0, nil, h, err
+		return 0, 0, nil, h, false, err
 	}
 	n, err := d.Array()
 	if err != nil {
-		return 0, nil, h, err
+		return 0, 0, nil, h, false, err
 	}
 	txs := make([][]byte, n)
 	for i := range txs {
 		if txs[i], err = d.Bytes(); err != nil {
-			return 0, nil, h, err
+			return 0, 0, nil, h, false, err
 		}
 	}
-	return t, txs, h, d.FixedBytes(h[:])
+	if err := d.FixedBytes(h[:]); err != nil || fields < 5 {
+		return height, t, txs, h, false, err
+	}
+	caught, err := d.Bool()
+	if err == nil && !caught {
+		err = ErrLog
+	}
+	return height, t, txs, h, caught, err
+}
+
+func appendCheckpoint(dst []byte, height, t uint64, h [32]byte) []byte {
+	dst = codec.AppendArray(dst, 3)
+	dst = codec.AppendUint(dst, height)
+	dst = codec.AppendUint(dst, t)
+	return codec.AppendBytes(dst, h[:])
+}
+
+func decodeCheckpoint(d *codec.Decoder) (uint64, uint64, [32]byte, error) {
+	var h [32]byte
+	if err := d.ArrayOf(3); err != nil {
+		return 0, 0, h, err
+	}
+	height, err := d.Uint()
+	if err != nil {
+		return 0, 0, h, err
+	}
+	t, err := d.Uint()
+	if err != nil {
+		return 0, 0, h, err
+	}
+	if err := d.FixedBytes(h[:]); err != nil {
+		return 0, 0, h, err
+	}
+	return height, t, h, d.Done()
 }
 
 func writeNew(path string, b []byte) error {
@@ -258,6 +456,34 @@ func writeNew(path string, b []byte) error {
 		return err
 	}
 	return f.Close()
+}
+
+func replaceFile(path string, b []byte, sync bool) error {
+	tmp := path + ".tmp"
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if !sync {
+		if err := os.WriteFile(tmp, b, 0o600); err != nil {
+			return err
+		}
+		return os.Rename(tmp, path)
+	}
+	if err := writeNew(tmp, b); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	d, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func appendSync(path string, b []byte) error {

@@ -1,0 +1,233 @@
+package anchor
+
+import (
+	"bytes"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/codec"
+)
+
+type fakeBlocks struct {
+	base   int64
+	blocks map[int64]*types.Block
+	seen   map[int64]bool
+}
+
+func newFakeBlocks(txs map[int64]int, top int64) *fakeBlocks {
+	f := &fakeBlocks{base: 1, blocks: map[int64]*types.Block{}, seen: map[int64]bool{}}
+	for h := int64(1); h <= top; h++ {
+		var list []types.Tx
+		for i := range txs[h] {
+			list = append(list, types.Tx{byte(h), byte(i)})
+		}
+		f.blocks[h] = fakeBlock(h, list)
+	}
+	return f
+}
+
+func fakeBlock(h int64, txs []types.Tx) *types.Block {
+	b := types.MakeBlock(h, txs, &types.Commit{Height: h - 1}, nil)
+	b.ChainID, b.ProposerAddress = chainID, bytes.Repeat([]byte{1}, 20)
+	return b
+}
+
+func (f *fakeBlocks) Base() int64 { return f.base }
+func (f *fakeBlocks) Height() int64 {
+	var top int64
+	for h := range f.blocks {
+		top = max(top, h)
+	}
+	return top
+}
+func (f *fakeBlocks) LoadBlockMeta(h int64) *types.BlockMeta {
+	b := f.blocks[h]
+	if b == nil || h < f.base {
+		return nil
+	}
+	return &types.BlockMeta{Header: b.Header, NumTxs: len(b.Txs)}
+}
+func (f *fakeBlocks) LoadBlock(h int64) *types.Block {
+	if h < f.base {
+		return nil
+	}
+	return f.blocks[h]
+}
+func (f *fakeBlocks) LoadBlockCommit(h int64) *types.Commit {
+	if f.blocks[h+1] == nil {
+		return nil
+	}
+	return &types.Commit{Height: h, Round: 0}
+}
+func (f *fakeBlocks) LoadSeenCommit(h int64) *types.Commit {
+	f.seen[h] = true
+	return &types.Commit{Height: h, Round: 7}
+}
+
+type gotBlocks struct {
+	last    uint64
+	heights []int64
+	rounds  []int32
+	txs     []int
+}
+
+func decodeBlocks(t *testing.T, b []byte, f *fakeBlocks) gotBlocks {
+	t.Helper()
+	d := codec.NewDecoder(b)
+	var g gotBlocks
+	if err := d.ArrayOf(2); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	if g.last, err = d.Uint(); err != nil {
+		t.Fatal(err)
+	}
+	n, err := d.Array()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range n {
+		if err := d.ArrayOf(4); err != nil {
+			t.Fatal(err)
+		}
+		h, _ := d.Uint()
+		hb, _ := d.Bytes()
+		cb, _ := d.Bytes()
+		var hp cmtproto.Header
+		var cp cmtproto.Commit
+		if hp.Unmarshal(hb) != nil || cp.Unmarshal(cb) != nil {
+			t.Fatal("undecodable header or commit")
+		}
+		hdr, err := types.HeaderFromProto(&hp)
+		if err != nil || !bytes.Equal(hdr.Hash(), f.blocks[int64(h)].Hash()) {
+			t.Fatalf("header %d does not hash to the block: %v", h, err)
+		}
+		count, _ := d.Array()
+		var txs types.Txs
+		for range count {
+			tx, _ := d.Bytes()
+			txs = append(txs, tx)
+		}
+		if !bytes.Equal(txs.Hash(), hdr.DataHash) {
+			t.Fatalf("transactions of %d do not match the header", h)
+		}
+		g.heights, g.rounds, g.txs = append(g.heights, int64(h)), append(g.rounds, cp.Round), append(g.txs, count)
+	}
+	if d.Done() != nil {
+		t.Fatal("trailing bytes")
+	}
+	return g
+}
+
+func TestBlocksAnswer(t *testing.T) {
+	txs := map[int64]int{2: 1, 5: 3, 6: 1, 9: 2, 10: 1}
+	for _, c := range []struct {
+		name     string
+		cfg      BlocksConfig
+		base     int64
+		from, to int64
+		heights  []int64
+		last     uint64
+		err      error
+	}{
+		{"all", DefaultBlocksConfig(), 1, 0, 10, []int64{2, 5, 6, 9, 10}, 10, nil},
+		{"inside", DefaultBlocksConfig(), 1, 2, 8, []int64{5, 6}, 8, nil},
+		{"none", DefaultBlocksConfig(), 1, 6, 8, nil, 8, nil},
+		{"by count", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 0, 10, []int64{2, 5}, 5, nil},
+		{"count exactly met", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 4, 8, []int64{5, 6}, 6, nil},
+		{"by bytes, at least one", BlocksConfig{MaxBlocks: 64, MaxBytes: 1}, 1, 0, 10, []int64{2}, 2, nil},
+		{"reversed", DefaultBlocksConfig(), 1, 5, 5, nil, 0, ErrRange},
+		{"ahead", DefaultBlocksConfig(), 1, 0, 11, nil, 0, ErrAhead},
+		{"below the base", DefaultBlocksConfig(), 4, 2, 10, nil, 0, ErrBelowBase},
+		{"just above the base", DefaultBlocksConfig(), 4, 3, 10, []int64{5, 6, 9, 10}, 10, nil},
+	} {
+		f := newFakeBlocks(txs, 10)
+		f.base = c.base
+		res, err := newBlockIndex(c.cfg, f).answer(c.from, c.to)
+		if err != c.err {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		g := decodeBlocks(t, res, f)
+		if !slices.Equal(g.heights, c.heights) || g.last != c.last {
+			t.Errorf("%s: heights %v up to %d, want %v up to %d", c.name, g.heights, g.last, c.heights, c.last)
+		}
+		for i, h := range g.heights {
+			if g.txs[i] != txs[h] || (g.rounds[i] == 7) != (h == 10) {
+				t.Errorf("%s: block %d: %d transactions, commit round %d", c.name, h, g.txs[i], g.rounds[i])
+			}
+		}
+	}
+}
+
+func TestBlocksIndexFollowsTheStore(t *testing.T) {
+	f := newFakeBlocks(map[int64]int{2: 1}, 4)
+	x := newBlockIndex(DefaultBlocksConfig(), f)
+	if _, err := x.answer(0, 4); err != nil {
+		t.Fatal(err)
+	}
+	for h, n := range map[int64]int{5: 0, 6: 2} {
+		var list []types.Tx
+		for i := range n {
+			list = append(list, types.Tx{byte(h), byte(i)})
+		}
+		f.blocks[h] = fakeBlock(h, list)
+	}
+	res, err := x.answer(0, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := decodeBlocks(t, res, f); !slices.Equal(g.heights, []int64{2, 6}) {
+		t.Fatalf("new blocks: %v", g.heights)
+	}
+	f.base = 5
+	res, err = x.answer(4, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := decodeBlocks(t, res, f); !slices.Equal(g.heights, []int64{6}) {
+		t.Fatalf("after pruning: %v", g.heights)
+	}
+}
+
+func TestBlocksHTTP(t *testing.T) {
+	f := newFakeBlocks(map[int64]int{2: 1}, 3)
+	x := newBlockIndex(DefaultBlocksConfig(), f)
+	query := func(from, to uint64) []byte {
+		b := codec.AppendArray(nil, 2)
+		return codec.AppendUint(codec.AppendUint(b, from), to)
+	}
+	for _, c := range []struct {
+		name string
+		body []byte
+		code int
+	}{
+		{"ok", query(0, 3), http.StatusOK},
+		{"reversed", query(3, 1), http.StatusBadRequest},
+		{"ahead", query(0, 9), http.StatusNotFound},
+		{"garbage", []byte{0x82, 0x01}, http.StatusBadRequest},
+		{"trailing", append(query(0, 3), 0), http.StatusBadRequest},
+		{"huge", query(0, 1<<63), http.StatusBadRequest},
+		{"too long", bytes.Repeat([]byte{0}, maxBlocksQuery+1), http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		x.serve(w, httptest.NewRequest(http.MethodPost, "/blocks", bytes.NewReader(c.body)))
+		if w.Code != c.code {
+			t.Errorf("%s: %d", c.name, w.Code)
+		}
+	}
+	f.base = 3
+	w := httptest.NewRecorder()
+	x.serve(w, httptest.NewRequest(http.MethodPost, "/blocks", bytes.NewReader(query(0, 3))))
+	if w.Code != http.StatusGone {
+		t.Fatalf("below the base: %d", w.Code)
+	}
+}
