@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crn4/writ/agent/nft"
 	"github.com/crn4/writ/agent/nft/nfttest"
 	"github.com/crn4/writ/params"
 )
@@ -26,6 +27,8 @@ func guardInput(pinned6, pinned4 string) []string {
 	return append(out, nfttest.Src("100.64.0.0/10")+" ct state & 06000000 == 00000000 drop")
 }
 
+var bridgeReply = "iifname == virbr0 " + nfttest.Src("192.168.122.0/24") + " " + nfttest.Dst("100.64.0.9/32") + " ct direction == 01 ct original ip daddr & ffffff00 == c0a87a00 accept"
+
 var guardForward = []string{"oifname == writ0 accept", nfttest.Dst("100.64.0.0/10") + " drop", nfttest.Dst("fd01:203:405::/48") + " drop"}
 
 func TestRulesetExit(t *testing.T) {
@@ -34,7 +37,7 @@ func TestRulesetExit(t *testing.T) {
 	net4, net6 := nfttest.Dst("100.64.0.0/10"), nfttest.Dst("fd01:203:405::/48")
 	want := map[string][]string{
 		"writ-guard/output":   {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", "nfproto == 02 l4proto == 11 payload 2/0/2 == 0044 payload 2/2/2 == 0043 accept", net4 + " drop", net6 + " drop"},
-		"writ-guard/arriving": guardInput("fd01:203:405::9", "100.64.0.9"),
+		"writ-guard/arriving": slices.Insert(guardInput("fd01:203:405::9", "100.64.0.9"), 3, bridgeReply),
 		"writ-guard/forward":  guardForward,
 		"writ-exit/output": {"oifname == lo accept", "oifname == writ0 accept", "skuid == df030000 accept", "oifname == virbr0 " + nfttest.Dst("192.168.122.0/24") + " accept",
 			"nfproto == 02 l4proto == 11 payload 2/0/2 == 0044 payload 2/2/2 == 0043 accept",
@@ -168,5 +171,38 @@ func TestGuardLetsRootRenewDHCP(t *testing.T) {
 	}
 	if slices.Contains(nfttest.Rules(GuardOnly(rulesetConfig(), &Want{}, false, 1).Bytes())["writ-guard/output"], dh) {
 		t.Fatal("DHCP passes while any user may bind its ports")
+	}
+}
+
+func TestGuardLetsOnlyRepliesFromALocalBridgeUnderExit(t *testing.T) {
+	pinned := Want{V4: netip.MustParseAddr("100.64.0.9"), V6: netip.MustParseAddr("fd01:203:405::9")}
+	k := &Kernel{Virtual: []Bridge{{"virbr0", []netip.Prefix{netip.MustParsePrefix("192.168.122.0/24")}}, {"empty", nil}, {"docker0", []netip.Prefix{netip.MustParsePrefix("fd00:d0c::/64")}}}}
+	reply6 := "iifname == docker0 " + nfttest.Src("fd00:d0c::/64") + " " + nfttest.Dst("fd01:203:405::9/128") + " ct direction == 01 ct original ip6 daddr & ffffffffffffffff0000000000000000 == fd000d0c000000000000000000000000 accept"
+	exit := pinned
+	exit.Exit, exit.Prefixes = true, []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
+	routes := pinned
+	routes.Prefixes = []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")}
+	no4 := exit
+	no4.V4 = netip.Addr{}
+	for _, c := range []struct {
+		name string
+		b    *nft.Batch
+		want []string
+	}{
+		{"exit", Ruleset(rulesetConfig(), &exit, k, 1), []string{reply6, bridgeReply}},
+		{"client routes", Ruleset(rulesetConfig(), &routes, k, 1), nil},
+		{"exit without a pinned IPv4", Ruleset(rulesetConfig(), &no4, k, 1), []string{reply6}},
+		{"guard only", GuardOnly(rulesetConfig(), &exit, false, 1), nil},
+	} {
+		var got []string
+		for _, r := range nfttest.Rules(c.b.Bytes())["writ-guard/arriving"] {
+			if strings.Contains(r, "accept") && !strings.HasPrefix(r, "iifname == lo") && !strings.HasPrefix(r, "iifname == writ0") {
+				got = append(got, r)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: accepts past the tunnel\n%v\nwant\n%v", c.name, got, c.want)
+		}
 	}
 }

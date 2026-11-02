@@ -39,7 +39,12 @@ const (
 
 	attrCtDreg = 1
 	attrCtKey  = 2
+	attrCtDir  = 3
 	ctKeyState = 0
+	ctKeyDir   = 1
+	ctKeyDst4  = 0x14
+	ctKeyDst6  = 0x16
+	ctOriginal = 0
 
 	attrBitwiseSreg = 1
 	attrBitwiseDreg = 2
@@ -92,9 +97,25 @@ func Cmp(op uint32, data []byte) Expr {
 	}}
 }
 
-func CtState() Expr {
+func CtState() Expr { return ct(ctKeyState) }
+
+func CtDirection() Expr { return ct(ctKeyDir) }
+
+func CtOriginalDst(v6 bool) Expr {
+	key := uint32(ctKeyDst4)
+	if v6 {
+		key = ctKeyDst6
+	}
 	return Expr{"ct", func(bt *Batch) {
-		bt.u32(attrCtKey, ctKeyState)
+		bt.u32(attrCtKey, key)
+		bt.attr(attrCtDir, []byte{ctOriginal})
+		bt.u32(attrCtDreg, Reg1)
+	}}
+}
+
+func ct(key uint32) Expr {
+	return Expr{"ct", func(bt *Batch) {
+		bt.u32(attrCtKey, key)
 		bt.u32(attrCtDreg, Reg1)
 	}}
 }

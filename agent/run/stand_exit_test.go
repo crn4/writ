@@ -205,6 +205,7 @@ func exitNet(t *testing.T) {
 	run(t, inNS("hc", "ip", "link", "add", "dock0", "type", "bridge")...)
 	run(t, inNS("hc", "ip", "link", "set", "dock0", "up")...)
 	addr(t, "hc", "dock0", "172.18.0.1/24")
+	addr(t, "hc", "dock0", "fd00:d0c::1/64")
 	link(t, "hc", "vk", "hk", "eth1")
 	run(t, inNS("hc", "ip", "link", "set", "vk", "master", "dock0")...)
 	addr(t, "hk", "eth1", "172.18.0.2/24")
@@ -220,7 +221,7 @@ func exitNet(t *testing.T) {
 func TestStandExit(t *testing.T) {
 	sd := newStand(t, func(gw, cli *standNode) {
 		cli.cfg.DNS.Enabled = true
-		cli.cfg.Exit.Resolvers = []string{internet}
+		cli.cfg.Exit.Resolvers = []string{internet, "172.18.0.2"}
 	})
 	exitNet(t)
 	cli, gw, bin := sd.cli, sd.gw, sd.bin
@@ -231,7 +232,8 @@ func TestStandExit(t *testing.T) {
 		Prefixes: must(op.NewPrefixes(sd.pfx("0.0.0.0/0"), sd.pfx("::/0")))})
 	background(t, helper("hi", "who", internet+":443"))
 	background(t, helper("hi", "who", "["+internet6+"]:443"))
-	background(t, helper("hi", "dnsfake", internet+":53", "203.0.113.99"))
+	far := helper("hi", "dnsfake", internet+":53", "203.0.113.99")
+	background(t, far)
 	for _, a := range []string{decoy + ":443", decoy + ":80", "[" + decoy6 + "]:443", internet + ":443"} {
 		background(t, helper("", "who", a))
 	}
@@ -325,6 +327,9 @@ func TestStandExit(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", c.what, c.got, c.want)
 		}
 	}
+	background(t, helper("hk", "dnsfake", "172.18.0.2:53", "172.18.0.99"))
+	far.Process.Kill()
+	within(t, 10*time.Second, "a resolver in a local bridge answers under exit", func() bool { return output("hc", "dnsask", decoyDNS+":53") == "172.18.0.99" })
 	run(t, inNS("hc", "ip", "route", "add", decoy+"/32", "via", standWan)...)
 	if got := output("hc", "whoami", decoy+":80"); got == cliWan {
 		t.Error("a DHCP 121 route leaked a public address")

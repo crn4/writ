@@ -22,6 +22,7 @@ const (
 	inetArriving   = -350
 	natPriority    = -100
 	guardPriority  = -150
+	ctReply        = 1
 )
 
 var (
@@ -141,7 +142,7 @@ func LocalPrefix(c *Config, p netip.Prefix) bool {
 
 func Ruleset(c *Config, w *Want, k *Kernel, seq uint32) *nft.Batch {
 	bt := nft.NewBatch(seq)
-	guard(bt, c, w, k.DHCP)
+	guard(bt, c, w, k.Virtual, k.DHCP)
 	replace(bt, nft.FamilyInet, Exit, w.Exit)
 	if w.Exit {
 		replace(bt, nft.FamilyBridge, Exit, true)
@@ -165,11 +166,11 @@ func Removal(seq uint32) *nft.Batch {
 
 func GuardOnly(c *Config, pinned *Want, dhcp bool, seq uint32) *nft.Batch {
 	bt := nft.NewBatch(seq)
-	guard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, dhcp)
+	guard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, nil, dhcp)
 	return bt
 }
 
-func guard(bt *nft.Batch, c *Config, w *Want, dhcp bool) {
+func guard(bt *nft.Batch, c *Config, w *Want, bridges []Bridge, dhcp bool) {
 	replace(bt, nft.FamilyInet, Guard, true)
 	bt.AddChain(nft.FamilyInet, nft.Chain{Table: Guard, Name: "output", Type: "filter", Hook: nft.HookOutput, Policy: nft.Accept})
 	bt.AddChain(nft.FamilyInet, nft.Chain{Table: Guard, Name: "arriving", Type: "filter", Hook: nft.HookPrerouting, Priority: guardPriority, Policy: nft.Accept})
@@ -193,6 +194,9 @@ func guard(bt *nft.Batch, c *Config, w *Want, dhcp bool) {
 	rule("arriving", ifname(nft.MetaIIFName, nft.CmpEq, "lo"), then(nft.Accept))
 	rule("arriving", ifname(nft.MetaIIFName, nft.CmpEq, c.Interface), then(nft.Accept))
 	rule("arriving", addr(own, true, nft.CmpEq), then(nft.Drop))
+	if w.Exit {
+		replies(rule, w, bridges)
+	}
 	for _, a := range []netip.Addr{w.V6, w.V4} {
 		if a.IsValid() {
 			rule("arriving", addr(netip.PrefixFrom(a, a.BitLen()), false, nft.CmpEq), then(nft.Drop))
@@ -202,6 +206,22 @@ func guard(bt *nft.Batch, c *Config, w *Want, dhcp bool) {
 	rule("forward", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))
 	for _, p := range []netip.Prefix{carrierGrade, own} {
 		rule("forward", addr(p, false, nft.CmpEq), then(nft.Drop))
+	}
+}
+
+func replies(rule func(string, ...[]nft.Expr), w *Want, bridges []Bridge) {
+	for _, b := range bridges {
+		for _, p := range b.Local {
+			a := w.V4
+			if p.Addr().Is6() {
+				a = w.V6
+			}
+			if a.IsValid() {
+				rule("arriving", ifname(nft.MetaIIFName, nft.CmpEq, b.Name), addr(p, true, nft.CmpEq), addr(netip.PrefixFrom(a, a.BitLen()), false, nft.CmpEq),
+					[]nft.Expr{nft.CtDirection(), nft.Cmp(nft.CmpEq, []byte{ctReply}), nft.CtOriginalDst(p.Addr().Is6()), nft.Bitwise(mask(p)), nft.Cmp(nft.CmpEq, p.Masked().Addr().AsSlice())},
+					then(nft.Accept))
+			}
+		}
 	}
 }
 

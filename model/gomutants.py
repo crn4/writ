@@ -940,7 +940,7 @@ EXIT_REREVIEW_MUTANTS = {
     'localAnyPrefix': [('agent/clientroute/ruleset.go', '\t\tif q.Contains(p.Addr()) && p.Bits() >= q.Bits() {', '\t\tif q.Bits() >= 0 {')],
     'localWide': [('agent/clientroute/ruleset.go', 'if p.Addr().Is4() && p.Bits() < 8 || p.Addr().Is6() && p.Bits() < 48 || p.Overlaps(carrierGrade)', 'if p.Overlaps(carrierGrade)')],
     'exitAnyBridgeDst': [('agent/clientroute/ruleset.go', 'rule("output", ifname(nft.MetaOIFName, nft.CmpEq, b.Name), addr(p, false, nft.CmpEq), then(nft.Accept))', 'rule("output", ifname(nft.MetaOIFName, nft.CmpEq, b.Name), then(nft.Accept))\n\t\t\t_ = p')],
-    'guardOnlyUnpinned': [('agent/clientroute/ruleset.go', '\tguard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, dhcp)', '\tguard(bt, c, &Want{}, dhcp)')],
+    'guardOnlyUnpinned': [('agent/clientroute/ruleset.go', '\tguard(bt, c, &Want{V4: pinned.V4, V6: pinned.V6}, nil, dhcp)', '\tguard(bt, c, &Want{}, nil, dhcp)')],
     'unsafeCNAME': [('dns/forward.go', '\t\t\tif !ok || keptName(name) {\n\t\t\t\treturn true\n\t\t\t}', '\t\t\tif !ok && keptName(name) {\n\t\t\t\treturn true\n\t\t\t}')],
     'unsafeHints': [('dns/forward.go', '\t\t\tif bad, ok := hints(reply[i:i+n], inside); bad || !ok {', '\t\t\tif bad, ok := hints(reply[i:i+n], inside); bad && !ok {')],
     'unsafeOpen': [('dns/forward.go', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn true\n\t\t}', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn false\n\t\t}')],
@@ -1077,6 +1077,18 @@ PACKAGES.update({name: "agent/clientroute:Test.*" for name in ("routesBeforeChil
 PACKAGES.update({"dialerKeepsOld": "agent/bound:Test.*", "endpointFresh": "agent/bound:Test.*", "tokenAnyField": "agent/pf:Test.*", "rebindSkipsReport": "agent/run:TestBound.*", "rebindEveryTime": "agent/run:TestBound.*", "conflictIgnored": "agent/clientroute:Test.*"})
 PACKAGES.update({"reportBeforeRebind": "agent/run:TestBound.*", "reportUnready": "agent/run:TestBound.*", "forwardAnySource": "agent/dnsd:Test.*",
                  "netwatchAnyRoute": "agent/netwatch:Test.*", "boundFamilySwap": "agent/bound:Test.*", "childTrustedAtStart": "agent/privsep:Test.*"})
+
+BRIDGE_REPLY_MUTANTS = {
+    'bridgeReplyAnyDirection': [('agent/clientroute/ruleset.go', '[]nft.Expr{nft.CtDirection(), nft.Cmp(nft.CmpEq, []byte{ctReply}), nft.CtOriginalDst', '[]nft.Expr{nft.CtOriginalDst')],
+    'bridgeReplyAnySource': [('agent/clientroute/ruleset.go', 'ifname(nft.MetaIIFName, nft.CmpEq, b.Name), addr(p, true, nft.CmpEq), addr(netip.PrefixFrom(a, a.BitLen()), false, nft.CmpEq)', 'ifname(nft.MetaIIFName, nft.CmpEq, b.Name), addr(netip.PrefixFrom(a, a.BitLen()), false, nft.CmpEq)')],
+    'bridgeReplyWithoutExit': [('agent/clientroute/ruleset.go', '\tif w.Exit {\n\t\treplies(rule, w, bridges)\n\t}\n', '\treplies(rule, w, bridges)\n')],
+    'bridgeReplyAnyConnection': [('agent/clientroute/ruleset.go', ', nft.CtOriginalDst(p.Addr().Is6()), nft.Bitwise(mask(p)), nft.Cmp(nft.CmpEq, p.Masked().Addr().AsSlice())}', '}')],
+    'ctOriginalAsReply': [('agent/nft/expr.go', '\t\tbt.attr(attrCtDir, []byte{ctOriginal})', '\t\tbt.attr(attrCtDir, []byte{1})')],
+    'ctDst6AsDst4': [('agent/nft/expr.go', '\tif v6 {\n\t\tkey = ctKeyDst6\n\t}', '')],
+    'ctDirectionAsState': [('agent/nft/expr.go', 'func CtDirection() Expr { return ct(ctKeyDir) }', 'func CtDirection() Expr { return ct(ctKeyState) }')],
+}
+MUTANTS.update(BRIDGE_REPLY_MUTANTS)
+PACKAGES.update({name: "agent/clientroute:Test.*" for name in BRIDGE_REPLY_MUTANTS})
 
 def stale():
     out = []

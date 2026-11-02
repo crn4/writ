@@ -58,7 +58,10 @@ func describe(name string, d []attr) string {
 		}
 		return "& " + hex.EncodeToString(value(get(d, 4)))
 	case "ct":
-		return "ct state"
+		if dir := get(d, 3); len(dir) == 1 {
+			return "ct " + map[byte]string{0: "original", 1: "reply"}[dir[0]] + " " + map[uint32]string{0x14: "ip daddr", 0x16: "ip6 daddr"}[be32(get(d, 2))]
+		}
+		return map[uint32]string{0: "ct state", 1: "ct direction"}[be32(get(d, 2))]
 	case "exthdr":
 		if get(d, 7) != nil {
 			return "set maxseg"
