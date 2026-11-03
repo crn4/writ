@@ -105,7 +105,7 @@ Verified signatures are cached by SHA-256 of (algorithm, key, signature, message
 
 ## Publication
 
-After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. Without operations a fact can only leave force, at the death of its basis or of its node's basis, or at the end of its node's lifetime, so the table records the earliest such time; a block that leaves the AppHash unchanged before that time republishes the same table with the new block time. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
+After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. Without operations a fact can only leave force, at the death of its basis or of its node's basis, or at the end of its node's lifetime, so the table records the earliest such time; a block that leaves the AppHash unchanged before that time republishes the same table with the new block time. A pool in force is in the groups of its tags on the source side of an Allow only: it is never a destination, never a source toward a personal device and never in force as a node, so it is never a peer, a name or a directory entry; a receiving node decides a member's flows as its pool's (`PoolLinked(pool, node)`, `Permitted(pool, node, protocol, port)`). A pool and its tags count toward that time only while the pool is a source of some rule. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
 
 ## AppHash
 

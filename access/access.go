@@ -96,6 +96,10 @@ func (t *Table) Linked(a, b state.FID) bool {
 	return a != b && t.InForce(a) && t.InForce(b) && (t.reaches(a, b) || t.reaches(b, a))
 }
 
+func (t *Table) PoolLinked(pool, node state.FID) bool {
+	return !t.InForce(pool) && t.InForce(node) && t.reaches(pool, node)
+}
+
 func (t *Table) reaches(src, dst state.FID) bool {
 	rules := t.Rules(dst)
 	for i := range rules {

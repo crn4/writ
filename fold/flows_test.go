@@ -82,6 +82,9 @@ func (r reference) holds(f state.FID) bool {
 
 func (r reference) hasTag(node state.FID, end state.TagEnd) bool {
 	if end.User {
+		if r.s.Fact(node).Kind != state.FactNode {
+			return false
+		}
 		n := r.s.Node(node)
 		return n.Personal && n.Subject == end.Subject
 	}
@@ -113,9 +116,14 @@ func (r reference) routed(node state.FID) []netip.Prefix {
 func (r reference) flows() map[flowKey]bool {
 	s := r.s
 	out := map[flowKey]bool{}
-	var nodes []state.FID
+	var nodes, holders []state.FID
 	for i := range s.Facts() {
-		if f := state.FID(i); s.Fact(f).Kind == state.FactNode && r.holds(f) {
+		f := state.FID(i)
+		if !s.IsHolder(f) || !r.holds(f) {
+			continue
+		}
+		holders = append(holders, f)
+		if s.Fact(f).Kind == state.FactNode {
 			nodes = append(nodes, f)
 		}
 	}
@@ -133,11 +141,12 @@ func (r reference) flows() map[flowKey]bool {
 		}
 		ports := fmt.Sprint(list)
 		for _, dst := range nodes {
-			if n := s.Node(dst); n.Personal && s.Fact(al).Author != n.Subject || !r.hasTag(dst, a.Destination) {
+			n := s.Node(dst)
+			if n.Personal && s.Fact(al).Author != n.Subject || !r.hasTag(dst, a.Destination) {
 				continue
 			}
-			for _, src := range nodes {
-				if src == dst || !r.hasTag(src, a.Source) {
+			for _, src := range holders {
+				if src == dst || n.Personal && s.Fact(src).Kind == state.FactPool || !r.hasTag(src, a.Source) {
 					continue
 				}
 				if allowed.Len() == 0 {
@@ -211,8 +220,11 @@ func invFlows(s *state.State, t uint64, tb *access.Table) (map[flowKey]bool, err
 		return nil, fmt.Errorf("%v rests on a revoked subject", k)
 	}
 	for k := range got {
-		if !nodeInForce(s, k.src, t) || !nodeInForce(s, k.dst, t) {
-			return nil, fmt.Errorf("flow %d -> %d has a node out of force", k.src, k.dst)
+		if !holderInForce(s, k.src, t) || s.Fact(k.dst).Kind != state.FactNode || !nodeInForce(s, k.dst, t) {
+			return nil, fmt.Errorf("flow %d -> %d has a holder out of force or a pool as its destination", k.src, k.dst)
+		}
+		if s.Fact(k.src).Kind == state.FactPool && s.Node(k.dst).Personal {
+			return nil, fmt.Errorf("flow from pool %d to personal device %d", k.src, k.dst)
 		}
 		if n := s.Node(k.dst); n.Personal && s.Fact(k.allow).Author != n.Subject {
 			return nil, fmt.Errorf("flow to personal device %d by allow of subject %d", k.dst, s.Fact(k.allow).Author)

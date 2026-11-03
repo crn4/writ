@@ -105,7 +105,7 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 				return fmt.Errorf("data plane of node %d not in force: %v", self, err)
 			}
 			for j := range s.Facts() {
-				if tb.Linked(self, state.FID(j)) || tb.Linked(state.FID(j), self) {
+				if tb.Linked(self, state.FID(j)) || tb.Linked(state.FID(j), self) || tb.PoolLinked(state.FID(j), self) {
 					return fmt.Errorf("node %d not in force is linked to %d", self, j)
 				}
 			}
@@ -114,9 +114,13 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 		if err != nil {
 			return err
 		}
-		want := map[state.FID]bool{}
+		want, pools := map[state.FID]bool{}, map[state.FID]bool{}
 		for k := range flows {
 			switch {
+			case s.Fact(k.src).Kind == state.FactPool:
+				if k.dst == self {
+					pools[k.src] = true
+				}
 			case k.dst == self && k.src != self:
 				want[k.src] = true
 			case k.src == self && k.dst != self:
@@ -126,6 +130,9 @@ func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) erro
 		for j := range s.Facts() {
 			if f := state.FID(j); tb.Linked(self, f) != want[f] {
 				return fmt.Errorf("node %d: linked to %d is %v, by the flows %v", self, f, tb.Linked(self, f), want[f])
+			}
+			if f := state.FID(j); tb.PoolLinked(f, self) != pools[f] || tb.PoolLinked(self, f) {
+				return fmt.Errorf("node %d: pool %d linked is %v, by the flows %v", self, f, tb.PoolLinked(f, self), pools[f])
 			}
 		}
 		if len(c.Peers) != len(want) {

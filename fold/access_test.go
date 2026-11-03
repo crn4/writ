@@ -210,3 +210,51 @@ func TestRouteRefusesReservedPrefixes(t *testing.T) {
 		t.Errorf("a reserved prefix among others: %v", err)
 	}
 }
+
+func TestTableDeadline(t *testing.T) {
+	short := func() op.Caps { return caps("t1", op.ActEnroll, op.ActRule) }
+	for _, c := range []struct {
+		name string
+		run  func(n *net)
+	}{
+		{"node of a shorter era", func(n *net) { n.okErr(n.enroll("S", "s", "n3", "t1")) }},
+		{"tag of a shorter era", func(n *net) { n.okErr(n.assertTag("S", "s", "n1", "t1")) }},
+		{"allow of a shorter era", func(n *net) { n.okErr(n.assertAllow("S", "s", "t1", "t1")) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNet(t)
+			n.admin("A", "a", "t1", 4, 6)
+			n.okErr(n.enroll("A", "a", "n1", "t1"))
+			n.okErr(n.enroll("A", "a", "n2", "t1", "t1"))
+			n.okErr(n.grant("A", "a", "S", "s", short(), 1, term(2)))
+			b := access.NewBuilder()
+			if got := b.Build(n.s, n.now).ValidUntil(); got != n.s.Death(n.eid("a")) {
+				t.Fatalf("deadline %d, want the death of the admin's era", got)
+			}
+			c.run(n)
+			if got := b.Build(n.s, n.now).ValidUntil(); got != n.s.Death(n.eid("s")) {
+				t.Fatalf("deadline %d, want the death of the shorter era %d", got, n.s.Death(n.eid("s")))
+			}
+		})
+	}
+}
+
+func TestOrphanTagGivesNoFlows(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 4, 6)
+	n.okErr(n.grant("A", "a", "S", "s", caps("t1", op.ActEnroll), 1, term(5)))
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	n.okErr(n.enroll("A", "a", "n2", "t1", "t1"))
+	n.okErr(n.assertTag("S", "s", "n1", "t1"))
+	n.okErr(n.assertAllow("A", "a", "t1", "t1"))
+	if tb := access.NewBuilder().Build(n.s, n.now); !tb.Linked(n.fid("n1"), n.fid("n2")) {
+		t.Fatal("the tag links the nodes")
+	}
+	n.okErr(n.revokeEra("A", "a", "s"))
+	if !n.inForce("n1") {
+		t.Fatal("the node outlives the era of its tag")
+	}
+	if tb := access.NewBuilder().Build(n.s, n.now); tb.Linked(n.fid("n1"), n.fid("n2")) {
+		t.Fatal("an orphaned tag still gives a flow")
+	}
+}

@@ -20,16 +20,24 @@ type route struct {
 	fact state.FID
 }
 
+type poolMember struct {
+	pair  uint64
+	until uint64
+}
+
 type Builder struct {
-	paths   map[string]uint32
-	pairs   []uint64
-	routes  []route
-	keys    []uint32
-	scratch []op.Prefix
-	unsort  []Rule
-	at      []uint32
-	sizes   [3]int
-	gen     uint64
+	paths    map[string]uint32
+	pairs    []uint64
+	pools    []poolMember
+	nodeOnly []uint32
+	used     []bool
+	routes   []route
+	keys     []uint32
+	scratch  []op.Prefix
+	unsort   []Rule
+	at       []uint32
+	sizes    [3]int
+	gen      uint64
 }
 
 func NewBuilder() *Builder {
@@ -67,32 +75,21 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 		groups: make([]bounds, 0, b.sizes[0]),
 		ports:  make([]op.PortRange, 0, b.sizes[1]), prefixes: make([]op.Prefix, 0, b.sizes[2])}
 	b.unsort = b.unsort[:0]
-	b.pairs, b.routes = b.pairs[:0], b.routes[:0]
+	b.pairs, b.routes, b.pools = b.pairs[:0], b.routes[:0], b.pools[:0]
 	for i := range n {
 		f := state.FID(i)
-		if !s.FactInForce(f, t) {
+		fact := s.Fact(f)
+		if fact.Kind == state.FactTag {
+			b.tag(s, tb, f, fact.Basis, t)
 			continue
 		}
-		tb.until = min(tb.until, s.Death(s.Fact(f).Basis))
-		switch s.Fact(f).Kind {
+		if fact.Kind == state.FactPool || !s.FactInForce(f, t) {
+			continue
+		}
+		tb.until = min(tb.until, s.Death(fact.Basis))
+		switch fact.Kind {
 		case state.FactNode:
-			tb.inForce[f] = true
-			if end := s.Node(f).LifetimeEnd; end != 0 {
-				tb.until = min(tb.until, end)
-			}
-			if node := s.Node(f); node.Personal {
-				if key, ok := userKey(node.Subject); ok {
-					b.pairs = append(b.pairs, member(key, f))
-				}
-			}
-		case state.FactTag:
-			a := s.Attached(f)
-			if !tb.inForce[a.Node] {
-				continue
-			}
-			if key, ok := b.pathKey(s.Bytes(a.Path)); ok {
-				b.pairs = append(b.pairs, member(key, a.Node))
-			}
+			b.node(s, tb, f)
 		case state.FactRoute:
 			b.routes = append(b.routes, route{s.Attached(f).Node, f})
 		}
@@ -106,6 +103,7 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 			b.allow(s, tb, f)
 		}
 	}
+	b.poolsUntil(tb)
 	for i := range b.unsort {
 		tb.ruleAt[b.unsort[i].Dst+1]++
 	}
@@ -120,6 +118,47 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 	}
 	b.sizes = [3]int{len(tb.groups), len(tb.ports), len(tb.prefixes)}
 	return tb
+}
+
+func (b *Builder) node(s *state.State, tb *Table, f state.FID) {
+	tb.inForce[f] = true
+	node := s.Node(f)
+	if node.LifetimeEnd != 0 {
+		tb.until = min(tb.until, node.LifetimeEnd)
+	}
+	if node.Personal {
+		if key, ok := userKey(node.Subject); ok {
+			b.pairs = append(b.pairs, member(key, f))
+		}
+	}
+}
+
+func (b *Builder) tag(s *state.State, tb *Table, f state.FID, basis state.EID, t uint64) {
+	if !s.FactLive(f, t) {
+		return
+	}
+	a := s.Attached(f)
+	pool := !tb.inForce[a.Node]
+	if pool && (s.Fact(a.Node).Kind != state.FactPool || !s.HolderInForce(a.Node, t)) {
+		return
+	}
+	key, ok := b.pathKey(s.Bytes(a.Path))
+	if !pool {
+		tb.until = min(tb.until, s.Death(basis))
+	} else if ok {
+		b.pools = append(b.pools, poolMember{member(key, a.Node), min(s.Death(basis), s.Death(s.Fact(a.Node).Basis))})
+	}
+	if ok {
+		b.pairs = append(b.pairs, member(key, a.Node))
+	}
+}
+
+func (b *Builder) poolsUntil(tb *Table) {
+	for _, p := range b.pools {
+		if g, ok := b.group(uint32(p.pair >> 32)); ok && b.used[g] {
+			tb.until = min(tb.until, p.until)
+		}
+	}
 }
 
 func (b *Builder) routed(s *state.State, tb *Table) {
@@ -139,7 +178,8 @@ func (b *Builder) groups(tb *Table) {
 	slices.Sort(b.pairs)
 	b.pairs = slices.Compact(b.pairs)
 	b.keys = b.keys[:0]
-	tb.members = make([]state.FID, len(b.pairs))
+	slices.SortFunc(b.pools, func(x, y poolMember) int { return cmp.Compare(x.pair, y.pair) })
+	tb.members = make([]state.FID, len(b.pairs), len(b.pairs)+b.pooledNodes(tb))
 	for i, p := range b.pairs {
 		key := uint32(p >> 32)
 		tb.members[i] = state.FID(p)
@@ -149,6 +189,42 @@ func (b *Builder) groups(tb *Table) {
 		}
 		tb.groups[len(tb.groups)-1].hi++
 	}
+	b.nodeOnly = b.nodeOnly[:0]
+	for g := range tb.groups {
+		b.nodeOnly = append(b.nodeOnly, uint32(g))
+	}
+	for i, p := range b.pools {
+		if i > 0 && b.pools[i-1].pair>>32 == p.pair>>32 {
+			continue
+		}
+		g, _ := b.group(uint32(p.pair >> 32))
+		b.nodeOnly[g] = uint32(len(tb.groups))
+		lo := uint32(len(tb.members))
+		for _, m := range tb.members[tb.groups[g].lo:tb.groups[g].hi] {
+			if tb.inForce[m] {
+				tb.members = append(tb.members, m)
+			}
+		}
+		tb.groups = append(tb.groups, bounds{lo, uint32(len(tb.members))})
+	}
+	b.used = slices.Grow(b.used[:0], len(tb.groups))[:len(tb.groups)]
+	clear(b.used)
+}
+
+func (b *Builder) pooledNodes(tb *Table) int {
+	if len(b.pools) == 0 {
+		return 0
+	}
+	n, j := 0, 0
+	for _, p := range b.pairs {
+		for j < len(b.pools) && b.pools[j].pair>>32 < p>>32 {
+			j++
+		}
+		if j < len(b.pools) && b.pools[j].pair>>32 == p>>32 && tb.inForce[state.FID(p)] {
+			n++
+		}
+	}
+	return n
 }
 
 func (b *Builder) group(key uint32) (uint32, bool) {
@@ -177,18 +253,22 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 	author := s.Fact(f).Author
 	ports := tb.addPorts(s.Bytes(a.Ports))
 	allowed, _ := op.ParsePrefixes(s.Bytes(a.Prefixes))
-	g := tb.groups[dst]
+	g := tb.groups[b.nodeOnly[dst]]
 	for _, node := range tb.members[g.lo:g.hi] {
-		if n := s.Node(node); n.Personal && (author == state.NoKey || s.Subject(author) != n.Subject) {
-			continue
-		}
 		r := Rule{Allow: f, Dst: node, src: src, ports: ports}
+		if n := s.Node(node); n.Personal {
+			if author == state.NoKey || s.Subject(author) != n.Subject {
+				continue
+			}
+			r.src = b.nodeOnly[src]
+		}
 		if allowed.Len() > 0 {
 			if r.prefixes = b.reach(s, tb, node, allowed); r.prefixes.hi == r.prefixes.lo {
 				continue
 			}
 		}
 		b.unsort = append(b.unsort, r)
+		b.used[r.src] = true
 	}
 }
 

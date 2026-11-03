@@ -16,7 +16,7 @@ for digits in 012 345 67 89; do
   fi
   log="$(mktemp "${TMPDIR:-/tmp}/writ-diff.XXXXXX")"
   logs+=("$log")
-  /usr/bin/perl -e 'alarm 1800; exec @ARGV' "$quint" test "$out" --main="$main" --match="^d[0-9]*[$digits](Test|Reject)" >"$log" 2>&1 &
+  /usr/bin/perl -e 'alarm 3600; exec @ARGV' "$quint" test "$out" --main="$main" --match="^d[0-9]*[$digits](Test|Reject)" >"$log" 2>&1 &
 done
 wait || true
 pkill -f "quint_evaluator" || true

@@ -1,9 +1,15 @@
 package fold
 
 import (
+	"errors"
+	"maps"
 	"math"
 	"testing"
 
+	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/dns"
+	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -78,6 +84,21 @@ func poolPersonalNet(t *testing.T) *net {
 	return n
 }
 
+func (n *net) wantFlows(pairs ...[2]string) {
+	n.t.Helper()
+	want := map[[2]state.FID]bool{}
+	for _, p := range pairs {
+		want[[2]state.FID{n.fid(p[0]), n.fid(p[1])}] = true
+	}
+	got := map[[2]state.FID]bool{}
+	for k := range n.flows() {
+		got[[2]state.FID{k.src, k.dst}] = true
+	}
+	if !maps.Equal(got, want) {
+		n.t.Fatalf("flows %v, want %v", got, want)
+	}
+}
+
 func (n *net) noPoolFlows(pool string) {
 	n.t.Helper()
 	p := n.fid(pool)
@@ -106,10 +127,10 @@ func TestPoolModelTraces(t *testing.T) {
 			if !n.inForce("p3") || !n.inForce("p3#t1") || !n.inForce("n1") {
 				t.Fatal("the pool, its tag and the node must be in force")
 			}
-			if len(n.flows()) != 0 || n.usedNodes("a") != 2 {
-				t.Fatalf("a pool is not a peer: %d flows, %d nodes used", len(n.flows()), n.usedNodes("a"))
+			n.wantFlows([2]string{"p3", "n1"})
+			if n.usedNodes("a") != 2 {
+				t.Fatalf("%d nodes used", n.usedNodes("a"))
 			}
-			n.noPoolFlows("p3")
 			n.checkDerived()
 		}},
 		{"poolLimitTest", func(t *testing.T) {
@@ -386,5 +407,154 @@ func TestPoolSnapshot(t *testing.T) {
 		if !r.FactInForce(n.fid("p5#t1"), n.now) || r.FactInForce(n.fid("p#t1"), n.now) || r.Usage(n.eid("b"), n.now) != n.s.Usage(n.eid("b"), n.now) {
 			t.Fatal("the restored tags on pools or limits differ")
 		}
+	}
+}
+
+func poolAccessNet(t *testing.T) *net {
+	n := newNet(t)
+	n.strict = true
+	n.admin("A", "a", "t1", 8, 6)
+	n.okErr(n.grant("A", "a", "U", "u", caps("t1", op.ActEnrollOwn, op.ActRule, op.ActPool), 3, term(5)))
+	n.okErr(n.enroll("A", "a", "n1", "t1", "t1"))
+	n.admin("B", "b", "t2", 4, 6)
+	n.okErr(n.enroll("B", "b", "n2", "t2", "t2"))
+	n.okErr(n.enroll("U", "u", "phone", "", "t1"))
+	return n
+}
+
+func TestPoolAccess(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		run   func(n *net)
+		flows [][2]string
+	}{
+		{"a pool is a source", func(n *net) {
+			n.okErr(n.pool("A", "a", "p", "t1", 1, "t1"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+		}, [][2]string{{"n1", "n2"}, {"phone", "n2"}, {"p", "n2"}}},
+		{"a pool is never a destination", func(n *net) {
+			n.okErr(n.pool("B", "b", "p", "t2", 1, "t2"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+		}, [][2]string{{"n1", "n2"}, {"phone", "n2"}}},
+		{"a pool on both ends reaches only nodes", func(n *net) {
+			n.okErr(n.pool("B", "b", "p", "t2", 1, "t2"))
+			n.okErr(n.assertAllow("B", "b", "t2", "t2"))
+		}, [][2]string{{"p", "n2"}}},
+		{"no flow from a pool to a personal device by the owner's Allow", func(n *net) {
+			n.okErr(n.pool("A", "a", "p", "t1", 1, "t1"))
+			n.okErr(n.allowToUser("U", "u", "t1"))
+		}, [][2]string{{"n1", "phone"}}},
+		{"a pool tagged after the owner's Allow", func(n *net) {
+			n.okErr(n.allowToUser("U", "u", "t1"))
+			n.okErr(n.pool("A", "a", "p", "t1", 1))
+			n.okErr(n.assertTag("A", "a", "p", "t1"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+		}, [][2]string{{"n1", "phone"}, {"n1", "n2"}, {"phone", "n2"}, {"p", "n2"}}},
+		{"a pool of the device owner", func(n *net) {
+			n.okErr(n.pool("U", "u", "p", "t1", 1, "t1"))
+			n.okErr(n.allowToUser("U", "u", "t1"))
+		}, [][2]string{{"n1", "phone"}}},
+		{"a retired pool", func(n *net) {
+			n.okErr(n.pool("A", "a", "p", "t1", 1, "t1"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+			n.okErr(n.retire("A", "a", "p"))
+		}, [][2]string{{"n1", "n2"}, {"phone", "n2"}}},
+		{"a pool tag retracted", func(n *net) {
+			n.okErr(n.pool("A", "a", "p", "t1", 1, "t1"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+			n.okErr(n.retract("A", "a", "p#t1"))
+		}, [][2]string{{"n1", "n2"}, {"phone", "n2"}}},
+		{"an orphaned pool", func(n *net) {
+			n.okErr(n.grant("A", "a", "S", "s", caps("t1", op.ActPool), 1, term(5)))
+			n.okErr(n.pool("S", "s", "p", "t1", 1, "t1"))
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+			n.okErr(n.revokeEra("A", "a", "s"))
+		}, [][2]string{{"n1", "n2"}, {"phone", "n2"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := poolAccessNet(t)
+			c.run(n)
+			n.wantFlows(c.flows...)
+			tb := access.NewBuilder().Build(n.s, n.now)
+			p := n.fid("p")
+			for _, name := range []string{"n1", "n2", "phone"} {
+				node := n.fid(name)
+				_, flow := n.flowPairs()[[2]state.FID{p, node}]
+				if tb.PoolLinked(p, node) != flow || tb.Permitted(p, node, op.ProtoTCP, 22) != flow ||
+					tb.Permitted(p, node, op.ProtoTCP, 23) || tb.Linked(p, node) || tb.PoolLinked(node, p) ||
+					tb.Permitted(node, p, op.ProtoTCP, 22) {
+					t.Fatalf("%s: pool queries disagree with the flows (%v)", name, flow)
+				}
+			}
+			if tb.InForce(p) || len(tb.Rules(p)) != 0 {
+				t.Fatal("a pool is in force as a node or has rules")
+			}
+			if _, err := dataplane.Build(n.s, tb, p, nil); !errors.Is(err, dataplane.ErrNotInForce) {
+				t.Fatalf("a pool built a data plane: %v", err)
+			}
+			for _, name := range []string{"n1", "n2", "phone"} {
+				c, err := dataplane.Build(n.s, tb, n.fid(name), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, peer := range c.Peers {
+					if peer.Node == p {
+						t.Fatalf("%s has the pool as a peer", name)
+					}
+				}
+				if names := dns.Build(n.s, c, 5); names.Len() != len(c.Peers)+1 {
+					t.Fatalf("%s: %d names for %d peers", name, names.Len(), len(c.Peers))
+				}
+			}
+			dir := nodes.Build(n.s, tb)
+			if id := n.id("p"); dir.Len() != 3 {
+				t.Fatalf("directory of %d", dir.Len())
+			} else if _, ok := dir.Lookup(&id); ok {
+				t.Fatal("a pool in the node directory")
+			}
+			n.checkDerived()
+		})
+	}
+}
+
+func (n *net) flowPairs() map[[2]state.FID]struct{} {
+	out := map[[2]state.FID]struct{}{}
+	for k := range n.flows() {
+		out[[2]state.FID{k.src, k.dst}] = struct{}{}
+	}
+	return out
+}
+
+func TestPoolValidUntil(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		pool func(n *net)
+	}{
+		{"tag with the pool", func(n *net) { n.okErr(n.pool("S", "s", "p", "t1", 1, "t1")) }},
+		{"tag of a longer era", func(n *net) {
+			n.okErr(n.pool("S", "s", "p", "t1", 1))
+			n.okErr(n.assertTag("A", "a", "p", "t1"))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := poolAccessNet(t)
+			b := access.NewBuilder()
+			before := b.Build(n.s, n.now).ValidUntil()
+			n.okErr(n.grant("A", "a", "S", "s", caps("t1", op.ActPool), 1, term(2)))
+			c.pool(n)
+			if got := b.Build(n.s, n.now).ValidUntil(); got != before {
+				t.Fatalf("a pool without flows moved the table deadline: %d, was %d", got, before)
+			}
+			n.okErr(n.allowToUser("U", "u", "t1"))
+			if got := b.Build(n.s, n.now).ValidUntil(); got != before {
+				t.Fatalf("a pool kept from a personal device moved the table deadline: %d, was %d", got, before)
+			}
+			n.okErr(n.assertAllow("B", "b", "t1", "t2"))
+			if got, death := b.Build(n.s, n.now).ValidUntil(), n.s.Death(n.eid("s")); got != death || death >= before {
+				t.Fatalf("a pool with flows: deadline %d, the pool's era dies at %d, was %d", got, death, before)
+			}
+			n.now = n.s.Death(n.eid("s"))
+			n.wantFlows([2]string{"n1", "phone"}, [2]string{"n1", "n2"}, [2]string{"phone", "n2"})
+		})
 	}
 }

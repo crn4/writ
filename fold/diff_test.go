@@ -715,8 +715,12 @@ func (d *diff) poolAs(s string, e *modelEra, area, tag string) {
 	if tag != "" {
 		tags = []op.Path{path(tag)}
 	}
+	limit := uint32(1)
+	if d.fuzz {
+		limit += uint32(d.pick(3))
+	}
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindPool, sign: []string{key}, body: func(b *op.Body) {
-		b.Pool = op.Pool{Key: d.n.pub(key), Tags: must(op.NewPaths(tags...)), Owner: path(area), MemberLimit: 1}
+		b.Pool = op.Pool{Key: d.n.pub(key), Tags: must(op.NewPaths(tags...)), Owner: path(area), MemberLimit: limit}
 	}})
 	if err == nil {
 		a, cnt := d.n.lastRef(s)
@@ -993,7 +997,7 @@ const diffHeader = `module diff {
     revoked == wRevoked,
     facts.keys().mapBy(i => (fact(i).basis, fact(i).author)) == wFacts,
     eras.keys().mapBy(x => (era(x).issuer, era(x).author)) == wEras,
-    flows.filter(p => fact(p._1).kind != "pool") == wFlows,
+    flows == wFlows,
   }
 
 `
