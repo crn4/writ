@@ -15,6 +15,7 @@ func (s *State) Rebuilt() *State {
 	r.control = s.control
 	r.keys, r.eras, r.facts = slices.Clone(s.keys), slices.Clone(s.eras), slices.Clone(s.facts)
 	r.nodes, r.attached, r.allows, r.invites = slices.Clone(s.nodes), slices.Clone(s.attached), slices.Clone(s.allows), slices.Clone(s.invites)
+	r.pools = slices.Clone(s.pools)
 	r.arena = slices.Clone(s.arena)
 	r.derive()
 	return r
@@ -171,7 +172,7 @@ func (s *State) CheckHash() error {
 
 func (s *State) fullHash() [32]byte {
 	c := &State{control: s.control, keys: s.keys, eras: s.eras, facts: s.facts, nodes: s.nodes,
-		attached: s.attached, allows: s.allows, invites: s.invites, arena: s.arena}
+		attached: s.attached, allows: s.allows, invites: s.invites, pools: s.pools, arena: s.arena}
 	c.dirty.control = true
 	return c.Commit()
 }

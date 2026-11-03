@@ -47,7 +47,7 @@ type need struct {
 func (f *Fold) fits(e state.EID, t uint64, n need) bool {
 	for x := e; x != state.NoEra; x = f.s.Era(x).Issuer {
 		u, era := f.s.Usage(x, t), f.s.Era(x)
-		if u.Nodes+n.nodes > era.NodeLimit || u.Facts+n.facts > era.FactLimit {
+		if uint64(u.Nodes)+uint64(n.nodes) > uint64(era.NodeLimit) || u.Facts+n.facts > era.FactLimit {
 			return false
 		}
 		if x == e && u.Devices+n.devices > era.DeviceLimit {
@@ -212,6 +212,30 @@ func (f *Fold) invite(x *ctx, b *op.Invite) error {
 	return nil
 }
 
+func (f *Fold) pool(x *ctx, b *op.Pool) error {
+	s := f.s
+	if !f.member(x) || !f.coversAll(x.era, op.ActPool, b.Owner, b.Tags) {
+		return ErrRight
+	}
+	if !f.newKey(b.Key) {
+		return ErrTaken
+	}
+	if !f.fits(x.era, x.t, need{nodes: b.MemberLimit, facts: 1 + uint32(b.Tags.Len())}) {
+		return ErrLimit
+	}
+	base := state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter, Basis: x.era, Author: x.subject}
+	pool := s.AddPool(base, b)
+	i := uint32(1)
+	for t := b.Tags.Cursor(); t.Next(); i++ {
+		tag := base
+		tag.RefIndex = i
+		s.AddTag(tag, pool, t.Path())
+	}
+	s.RegisterFacts(x.author, x.e.Op.Counter, pool, i)
+	x.cosigner(b.Key.Alg, b.Key.Bytes)
+	return nil
+}
+
 func (f *Fold) assert(x *ctx, b *op.Fact) error {
 	if !f.member(x) {
 		return ErrRight
@@ -261,6 +285,9 @@ func (f *Fold) factRight(x *ctx, b *op.Fact, assert bool) error {
 		if err != nil {
 			return err
 		}
+		if s.Fact(node).Kind == state.FactPool {
+			return f.poolTagRight(x, node, b, assert)
+		}
 		if assert && !s.NodeInForce(node, x.t) {
 			return ErrState
 		}
@@ -300,6 +327,16 @@ func (f *Fold) factRight(x *ctx, b *op.Fact, assert bool) error {
 	return nil
 }
 
+func (f *Fold) poolTagRight(x *ctx, pool state.FID, b *op.Fact, assert bool) error {
+	if b.Kind != op.FactTag || assert && !f.s.HolderInForce(pool, x.t) {
+		return ErrState
+	}
+	if !f.covers(x.era, op.ActPool, f.s.PoolArea(pool), b.Tag) {
+		return ErrRight
+	}
+	return nil
+}
+
 func (f *Fold) retract(x *ctx, b *op.Retract) error {
 	for c := b.Facts.Cursor(); c.Next(); {
 		id, err := f.fact(x, c.FactRef())
@@ -307,7 +344,7 @@ func (f *Fold) retract(x *ctx, b *op.Retract) error {
 			return err
 		}
 		fact := f.s.Fact(id)
-		if fact.Kind == state.FactNode || fact.GoneAt != 0 {
+		if f.s.IsHolder(id) || fact.GoneAt != 0 {
 			return ErrState
 		}
 		if !f.entitled(x, fact.Basis) {
@@ -324,21 +361,29 @@ func (f *Fold) retire(x *ctx, b *op.Retire) error {
 	if err != nil {
 		return err
 	}
-	if s.Fact(id).Kind != state.FactNode || s.Fact(id).GoneAt != 0 {
+	fact := s.Fact(id)
+	if !s.IsHolder(id) || fact.GoneAt != 0 {
 		return ErrState
 	}
-	n := s.Node(id)
 	switch {
-	case x.author == n.Key:
+	case x.author == s.HolderKey(id):
 	case x.era == state.NoEra && !f.root(x):
-		if !n.Personal || n.Subject != x.subject {
+		if !f.ownDevice(x, id) {
 			return ErrRight
 		}
-	case !f.entitled(x, s.Fact(id).Basis):
+	case !f.entitled(x, fact.Basis):
 		return ErrRight
 	}
 	s.Retire(id, x.t)
 	return nil
+}
+
+func (f *Fold) ownDevice(x *ctx, id state.FID) bool {
+	if f.s.Fact(id).Kind != state.FactNode {
+		return false
+	}
+	n := f.s.Node(id)
+	return n.Personal && n.Subject == x.subject
 }
 
 func (f *Fold) adopt(x *ctx, b *op.Adopt) error {
@@ -383,11 +428,14 @@ func (f *Fold) adopt(x *ctx, b *op.Adopt) error {
 			return err
 		}
 		n := need{facts: 1}
-		if s.Fact(id).Kind == state.FactNode {
+		switch s.Fact(id).Kind {
+		case state.FactNode:
 			n.nodes = 1
 			if s.Node(id).Personal {
 				n.devices = 1
 			}
+		case state.FactPool:
+			n.nodes = s.Pool(id).MemberLimit
 		}
 		if !f.fits(x.era, x.t, n) {
 			return ErrLimit
@@ -409,6 +457,11 @@ func (f *Fold) adoptRight(x *ctx, id state.FID) error {
 			return nil
 		}
 		if !f.covers(x.era, op.ActEnroll, s.NodeArea(id)) {
+			return ErrRight
+		}
+		return nil
+	case state.FactPool:
+		if !f.covers(x.era, op.ActPool, s.PoolArea(id)) {
 			return ErrRight
 		}
 		return nil

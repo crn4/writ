@@ -26,6 +26,8 @@ func (f *Fold) kind(x *ctx) error {
 		return f.enroll(x, &o.Body.Enroll)
 	case op.KindInvite:
 		return f.invite(x, &o.Body.Invite)
+	case op.KindPool:
+		return f.pool(x, &o.Body.Pool)
 	case op.KindAssert:
 		return f.assert(x, &o.Body.Assert.Fact)
 	case op.KindRetract:

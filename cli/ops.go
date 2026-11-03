@@ -633,6 +633,8 @@ func kindName(k state.FactKind) string {
 		return "allow"
 	case state.FactRoute:
 		return "route"
+	case state.FactPool:
+		return "pool"
 	}
 	return "invite"
 }

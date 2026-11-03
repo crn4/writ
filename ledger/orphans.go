@@ -82,6 +82,9 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 		case state.FactNode:
 			o.Node = s.Key(s.Node(f).Key).ID
 			o.RemovedAt = min(o.RemovedAt, s.NodeRemoval(f))
+		case state.FactPool:
+			o.Node = s.Key(s.Pool(f).Key).ID
+			o.RemovedAt = min(o.RemovedAt, s.NodeRemoval(f))
 		case state.FactTag, state.FactRoute:
 			o.RemovedAt = min(o.RemovedAt, s.NodeRemoval(s.Attached(f).Node))
 		}

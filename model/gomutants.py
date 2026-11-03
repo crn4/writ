@@ -14,7 +14,7 @@ MUTANTS = {
                    "return min(s.ownDeath(e), s.ownDeath(s.eras[e].Issuer))",
                    "return s.ownDeath(e)")],
     "orphanNodeFacts": [("state/time.go",
-                         "return s.FactLive(f, t) && s.NodeInForce(s.attached[s.facts[f].Ext].Node, t)",
+                         "return s.FactLive(f, t) && s.HolderInForce(s.attached[s.facts[f].Ext].Node, t)",
                          "return s.FactLive(f, t)")],
     "inviteAdoptable": [("state/time.go",
                          "if fact.GoneAt != 0 || fact.Kind == FactInvite ||",
@@ -56,8 +56,8 @@ MUTANTS = {
                        "\ts.retractInvites(x, t)\n",
                        "\n")],
     "ownerRetireAnyEra": [("fold/facts.go",
-                           "\tcase !f.entitled(x, s.Fact(id).Basis):\n",
-                           "\tcase !f.entitled(x, s.Fact(id).Basis) && !(n.Personal && n.Subject == x.subject):\n")],
+                           "\tcase !f.entitled(x, fact.Basis):\n",
+                           "\tcase !f.entitled(x, fact.Basis) && !f.ownDevice(x, id):\n")],
     "foreignEra": [("fold/fold.go",
                     "if f.s.Era(e).Subject != x.subject || !f.s.Alive(e, x.t) {",
                     "if !f.s.Alive(e, x.t) {")],
@@ -1240,6 +1240,29 @@ BLOCKS_MUTANTS = {
 }
 MUTANTS.update(BLOCKS_MUTANTS)
 PACKAGES.update({name: "anchor:TestBlocks.*" for name in BLOCKS_MUTANTS})
+
+POOL_MUTANTS = {
+    'poolNoRight': [('fold/facts.go', 'if !f.member(x) || !f.coversAll(x.era, op.ActPool, b.Owner, b.Tags) {', 'if !f.member(x) || !f.coversAll(x.era, op.ActEnroll, b.Owner, b.Tags) {')],
+    'poolNoLimit': [('fold/facts.go', 'need{nodes: b.MemberLimit, facts: 1 + uint32(b.Tags.Len())}', 'need{nodes: 0, facts: 1 + uint32(b.Tags.Len())}')],
+    'poolCountedAsOne': [('state/counts.go', 's.slot(slotEraNodes, b)+uint32(delta)*s.pools[fact.Ext].MemberLimit)', 's.slot(slotEraNodes, b)+uint32(delta))')],
+    'poolLimitWraps': [('fold/facts.go', 'if uint64(u.Nodes)+uint64(n.nodes) > uint64(era.NodeLimit) ||', 'if u.Nodes+n.nodes > era.NodeLimit ||')],
+    'poolTagByEnroll': [('fold/facts.go', 'if !f.covers(x.era, op.ActPool, f.s.PoolArea(pool), b.Tag) {', 'if !f.covers(x.era, op.ActEnroll, f.s.PoolArea(pool), b.Tag) {')],
+    'poolTagOutOfForce': [('fold/facts.go', 'if b.Kind != op.FactTag || assert && !f.s.HolderInForce(pool, x.t) {', 'if b.Kind != op.FactTag {')],
+    'poolRoute': [('fold/facts.go', 'if b.Kind != op.FactTag || assert && !f.s.HolderInForce(pool, x.t) {', 'if assert && !f.s.HolderInForce(pool, x.t) {')],
+    'poolRetractable': [('fold/facts.go', '\t\tif f.s.IsHolder(id) || fact.GoneAt != 0 {', '\t\tif fact.Kind == state.FactNode || fact.GoneAt != 0 {')],
+    'poolRetireByAnyKey': [('fold/facts.go', '\t\tif !f.ownDevice(x, id) {', '\t\tif !f.ownDevice(x, id) && fact.Kind != state.FactPool {')],
+    'poolRetireByAnyone': [('fold/facts.go', '\tcase x.author == s.HolderKey(id):', '\tcase x.author == s.HolderKey(id) || fact.Kind == state.FactPool:')],
+    'poolKeyCannotRetire': [('fold/fold.go', '\tcase state.RoleNode, state.RolePool:', '\tcase state.RoleNode:')],
+    'poolKeyOutlivesPool': [('state/time.go', 'return key.Role != RoleNode && key.Role != RolePool || t < s.NodeRemoval(FID(key.Owner))', 'return key.Role != RoleNode || t < s.NodeRemoval(FID(key.Owner))')],
+    'poolAdoptNoLimit': [('fold/facts.go', '\t\t\tn.nodes = s.Pool(id).MemberLimit', '\t\t\tn.nodes = 1')],
+    'poolAdoptNoRight': [('fold/facts.go', 'if !f.covers(x.era, op.ActPool, s.PoolArea(id)) {', 'if !f.covers(x.era, op.ActEnroll, s.PoolArea(id)) {')],
+    'poolAsPeer': [('access/build.go', '\t\t\tif !tb.inForce[a.Node] {\n\t\t\t\tcontinue\n\t\t\t}\n', '')],
+    'poolRebuildDropped': [('state/rebuild.go', '\tr.pools = slices.Clone(s.pools)\n', '')],
+    'poolHashNoLimit': [('state/hash.go', '\t\treturn codec.AppendUint(dst, uint64(p.MemberLimit))', '\t\treturn codec.AppendUint(dst, 1)')],
+    'poolRetireKeepsKey': [('state/ops.go', '\ts.editKey(s.HolderKey(f)).Dead = true\n', '\ts.editKey(s.HolderKey(f)).Dead = s.facts[f].Kind == FactNode\n')],
+}
+MUTANTS.update(POOL_MUTANTS)
+
 
 def stale():
     out = []

@@ -87,6 +87,9 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 			}
 		case state.FactTag:
 			a := s.Attached(f)
+			if !tb.inForce[a.Node] {
+				continue
+			}
 			if key, ok := b.pathKey(s.Bytes(a.Path)); ok {
 				b.pairs = append(b.pairs, member(key, a.Node))
 			}

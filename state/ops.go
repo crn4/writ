@@ -275,6 +275,14 @@ func (s *State) AddInvite(f Fact, v *op.Invite, nodeLifetime uint64) FID {
 	return fid
 }
 
+func (s *State) AddPool(f Fact, p *op.Pool) FID {
+	fid := FID(len(s.facts))
+	key := s.addKey(newKey(p.Key, RolePool, uint32(fid)))
+	s.addPool(f, Pool{Key: key, Area: s.store(p.Owner.Bytes()), MemberLimit: p.MemberLimit})
+	s.countFact(fid, 1)
+	return fid
+}
+
 func (s *State) UseInvite(f FID) {
 	s.editInvite(f).Remaining--
 }
@@ -291,7 +299,7 @@ func (s *State) Retract(f FID, t uint64) {
 func (s *State) Retire(f FID, t uint64) {
 	s.Retract(f, t)
 	s.retireNodeFacts(f, t)
-	s.editKey(s.nodes[s.facts[f].Ext].Key).Dead = true
+	s.editKey(s.HolderKey(f)).Dead = true
 }
 
 func (s *State) AdoptFact(f FID, basis EID, author KID) {

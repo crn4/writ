@@ -23,7 +23,7 @@ type LoaderMark struct {
 	sec                                                 Section
 	control                                             bool
 	keys, eras, facts, nodes, attached, allows, invites int
-	arena                                               int
+	pools, arena                                        int
 }
 
 func NewLoader() *Loader {
@@ -32,7 +32,7 @@ func NewLoader() *Loader {
 
 func (l *Loader) Mark() LoaderMark {
 	s := l.s
-	return LoaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.invites), len(s.arena)}
+	return LoaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.invites), len(s.pools), len(s.arena)}
 }
 
 func (l *Loader) Truncate(m LoaderMark) {
@@ -46,7 +46,7 @@ func (l *Loader) Truncate(m LoaderMark) {
 	}
 	s.keys, s.eras, s.facts = s.keys[:m.keys], s.eras[:m.eras], s.facts[:m.facts]
 	s.nodes, s.attached, s.allows, s.invites = s.nodes[:m.nodes], s.attached[:m.attached], s.allows[:m.allows], s.invites[:m.invites]
-	s.arena = s.arena[:m.arena]
+	s.pools, s.arena = s.pools[:m.pools], s.arena[:m.arena]
 }
 
 func (l *Loader) Add(sec Section, d *codec.Decoder) error {
@@ -249,7 +249,7 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if role > uint64(RoleFreshness) {
+	if role > uint64(RolePool) {
 		return ErrRecord
 	}
 	k.Role = Role(role)
@@ -391,7 +391,7 @@ func (l *Loader) addFact(d *codec.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if kind > uint64(FactInvite) {
+	if kind > uint64(FactPool) {
 		return ErrRecord
 	}
 	f.Kind = FactKind(kind)
@@ -431,8 +431,10 @@ func (l *Loader) addFact(d *codec.Decoder) error {
 		err = l.addAttached(d, &f, id)
 	case FactAllow:
 		err = l.addAllow(d, &f)
-	default:
+	case FactInvite:
 		err = l.addInvite(d, &f, id)
+	default:
+		err = l.addPool(d, &f, id)
 	}
 	if err != nil {
 		return err
@@ -516,7 +518,7 @@ func (l *Loader) addAttached(d *codec.Decoder, f *Fact, id uint32) error {
 	if err != nil {
 		return err
 	}
-	if node >= id || s.facts[node].Kind != FactNode {
+	if node >= id || s.facts[node].Kind != FactNode && (f.Kind != FactTag || s.facts[node].Kind != FactPool) {
 		return ErrRecord
 	}
 	a.Node = FID(node)
@@ -631,6 +633,32 @@ func (l *Loader) addInvite(d *codec.Decoder, f *Fact, id uint32) error {
 	return nil
 }
 
+func (l *Loader) addPool(d *codec.Decoder, f *Fact, id uint32) error {
+	s := l.s
+	var p Pool
+	if err := d.ArrayOf(3); err != nil {
+		return err
+	}
+	var err error
+	if p.Key, err = l.ownedKey(d, RolePool, id); err != nil {
+		return err
+	}
+	area, err := op.DecodePath(d, l.lim())
+	if err != nil {
+		return err
+	}
+	p.Area = s.store(area.Bytes())
+	if p.MemberLimit, err = d.Uint32(); err != nil {
+		return err
+	}
+	if p.MemberLimit == 0 || f.ViaInvite {
+		return ErrRecord
+	}
+	f.Ext = uint32(len(s.pools))
+	s.pools = append(s.pools, p)
+	return nil
+}
+
 func (l *Loader) refsResolve() bool {
 	s := l.s
 	c := &s.control
@@ -652,7 +680,7 @@ func (l *Loader) refsResolve() bool {
 	for k := range s.keys {
 		key := &s.keys[k]
 		switch key.Role {
-		case RoleNode, RoleWireGuard, RoleInvite:
+		case RoleNode, RoleWireGuard, RoleInvite, RolePool:
 			if key.Owner >= uint32(len(s.facts)) || !l.owns(FID(key.Owner), KID(k)) {
 				return false
 			}
@@ -670,6 +698,8 @@ func (l *Loader) owns(f FID, k KID) bool {
 		return n.Key == k || n.WireGuard == k
 	case FactInvite:
 		return s.invites[fact.Ext].Key == k
+	case FactPool:
+		return s.pools[fact.Ext].Key == k
 	}
 	return false
 }

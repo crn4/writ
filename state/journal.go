@@ -53,6 +53,7 @@ type Mark struct {
 	gen                              uint64
 	keys, eras, facts                int
 	nodes, attached, allows, invites int
+	pools                            int
 	arena, labelArena, trie          int
 	keyUndo, eraUndo, factUndo       int
 	inviteUndo                       int
@@ -77,7 +78,7 @@ func (s *State) Mark() Mark {
 	return Mark{
 		gen:  s.gen,
 		keys: len(s.keys), eras: len(s.eras), facts: len(s.facts),
-		nodes: len(s.nodes), attached: len(s.attached), allows: len(s.allows), invites: len(s.invites),
+		nodes: len(s.nodes), attached: len(s.attached), allows: len(s.allows), invites: len(s.invites), pools: len(s.pools),
 		arena: len(s.arena), labelArena: len(s.labels.arena), trie: len(s.trie.parent),
 		keyUndo: len(s.j.keys), eraUndo: len(s.j.eras), factUndo: len(s.j.facts),
 		inviteUndo:  len(s.j.invites),
@@ -115,6 +116,7 @@ func (s *State) Rollback(m Mark) {
 	}
 	s.keys, s.eras, s.facts = s.keys[:m.keys], s.eras[:m.eras], s.facts[:m.facts]
 	s.nodes, s.attached, s.allows, s.invites = s.nodes[:m.nodes], s.attached[:m.attached], s.allows[:m.allows], s.invites[:m.invites]
+	s.pools = s.pools[:m.pools]
 	s.arena, s.labels.arena = s.arena[:m.arena], s.labels.arena[:m.labelArena]
 	s.trie.truncate(m.trie)
 	for i := range s.slots {
@@ -130,7 +132,7 @@ func (s *State) Rollback(m Mark) {
 func (s *State) reaches(m Mark) bool {
 	return m.gen == s.gen &&
 		m.keys <= len(s.keys) && m.eras <= len(s.eras) && m.facts <= len(s.facts) &&
-		m.nodes <= len(s.nodes) && m.attached <= len(s.attached) && m.allows <= len(s.allows) && m.invites <= len(s.invites) &&
+		m.nodes <= len(s.nodes) && m.attached <= len(s.attached) && m.allows <= len(s.allows) && m.invites <= len(s.invites) && m.pools <= len(s.pools) &&
 		m.arena <= len(s.arena) && m.labelArena <= len(s.labels.arena) && m.trie <= len(s.trie.parent) &&
 		m.keyUndo <= len(s.j.keys) && m.eraUndo <= len(s.j.eras) && m.factUndo <= len(s.j.facts) && m.inviteUndo <= len(s.j.invites) &&
 		m.controlUndo <= len(s.j.control) && m.slotUndo <= len(s.j.slots) && m.mapUndo <= len(s.j.maps) && m.refUndo <= len(s.j.refs) &&

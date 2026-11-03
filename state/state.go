@@ -41,6 +41,7 @@ type State struct {
 	attached []Attached
 	allows   []Allow
 	invites  []Invite
+	pools    []Pool
 	arena    []byte
 
 	keyIndex map[op.KeyID]KID
@@ -80,6 +81,7 @@ func (s *State) Node(f FID) Node               { return s.nodes[s.facts[f].Ext] 
 func (s *State) Attached(f FID) Attached       { return s.attached[s.facts[f].Ext] }
 func (s *State) Allow(f FID) Allow             { return s.allows[s.facts[f].Ext] }
 func (s *State) Invite(f FID) Invite           { return s.invites[s.facts[f].Ext] }
+func (s *State) Pool(f FID) Pool               { return s.pools[s.facts[f].Ext] }
 func (s *State) Bytes(sp span) []byte          { return s.arena[sp.off : sp.off+sp.n : sp.off+sp.n] }
 func (s *State) slot(sl slot, i uint32) uint32 { return s.slots[sl][i] }
 

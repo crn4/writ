@@ -27,6 +27,7 @@ const (
 	RoleInvite
 	RoleRoot
 	RoleFreshness
+	RolePool
 )
 
 type span struct {
@@ -79,6 +80,7 @@ const (
 	FactAllow
 	FactRoute
 	FactInvite
+	FactPool
 )
 
 type Fact struct {
@@ -122,6 +124,12 @@ type Allow struct {
 	Destination TagEnd
 	Ports       span
 	Prefixes    span
+}
+
+type Pool struct {
+	Key         KID
+	Area        span
+	MemberLimit uint32
 }
 
 type Invite struct {

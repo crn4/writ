@@ -15,6 +15,17 @@ func (s *State) NodeArea(f FID) op.Path {
 	return s.path(s.nodes[s.facts[f].Ext].Area)
 }
 
+func (s *State) PoolArea(f FID) op.Path {
+	return s.path(s.pools[s.facts[f].Ext].Area)
+}
+
+func (s *State) HolderKey(f FID) KID {
+	if fact := &s.facts[f]; fact.Kind == FactPool {
+		return s.pools[fact.Ext].Key
+	}
+	return s.nodes[s.facts[f].Ext].Key
+}
+
 func (s *State) InviteOwner(f FID) op.Path {
 	return s.path(s.invites[s.facts[f].Ext].Owner)
 }

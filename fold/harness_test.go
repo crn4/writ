@@ -248,7 +248,7 @@ func caps(area string, acts ...op.Action) op.Caps {
 	return must(op.NewCaps(cs...))
 }
 
-var adminActs = []op.Action{op.ActGrant, op.ActEnroll, op.ActEnrollOwn, op.ActInvite, op.ActRule, op.ActRoute}
+var adminActs = []op.Action{op.ActGrant, op.ActEnroll, op.ActEnrollOwn, op.ActInvite, op.ActRule, op.ActRoute, op.ActPool}
 
 func (n *net) grant(author, era, subject, eraName string, c op.Caps, limit uint32, term uint64, guards ...string) error {
 	n.t.Helper()

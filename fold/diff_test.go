@@ -19,7 +19,7 @@ var (
 	modelActs     = []struct {
 		name string
 		act  op.Action
-	}{{"grant", op.ActGrant}, {"enroll", op.ActEnroll}, {"invite", op.ActInvite}, {"rule", op.ActRule}, {"route", op.ActRoute}, {"enrollOwn", op.ActEnrollOwn}, {"routeOwn", op.ActRouteOwn}}
+	}{{"grant", op.ActGrant}, {"enroll", op.ActEnroll}, {"invite", op.ActInvite}, {"rule", op.ActRule}, {"route", op.ActRoute}, {"enrollOwn", op.ActEnrollOwn}, {"routeOwn", op.ActRouteOwn}, {"pool", op.ActPool}}
 )
 
 const (
@@ -478,6 +478,7 @@ var diffSteps = []struct {
 	{1, (*diff).revokeSubject, true},
 	{4, (*diff).enroll, false},
 	{2, (*diff).invite, false},
+	{2, (*diff).pool, false},
 	{2, (*diff).enrollByInvite, false},
 	{2, (*diff).assertTag, false},
 	{2, (*diff).assertAllow, false},
@@ -693,6 +694,43 @@ func (d *diff) inviteAs(s string, e *modelEra, area, tag string) {
 	d.record(q, err)
 }
 
+func (d *diff) pool() {
+	s := d.actor()
+	e := d.authorEra(s)
+	if e == nil && s != "root" {
+		return
+	}
+	tag := ""
+	if d.pick(3) > 0 {
+		tag = modelAreas[d.pick(2)]
+	}
+	d.poolAs(s, e, modelAreas[d.pick(2)], tag)
+}
+
+func (d *diff) poolAs(s string, e *modelEra, area, tag string) {
+	d.seq++
+	key := fmt.Sprintf("pool%d", d.seq)
+	q := fmt.Sprintf("enrollPoolP(%s, %s, %q, %q)", modelName(s), eraArg(e), area, tag)
+	var tags []op.Path
+	if tag != "" {
+		tags = []op.Path{path(tag)}
+	}
+	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindPool, sign: []string{key}, body: func(b *op.Body) {
+		b.Pool = op.Pool{Key: d.n.pub(key), Tags: must(op.NewPaths(tags...)), Owner: path(area), MemberLimit: 1}
+	}})
+	if err == nil {
+		a, cnt := d.n.lastRef(s)
+		d.n.facts[key] = op.FactRef{Author: a, Counter: cnt}
+		d.facts = append(d.facts, modelFact{id: d.next, kind: "pool", name: key})
+		if tag != "" {
+			d.n.facts[key+"#"+tag] = op.FactRef{Author: a, Counter: cnt, Index: 1}
+			d.facts = append(d.facts, modelFact{id: d.next + 1, kind: "tag", name: key + "#" + tag})
+		}
+		d.next += 2
+	}
+	d.record(q, err)
+}
+
 func (d *diff) enrollByInvite() {
 	inv := d.anyFact("invite")
 	if inv == nil {
@@ -717,7 +755,7 @@ func (d *diff) enrollByInvite() {
 func (d *diff) assertTag() {
 	s := d.actor()
 	e := d.authorEra(s)
-	node := d.anyFact("node")
+	node := d.anyFact("node", "pool")
 	if node == nil {
 		return
 	}
@@ -808,6 +846,9 @@ func (d *diff) allowAs(s string, e *modelEra, src string, srcTag op.Tag, dst str
 func (d *diff) assertRoute() {
 	s := d.actor()
 	node := d.anyFact("node")
+	if d.pick(8) == 0 {
+		node = d.anyFact("pool")
+	}
 	if node != nil && node.owner == "" && d.pick(2) == 0 {
 		if p := d.personalNode(); p != nil {
 			node, s = p, p.owner
@@ -852,7 +893,7 @@ func (d *diff) retract() {
 
 func (d *diff) retire() {
 	s := d.actor()
-	f := d.anyFact("node")
+	f := d.anyFact("node", "pool")
 	e := d.authorEra(s)
 	if p := d.personalNode(); p != nil && d.pick(2) == 0 {
 		f, s, e = p, p.owner, d.otherEra(p.owner, p)
@@ -952,7 +993,7 @@ const diffHeader = `module diff {
     revoked == wRevoked,
     facts.keys().mapBy(i => (fact(i).basis, fact(i).author)) == wFacts,
     eras.keys().mapBy(x => (era(x).issuer, era(x).author)) == wEras,
-    flows == wFlows,
+    flows.filter(p => fact(p._1).kind != "pool") == wFlows,
   }
 
 `

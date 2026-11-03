@@ -306,13 +306,23 @@ func nodeInForce(s *state.State, f state.FID, t uint64) bool {
 	return fact.GoneAt == 0 && alive(s, fact.Basis, t) && (end == 0 || t < end)
 }
 
+func holderInForce(s *state.State, f state.FID, t uint64) bool {
+	switch fact := s.Fact(f); fact.Kind {
+	case state.FactNode:
+		return nodeInForce(s, f, t)
+	case state.FactPool:
+		return fact.GoneAt == 0 && alive(s, fact.Basis, t)
+	}
+	return false
+}
+
 func inForce(s *state.State, f state.FID, t uint64) bool {
 	fact := s.Fact(f)
 	switch fact.Kind {
 	case state.FactNode:
 		return nodeInForce(s, f, t)
 	case state.FactTag, state.FactRoute:
-		return fact.GoneAt == 0 && alive(s, fact.Basis, t) && nodeInForce(s, s.Attached(f).Node, t)
+		return fact.GoneAt == 0 && alive(s, fact.Basis, t) && holderInForce(s, s.Attached(f).Node, t)
 	}
 	return fact.GoneAt == 0 && alive(s, fact.Basis, t)
 }
@@ -400,6 +410,9 @@ func invPersonal(s *state.State, t uint64) error {
 				return fmt.Errorf("personal device %d stands on another subject's era", i)
 			}
 		case state.FactTag, state.FactRoute:
+			if s.Fact(s.Attached(f).Node).Kind != state.FactNode {
+				continue
+			}
 			if n := s.Node(s.Attached(f).Node); n.Personal && fact.Author != n.Subject {
 				return fmt.Errorf("fact %d on personal device by subject %d", i, fact.Author)
 			}
@@ -460,11 +473,16 @@ func authorized(s *state.State, f state.FID) bool {
 		return covers(c, enroll, s.NodeArea(f))
 	case state.FactInvite:
 		return covers(c, op.ActInvite, append(paths(s.InviteTags(f)), s.InviteOwner(f))...)
+	case state.FactPool:
+		return !fact.ViaInvite && covers(c, op.ActPool, s.PoolArea(f))
 	}
 	b := s.FactAsOp(f)
 	switch fact.Kind {
 	case state.FactTag, state.FactRoute:
 		node := s.Attached(f).Node
+		if s.Fact(node).Kind == state.FactPool {
+			return fact.Kind == state.FactTag && !fact.ViaInvite && covers(c, op.ActPool, s.PoolArea(node), b.Tag)
+		}
 		if n := s.Node(node); n.Personal {
 			if fact.Kind == state.FactRoute {
 				return n.Subject == fact.Author && has(c, op.ActRouteOwn)
@@ -538,6 +556,9 @@ func invLimits(s *state.State, t uint64) error {
 				continue
 			}
 			facts++
+			if s.Fact(f).Kind == state.FactPool {
+				nodes += s.Pool(f).MemberLimit
+			}
 			if s.Fact(f).Kind != state.FactNode {
 				continue
 			}

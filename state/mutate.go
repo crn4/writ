@@ -75,6 +75,12 @@ func (s *State) addInvite(f Fact, v Invite) FID {
 	return s.addFact(f)
 }
 
+func (s *State) addPool(f Fact, p Pool) FID {
+	f.Kind, f.Ext = FactPool, uint32(len(s.pools))
+	s.pools = append(s.pools, p)
+	return s.addFact(f)
+}
+
 func (s *State) editFact(f FID) *Fact {
 	s.j.facts = append(s.j.facts, rewrite[Fact]{id: uint32(f), old: s.facts[f]})
 	s.dirty.facts = append(s.dirty.facts, uint32(f))

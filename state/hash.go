@@ -149,6 +149,11 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 		a := &s.attached[f.Ext]
 		dst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))
 		return append(dst, s.Bytes(a.Prefixes)...)
+	case FactPool:
+		p := &s.pools[f.Ext]
+		dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(p.Key))
+		dst = append(dst, s.Bytes(p.Area)...)
+		return codec.AppendUint(dst, uint64(p.MemberLimit))
 	case FactAllow:
 		a := &s.allows[f.Ext]
 		dst = codec.AppendArray(dst, 4)

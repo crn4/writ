@@ -13,12 +13,14 @@ func (s *State) countFact(f FID, delta int32) {
 	fact := &s.facts[f]
 	b := uint32(fact.Basis)
 	s.add(slotEraFacts, b, delta)
-	if fact.Kind != FactNode {
-		return
-	}
-	s.add(slotEraNodes, b, delta)
-	if s.nodes[fact.Ext].Personal {
-		s.add(slotEraDevices, b, delta)
+	switch fact.Kind {
+	case FactNode:
+		s.add(slotEraNodes, b, delta)
+		if s.nodes[fact.Ext].Personal {
+			s.add(slotEraDevices, b, delta)
+		}
+	case FactPool:
+		s.setSlot(slotEraNodes, b, s.slot(slotEraNodes, b)+uint32(delta)*s.pools[fact.Ext].MemberLimit)
 	}
 }
 
@@ -42,6 +44,9 @@ const (
 )
 
 func (s *State) lifetimeEnd(f FID) uint64 {
+	if s.facts[f].Kind != FactNode {
+		return 0
+	}
 	return s.nodes[s.facts[f].Ext].LifetimeEnd
 }
 

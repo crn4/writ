@@ -148,7 +148,7 @@ func (f *Fold) resolveAuthor(x *ctx) error {
 		if f.s.Current(x.subject) != k {
 			return ErrAuthor
 		}
-	case state.RoleNode:
+	case state.RoleNode, state.RolePool:
 		if o.Kind != op.KindRetire || o.HasEra {
 			return ErrAuthor
 		}

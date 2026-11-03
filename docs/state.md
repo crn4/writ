@@ -30,18 +30,20 @@ Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, gon
 | 1 node, 2 WireGuard | node fid |
 | 3 invite | invite fid |
 | 4 root, 5 freshness | — (0) |
+| 6 pool | pool fid |
 
 A `null` author or issuer is the root. `Cap` is the `operations.md` Cap.
 
 | Fact kind | Body |
 |---|---|
 | 0 node | `[node kid, wireguard kid, owner, name, ipv4?, lifetimeEnd?]`, owner `[0, subject kid]` or `[1, Path]` |
-| 1 tag | `[node fid, Path]` |
+| 1 tag | `[node or pool fid, Path]` |
 | 2 Allow | `[source, destination, [PortRange], [Prefix]]`, a tag end is `[0, Path]` or `[1, subject kid]` |
 | 3 Route | `[node fid, [Prefix]]` |
 | 4 invite | `[invite kid, tags [Path], owner Path, remaining, expiry, nodeLifetime?]` |
+| 5 pool | `[pool kid, owner Path, memberLimit]`, memberLimit ≥ 1; never `viaInvite` |
 
-`day` is block time / 86400. The daily counter of a subject's keys lives on its first key; `label` and `revokedAt` are set on a subject's first key only. `dead` is set by Rotate, Revoke of the subject, Retire or replacement of the key's node and RootKeys; a key is usable when it is not dead and, for a node key, its node is not removed at the block time.
+`day` is block time / 86400. The daily counter of a subject's keys lives on its first key; `label` and `revokedAt` are set on a subject's first key only. `dead` is set by Rotate, Revoke of the subject, Retire or replacement of the key's node, Retire of the key's pool and RootKeys; a key is usable when it is not dead and, for a node or pool key, its node or pool is not removed at the block time. A pool is removed like a node without a lifetime: `removal = min(goneAt, death(basis) + orphan window)`; it and its tags are in force by the node rule.
 
 ## Writes of each kind
 
@@ -56,9 +58,10 @@ Every operation by a key also rewrites the author's `counter` and the `day`, `da
 | rotate | new key | old key `dead` |
 | enroll | node key, WireGuard key, node, tags in body order | invite `remaining`; on replacement: old node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
 | invite | invite key, invite | — |
+| pool | pool key, pool, tags in body order | — |
 | assert | fact | — |
 | retract | — | each fact `goneAt` |
-| retire | — | node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
+| retire | — | node or pool `goneAt`, its tags and Routes `goneAt`, its node or pool key `dead` |
 | adopt | — | each era `issuer`, `author`; every invite whose basis chain contains the era `goneAt`; each fact `basis`, `author`, `viaInvite` = false |
 | anchor-set | freshness keys in list order | Control |
 | root-keys | root keys in list order | Control; old root keys `dead` |
@@ -74,10 +77,10 @@ Within one operation the parts apply in the order of `operations.md`; any failur
 | subject → current kid, subject → eras | keys, eras | Rotate, Grant to an existing subject, guards, Revoke of a subject |
 | path trie (label ids, parent links); caps as (trie node, subtree) | paths in records | area coverage in O(depth) |
 | children of an era | eras | limits, Adopt |
-| facts by node, invites by basis era | facts | Retire, replacement, Adopt of an era |
+| facts by node or pool, invites by basis era | facts | Retire, replacement, Adopt of an era |
 | name → node per owner, IPv4 → node | nodes | uniqueness: the node with the highest fid holds it |
 | subject label → subject | keys | uniqueness; a revoked subject holds its label until `revokedAt` + quarantine |
-| per-era counts of own nodes, devices, facts | facts | limits |
+| per-era counts of own nodes (a pool counts its memberLimit), devices, facts | facts | limits |
 | lifetime list sorted by (end, fid) | nodes with a lifetime | `Advance(t)` before every operation drops CI nodes with `end ≤ t` and their facts from the counts, so the counts depend only on the records and `t` |
 
 A name or IPv4 is taken while `t < removal + quarantine` for the highest-fid node holding it, where `removal = min(goneAt, lifetimeEnd, death(basis) + orphan window)`. A replacement signed by the old node may take exactly the old node's name and IPv4 at once. A former holder never comes back: death does not move later, and Adopt happens inside the orphan window while the name is still taken.
