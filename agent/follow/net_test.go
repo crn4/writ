@@ -19,6 +19,9 @@ import (
 	"testing"
 	"time"
 
+	cmtjson "github.com/cometbft/cometbft/libs/json"
+	coretypes "github.com/cometbft/cometbft/rpc/core/types"
+
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchor/anchortest"
@@ -408,4 +411,111 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 	if _, err := blind.Latest(ctx, time.Now()); !errors.Is(err, ErrNoHeads) {
 		t.Fatalf("no anchor told its head: %v", err)
 	}
+}
+
+var proposerPriority = regexp.MustCompile(`"proposer_priority":"-?\d+"`)
+
+func forgingProxy(t *testing.T, target string, at int64, priorities bool) string {
+	t.Helper()
+	upstream := "http" + strings.TrimPrefix(target, "tcp")
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		json.Unmarshal(body, &req)
+		h, _ := req.Params["height"].(string)
+		asked, _ := strconv.ParseInt(h, 10, 64)
+		res, err := http.Post(upstream+r.URL.Path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		out, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		switch {
+		case asked != at:
+		case priorities && req.Method == "validators":
+			first := true
+			out = proposerPriority.ReplaceAllFunc(out, func(b []byte) []byte {
+				if !first {
+					return b
+				}
+				first = false
+				return []byte(`"proposer_priority":"7777"`)
+			})
+		case !priorities && req.Method == "commit":
+			out = forgeCommit(t, out)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(out)
+	}))
+	t.Cleanup(s.Close)
+	return s.URL
+}
+
+func forgeCommit(t *testing.T, out []byte) []byte {
+	var res struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Result  json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil || len(res.Result) == 0 {
+		t.Logf("passed on unforged: %s", out)
+		return out
+	}
+	var rc coretypes.ResultCommit
+	if err := cmtjson.Unmarshal(res.Result, &rc); err != nil {
+		t.Error(err)
+		return out
+	}
+	rc.Header.AppHash = bytes.Repeat([]byte{7}, 32)
+	rc.Commit.BlockID.Hash = rc.Header.Hash()
+	forged, err := cmtjson.Marshal(rc)
+	if err != nil {
+		t.Error(err)
+		return out
+	}
+	res.Result = forged
+	out, _ = json.Marshal(res)
+	return out
+}
+
+func TestWitnessDisagreementStops(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 4)
+	trust := c.Height(0)
+	c.WaitHeight(1, trust)
+	open := func(witness string) (*Light, error) {
+		return NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
+			TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+			WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
+			Dir: t.TempDir(), RPC: []string{c.URL(0), witness}, TLS: c.TLS()})
+	}
+	for _, tc := range []struct {
+		name       string
+		priorities bool
+	}{
+		{"another header", false},
+		{"other proposer priorities", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			headers, err := open(forgingProxy(t, c.RPC(1), trust, tc.priorities))
+			if err == nil {
+				headers.Close()
+			}
+			if !Fatal(err) {
+				t.Fatalf("a witness that disagrees on the trusted block: %v", err)
+			}
+		})
+	}
+	honest, err := open(c.URL(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	honest.Close()
 }

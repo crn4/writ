@@ -650,6 +650,8 @@ func TestFatal(t *testing.T) {
 		{fmt.Errorf("%w: %w", ErrDiverged, ledger.ErrLog), true},
 		{ledger.ErrBroken, true},
 		{light.ErrLightClientAttack, true},
+		{fmt.Errorf("init: %w", light.ErrConflictingHeaders{Block: &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &types.Header{}}}, WitnessIndex: 1}), true},
+		{light.ErrProposerPrioritiesDiverge{WitnessIndex: 1}, true},
 		{fmt.Errorf("verify: %w", light.ErrOldHeaderExpired{At: time.Unix(1, 0), Now: time.Unix(2, 0)}), true},
 		{ErrBlock, false},
 		{context.DeadlineExceeded, false},
@@ -660,7 +662,6 @@ func TestFatal(t *testing.T) {
 		}
 	}
 }
-
 
 func TestSlowAnchorFailsFast(t *testing.T) {
 	release := make(chan struct{})

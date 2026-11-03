@@ -65,8 +65,10 @@ func (f *Follower) Ledger() *ledger.Ledger { return f.l }
 
 func Fatal(err error) bool {
 	var expired light.ErrOldHeaderExpired
+	var conflict light.ErrConflictingHeaders
+	var priorities light.ErrProposerPrioritiesDiverge
 	return errors.Is(err, ErrDiverged) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, light.ErrLightClientAttack) ||
-		errors.As(err, &expired)
+		errors.As(err, &expired) || errors.As(err, &conflict) || errors.As(err, &priorities)
 }
 
 func (f *Follower) Step(ctx context.Context) (bool, error) {
