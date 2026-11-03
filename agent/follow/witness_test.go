@@ -3,6 +3,7 @@ package follow
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -228,5 +229,75 @@ func TestHeads(t *testing.T) {
 	}
 	if !p.out(3) {
 		t.Fatal("an anchor that never answered was not benched")
+	}
+}
+
+func TestRevive(t *testing.T) {
+	at := func(h int64, delay time.Duration, asked *atomic.Bool) tip {
+		return fakeTip(func(context.Context) (int64, error) { asked.Store(true); time.Sleep(delay); return h, nil })
+	}
+	for _, c := range []struct {
+		name     string
+		bench    func(p *pool)
+		head     int64
+		previous bool
+		out      bool
+		span     time.Duration
+	}{
+		{"failed, answers at the target", func(p *pool) { p.fail(3) }, 12, false, false, time.Second},
+		{"failed, answers below the target", func(p *pool) { p.fail(3) }, 9, false, true, time.Second},
+		{"failed, answered only in an earlier round", func(p *pool) { p.fail(3) }, 12, true, true, time.Second},
+		{"failed again within its time aside after a revival", func(p *pool) {
+			p.fail(3)
+			p.st[3].revived.Store(p.now())
+			p.fail(3)
+		}, 12, false, true, 2 * time.Second},
+		{"failed again after its time aside since a revival", func(p *pool) {
+			p.fail(3)
+			p.st[3].revived.Store(p.now() - int64(3*time.Second))
+			p.fail(3)
+		}, 12, false, false, 2 * time.Second},
+		{"a late miss of an earlier round after a revival", func(p *pool) {
+			p.fail(3)
+			p.round++
+			p.st[3].seen.Store(p.round)
+			p.st[3].revived.Store(p.now())
+			p.st[3].until.Store(0)
+			p.missed(3, p.round-1)
+		}, 12, false, false, time.Second},
+		{"misses while set aside do not lengthen the time aside", func(p *pool) {
+			p.fail(3)
+			for range 5 {
+				p.missed(3, p.round)
+			}
+			if span := time.Duration(p.st[3].span.Load()); span != time.Second {
+				t.Fatalf("span %v after misses while set aside", span)
+			}
+		}, 12, false, false, time.Second},
+		{"a second outage after a block answered in time", func(p *pool) {
+			p.fail(3)
+			p.st[3].revived.Store(p.now())
+			p.ok(3)
+			p.fail(3)
+			p.fail(3)
+		}, 12, false, false, 2 * time.Second},
+		{"not set aside", func(*pool) {}, 12, false, false, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := testPool(4)
+			var asked [4]atomic.Bool
+			tips := []tip{at(10, 50*time.Millisecond, &asked[0]), at(11, 0, &asked[1]), at(12, 0, &asked[2]), at(c.head, 0, &asked[3])}
+			if c.previous {
+				p.heads(context.Background(), tips)
+				tips[3] = fakeTip(func(ctx context.Context) (int64, error) { asked[3].Store(true); <-ctx.Done(); return 0, ctx.Err() })
+			}
+			asked[3].Store(false)
+			c.bench(p)
+			got := p.heads(context.Background(), tips)
+			p.revive(target(got, 4))
+			if !asked[3].Load() || p.out(3) != c.out || time.Duration(p.st[3].span.Load()) < c.span {
+				t.Fatalf("asked %v, out %v, span %v", asked[3].Load(), p.out(3), time.Duration(p.st[3].span.Load()))
+			}
+		})
 	}
 }

@@ -16,9 +16,11 @@ type tip interface {
 }
 
 type anchorState struct {
-	head  atomic.Int64
-	until atomic.Int64
-	span  atomic.Int64
+	head    atomic.Int64
+	until   atomic.Int64
+	span    atomic.Int64
+	seen    atomic.Int64
+	revived atomic.Int64
 }
 
 type pool struct {
@@ -29,6 +31,7 @@ type pool struct {
 	max     time.Duration
 	start   time.Time
 	st      []anchorState
+	round   int64
 }
 
 func newPool(cfg *LightConfig) *pool {
@@ -58,9 +61,26 @@ func (p *pool) fail(i int) {
 	p.st[i].until.Store(p.now() + int64(d))
 }
 
+func (p *pool) missed(i int, round int64) {
+	if !p.out(i) && p.st[i].seen.Load() <= round {
+		p.fail(i)
+	}
+}
+
 func (p *pool) ok(i int) {
 	p.st[i].span.Store(0)
 	p.st[i].until.Store(0)
+	p.st[i].revived.Store(0)
+}
+
+func (p *pool) revive(t int64) {
+	now := p.now()
+	for i := range p.st {
+		if s := &p.st[i]; p.out(i) && s.seen.Load() == p.round && s.head.Load() >= t && (s.revived.Load() == 0 || now-s.revived.Load() >= s.span.Load()) {
+			s.until.Store(0)
+			s.revived.Store(max(now, 1))
+		}
+	}
 }
 
 func (p *pool) heads(ctx context.Context, rpcs []tip) []int64 {
@@ -70,21 +90,21 @@ func (p *pool) heads(ctx context.Context, rpcs []tip) []int64 {
 	}
 	ch := make(chan answer, len(rpcs))
 	asked := 0
+	p.round++
+	round := p.round
 	for i, r := range rpcs {
-		if p.benched(i) {
-			continue
-		}
 		asked++
 		go func() {
 			c, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.timeout)
 			defer cancel()
 			h, err := r.Head(c)
 			if err != nil || h < 1 {
-				p.fail(i)
+				p.missed(i, round)
 				ch <- answer{i, 0}
 				return
 			}
 			p.st[i].head.Store(h)
+			p.st[i].seen.Store(round)
 			ch <- answer{i, h}
 		}()
 	}

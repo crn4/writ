@@ -138,7 +138,9 @@ func (l *Light) Latest(ctx context.Context, now time.Time) (*types.LightBlock, e
 	if len(heads) == 0 {
 		return nil, ErrNoHeads
 	}
-	if t := target(heads, len(l.rpcs)); t > h {
+	t := target(heads, len(l.rpcs))
+	l.pool.revive(t)
+	if t > h {
 		if _, err := l.c.VerifyLightBlockAtHeight(ctx, t, now); err != nil {
 			l.rotate()
 			return nil, err

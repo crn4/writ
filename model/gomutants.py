@@ -476,6 +476,16 @@ FOLLOW_MUTANTS = {
     'fatalConflictIgnored': [('agent/follow/follow.go', ' || errors.As(err, &conflict) ||', ' || false && errors.As(err, &conflict) ||')],
     'fatalPrioritiesIgnored': [('agent/follow/follow.go', ' || errors.As(err, &priorities)', ' || false && errors.As(err, &priorities)')],
     'stepTimeoutAsBlock': [('agent/follow/follow.go', '\tif err := ctx.Err(); err != nil {\n\t\treturn false, err\n\t}\n\treturn false, ErrBlock', '\treturn false, ErrBlock')],
+    'reviveNone': [('agent/follow/witness.go', '\t\t\ts.until.Store(0)\n\t\t\ts.revived.Store(max(now, 1))', '\t\t\ts.revived.Store(max(now, 1))')],
+    'reviveAnyHead': [('agent/follow/witness.go', ' && s.head.Load() >= t && ', ' && ')],
+    'reviveAnyRound': [('agent/follow/witness.go', 's.seen.Load() == p.round && ', '')],
+    'reviveNoRate': [('agent/follow/witness.go', ' && (s.revived.Load() == 0 || now-s.revived.Load() >= s.span.Load()) {', ' {')],
+    'reviveResetsSpan': [('agent/follow/witness.go', '\t\t\ts.until.Store(0)\n\t\t\ts.revived.Store(max(now, 1))', '\t\t\tp.ok(i)\n\t\t\ts.revived.Store(max(now, 1))')],
+    'missedWhileOut': [('agent/follow/witness.go', '\tif !p.out(i) && p.st[i].seen.Load() <= round {', '\tif p.st[i].seen.Load() <= round {')],
+    'missedStale': [('agent/follow/witness.go', '\tif !p.out(i) && p.st[i].seen.Load() <= round {', '\tif !p.out(i) {')],
+    'okKeepsRevived': [('agent/follow/witness.go', '\tp.st[i].until.Store(0)\n\tp.st[i].revived.Store(0)\n', '\tp.st[i].until.Store(0)\n')],
+    'headsSkipsBenched': [('agent/follow/witness.go', '\tfor i, r := range rpcs {\n', '\tfor i, r := range rpcs {\n\t\tif p.benched(i) {\n\t\t\tcontinue\n\t\t}\n')],
+    'latestNoRevive': [('agent/follow/light.go', '\tl.pool.revive(t)\n', '')],
     'classifyFatalUnreachable': [('agent/clichain/clichain.go', '\tcase follow.Fatal(err):\n\t\treturn err\n', '')],
     'classifyNoHint': [('agent/clichain/clichain.go', '\t\treturn fmt.Errorf("%w; set a recent trusted block with writ chain trust HEIGHT:HASH", err)', '\t\treturn err')],
     'followTickAnyData': [('agent/follow/follow.go', '\treturn bytes.Equal(top.AppHash, h[:]) && bytes.Equal(top.DataHash, emptyData)', '\treturn bytes.Equal(top.AppHash, h[:])')],
@@ -651,6 +661,8 @@ def baseline_module(check):
 
 PACKAGES.update({name: 'agent/follow:Test(Target|Bench|Guarded|Heads).*' for name in ("followTargetMax", "followTargetBelow", "followTargetSafer", "followSlowKept", "followNoBench", "followBenchStrands", "followNoWitnessTimeout", "followPassesErrors", "followNoWait", "followNoHeadSkip", "followHeadsWaitAll", "followCancelledHeads")})
 PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
+PACKAGES.update({name: "agent/follow:Test(Revive|Heads|Bench|Guarded).*" for name in ("reviveNone", "reviveAnyHead", "reviveAnyRound", "reviveNoRate", "reviveResetsSpan", "headsSkipsBenched", "missedWhileOut", "missedStale", "okKeepsRevived")})
+PACKAGES.update({"latestNoRevive": "agent/follow:TestLightRecoversWhenAnchorsReturn"})
 PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
 PACKAGES.update({name: 'agent/follow:TestWitnessDisagreementStops' for name in ("fatalConflictIgnored", "fatalPrioritiesIgnored")})
 

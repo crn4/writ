@@ -563,3 +563,48 @@ func TestLightStartRTTs(t *testing.T) {
 		}
 	}
 }
+
+func TestLightRecoversWhenAnchorsReturn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 4)
+	var rpcs []string
+	for i := range 4 {
+		rpcs = append(rpcs, c.URL(i))
+	}
+	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
+		Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer headers.Close()
+	if _, err := headers.Latest(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	before := c.Height(0)
+	for i := range 4 {
+		c.Kill(i)
+	}
+	for end := time.Now().Add(45 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+		headers.Latest(ctx, time.Now())
+	}
+	for i := range 4 {
+		c.Start(i)
+	}
+	back := time.Now()
+	for {
+		lb, err := headers.Latest(ctx, time.Now())
+		if err == nil && lb.Height > before+2 {
+			t.Logf("past %d at %d in %v after the anchors came back", before, lb.Height, time.Since(back))
+			return
+		}
+		if time.Since(back) > 30*time.Second {
+			t.Fatalf("still at %v after the anchors came back: %v", lb, err)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+}
