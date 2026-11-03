@@ -47,20 +47,24 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-`writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix, the network name LABEL: the DNS label of the names `….LABEL.internal`, `[a-z0-9-]{1,63}`, never changed). `writ chain init -genesis FILE -rpc URL` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URL the `https://` address of its TLS service (`docs/anchor.md`); the anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (the format of `dev/blocks`) and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
+The `writ` command is built in the agent's module (`cd agent && go build ./cmd/writ`): it follows a chain with the agent's light client and follower; the core module has no CometBFT dependency.
+
+`writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix, the network name LABEL: the DNS label of the names `….LABEL.internal`, `[a-z0-9-]{1,63}`, never changed). `writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH]` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URLS the `https://` addresses of the TLS services of at least two anchors, comma-separated (`docs/anchor.md`); an anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (`docs/agent.md`, the ledger), the light client's store `light/` and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `rpc` | — | `https://host:port` of the anchor's TLS service |
+| `rpc` | — | `https://host:port` of the TLS services of at least two anchors, no address twice |
+| `trust_height`, `trust_hash` | the next block | the light client's trusted block and its 32-byte hash in hex; both or neither |
+| `trust_period_seconds` | 2592000 | the light client's trusting period (30 days, as long as anchors keep blocks) |
 | `anchor_keys` | none | freshness public keys of anchors (`{"alg", "public"}`) whose TLS certificates are accepted besides those of the anchors in the home's state |
-| `timeout_seconds` | 30 | per request, and for waiting for the next block after a submit (CometBFT waits up to 10 s for a commit) |
+| `timeout_seconds` | 30 | per request (at least 2), and for waiting for a block after a submit (CometBFT waits up to 10 s for a commit) |
 | `max_lag_seconds` | 120 | operations are built and submitted only while the chain's time is within this of the clock |
-| `poll_ms` | 200 | how often to ask for the next block |
-| `max_answer_bytes` | 67108864 | largest RPC answer read |
+| `poll_ms` | 200 | how often to ask for the head while waiting for a block |
+| `max_answer_bytes` | 67108864 | largest answer read |
 
-Every command that reads the state first fetches the new blocks, applies them itself and checks the AppHash after each against the next block's header and the first against the genesis. A mismatch or a block the fold refuses stops the command; an unreachable anchor leaves the last applied block, with a note. The headers are not verified yet: the hash check catches an anchor that diverged, not one that lies — a lying anchor can show a consistent history of its own and claim that an operation was committed. Until the light client checks the headers, the anchor at URL decides what the CLI sees; the time check above refuses to sign or submit while the chain's time is far from the clock, which catches a halted chain and withheld blocks. After a mismatch, remove `chain/` and run `chain init` again.
+Every command that reads the state first brings the home to the verified head of the chain with the agent's light client and follower (`docs/agent.md`): the light client verifies the head from its trusted block with the other anchors as witnesses, and the follower applies the blocks with operations, each checked against the anchor set of the home's own state, or only moves the height and time when nothing changed. The trusted block is the one given with `-trust` or `writ chain trust`; without it, the first command takes the block after the home's own height (block 1 after a genesis, H + 1 after a Regenesis) from the first anchor whose block passes: more than 2/3 of the anchor set of the home's own state signed it, it names that set and the next, its AppHash is the home's state, its time is not below the home's and not ahead of the clock by more than the light client's clock drift (30 s), and the home's own time is within the trusting period (keys older than that may have leaked); its height and hash are written into `chain.json` once the light client and the follower have reached the head from it. A home whose state is older than the trusting period needs `-trust` from someone who follows it: `writ chain sync` prints the verified head as `HEIGHT:HASH`, which also serves as an agent's `light.trust_height` and `light.trust_hash`. A home not used for longer than the trusting period stops with the light client's error; `writ chain trust HEIGHT:HASH` then sets a recent trusted block and removes the light client's store. A state that differs from the verified chain, anchors that all withhold blocks, a light client attack or an expired trusted block stop the command; an unreachable anchor, or one whose blocks do not verify, leaves the last applied block, with a note. The time check above refuses to sign or submit while the chain's time is far from the clock, which catches a halted chain. After a mismatch, remove `chain/` and run `chain init` again.
 
-`writ chain submit` sends the complete drafts, Revokes first, one at a time, waits for each to be committed and leaves rejected ones queued with the reason; `writ chain show` is `dev show` for the chain. A home has either a dev chain or a chain.
+`writ chain submit` sends the complete drafts, Revokes first, one at a time, each to the first anchor that answers, starting at a random one, then brings the home to the verified chain up to the highest block the anchors named. A draft leaves the queue only when the verified chain has it — its author and counter applied, or, for a Revoke, its era closed or its subject revoked — whatever the anchor answered; one an anchor called committed that the verified chain lacks is reported and stays queued, as does a rejected one, with the reason. `writ chain show` is `dev show` for the chain. A home has either a dev chain or a chain.
 
 ## Commands
 
@@ -72,7 +76,8 @@ writ op KIND ...                        (writ op help)
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
-writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show | chain regenesis -record FILE -rpc URL
+writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
+writ chain regenesis -record FILE -rpc URLS
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 ```
 

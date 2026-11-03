@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -192,8 +193,12 @@ func (e *Env) regenSign(args []string) error {
 func (e *Env) chainRegenesis(args []string) error {
 	fs := newFlags("chain regenesis")
 	file := fs.String("record", "", "signed Regenesis record")
-	rpc := fs.String("rpc", "", "RPC address of an anchor of the new chain")
+	rpcs := fs.String("rpc", "", "addresses of the new chain's anchors, at least two")
 	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	rpc, err := parseRPC(*rpcs)
+	if err != nil {
 		return err
 	}
 	if !e.chainMode() {
@@ -219,11 +224,7 @@ func (e *Env) chainRegenesis(args []string) error {
 		if err := r.VerifyRoot(l.State()); err != nil {
 			return err
 		}
-		c, _, err := e.chainClient(l)
-		if err != nil {
-			return err
-		}
-		b, err := c.Block(context.Background(), int64(r.Height))
+		b, err := e.lastBlock(l, int64(r.Height))
 		if err != nil {
 			return err
 		}
@@ -244,7 +245,8 @@ func (e *Env) chainRegenesis(args []string) error {
 	if err := os.RemoveAll(next); err != nil {
 		return err
 	}
-	if err := initBase(next, s, r, *rpc); err != nil {
+	cfg := defaultChainConfig(rpc)
+	if err := initBase(next, s, r, &cfg); err != nil {
 		os.RemoveAll(next)
 		return err
 	}
@@ -260,12 +262,31 @@ func (e *Env) chainRegenesis(args []string) error {
 	return nil
 }
 
-func initBase(dir string, s *state.State, r *regen.Record, rpc string) error {
+func (e *Env) lastBlock(l *ledger.Ledger, height int64) (chain.Block, error) {
+	cfg, err := e.chainConfig()
+	if err != nil {
+		return chain.Block{}, err
+	}
+	clients, err := e.clients(l, &cfg)
+	if err != nil {
+		return chain.Block{}, err
+	}
+	var errs []error
+	for _, c := range clients {
+		b, err := c.Block(context.Background(), height)
+		if err == nil {
+			return b, nil
+		}
+		errs = append(errs, err)
+	}
+	return chain.Block{}, errors.Join(errs...)
+}
+
+func initBase(dir string, s *state.State, r *regen.Record, cfg *chainConfig) error {
 	var tk snapshot.Taker
 	base := tk.File(s, r.Height, r.GenesisTime, baseChunkLog, baseChunkBytes)
 	if err := ledger.InitBase(dir, &base); err != nil {
 		return err
 	}
-	cfg := defaultChainConfig(rpc)
-	return writeChainConfig(filepath.Join(dir, chainFile), &cfg)
+	return writeChainConfig(filepath.Join(dir, chainFile), cfg)
 }

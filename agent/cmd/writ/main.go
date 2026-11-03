@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/crn4/writ/agent/clichain"
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/config"
 	"github.com/crn4/writ/keyfile"
@@ -42,6 +43,7 @@ func run() error {
 		Rand:       rand.Reader,
 		Now:        func() uint64 { return uint64(time.Now().Unix()) },
 		Passphrase: passphrase,
+		Chain:      clichain.New(),
 	}
 	err = cli.Run(e, os.Args[1:])
 	if errors.Is(err, os.ErrExist) {

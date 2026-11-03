@@ -9,10 +9,10 @@ Status: architecture 2.34; the fold is checked against a Quint + TLC model, fres
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
-- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `cmd/writ/`, `internal/osfile/` — key files, config, operation drafts, offline queue, local chain, the CLI and owner-only files on Unix and Windows.
+- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `internal/osfile/` — key files, config, operation drafts, offline queue, local chain, the CLI and owner-only files on Unix and Windows. The `writ` command is built in the agent's module (`agent/cmd/writ`), which gives the CLI the agent's verifying follower.
 - `genesis/` — the genesis file.
 - `anchor/` — the anchor: ABCI application, snapshots and state sync, the `writ-anchor` command (`docs/anchor.md`); a module of its own that depends on CometBFT.
-- `chain/` — RPC client the CLI uses to follow a chain and submit operations.
+- `chain/` — RPC client the CLI uses to submit operations and to fetch the last block of a halted chain at a Regenesis.
 - `fresh/` — the freshness round: saved round, time check, messages and quorum.
 - `regen/` — the Regenesis record: signing, check, apply; the export of the state at H.
 - `dataplane/` — a node's addresses and peers from the state and the access table.
@@ -49,7 +49,7 @@ bench/bench.sh codec save     # accept a new baseline
 ## CLI
 
 ```sh
-go build -o writ ./cmd/writ
+(cd agent && go build -o ../writ ./cmd/writ)
 ./writ key new root-key && ./writ key new anchor && ./writ key new alice
 ./writ dev init -root root-key -anchor anchor
 ./writ op grant -as root -subject alice -label alice -caps 'enroll:t1/*' -limit 2 -term 30d
@@ -67,7 +67,8 @@ See `docs/cli.md` for the files and the commands.
 ./writ chain genesis -root root-key -name home -out genesis.json
 ./writ-anchor testnet -genesis genesis.json -dir net -n 4
 for i in 0 1 2 3; do ./writ-anchor run net/anchor-$i & done
-./writ chain init -genesis net/anchor-0/config/genesis.json -rpc https://127.0.0.1:26658
+./writ chain init -genesis net/anchor-0/config/genesis.json \
+  -rpc https://127.0.0.1:26658,https://127.0.0.1:26661,https://127.0.0.1:26664,https://127.0.0.1:26667
 ./writ chain submit && ./writ chain show
 ```
 

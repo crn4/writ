@@ -95,21 +95,40 @@ func NewOn(t testing.TB, bin string, n int, host string) *Cluster {
 
 func NewAt(t testing.TB, bin string, n int, host string, base int) *Cluster {
 	t.Helper()
-	c := &Cluster{T: t, Root: Key(t, "root"), Time: uint64(time.Now().Unix()), bin: bin, procs: make([]*exec.Cmd, n)}
-	c.G = genesis.Genesis{ChainID: ChainID, Time: c.Time, Params: params.Default(), Threshold: 1,
-		RootKeys: []genesis.Key{genesis.KeyOf(Pub(&c.Root))}}
-	c.TN = anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: 300, EmptyBlocks: 1}
-	if err := c.TN.Generate(&c.G); err != nil {
+	root := Key(t, "root")
+	c := generate(t, bin, n, host, base, Pub(&root))
+	c.Root = root
+	return c
+}
+
+func NewRooted(t testing.TB, bin string, n int, root op.PubKey) *Cluster {
+	t.Helper()
+	return generate(t, bin, n, "127.0.0.1", FreeBase(t, n), root)
+}
+
+func generate(t testing.TB, bin string, n int, host string, base int, root op.PubKey) *Cluster {
+	t.Helper()
+	now := uint64(time.Now().Unix())
+	g := genesis.Genesis{ChainID: ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(root)}}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: 300, EmptyBlocks: 1}
+	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
+	c := Attach(t, bin, tn, g)
+	c.Time = now
+	for i := range n {
+		c.Start(i)
+	}
+	return c
+}
+
+func Attach(t testing.TB, bin string, tn anchor.Testnet, g genesis.Genesis) *Cluster {
+	c := &Cluster{T: t, TN: tn, G: g, bin: bin, procs: make([]*exec.Cmd, tn.Anchors)}
 	t.Cleanup(func() {
 		for i := range c.procs {
 			c.Kill(i)
 		}
 	})
-	for i := range n {
-		c.Start(i)
-	}
 	return c
 }
 

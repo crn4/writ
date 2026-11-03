@@ -174,17 +174,28 @@ func (c *testChain) next(txs ...[]byte) {
 
 func (c *testChain) nextAt(t int64, txs ...[]byte) {
 	c.t.Helper()
+	c.nextTime(time.Unix(t, 0).UTC(), txs...)
+}
+
+func (c *testChain) nextIn(d time.Duration, txs ...[]byte) {
+	c.t.Helper()
+	c.nextTime(c.headers[c.top].Time.Add(d), txs...)
+}
+
+func (c *testChain) nextTime(at time.Time, txs ...[]byte) {
+	c.t.Helper()
 	h := int64(len(c.headers))
 	if h == 1 {
-		t = start
+		at = time.Unix(start, 0).UTC()
 	}
+	t := at.Unix()
 	app := c.ref.State().AppHash()
 	vals, nextVals := set(c.after[max(h-2, 0)]), set(c.after[h-1])
 	var last types.BlockID
 	if h > 1 {
 		last = types.BlockID{Hash: c.headers[h-1].Hash(), PartSetHeader: types.PartSetHeader{Total: 1, Hash: make([]byte, 32)}}
 	}
-	hdr := types.Header{Version: cmtVersion(), ChainID: chainID, Height: h, Time: time.Unix(t, 0).UTC(), LastBlockID: last,
+	hdr := types.Header{Version: cmtVersion(), ChainID: chainID, Height: h, Time: at, LastBlockID: last,
 		LastCommitHash: make([]byte, 32), DataHash: types.Txs(txsOf(txs)).Hash(), ValidatorsHash: vals.Hash(), NextValidatorsHash: nextVals.Hash(),
 		ConsensusHash: make([]byte, 32), AppHash: app[:], LastResultsHash: make([]byte, 32), EvidenceHash: make([]byte, 32),
 		ProposerAddress: vals.Validators[0].Address}

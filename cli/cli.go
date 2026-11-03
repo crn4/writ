@@ -31,13 +31,15 @@ type Env struct {
 	Rand       io.Reader
 	Now        func() uint64
 	Passphrase func(name string, confirm bool) ([]byte, error)
+	Chain      Follower
 	names      map[op.KeyID]string
 }
 
 const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL] [-time UNIX]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
-writ chain init -genesis FILE -rpc URL | chain sync | chain submit | chain show | chain regenesis -record FILE -rpc URL
+writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
+writ chain regenesis -record FILE -rpc URLS
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                       (writ op help for kinds)
@@ -270,23 +272,36 @@ func (e *Env) ledger() (*ledger.Ledger, error) {
 		return nil, err
 	}
 	if e.chainMode() {
-		l, err := ledger.Open(e.Config.Chain(), v)
-		if err != nil {
-			return nil, err
-		}
-		if err := e.follow(l); err != nil {
-			if !errors.Is(err, errUnreachable) {
-				return nil, err
-			}
-			fmt.Fprintf(e.Out, "%v; using block %d\n", err, l.Height())
-		}
-		return l, nil
+		l, _, err := e.ledgerAt()
+		return l, err
 	}
 	l, err := ledger.Open(e.Config.Dev(), v)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("no dev chain: run writ dev init")
 	}
 	return l, err
+}
+
+func (e *Env) ledgerAt() (*ledger.Ledger, Head, error) {
+	v, err := e.verifier()
+	if err != nil {
+		return nil, Head{}, err
+	}
+	l, err := ledger.Open(e.Config.Chain(), v)
+	if err != nil {
+		return nil, Head{}, err
+	}
+	if n := l.Cut(); n > 0 {
+		fmt.Fprintf(e.Out, "the last record of the blocks file was torn and is cut (%d bytes); its block is fetched again\n", n)
+	}
+	head, err := e.sync(l, 0)
+	if err != nil {
+		if !errors.Is(err, ErrUnreachable) {
+			return nil, Head{}, err
+		}
+		fmt.Fprintf(e.Out, "%v; using block %d\n", err, l.Height())
+	}
+	return l, head, nil
 }
 
 func (e *Env) queue() *queue.Queue {

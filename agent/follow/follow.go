@@ -127,6 +127,9 @@ func (f *Follower) Reach(ctx context.Context, top *types.Header) (bool, error) {
 			if derr := c.Discard(); derr != nil {
 				return false, derr
 			}
+			if errors.Is(err, ErrDiverged) {
+				err = fmt.Errorf("%w: %v", ErrWithheld, err)
+			}
 		}
 		if n > 0 {
 			clear(f.refused)
@@ -186,11 +189,13 @@ func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *ty
 		return 0, ErrSource
 	}
 	n := 0
+	var prev time.Time
 	for i := range p.Blocks {
 		d := &p.Blocks[i]
-		if err := f.check(l, d, top, p.Last, n); err != nil {
+		if err := f.check(l, d, top, p.Last, prev); err != nil {
 			return n, err
 		}
+		prev = d.Header.Time
 		if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Unix())); err != nil {
 			if errors.Is(err, ledger.ErrBroken) {
 				return n, err
@@ -217,7 +222,7 @@ func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *ty
 	return n + 1, nil
 }
 
-func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *types.Header, last int64, applied int) error {
+func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *types.Header, last int64, prev time.Time) error {
 	h, c := &d.Header, d.Commit
 	k := h.Height
 	if k <= int64(l.Height()) || k > last || h.ChainID != f.chainID || h.ValidateBasic() != nil || c == nil ||
@@ -228,7 +233,7 @@ func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *types.Header, last
 		return ErrSource
 	}
 	t := h.Time.Unix()
-	if t <= 0 || uint64(t) < l.Time() || applied > 0 && uint64(t) == l.Time() || t > top.Time.Unix() {
+	if t <= 0 || uint64(t) < l.Time() || !prev.IsZero() && !h.Time.After(prev) || h.Time.After(top.Time) {
 		return ErrSource
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,7 +22,47 @@ import (
 	"github.com/crn4/writ/ledger"
 )
 
-func (s *shell) asChain(t *testing.T, rpc string) *ledger.Ledger {
+type fakeChain struct {
+	mu      sync.Mutex
+	pending [][]byte
+	root    Head
+	rootErr error
+	err     error
+	roots   int
+	need    uint64
+	links   []Link
+}
+
+func (f *fakeChain) Root(_ context.Context, l *ledger.Ledger, k *Link) (Head, error) {
+	f.roots++
+	f.links = append(f.links, *k)
+	return f.root, f.rootErr
+}
+
+func (f *fakeChain) Follow(_ context.Context, l *ledger.Ledger, k *Link, need uint64) (Head, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.need = need
+	f.links = append(f.links, *k)
+	if f.err != nil {
+		return Head{}, f.err
+	}
+	if len(f.pending) > 0 {
+		if err := l.ApplyAt(l.Height()+1, f.pending, l.Time()+1); err != nil {
+			return Head{}, err
+		}
+		f.pending = nil
+	}
+	return Head{Height: l.Height() + 3, Hash: [32]byte{7}, Time: l.Time()}, nil
+}
+
+func (f *fakeChain) add(tx []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pending = append(f.pending, tx)
+}
+
+func (s *shell) asChain(t *testing.T, cfg string) *fakeChain {
 	t.Helper()
 	g := s.ledger().Genesis()
 	if err := os.RemoveAll(s.e.Config.Dev()); err != nil {
@@ -29,40 +71,57 @@ func (s *shell) asChain(t *testing.T, rpc string) *ledger.Ledger {
 	if err := ledger.Init(s.e.Config.Chain(), &g); err != nil {
 		t.Fatal(err)
 	}
-	cfg := fmt.Sprintf(`{"rpc": %q, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10}`, rpc)
+	writeChain(t, s, cfg)
+	f := &fakeChain{root: Head{Height: 1, Hash: [32]byte{1}}}
+	s.e.Chain = f
+	return f
+}
+
+func writeChain(t *testing.T, s *shell, cfg string) {
+	t.Helper()
 	if err := os.WriteFile(filepath.Join(s.e.Config.Chain(), chainFile), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	v, err := s.e.verifier()
-	if err != nil {
-		t.Fatal(err)
-	}
-	l, err := ledger.Open(s.e.Config.Chain(), v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return l
 }
 
-func rpcServer(t *testing.T, sh *shell, height int, hashes map[int]string) *httptest.Server {
-	t.Helper()
-	return rpcServerAs(t, sh, "anchor", height, hashes)
+func chainJSON(rpc ...string) string {
+	b, _ := json.Marshal(rpc)
+	return fmt.Sprintf(`{"rpc": %s, "trust_period_seconds": 600, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10}`, b)
 }
 
-func rpcServerAs(t *testing.T, sh *shell, signer string, height int, hashes map[int]string) *httptest.Server {
+const nowhere = "https://127.0.0.1:1"
+
+type answer int
+
+const (
+	commits answer = iota
+	lies
+	rejectsButCommits
+	rejects
+)
+
+func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer) *httptest.Server {
 	t.Helper()
+	height := 0
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/status":
-			fmt.Fprintf(w, `{"result":{"sync_info":{"latest_block_height":"%d"}}}`, height)
-		case "/block":
-			var h int
-			fmt.Sscan(r.URL.Query().Get("height"), &h)
-			fmt.Fprintf(w, `{"result":{"block":{"header":{"height":"%d","time":"2027-01-15T08:00:%02dZ","app_hash":"%s"},"data":{"txs":[]}}}}`,
-				h, h, hashes[h])
-		default:
+		if r.URL.Path != "/broadcast_tx_commit" {
 			http.NotFound(w, r)
+			return
 		}
+		tx, err := hex.DecodeString(strings.TrimPrefix(r.URL.Query().Get("tx"), "0x"))
+		if err != nil {
+			http.Error(w, "bad tx", http.StatusBadRequest)
+			return
+		}
+		if *a == commits || *a == rejectsButCommits {
+			f.add(tx)
+		}
+		height++
+		code := 0
+		if *a >= rejectsButCommits {
+			code = 7
+		}
+		fmt.Fprintf(w, `{"result":{"check_tx":{"code":%d,"log":"refused"},"tx_result":{"code":0},"height":"%d"}}`, code, height)
 	}))
 	key, err := sh.e.private(signer)
 	if err != nil {
@@ -83,90 +142,209 @@ func rpcServerAs(t *testing.T, sh *shell, signer string, height int, hashes map[
 	return s
 }
 
+const grantCmd = "grant -as root -subject a -label a -caps grant:t1 -limit 1 -term 1d"
+
 func TestChainTimeIsChecked(t *testing.T) {
 	s := newShell(t, "a")
-	s.asChain(t, "https://127.0.0.1:1")
-	grant := "op grant -as root -subject a -label a -caps grant:t1 -limit 1 -term 1d"
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	f.err = fmt.Errorf("%w: no anchor answered", ErrUnreachable)
 	s.e.Now = func() uint64 { return genesisTime + 1000 }
-	if _, err := s.exec(grant); err == nil || !strings.Contains(err.Error(), "differs from the clock") {
+	if _, err := s.exec("op " + grantCmd); err == nil || !strings.Contains(err.Error(), "differs from the clock") {
 		t.Fatalf("a stale chain: %v", err)
 	}
 	s.e.Now = func() uint64 { return genesisTime + 10 }
-	if out, err := s.exec(grant); err != nil || !strings.Contains(out, "chain not reachable") || !strings.Contains(out, "queued") {
+	if out, err := s.exec("op " + grantCmd); err != nil || !strings.Contains(out, "chain not reachable") || !strings.Contains(out, "queued") {
 		t.Fatalf("a current chain: %v\n%s", err, out)
 	}
 }
 
 func TestFollowFailsClosed(t *testing.T) {
 	s := newShell(t)
-	l := s.asChain(t, "https://127.0.0.1:1")
-	genesisHash := l.State().AppHash()
-	good := hex.EncodeToString(genesisHash[:])
-	bad := strings.Repeat("00", 32)
-	for _, c := range []struct {
-		name   string
-		hashes map[int]string
-	}{
-		{"genesis", map[int]string{1: bad, 2: good}},
-		{"next header", map[int]string{1: good, 2: bad}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s := newShell(t)
-			srv := rpcServer(t, s, 3, c.hashes)
-			l := s.asChain(t, srv.URL)
-			err := s.e.follow(l)
-			if !errors.Is(err, ledger.ErrDiverged) || errors.Is(err, errUnreachable) {
-				t.Fatalf("follow: %v", err)
-			}
-			if _, err := s.e.ledger(); !errors.Is(err, ledger.ErrDiverged) {
-				t.Fatalf("a diverged chain was used: %v", err)
-			}
-		})
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	f.err = ledger.ErrDiverged
+	if _, err := s.exec("chain show"); !errors.Is(err, ledger.ErrDiverged) {
+		t.Fatalf("a diverged chain was used: %v", err)
 	}
-	s = newShell(t)
-	l = s.asChain(t, "https://127.0.0.1:1")
-	g := l.Genesis()
-	ref := filepath.Join(t.TempDir(), "ref")
-	if err := ledger.Init(ref, &g); err != nil {
-		t.Fatal(err)
+	f.err = fmt.Errorf("%w: the witnesses disagree", ErrUnreachable)
+	if out, err := s.exec("chain show"); err != nil || !strings.Contains(out, "not reachable") {
+		t.Fatalf("an unconfirmed root: %v\n%s", err, out)
 	}
-	v, err := s.e.verifier()
-	if err != nil {
-		t.Fatal(err)
+	if c, err := s.e.chainConfig(); err != nil || c.TrustHeight != 0 {
+		t.Fatalf("a root the follower did not confirm was saved: %+v %v", c, err)
 	}
-	rl, err := ledger.Open(ref, v)
-	if err != nil {
-		t.Fatal(err)
+	f.err = nil
+	f.rootErr = errors.New("the next block is not signed by the anchors of the state")
+	writeChain(t, s, chainJSON(nowhere, nowhere+"2"))
+	if _, err := s.exec("chain show"); err == nil || errors.Is(err, ErrUnreachable) {
+		t.Fatalf("a bad trust root was used: %v", err)
 	}
-	if _, err := rl.Block(nil, genesisTime+1); err != nil {
-		t.Fatal(err)
+	if c, err := s.e.chainConfig(); err != nil || c.TrustHeight != 0 {
+		t.Fatalf("a refused trust root was saved: %+v %v", c, err)
 	}
-	after := rl.State().AppHash()
-	first := l.State().AppHash()
-	srv := rpcServer(t, s, 2, map[int]string{1: hex.EncodeToString(first[:]), 2: hex.EncodeToString(after[:])})
-	writeRPC(t, s, srv.URL)
-	if err := s.e.follow(l); err != nil || l.Height() != 1 {
-		t.Fatalf("follow: %v at %d", err, l.Height())
-	}
-	srv.Close()
-	if err := s.e.follow(l); !errors.Is(err, errUnreachable) {
-		t.Fatalf("a closed anchor: %v", err)
+	s.e.Chain = nil
+	if _, err := s.exec("chain show"); !errors.Is(err, errNoFollower) {
+		t.Fatalf("a build without a follower: %v", err)
 	}
 }
 
-func writeRPC(t *testing.T, s *shell, rpc string) {
-	t.Helper()
-	cfg := fmt.Sprintf(`{"rpc": %q, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10}`, rpc)
-	if err := os.WriteFile(filepath.Join(s.e.Config.Chain(), chainFile), []byte(cfg), 0o600); err != nil {
+func TestTrustRoot(t *testing.T) {
+	s := newShell(t)
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	out := s.run("chain sync")
+	if f.roots != 1 || !strings.Contains(out, "trusting block 1") || !strings.Contains(out, "verified head 3:07") {
+		t.Fatalf("the first sync: %d roots\n%s", f.roots, out)
+	}
+	c, err := s.e.chainConfig()
+	if err != nil || c.TrustHeight != 1 || c.TrustHash != hex.EncodeToString([]byte{1})+strings.Repeat("00", 31) {
+		t.Fatalf("the trust root was not saved: %+v %v", c, err)
+	}
+	s.run("chain sync")
+	last := f.links[len(f.links)-1]
+	if f.roots != 1 || last.TrustHeight != 1 || last.TrustHash != [32]byte{1} || last.TrustPeriod != 600*time.Second ||
+		last.Store != filepath.Join(s.e.Config.Chain(), lightStore) || len(last.RPC) != 2 || last.TLS == nil {
+		t.Fatalf("the second sync: %d roots, link %+v", f.roots, last)
+	}
+	if err := os.MkdirAll(last.Store, 0o700); err != nil {
 		t.Fatal(err)
+	}
+	hash := strings.Repeat("ab", 32)
+	for _, bad := range []string{"0:" + hash, "5", "5:" + hash[2:], "x:" + hash, "5:" + hash + "00"} {
+		if _, err := s.exec("chain trust " + bad); !errors.Is(err, ErrValue) {
+			t.Fatalf("chain trust %s: %v", bad, err)
+		}
+	}
+	s.run("chain trust 5:" + hash)
+	if _, err := os.Stat(last.Store); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the light store was kept: %v", err)
+	}
+	s.run("chain sync")
+	last = f.links[len(f.links)-1]
+	if f.roots != 1 || last.TrustHeight != 5 || last.TrustHash[0] != 0xab {
+		t.Fatalf("after chain trust: %d roots, %+v", f.roots, last)
+	}
+}
+
+func TestChainConfigIsChecked(t *testing.T) {
+	s := newShell(t)
+	s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	hash := strings.Repeat("ab", 32)
+	for _, c := range []string{
+		chainJSON(nowhere),
+		chainJSON(nowhere, nowhere),
+		chainJSON(nowhere, "http://127.0.0.1:2"),
+		strings.Replace(chainJSON(nowhere, nowhere+"2"), "{", `{"trust_height": 3, `, 1),
+		strings.Replace(chainJSON(nowhere, nowhere+"2"), "{", `{"trust_hash": "`+hash+`", `, 1),
+		strings.Replace(chainJSON(nowhere, nowhere+"2"), "{", `{"trust_height": 3, "trust_hash": "abab", `, 1),
+		strings.Replace(chainJSON(nowhere, nowhere+"2"), `"timeout_seconds": 2`, `"timeout_seconds": 1`, 1),
+		strings.Replace(chainJSON(nowhere, nowhere+"2"), `"trust_period_seconds": 600`, `"trust_period_seconds": 0`, 1),
+	} {
+		writeChain(t, s, c)
+		if _, err := s.exec("chain show"); err == nil {
+			t.Fatalf("a bad chain.json was used: %s", c)
+		}
+	}
+}
+
+func TestChainInitTakesAnchors(t *testing.T) {
+	s := newShell(t)
+	genesisFile := filepath.Join(t.TempDir(), "genesis.json")
+	g := s.ledger().Genesis()
+	app, err := genesis.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := fmt.Sprintf(`{"chain_id": %q, "app_state": %s}`, g.ChainID, app)
+	if err := os.WriteFile(genesisFile, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(s.e.Config.Dev()); err != nil {
+		t.Fatal(err)
+	}
+	for _, rpc := range []string{nowhere, nowhere + "," + nowhere, nowhere + ",http://127.0.0.1:2"} {
+		if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + rpc); err == nil {
+			t.Fatalf("chain init -rpc %s", rpc)
+		}
+	}
+	if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + "," + nowhere + "2 -trust 5:ab"); !errors.Is(err, ErrValue) {
+		t.Fatalf("a short trust hash: %v", err)
+	}
+	hash := strings.Repeat("cd", 32)
+	s.run("chain init -genesis " + genesisFile + " -rpc " + nowhere + "," + nowhere + "2 -trust 9:" + hash)
+	c, err := s.e.chainConfig()
+	if err != nil || c.TrustHeight != 9 || c.TrustHash != hash || len(c.RPC) != 2 {
+		t.Fatalf("chain.json: %+v %v", c, err)
+	}
+}
+
+func TestSubmitTrustsOnlyTheVerifiedChain(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answer  answer
+		applied bool
+		says    string
+	}{
+		{"honest", commits, true, "root:1 applied in block 1"},
+		{"lying", lies, false, "root:1 is not in the verified chain up to block 0; it stays queued"},
+		{"rejected but committed", rejectsButCommits, true, "root:1 applied in block 1"},
+		{"rejected", rejects, false, "root:1 rejected: refused"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newShell(t, "a")
+			f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+			srv := rpcServerAs(t, s, "anchor", f, &c.answer)
+			writeChain(t, s, chainJSON(nowhere, srv.URL))
+			s.op(grantCmd, "root-key", "a")
+			out := s.run("chain submit")
+			if !strings.Contains(out, c.says) {
+				t.Fatalf("submit:\n%s", out)
+			}
+			if c.answer == commits && f.need != 1 {
+				t.Fatalf("followed to %d, want the block the anchor named", f.need)
+			}
+			q := s.run("queue")
+			if strings.Contains(q, "root:1") == c.applied {
+				t.Fatalf("queue after submit, applied %v:\n%s", c.applied, q)
+			}
+		})
+	}
+}
+
+func TestSubmitRevokes(t *testing.T) {
+	s := newShell(t, "a")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	a = lies
+	for _, cmd := range []string{"revoke-era -as root -target root:1", "revoke-subject -as root -subject a"} {
+		s.op(cmd, "root-key")
+		out := s.run("chain submit")
+		if !strings.Contains(out, "stays queued") || strings.Contains(out, " applied") {
+			t.Fatalf("%s, the anchor lying:\n%s", cmd, out)
+		}
+	}
+	if q := s.run("queue"); strings.Count(q, "root:revoke-") != 2 {
+		t.Fatalf("lied Revokes left the queue:\n%s", q)
+	}
+	a = commits
+	if out := s.run("chain submit"); strings.Count(out, " applied") != 2 {
+		t.Fatalf("honest:\n%s", out)
+	}
+	if q := s.run("queue"); strings.Contains(q, "revoke-") {
+		t.Fatalf("applied Revokes stay queued:\n%s", q)
 	}
 }
 
 func TestPinnedAnchorKey(t *testing.T) {
 	s := newShell(t, "a")
-	srv := rpcServerAs(t, s, "a", 3, map[int]string{1: strings.Repeat("00", 32)})
-	l := s.asChain(t, srv.URL)
-	if err := s.e.follow(l); !errors.Is(err, errUnreachable) || !strings.Contains(err.Error(), anchortls.ErrAnchor.Error()) {
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "a", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	if _, err := s.exec("chain submit"); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), anchortls.ErrAnchor.Error()) {
 		t.Fatalf("an anchor outside the state: %v", err)
 	}
 	pub, err := s.e.public("a")
@@ -177,11 +355,8 @@ func TestPinnedAnchorKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := fmt.Sprintf(`{"rpc": %q, "timeout_seconds": 2, "max_lag_seconds": 60, "poll_ms": 10, "anchor_keys": %s}`, srv.URL, keys)
-	if err := os.WriteFile(filepath.Join(s.e.Config.Chain(), chainFile), []byte(cfg), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.e.follow(l); !errors.Is(err, ledger.ErrDiverged) {
-		t.Fatalf("a pinned anchor was not reached: %v", err)
+	writeChain(t, s, strings.Replace(chainJSON(srv.URL, nowhere), "{", `{"anchor_keys": `+string(keys)+`, `, 1))
+	if out := s.run("chain submit"); !strings.Contains(out, "root:1 applied in block 1") {
+		t.Fatalf("a pinned anchor was not reached:\n%s", out)
 	}
 }

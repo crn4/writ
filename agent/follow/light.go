@@ -287,6 +287,16 @@ func (r *RPC) Block(ctx context.Context, height int64) (*types.Block, error) {
 	return res.Block, nil
 }
 
+func (r *RPC) Commit(ctx context.Context, height int64) (*types.SignedHeader, error) {
+	ctx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	res, err := r.c.Commit(ctx, &height)
+	if err != nil {
+		return nil, err
+	}
+	return &res.SignedHeader, nil
+}
+
 func (r *RPC) Header(ctx context.Context, height int64) (*types.Header, error) {
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()

@@ -241,6 +241,11 @@ func TestRefusesBadBlocks(t *testing.T) {
 			b.Header.Time = p.Blocks[0].Header.Time.Add(-time.Second)
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
+		{"the first block's time before the ledger's", 0, func(p *Page) {
+			b := &p.Blocks[0]
+			b.Header.Time = time.Unix(start-1, 0).UTC()
+			b.Commit = c.sign(&b.Header, set(c.after[max(b.Header.Height-2, 0)]))
+		}},
 		{"time past the head", 0, func(p *Page) {
 			b := &p.Blocks[1]
 			b.Header.Time = c.headers[c.top].Time.Add(time.Second)
@@ -264,6 +269,23 @@ func TestRefusesBadBlocks(t *testing.T) {
 			c.same(t, l)
 		})
 	}
+}
+
+func TestBlocksWithinOneSecond(t *testing.T) {
+	c := newTestChain(t, 7)
+	c.next(c.grant())
+	c.nextIn(300*time.Millisecond, c.grant())
+	c.nextIn(300*time.Millisecond, c.grant())
+	c.nextIn(300*time.Millisecond, c.grant())
+	c.nextIn(300 * time.Millisecond)
+	if c.headers[2].Time.Unix() != c.headers[3].Time.Unix() {
+		t.Fatal("the test chain must have two blocks with transactions in one second")
+	}
+	l := c.ledger()
+	if ok, err := c.follower(l, &source{c: c}).Step(ctx); !ok || err != nil {
+		t.Fatalf("one page: %v %v", ok, err)
+	}
+	c.same(t, l)
 }
 
 func TestWithheldBlocks(t *testing.T) {
@@ -390,6 +412,56 @@ func TestCatchUpPastTheTrustPeriod(t *testing.T) {
 	}
 	if err := l.Tick(uint64(c.top)+1, l.Time()+1); err != nil {
 		t.Fatalf("the promoted ledger is not writable: %v", err)
+	}
+}
+
+func TestCatchUpSurvivesOneLyingSource(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.next(c.grant())
+	c.quiet(2)
+	l := c.ledger()
+	f := c.follower(l, &source{c: c, err: fmt.Errorf("%w: a forged block", ErrDiverged)}, &source{c: c})
+	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); err != nil {
+		t.Fatalf("one lying source in a catch-up: %v", err)
+	}
+	c.same(t, l)
+	l = c.ledger()
+	f = c.follower(l, &source{c: c, err: fmt.Errorf("%w: a forged block", ErrDiverged)})
+	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); !Fatal(err) || l.Height() != 0 {
+		t.Fatalf("every source lying in a catch-up: %v at %d", err, l.Height())
+	}
+}
+
+func TestCatchUpTwoCollidingSourcesTerminate(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.next(c.grant())
+	c.next(c.grant())
+	c.next(c.grant())
+	c.quiet(2)
+	l := c.ledger()
+	withholds := &source{c: c, max: 2, edit: func(p *Page) { p.Blocks, p.Last = nil, c.top }}
+	halfBad := &source{c: c, max: 2, edit: func(p *Page) {
+		if len(p.Blocks) > 1 {
+			p.Blocks[1].Header.Time = c.headers[c.top].Time.Add(time.Second)
+		}
+	}}
+	f := c.follower(l, withholds, halfBad)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.Until(ctx, 0, time.Second, time.Millisecond)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || l.Height() != 0 {
+			t.Fatalf("two colluding sources: %v at %d", err, l.Height())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("still running after 3 s: %d withholding and %d half-bad calls", withholds.calls, halfBad.calls)
 	}
 }
 

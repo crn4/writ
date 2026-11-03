@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/crn4/writ/anchortls"
@@ -22,21 +26,53 @@ import (
 	"github.com/crn4/writ/regen"
 )
 
-const chainFile = "chain.json"
+const (
+	chainFile  = "chain.json"
+	lightStore = "light"
+)
 
-type chainConfig struct {
-	RPC            string        `json:"rpc"`
-	TimeoutSeconds int64         `json:"timeout_seconds"`
-	MaxLagSeconds  int64         `json:"max_lag_seconds"`
-	PollMS         int64         `json:"poll_ms"`
-	MaxAnswerBytes int64         `json:"max_answer_bytes"`
-	AnchorKeys     []genesis.Key `json:"anchor_keys,omitempty"`
+var (
+	ErrUnreachable = errors.New("chain not reachable")
+	errNoFollower  = errors.New("this build of writ cannot follow a chain")
+)
+
+type Head struct {
+	Height uint64
+	Hash   [32]byte
+	Time   uint64
 }
 
-var errUnreachable = errors.New("chain not reachable")
+type Link struct {
+	Store       string
+	RPC         []string
+	TrustHeight uint64
+	TrustHash   [32]byte
+	TrustPeriod time.Duration
+	Timeout     time.Duration
+	Poll        time.Duration
+	MaxAnswer   int64
+	TLS         *tls.Config
+}
 
-func defaultChainConfig(rpc string) chainConfig {
-	return chainConfig{RPC: rpc, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200, MaxAnswerBytes: 64 << 20}
+type Follower interface {
+	Root(ctx context.Context, l *ledger.Ledger, k *Link) (Head, error)
+	Follow(ctx context.Context, l *ledger.Ledger, k *Link, need uint64) (Head, error)
+}
+
+type chainConfig struct {
+	RPC                []string      `json:"rpc"`
+	TrustHeight        uint64        `json:"trust_height,omitempty"`
+	TrustHash          string        `json:"trust_hash,omitempty"`
+	TrustPeriodSeconds int64         `json:"trust_period_seconds"`
+	TimeoutSeconds     int64         `json:"timeout_seconds"`
+	MaxLagSeconds      int64         `json:"max_lag_seconds"`
+	PollMS             int64         `json:"poll_ms"`
+	MaxAnswerBytes     int64         `json:"max_answer_bytes"`
+	AnchorKeys         []genesis.Key `json:"anchor_keys,omitempty"`
+}
+
+func defaultChainConfig(rpc []string) chainConfig {
+	return chainConfig{RPC: rpc, TrustPeriodSeconds: 30 * 24 * 3600, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200, MaxAnswerBytes: 64 << 20}
 }
 
 func (e *Env) chainMode() bool {
@@ -44,8 +80,40 @@ func (e *Env) chainMode() bool {
 	return err == nil
 }
 
+func parseRPC(s string) ([]string, error) {
+	rpc := split(s)
+	for i, u := range rpc {
+		if !chain.ValidURL(u) || slices.Contains(rpc[:i], u) {
+			return nil, chain.ErrURL
+		}
+	}
+	if len(rpc) < 2 {
+		return nil, fmt.Errorf("at least two anchors, so that one witnesses the other: %w", ErrValue)
+	}
+	return rpc, nil
+}
+
+func parseTrust(s string) (uint64, [32]byte, error) {
+	var hash [32]byte
+	hs, xs, ok := strings.Cut(s, ":")
+	h, err := strconv.ParseUint(hs, 10, 63)
+	raw, herr := hex.DecodeString(xs)
+	if !ok || err != nil || h == 0 || herr != nil || len(raw) != len(hash) {
+		return 0, hash, fmt.Errorf("trust %q: want HEIGHT:HASH, the hash of 64 hex digits: %w", s, ErrValue)
+	}
+	copy(hash[:], raw)
+	return h, hash, nil
+}
+
+func (c *chainConfig) trust() (uint64, [32]byte, error) {
+	if c.TrustHeight == 0 {
+		return 0, [32]byte{}, nil
+	}
+	return parseTrust(fmt.Sprintf("%d:%s", c.TrustHeight, c.TrustHash))
+}
+
 func (e *Env) chainConfig() (chainConfig, error) {
-	c := defaultChainConfig("")
+	c := defaultChainConfig(nil)
 	b, err := os.ReadFile(filepath.Join(e.Config.Chain(), chainFile))
 	if err != nil {
 		return c, err
@@ -55,27 +123,82 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	if err := d.Decode(&c); err != nil {
 		return c, err
 	}
-	if _, err := d.Token(); err != io.EOF || c.TimeoutSeconds < 1 || c.MaxLagSeconds < 1 || c.PollMS < 1 || c.MaxAnswerBytes < 1 {
+	if _, err := d.Token(); err != io.EOF || c.TrustPeriodSeconds < 1 || c.TimeoutSeconds < 2 || c.MaxLagSeconds < 1 || c.PollMS < 1 ||
+		c.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == "") {
 		return c, ErrValue
+	}
+	if _, err := parseRPC(strings.Join(c.RPC, ",")); err != nil {
+		return c, err
+	}
+	if _, _, err := c.trust(); err != nil {
+		return c, err
 	}
 	return c, nil
 }
 
-func (e *Env) chainClient(l *ledger.Ledger) (*chain.Client, chainConfig, error) {
-	c, err := e.chainConfig()
-	if err != nil {
-		return nil, c, err
-	}
+func (e *Env) anchorTLS(l *ledger.Ledger, c *chainConfig) (*tls.Config, error) {
 	pinned, err := anchortls.Pinned(c.AnchorKeys)
 	if err != nil {
-		return nil, c, err
+		return nil, err
 	}
-	tc := anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) {
+	return anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) {
 		set, err := anchortls.Anchors(l.State())
 		return anchortls.With(set, pinned), err
-	}, time.Now)
-	cl, err := chain.New(c.RPC, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
-	return cl, c, err
+	}, time.Now), nil
+}
+
+func (e *Env) clients(l *ledger.Ledger, c *chainConfig) ([]*chain.Client, error) {
+	tc, err := e.anchorTLS(l, c)
+	if err != nil {
+		return nil, err
+	}
+	var out []*chain.Client
+	for _, u := range c.RPC {
+		cl, err := chain.New(u, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cl)
+	}
+	return out, nil
+}
+
+func (e *Env) sync(l *ledger.Ledger, need uint64) (Head, error) {
+	if e.Chain == nil {
+		return Head{}, errNoFollower
+	}
+	c, err := e.chainConfig()
+	if err != nil {
+		return Head{}, err
+	}
+	tc, err := e.anchorTLS(l, &c)
+	if err != nil {
+		return Head{}, err
+	}
+	k := &Link{Store: filepath.Join(e.Config.Chain(), lightStore), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
+		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc}
+	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
+		return Head{}, err
+	}
+	ctx := context.Background()
+	derived := k.TrustHeight == 0
+	if derived {
+		h, err := e.Chain.Root(ctx, l, k)
+		if err != nil {
+			return Head{}, err
+		}
+		k.TrustHeight, k.TrustHash = h.Height, h.Hash
+	}
+	head, err := e.Chain.Follow(ctx, l, k, need)
+	if err != nil || !derived {
+		return head, err
+	}
+	c.TrustHeight, c.TrustHash = k.TrustHeight, hex.EncodeToString(k.TrustHash[:])
+	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c); err != nil {
+		return Head{}, err
+	}
+	fmt.Fprintf(e.Out, "trusting block %d (%x), signed by the anchors of this home's state\n", k.TrustHeight, k.TrustHash)
+	return head, nil
 }
 
 func (e *Env) current(l *ledger.Ledger) error {
@@ -88,7 +211,7 @@ func (e *Env) current(l *ledger.Ledger) error {
 	}
 	now, t, lag := e.Now(), l.Time(), uint64(c.MaxLagSeconds)
 	if t > now+lag || now > t+lag {
-		return fmt.Errorf("the chain's time %s differs from the clock %s by more than %d s: the anchor lags, lies or the chain halted",
+		return fmt.Errorf("the chain's time %s differs from the clock %s by more than %d s: the anchors lag or the chain halted",
 			stamp(t), stamp(now), c.MaxLagSeconds)
 	}
 	return nil
@@ -104,12 +227,17 @@ func (e *Env) chain(args []string) error {
 	case "genesis":
 		return e.chainGenesis(args[1:])
 	case "sync":
-		l, err := e.ledger()
+		l, head, err := e.ledgerAt()
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(l.Time()))
+		if head.Height > 0 {
+			fmt.Fprintf(e.Out, "verified head %d:%x\n", head.Height, head.Hash)
+		}
 		return nil
+	case "trust":
+		return e.chainTrust(args[1:])
 	case "submit":
 		return e.submit()
 	case "show":
@@ -200,15 +328,25 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpc := fs.String("rpc", "", "RPC address of an anchor")
+	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services, at least two")
+	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if _, err := os.Stat(e.Config.Dev()); err == nil {
 		return errors.New("chain init: a dev chain exists in this home")
 	}
-	if !chain.ValidURL(*rpc) {
-		return chain.ErrURL
+	rpc, err := parseRPC(*rpcs)
+	if err != nil {
+		return err
+	}
+	cfg := defaultChainConfig(rpc)
+	if *trusted != "" {
+		h, hash, err := parseTrust(*trusted)
+		if err != nil {
+			return err
+		}
+		cfg.TrustHeight, cfg.TrustHash = h, hex.EncodeToString(hash[:])
 	}
 	if _, err := os.Stat(e.Config.Chain()); err == nil {
 		return errors.New("chain init: a chain exists in this home")
@@ -229,11 +367,11 @@ func (e *Env) chainInit(args []string) error {
 		if string(r.ChainID) != chainID {
 			return genesis.ErrInvalid
 		}
-		if err := initBase(e.Config.Chain(), s, r, *rpc); err != nil {
+		if err := initBase(e.Config.Chain(), s, r, &cfg); err != nil {
 			os.RemoveAll(e.Config.Chain())
 			return err
 		}
-		fmt.Fprintf(e.Out, "chain %s from block %d via %s\n", chainID, r.Height, *rpc)
+		fmt.Fprintf(e.Out, "chain %s from block %d via %s\n", chainID, r.Height, strings.Join(rpc, ", "))
 		return nil
 	}
 	g, err := genesis.Parse(appState)
@@ -246,57 +384,37 @@ func (e *Env) chainInit(args []string) error {
 	if err := ledger.Init(e.Config.Chain(), &g); err != nil {
 		return err
 	}
-	cfg := defaultChainConfig(*rpc)
 	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &cfg); err != nil {
 		os.RemoveAll(e.Config.Chain())
 		return err
 	}
-	fmt.Fprintf(e.Out, "chain %s via %s\n", chainID, *rpc)
+	fmt.Fprintf(e.Out, "chain %s via %s\n", chainID, strings.Join(rpc, ", "))
 	return nil
 }
 
-func (e *Env) follow(l *ledger.Ledger) error {
-	return e.followTo(l, 0)
-}
-
-func (e *Env) followTo(l *ledger.Ledger, need int64) error {
-	c, cfg, err := e.chainClient(l)
+func (e *Env) chainTrust(args []string) error {
+	if len(args) != 1 {
+		return ErrUsage
+	}
+	if !e.chainMode() {
+		return errors.New("chain trust: no chain; run writ chain init")
+	}
+	h, hash, err := parseTrust(args[0])
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
-	deadline := time.Now().Add(c.Timeout())
-	top, err := c.Height(ctx)
-	for err == nil && top <= need && time.Now().Before(deadline) {
-		time.Sleep(time.Duration(cfg.PollMS) * time.Millisecond)
-		top, err = c.Height(ctx)
-	}
+	c, err := e.chainConfig()
 	if err != nil {
-		return fmt.Errorf("%w: %w", errUnreachable, err)
+		return err
 	}
-	if top <= need {
-		return fmt.Errorf("%w: no block after %d", errUnreachable, need)
+	if err := os.RemoveAll(filepath.Join(e.Config.Chain(), lightStore)); err != nil {
+		return err
 	}
-	if top < 0 || l.Height() >= uint64(top) {
-		return nil
+	c.TrustHeight, c.TrustHash = h, hex.EncodeToString(hash[:])
+	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c); err != nil {
+		return err
 	}
-	cur, err := c.Block(ctx, int64(l.Height())+1)
-	if err != nil {
-		return fmt.Errorf("%w: %w", errUnreachable, err)
-	}
-	if cur.AppHash != l.State().AppHash() {
-		return ledger.ErrDiverged
-	}
-	for h := int64(l.Height()) + 1; h < top; h++ {
-		next, err := c.Block(ctx, h+1)
-		if err != nil {
-			return fmt.Errorf("%w: %w", errUnreachable, err)
-		}
-		if err := l.Follow(cur.Txs, cur.Time, next.AppHash); err != nil {
-			return fmt.Errorf("block %d: %w", h, err)
-		}
-		cur = next
-	}
+	fmt.Fprintf(e.Out, "trusting block %d (%x)\n", h, hash)
 	return nil
 }
 
@@ -308,7 +426,11 @@ func (e *Env) submit() error {
 	if err != nil {
 		return err
 	}
-	c, _, err := e.chainClient(l)
+	cfg, err := e.chainConfig()
+	if err != nil {
+		return err
+	}
+	clients, err := e.clients(l, &cfg)
 	if err != nil {
 		return err
 	}
@@ -331,8 +453,15 @@ func (e *Env) submit() error {
 		return 0
 	})
 	_, threshold := l.State().Root()
+	var pick [1]byte
+	if _, err := io.ReadFull(e.Rand, pick[:]); err != nil {
+		return err
+	}
+	clients = append(clients[int(pick[0])%len(clients):], clients[:int(pick[0])%len(clients)]...)
 	failed := map[op.KeyID]string{}
+	var sent []pending
 	var last int64
+	var sendErr error
 	for _, p := range ps {
 		author := p.d.Op.Author
 		ref := e.nameOf(author) + ":" + p.name
@@ -344,10 +473,12 @@ func (e *Env) submit() error {
 		if err != nil {
 			return err
 		}
-		res, err := c.Commit(context.Background(), tx)
+		res, err := commit(clients, tx)
 		if err != nil {
-			return fmt.Errorf("%s: %w", ref, err)
+			sendErr = fmt.Errorf("%s: %w: %w", ref, ErrUnreachable, err)
+			break
 		}
+		sent = append(sent, p)
 		if !res.OK {
 			reason := res.CheckLog
 			if reason == "" {
@@ -359,11 +490,57 @@ func (e *Env) submit() error {
 			}
 			continue
 		}
-		fmt.Fprintf(e.Out, "  %s applied in block %d\n", ref, res.Height)
+		fmt.Fprintf(e.Out, "  %s committed in block %d, by the anchor's answer\n", ref, res.Height)
 		last = max(last, res.Height)
-		if err := q.Done(author, p.name); err != nil {
+	}
+	if len(sent) == 0 {
+		return sendErr
+	}
+	_, err = e.sync(l, uint64(last))
+	if err != nil && !errors.Is(err, ErrUnreachable) {
+		return err
+	}
+	for _, p := range sent {
+		ref := e.nameOf(p.d.Op.Author) + ":" + p.name
+		at, ok := e.applied(l, &p.d.Op)
+		switch {
+		case !ok:
+			fmt.Fprintf(e.Out, "  %s is not in the verified chain up to block %d; it stays queued\n", ref, l.Height())
+			continue
+		case at > 0:
+			fmt.Fprintf(e.Out, "  %s applied in block %d\n", ref, at)
+		default:
+			fmt.Fprintf(e.Out, "  %s applied\n", ref)
+		}
+		if err := q.Done(p.d.Op.Author, p.name); err != nil {
 			return err
 		}
 	}
-	return e.followTo(l, last)
+	return errors.Join(sendErr, err)
+}
+
+func commit(clients []*chain.Client, tx []byte) (chain.Result, error) {
+	var errs []error
+	for _, c := range clients {
+		res, err := c.Commit(context.Background(), tx)
+		if err == nil {
+			return res, nil
+		}
+		errs = append(errs, err)
+	}
+	return chain.Result{}, errors.Join(errs...)
+}
+
+func (e *Env) applied(l *ledger.Ledger, o *op.Op) (uint64, bool) {
+	s := l.State()
+	switch o.Kind {
+	case op.KindRevokeEra:
+		x, ok := s.EraByRef(o.Body.RevokeEra.Era)
+		return 0, ok && s.Era(x).ClosedAt != 0
+	case op.KindRevokeSubject:
+		k, ok := s.KeyByID(o.Body.RevokeSubject.Subject)
+		return 0, ok && s.Key(k).RevokedAt != 0
+	}
+	in, ok := l.Included(o.Author, o.Counter)
+	return in.Height, ok
 }
