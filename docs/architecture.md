@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.44)
+# Private WireGuard network: distributed ordering, decentralized authority (2.45)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -36,6 +36,8 @@ Number of anchors: CometBFT commits a block with signatures of more than 2/3 of 
 ## Log
 
 The log is a CometBFT block chain. The application is connected via ABCI 2.0 and decides what is admissible and how the state changes; CometBFT decides ordering, block time (BFT Time of CometBFT v0.38: the voting-power-weighted median of the precommit times in the previous block's commit, taking the lower middle; it only grows, a faulty minority cannot raise it and can lower it only in a block whose commit holds exactly 2f + 1 signatures including its own — its own blocks, rarely others' — and the next block with a full commit brings it back to the correct clocks; it trails real time by about one block; an anchor does not vote for a block more than the block time tolerance, 60 s by default (`block_time_tolerance_seconds`), ahead of its clock) and commit. The header carries AppHash — the Merkle root of the state after the previous block. When idle, CometBFT produces empty blocks every 10 s, so time and terms advance.
+
+**Sparse replay.** A node does not replay empty blocks. It takes from the anchors only the blocks that carry transactions and checks each one as a CometBFT node checks blocks it syncs: against the anchor set of its own replayed state, with the header's AppHash equal to its state before the block, so a skipped block that changes the state is seen at the next one. When the head verified by the light client has the node's AppHash and no transactions, the node only moves its height and time to the head's. A node whose state is older than P replays into a separate file and switches to it only at the verified head. The administrator's CLI follows the chain the same way before it signs or submits. The start of a node costs a few round trips to the anchors and one request per few hundred blocks with transactions, whatever the number of empty blocks.
 
 - **Operation** (transaction): `Op{ChainID, Author KeyID, Era, Counter, NotAfter, Kind, Body}` plus signatures. The signatures are exactly the roles required by the operation kind; an extra signature makes the operation invalid; all signers sign the same bytes — the whole operation without signatures, with a common domain prefix (the kind is inside the signed bytes). A key that the operation introduces into the network signs the operation itself; the exceptions are the WireGuard key and an anchor's validator key (see residual risks). Counter is exactly 1 greater than the last Counter of this key in the log; Revoke has no Counter: a Revoke of something already closed is inadmissible, so a repeat does nothing and does not get into a block. An operation is valid only if block time ≤ NotAfter ≤ block time + 7 days and ChainID is the current one. A fact or era is referenced by (Author, Counter, index within the operation) of the operation that introduced it; the reference never changes, including on Adopt.
 - **Author's live era.** A subject's operation is valid only if the era named in it is alive and belongs to the author. Exceptions: Revoke of one's own eras and of oneself; Retire of one's own personal device by the owner; Revoke of an era by its guard (Era is null); Enroll by invite (Author is the invite key); the recipient's co-signature in Grant (this is consent, not an action).
@@ -201,6 +203,7 @@ Everything below is built only from facts in force on nodes in force, according 
 - A node rebooted during a stall saves its first round from the stalled chain; if the chain then runs and stalls or halts again before the node completes a round on the running chain, the node notices it later by up to the length of the first stall.
 - A thief who has done Rotate deprives the owner of self-revocation: the issuer, guard or root remain.
 - Replay of soft state (endpoints) — denial of service.
+- An anchor that gives the light client another header than the trusted one when the node first sets up its light client, or other proposer priorities at any update, stops the nodes that ask it until a human looks: honest anchors never disagree, and the witness's block is not yet checked against the node's own anchor set first.
 - 100.64.0.0/10 overlaps with carriers' CGNAT — an address conflict, not a bypass.
 - A node that has not seen RootKeys still accepts the old root keys.
 
@@ -253,6 +256,7 @@ A phone is not a CometBFT node. It verifies headers with the `light` package, ge
 | Era closure | O(facts and eras under it), bounded by the fact limit |
 | Packet path | 0 allocations, O(1) in the filter |
 | Idle | an empty block every 10 s; a freshness round every TTL/2 |
+| Node start | about 6 sequential requests to the anchors to reach the verified head plus the replay of its own log when warm, about 10 plus one per 512 blocks with transactions when cold; empty blocks cost nothing |
 
 ## Open questions
 
