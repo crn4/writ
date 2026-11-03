@@ -88,7 +88,7 @@ func (w *world) Fresh() bool {
 	return w.fresh
 }
 
-func (w *world) Round(context.Context, []fresh.Anchor, uint64) (bool, error) {
+func (w *world) Round(context.Context, []fresh.Anchor, func() uint64) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.events = append(w.events, "round")

@@ -122,7 +122,7 @@ func (a *agent) start() {
 	for i := range 4 {
 		rpcs = append(rpcs, c.URL(i))
 		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
-		s, err := follow.NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
+		s, err := follow.NewHTTPBlocks(c.URL(i), &http.Client{Transport: &http.Transport{TLSClientConfig: c.TLS()}}, 5*time.Second, 64<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -135,14 +135,16 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	var g *gate.Gate
+	var f *follow.Follower
 	now := func() time.Time {
 		if g == nil {
 			return time.Now()
 		}
 		return g.Now()
 	}
+	f = follow.New(l, headers, sources, now, time.Hour)
 	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: fp, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, headers.HeaderCheck(now), osClock{}, time.Now)
+		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, headers.HeaderCheck(now, f.Settle), osClock{}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	d, err := New(Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
-		src, follow.New(l, headers, sources, now), g, Install{tn}, flt, slog.New(slog.DiscardHandler))
+		src, f, g, Install{tn}, flt, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

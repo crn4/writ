@@ -179,15 +179,30 @@ func TestTamperedLogIsRejected(t *testing.T) {
 	d := newDev(t)
 	admin := gen(t)
 	d.block(start+10, d.grant(&admin, 1))
+	d.block(start + 20)
+	d.block(start + 30)
 	path := filepath.Join(d.dir, BlocksFile)
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	first := len(appendBlock(nil, 1, start+10, [][]byte{d.grant(&admin, 1)}, [32]byte{}, false))
+	empty := len(appendBlock(nil, 2, start+20, nil, [32]byte{}, false))
+	inflated := func(at int, v byte) []byte {
+		out := append([]byte(nil), b...)
+		out[at] = v
+		return out
+	}
+	wrongHash := append(append([]byte(nil), b[:len(b)-34]...), 0x58, 31)
+	wrongHash = append(wrongHash, b[len(b)-32:len(b)-1]...)
 	for _, bad := range [][]byte{
-		append(append([]byte(nil), b[:len(b)-1]...), b[len(b)-1]^1),
-		b[:len(b)-1],
-		append(append([]byte(nil), b...), 0x83),
+		append(append([]byte(nil), b[:len(b)-1]...), b[len(b)-1]^0x80|1),
+		append(append([]byte(nil), b[:first-1]...), append([]byte{b[first-1] ^ 1}, b[first:]...)...),
+		append(append([]byte(nil), b[:first]...), 0x00, 0x01),
+		append(append([]byte(nil), b...), 0xff),
+		wrongHash,
+		inflated(first+empty-33, 0xa0),
+		inflated(first+empty-35, 0x98),
 	} {
 		if err := os.WriteFile(path, bad, 0o600); err != nil {
 			t.Fatal(err)
@@ -195,6 +210,72 @@ func TestTamperedLogIsRejected(t *testing.T) {
 		if _, err := Open(d.dir, fold.Ed25519P256{}); err != ErrLog {
 			t.Fatalf("got %v, want %v", err, ErrLog)
 		}
+	}
+}
+
+func TestTornTailIsCut(t *testing.T) {
+	d := newDev(t)
+	admin := gen(t)
+	d.block(start+10, d.grant(&admin, 1))
+	h1 := d.l.State().AppHash()
+	d.block(start + 20)
+	path := filepath.Join(d.dir, BlocksFile)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := len(appendBlock(nil, 2, start+20, nil, [32]byte{}, false))
+	first := len(b) - second
+	for _, c := range []struct {
+		name   string
+		log    []byte
+		height uint64
+		size   int
+	}{
+		{"whole", b, 2, len(b)},
+		{"zeros after the last record", append(append([]byte(nil), b...), make([]byte, 40)...), 2, len(b)},
+		{"zeros in place of the last record", append(append([]byte(nil), b[:first]...), make([]byte, second)...), 1, first},
+		{"an array head with nothing behind", append(append([]byte(nil), b...), 0x84), 2, len(b)},
+	} {
+		if err := os.WriteFile(path, c.log, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d.reopen()
+		if got, _ := os.ReadFile(path); d.l.Height() != c.height || len(got) != c.size {
+			t.Fatalf("%s: height %d, %d bytes, want %d and %d", c.name, d.l.Height(), len(got), c.height, c.size)
+		}
+	}
+	for cut := first; cut < len(b); cut++ {
+		for _, zeros := range []int{0, len(b) - cut, len(b) - cut + 100} {
+			if err := os.WriteFile(path, append(append([]byte(nil), b[:cut]...), make([]byte, zeros)...), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			d.reopen()
+			if got, _ := os.ReadFile(path); d.l.Height() != 1 || d.l.State().AppHash() != h1 || len(got) != first || d.l.Cut() != cut-first+zeros {
+				t.Fatalf("cut at %d with %d zeros: height %d, %d bytes, %d cut", cut, zeros, d.l.Height(), len(got), d.l.Cut())
+			}
+		}
+	}
+	for cut := range first {
+		if err := os.WriteFile(path, b[:cut], 0o600); err != nil {
+			t.Fatal(err)
+		}
+		d.reopen()
+		if got, _ := os.ReadFile(path); d.l.Height() != 0 || len(got) != 0 {
+			t.Fatalf("the first record cut at %d: height %d, %d bytes", cut, d.l.Height(), len(got))
+		}
+	}
+	if err := os.WriteFile(path, b[:len(b)-5], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.reopen()
+	if d.l.Cut() != second-5 {
+		t.Fatalf("%d bytes cut, want %d", d.l.Cut(), second-5)
+	}
+	d.block(start + 30)
+	d.reopen()
+	if d.l.Height() != 2 || d.l.Time() != start+30 || d.l.Cut() != 0 {
+		t.Fatalf("a block after the cut: height %d, time %d", d.l.Height(), d.l.Time())
 	}
 }
 

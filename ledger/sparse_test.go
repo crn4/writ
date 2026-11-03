@@ -305,6 +305,22 @@ func TestCatchUp(t *testing.T) {
 	if r := reopened(t, dir); r.Height() != 11 {
 		t.Fatalf("a discarded catch-up changed the ledger: height %d", r.Height())
 	}
+	broken, err := l.CatchUp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := broken.ApplyAt(13, nil, start+130); err != ErrBroken {
+		t.Fatalf("a catch-up without its file: %v", err)
+	}
+	if err := broken.Discard(); err != nil {
+		t.Fatalf("a broken catch-up is not discarded: %v", err)
+	}
+	if err := l.Tick(14, start+140); err != nil {
+		t.Fatalf("the live ledger stays frozen after a broken catch-up: %v", err)
+	}
 }
 
 func TestCheckpointBehindAnEmptyBlock(t *testing.T) {
@@ -389,5 +405,36 @@ func TestCatchUpFromAnotherDisk(t *testing.T) {
 	}
 	if err := l.Tick(3, start+30); err != nil {
 		t.Fatalf("a refused catch-up froze the live ledger: %v", err)
+	}
+}
+
+func TestPromoteAfterAMergeThatReportedFailure(t *testing.T) {
+	src := newDev(t)
+	admin := gen(t)
+	dir, l := follower(t, src)
+	c, err := l.CatchUp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ApplyAt(2, [][]byte{src.grant(&admin, 1)}, start+20); err != nil {
+		t.Fatal(err)
+	}
+	want := c.State().AppHash()
+	blocks, err := os.ReadFile(filepath.Join(dir, BlocksFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caught, err := os.ReadFile(filepath.Join(dir, CatchUpFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, BlocksFile), append(blocks, caught...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Promote(c); err != nil {
+		t.Fatal(err)
+	}
+	if r := reopened(t, dir); r.Height() != 2 || r.State().AppHash() != want {
+		t.Fatalf("a retried promote: height %d", r.Height())
 	}
 }

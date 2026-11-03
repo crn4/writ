@@ -24,7 +24,7 @@ type Follower interface {
 type Gate interface {
 	Due(applied uint64) bool
 	Fresh() bool
-	Round(ctx context.Context, anchors []fresh.Anchor, applied uint64) (bool, error)
+	Round(ctx context.Context, anchors []fresh.Anchor, height func() uint64) (bool, error)
 }
 
 type Tunnel[V any] interface {
@@ -208,7 +208,7 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 		if err != nil {
 			return d.fail(err)
 		}
-		if _, err := d.g.Round(ctx, anchors, d.src.Height()); err != nil {
+		if _, err := d.g.Round(ctx, anchors, d.src.Height); err != nil {
 			d.log.Warn("freshness round", "err", err)
 		}
 	}

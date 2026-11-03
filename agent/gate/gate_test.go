@@ -58,6 +58,7 @@ type world struct {
 	set     []fresh.Anchor
 	clock   *clock
 	path    string
+	settle  func(uint64)
 }
 
 func newWorld(t *testing.T) *world {
@@ -81,6 +82,9 @@ func newWorld(t *testing.T) *world {
 func (w *world) check(height uint64, hash [32]byte) (fresh.Head, error) {
 	if height != w.head.Height || hash != sha256.Sum256([]byte{byte(height)}) {
 		return fresh.Head{}, errors.New("unverified")
+	}
+	if w.settle != nil {
+		w.settle(height)
 	}
 	return w.head, nil
 }
@@ -107,7 +111,7 @@ func (w *world) advance(seconds uint64) {
 
 func round(t *testing.T, g *Gate, w *world, applied uint64) bool {
 	t.Helper()
-	ok, err := g.Round(ctx, w.set, applied)
+	ok, err := g.Round(ctx, w.set, func() uint64 { return applied })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,5 +242,21 @@ func TestFailedRoundWaitsForABlock(t *testing.T) {
 	w.advance(params.TTL / 2)
 	if !g.Due(behind) {
 		t.Fatal("the scheduled round is not due")
+	}
+}
+
+func TestRoundReadsTheHeightAfterTheChecks(t *testing.T) {
+	w := newWorld(t)
+	g := w.freshGate(t)
+	w.advance(params.TTL / 2)
+	applied := w.head.Height - 1
+	w.settle = func(h uint64) { applied = max(applied, h) }
+	if ok, err := g.Round(ctx, w.set, func() uint64 { return applied }); err != nil || !ok {
+		t.Fatalf("a head the checks settled: %v %v", ok, err)
+	}
+	w.advance(params.TTL / 2)
+	w.settle = nil
+	if ok, err := g.Round(ctx, w.set, func() uint64 { return applied }); err != nil || ok {
+		t.Fatalf("a head past the ledger: %v %v", ok, err)
 	}
 }

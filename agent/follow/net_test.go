@@ -2,6 +2,7 @@ package follow
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,26 +46,24 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func lyingProxy(t *testing.T, target string) string {
+type withholding struct {
+	s  Source
+	at int64
+}
+
+func (w withholding) Blocks(ctx context.Context, from, to int64) (Page, error) {
+	p, err := w.s.Blocks(ctx, from, to)
+	p.Blocks = slices.DeleteFunc(p.Blocks, func(d Delivered) bool { return d.Header.Height == w.at })
+	return p, err
+}
+
+func blocksSource(t *testing.T, c *anchortest.Cluster, url string) Source {
 	t.Helper()
-	upstream := "http" + strings.TrimPrefix(target, "tcp")
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		res, err := http.Post(upstream+r.URL.Path, "application/json", bytes.NewReader(body))
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
-		}
-		out, _ := io.ReadAll(res.Body)
-		res.Body.Close()
-		if bytes.Contains(body, []byte(`"method":"block"`)) || bytes.Contains(body, []byte(`"method":"header"`)) {
-			out = bytes.Replace(out, []byte(`"time":"20`), []byte(`"time":"19`), 1)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Write(out)
-	}))
-	t.Cleanup(s.Close)
-	return s.URL
+	s, err := NewHTTPBlocks(url, &http.Client{Transport: &http.Transport{TLSClientConfig: c.TLS()}}, 5*time.Second, 64<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func netLedger(t *testing.T, c *anchortest.Cluster) *ledger.Ledger {
@@ -109,22 +109,15 @@ func TestFollowsAnchors(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer headers.Close()
-	source := func(addr string) Source {
-		s, err := NewRPC(addr, 5*time.Second, 64<<20, c.TLS(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	}
-	liar := source(lyingProxy(t, c.RPC(0)))
+	liar := withholding{blocksSource(t, c, c.URL(0)), h}
 
 	lied := netLedger(t, c)
-	if err := run(t, New(lied, headers, []Source{liar}, time.Now)); !errors.Is(err, ErrBlock) || lied.Height() != 0 {
-		t.Fatalf("a lying source alone: %v at %d", err, lied.Height())
+	if err := run(t, New(lied, headers, []Source{liar}, time.Now, time.Hour)); !errors.Is(err, ErrDiverged) || lied.Height() >= uint64(h) {
+		t.Fatalf("a withholding source alone: %v at %d", err, lied.Height())
 	}
 
 	l := netLedger(t, c)
-	f := New(l, headers, []Source{liar, source(c.URL(1))}, time.Now)
+	f := New(l, headers, []Source{liar, blocksSource(t, c, c.URL(1))}, time.Now, time.Hour)
 	deadline := time.Now().Add(60 * time.Second)
 	for l.Height() < uint64(h)+1 {
 		ok, err := f.Step(ctx)
@@ -180,20 +173,16 @@ func TestFreshnessGate(t *testing.T) {
 		return g.Now()
 	}
 	p := fresh.Params{TTL: 8, Slack: 3}
+	var sources []Source
+	for i := range 4 {
+		sources = append(sources, blocksSource(t, c, c.URL(i)))
+	}
+	f := New(l, headers, sources, now, time.Hour)
 	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: p, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(t.TempDir(), "fresh")}, endpoints, headers.HeaderCheck(now), osClock{}, time.Now)
+		SavePath: filepath.Join(t.TempDir(), "fresh")}, endpoints, headers.HeaderCheck(now, f.Settle), osClock{}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var sources []Source
-	for i := range 4 {
-		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sources = append(sources, s)
-	}
-	f := New(l, headers, sources, now)
 	tick := func() bool {
 		for {
 			ok, err := f.Step(ctx)
@@ -209,7 +198,7 @@ func TestFreshnessGate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := g.Round(ctx, anchors, l.Height()); err != nil {
+			if _, err := g.Round(ctx, anchors, l.Height); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -337,17 +326,10 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer headers.Close()
-	var sources []Source
-	for i := 2; i < 4; i++ {
-		s, err := NewRPC(c.URL(i), 5*time.Second, 64<<20, c.TLS(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		sources = append(sources, s)
-	}
+	sources := []Source{blocksSource(t, c, c.URL(2)), blocksSource(t, c, c.URL(3))}
 	follow := func(headers *Light, d, limit time.Duration) (time.Duration, int, int64) {
 		l := netLedger(t, c)
-		f := New(l, headers, sources, time.Now)
+		f := New(l, headers, sources, time.Now, time.Hour)
 		end := time.Now().Add(d)
 		var worst time.Duration
 		slow := 0

@@ -192,7 +192,7 @@ func (l *Light) verify(height int64, now time.Time) (*types.LightBlock, error) {
 	return lb, err
 }
 
-func (l *Light) HeaderCheck(now func() time.Time) fresh.HeaderCheck {
+func (l *Light) HeaderCheck(now func() time.Time, settle func(*types.Header) error) fresh.HeaderCheck {
 	return func(height uint64, hash [32]byte) (fresh.Head, error) {
 		if height == 0 || height > 1<<62 {
 			return fresh.Head{}, ErrBlock
@@ -203,6 +203,9 @@ func (l *Light) HeaderCheck(now func() time.Time) fresh.HeaderCheck {
 		}
 		if !bytes.Equal(lb.Hash(), hash[:]) || lb.Time.Unix() <= 0 {
 			return fresh.Head{}, ErrBlock
+		}
+		if err := settle(lb.Header); err != nil {
+			return fresh.Head{}, err
 		}
 		return fresh.Head{Height: height, Time: uint64(lb.Time.Unix())}, nil
 	}

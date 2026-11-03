@@ -82,6 +82,9 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
+	if n := l.Cut(); n > 0 {
+		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
+	}
 	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l}
 	var pins []genesis.Key
 	for _, an := range p.Anchors {
@@ -109,7 +112,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	var endpoints []gate.Endpoint
 	for _, an := range p.Anchors {
 		rpcs = append(rpcs, an.URL)
-		s, err := follow.NewRPC(an.URL, time.Duration(p.Light.Timeout), p.Light.MaxAnswer, tc, p.Dial)
+		s, err := follow.NewHTTPBlocks(an.URL, c.HTTP, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
 		if err != nil {
 			return nil, err
 		}
@@ -127,16 +130,17 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs, TLS: tc, Dial: p.Dial}); err != nil {
 		return nil, err
 	}
+	f := follow.New(l, c.Light, sources, c.Now, time.Duration(lc.TrustPeriod))
+	c.Follower = f
 	fp := fresh.Params{TTL: uint64(time.Duration(p.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(p.Freshness.Slack) / time.Second)}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Params: fp, Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, "fresh")},
-		endpoints, c.Light.HeaderCheck(c.Now), system{}, time.Now); err != nil {
+		endpoints, c.Light.HeaderCheck(c.Now, f.Settle), system{}, time.Now); err != nil {
 		c.Light.Close()
 		return nil, err
 	}
 	if c.Gate.Damaged() {
 		log.Warn("the saved freshness round is damaged; starting stale")
 	}
-	c.Follower = follow.New(l, c.Light, sources, c.Now)
 	return c, nil
 }
 

@@ -150,7 +150,7 @@ func (g *Gate) Due(applied uint64) bool {
 	return err != nil || g.node.Scheduled(clock) || g.node.Failed() && applied > g.failedAt
 }
 
-func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, applied uint64) (bool, error) {
+func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() uint64) (bool, error) {
 	g.rounds.Lock()
 	defer g.rounds.Unlock()
 	var nonce fresh.Nonce
@@ -167,6 +167,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, applied uint64
 	}
 	resps := g.ask(ctx, fresh.AppendRequest(nil, &nonce))
 	head, quorum := fresh.Collect(g.cfg.ChainID, &nonce, anchors, resps, g.check)
+	applied := height()
 	quorum = quorum && applied >= head.Height
 	g.mu.Lock()
 	defer g.mu.Unlock()

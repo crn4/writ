@@ -2,14 +2,15 @@ package follow
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -18,263 +19,553 @@ import (
 	lighthttp "github.com/cometbft/cometbft/light/provider/http"
 	"github.com/cometbft/cometbft/types"
 
-	"github.com/crn4/writ/fold"
-	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
-	"github.com/crn4/writ/sig"
 )
 
-const start = 1_800_000_000
-
-var ctx = context.Background()
-
-func pub(seed string) op.PubKey {
-	s := sha256.Sum256([]byte(seed))
-	return op.PubKey{Alg: sig.Ed25519, Bytes: ed25519.NewKeyFromSeed(s[:]).Public().(ed25519.PublicKey)}
-}
-
-func testGenesis() genesis.Genesis {
-	return genesis.Genesis{ChainID: "writ-test", Time: start, Params: params.Default(), Threshold: 1,
-		RootKeys: []genesis.Key{genesis.KeyOf(pub("root"))},
-		Anchors:  []genesis.Anchor{{Validator: hex.EncodeToString(make([]byte, 32)), Freshness: genesis.KeyOf(pub("fresh"))}}}
-}
-
-func openLedger(t testing.TB) *ledger.Ledger {
-	t.Helper()
-	dir := t.TempDir()
-	g := testGenesis()
-	if err := ledger.Init(dir, &g); err != nil {
-		t.Fatal(err)
-	}
-	l, err := ledger.Open(dir, fold.Ed25519P256{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return l
-}
-
-type chain struct {
-	blocks []*types.Block
-	final  [32]byte
-}
-
-func makeChain(t testing.TB, n int, wrong ...int) *chain {
-	t.Helper()
-	ref := openLedger(t)
-	c := &chain{blocks: []*types.Block{nil}}
-	var last types.BlockID
-	for h := 1; h <= n; h++ {
-		var txs []types.Tx
-		if h%2 == 0 {
-			txs = []types.Tx{[]byte("not an operation"), {byte(h)}}
-		}
-		hash := ref.State().AppHash()
-		if slices.Contains(wrong, h) {
-			hash = [32]byte{}
-		}
-		commit := &types.Commit{Height: int64(h - 1), BlockID: last, Signatures: []types.CommitSig{types.NewCommitSigAbsent()}}
-		if h == 1 {
-			commit = &types.Commit{}
-		}
-		b := types.MakeBlock(int64(h), txs, commit, nil)
-		b.ChainID, b.Time, b.AppHash, b.LastBlockID = "writ-test", time.Unix(start+int64(h), 0), hash[:], last
-		b.ValidatorsHash, b.NextValidatorsHash, b.ProposerAddress = make([]byte, 32), make([]byte, 32), make([]byte, 20)
-		raw := make([][]byte, len(txs))
-		for i := range txs {
-			raw[i] = txs[i]
-		}
-		if _, err := ref.Block(raw, start+uint64(h)); err != nil {
-			t.Fatal(err)
-		}
-		if err := b.ValidateBasic(); err != nil {
-			t.Fatalf("block %d: %v", h, err)
-		}
-		last = types.BlockID{Hash: b.Hash(), PartSetHeader: types.PartSetHeader{Total: 1, Hash: make([]byte, 32)}}
-		c.blocks = append(c.blocks, b)
-	}
-	c.final = ref.State().AppHash()
-	return c
-}
-
-func (c *chain) Latest(context.Context, time.Time) (*types.LightBlock, error) {
-	top := c.blocks[len(c.blocks)-1]
-	if top == nil {
-		return nil, errors.New("no blocks")
-	}
-	h := top.Header
-	return &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &h}}, nil
-}
-
-type source struct {
-	c          *chain
-	edit       func(*types.Block) *types.Block
-	editHeader func(*types.Header)
-	failAt     int64
-	calls      int
-}
-
-func (s *source) Header(_ context.Context, h int64) (*types.Header, error) {
-	s.calls++
-	if h < 1 || h >= int64(len(s.c.blocks)) {
-		return nil, errors.New("no such header")
-	}
-	if h == s.failAt {
-		s.failAt = 0
-		return nil, errors.New("unreachable")
-	}
-	hdr := s.c.blocks[h].Header
-	if s.editHeader != nil {
-		s.editHeader(&hdr)
-	}
-	return &hdr, nil
-}
-
-func (s *source) Block(_ context.Context, h int64) (*types.Block, error) {
-	s.calls++
-	if h < 1 || h >= int64(len(s.c.blocks)) {
-		return nil, errors.New("no such block")
-	}
-	pb, err := s.c.blocks[h].ToProto()
-	if err != nil {
-		return nil, err
-	}
-	b, err := types.BlockFromProto(pb)
-	if err != nil {
-		return nil, err
-	}
-	if s.edit != nil {
-		return s.edit(b), nil
-	}
-	return b, nil
-}
+const trust = 30 * 24 * time.Hour
 
 func run(t *testing.T, f *Follower) error {
 	t.Helper()
-	for {
+	failed := 0
+	for range 1000 {
 		ok, err := f.Step(ctx)
-		if err != nil || !ok {
+		switch {
+		case Fatal(err):
 			return err
+		case err != nil && !ok:
+			if failed++; failed > 4 {
+				return err
+			}
+		case err == nil && !ok:
+			return nil
+		default:
+			failed = 0
 		}
+	}
+	t.Fatal("the follower never settles")
+	return nil
+}
+
+func (c *testChain) now() time.Time { return time.Unix(int64(c.ref.Time()), 0) }
+
+func (c *testChain) follower(l *ledger.Ledger, sources ...Source) *Follower {
+	return New(l, c, sources, c.now, trust)
+}
+
+func (c *testChain) same(t *testing.T, l *ledger.Ledger) {
+	t.Helper()
+	if l.Height() != uint64(c.top) || l.Time() != uint64(c.headers[c.top].Time.Unix()) || l.State().AppHash() != c.ref.State().AppHash() {
+		t.Fatalf("ledger at %d (time %d), chain at %d (time %d), same state %v", l.Height(), l.Time(), c.top,
+			c.headers[c.top].Time.Unix(), l.State().AppHash() == c.ref.State().AppHash())
 	}
 }
 
-func TestFollowsVerifiedBlocks(t *testing.T) {
-	c := makeChain(t, 6)
-	l := openLedger(t)
-	if err := run(t, New(l, c, []Source{&source{c: c}}, time.Now)); err != nil {
+func busyChain(t testing.TB) *testChain {
+	c := newTestChain(t, 7)
+	c.next(c.grant())
+	c.quiet(5)
+	c.next(c.grant())
+	c.quiet(3)
+	c.next(c.anchorSet("a"))
+	c.next(c.anchorSet("b"))
+	c.next(c.grant())
+	c.next(c.grant())
+	c.quiet(4)
+	c.next(c.anchorSet("", "h"))
+	c.next(c.grant())
+	c.quiet(10)
+	return c
+}
+
+func TestFollowsSparseBlocks(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	s := &source{c: c}
+	if err := run(t, c.follower(l, s)); err != nil {
 		t.Fatal(err)
 	}
-	if l.Height() != 6 || l.State().AppHash() != c.final {
-		t.Fatalf("height %d", l.Height())
+	c.same(t, l)
+	if s.calls != 1 {
+		t.Fatalf("%d requests for one page", s.calls)
+	}
+	if in, ok := l.Included(op.KeyID{}, 1); !ok || in.Height != 1 || in.Time != start {
+		t.Fatalf("the first operation: %+v %v", in, ok)
 	}
 }
 
-func TestRefusesAlteredBlocks(t *testing.T) {
-	c := makeChain(t, 4)
-	altered := func(b *types.Block) *types.Block {
-		if b.Height == 2 {
-			b.Data.Txs[0] = []byte("forged")
-		}
-		return b
+func TestQuietChainTicks(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.quiet(100)
+	l := c.ledger()
+	s := &source{c: c}
+	f := c.follower(l, s)
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
 	}
-	rebuilt := func(b *types.Block) *types.Block {
-		if b.Height != 2 {
-			return b
-		}
-		nb := types.MakeBlock(b.Height, types.Txs{[]byte("forged")}, b.LastCommit, nil)
-		nb.Header = b.Header
-		nb.DataHash = nb.Data.Hash()
-		return nb
+	c.same(t, l)
+	calls := s.calls
+	c.quiet(50)
+	if ok, err := f.Step(ctx); !ok || err != nil {
+		t.Fatalf("a quiet stretch: %v %v", ok, err)
 	}
-	for _, c2 := range []struct {
+	c.same(t, l)
+	if s.calls != calls {
+		t.Fatal("a quiet stretch asked for blocks")
+	}
+	if ok, err := f.Step(ctx); ok || err != nil {
+		t.Fatalf("at the head: %v %v", ok, err)
+	}
+}
+
+func TestNonEmptyHead(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.quiet(3)
+	c.next(c.grant())
+	l := c.ledger()
+	withhold := func(p *Page) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
+	if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() != 1 {
+		t.Fatalf("the head's block withheld: %v at %d", err, l.Height())
+	}
+	f := c.follower(l, &source{c: c})
+	if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != 1 {
+		t.Fatalf("a head with transactions settled: %v at %d", err, l.Height())
+	}
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+}
+
+func TestFollowsInPages(t *testing.T) {
+	c := newTestChain(t, 4)
+	for range 7 {
+		c.next(c.grant())
+		c.quiet(2)
+	}
+	l := c.ledger()
+	s := &source{c: c, max: 2}
+	if err := run(t, c.follower(l, s)); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+	if s.calls != 4 {
+		t.Fatalf("%d pages of two for seven blocks", s.calls)
+	}
+}
+
+func TestLaggingHeadIsIgnored(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	f := c.follower(l, &source{c: c})
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.top -= 3
+	if ok, err := f.Step(ctx); ok || err != nil || l.Height() != uint64(c.top+3) {
+		t.Fatalf("a head below the ledger: %v %v at %d", ok, err, l.Height())
+	}
+}
+
+func opBlocks(c *testChain) []int64 {
+	var out []int64
+	for h := int64(1); h <= c.top; h++ {
+		if len(c.txs[h]) > 0 {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func TestRefusesBadBlocks(t *testing.T) {
+	c := busyChain(t)
+	ops := opBlocks(c)
+	foreign := newTestChain(t, 4)
+	for range ops[2] {
+		foreign.next()
+	}
+	below := func(p *Page) {
+		if p.Blocks[0].Header.Height == ops[2] {
+			h := ops[1]
+			p.Blocks = append([]Delivered{{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]}}, p.Blocks...)
+		}
+	}
+	for _, tc := range []struct {
 		name string
-		edit func(*types.Block) *types.Block
-	}{{"altered", altered}, {"rebuilt", rebuilt}} {
-		t.Run(c2.name, func(t *testing.T) {
-			l := openLedger(t)
-			bad := &source{c: c, edit: c2.edit}
-			if err := run(t, New(l, c, []Source{bad}, time.Now)); !errors.Is(err, ErrBlock) || l.Height() != 1 {
-				t.Fatalf("a lying source: %v at %d", err, l.Height())
+		max  int
+		edit func(*Page)
+	}{
+		{"transactions swapped", 0, func(p *Page) { p.Blocks[1].Txs = p.Blocks[2].Txs }},
+		{"a transaction dropped", 0, func(p *Page) { p.Blocks[1].Txs = nil }},
+		{"time moved", 0, func(p *Page) { p.Blocks[1].Header.Time = p.Blocks[1].Header.Time.Add(time.Second) }},
+		{"the commit of another block", 0, func(p *Page) { p.Blocks[1].Commit = p.Blocks[2].Commit }},
+		{"signed by another chain's anchors", 0, func(p *Page) {
+			p.Blocks[2].Commit = foreign.sign(&p.Blocks[2].Header, set(foreign.after[0]))
+		}},
+		{"a header naming another anchor set", 0, func(p *Page) {
+			b := &p.Blocks[2]
+			b.Header.ValidatorsHash = set(foreign.after[0]).Hash()
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+		{"a header naming another next set", 0, func(p *Page) {
+			b := &p.Blocks[2]
+			b.Header.NextValidatorsHash = set(foreign.after[0]).Hash()
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+		{"another chain id", 0, func(p *Page) {
+			b := &p.Blocks[1]
+			b.Header.ChainID = "writ-other"
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+		{"a block below the asked range", 2, below},
+		{"a block above the page", 0, func(p *Page) { p.Last = p.Blocks[1].Header.Height - 1 }},
+		{"the page beyond the head", 0, func(p *Page) { p.Last = c.top + 1 }},
+		{"an empty page short of the head", 0, func(p *Page) { p.Blocks, p.Last = nil, ops[0] }},
+		{"another head block", 0, func(p *Page) {
+			b := &p.Blocks[len(p.Blocks)-1]
+			top := &c.headers[c.top]
+			b.Header.Height, b.Header.Time, b.Header.ValidatorsHash, b.Header.NextValidatorsHash = c.top, top.Time, top.ValidatorsHash, top.NextValidatorsHash
+			b.Commit = c.sign(&b.Header, set(c.after[c.top-2]))
+		}},
+		{"time before the ledger", 0, func(p *Page) {
+			b := &p.Blocks[1]
+			b.Header.Time = p.Blocks[0].Header.Time
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+		{"time before the ledger's", 0, func(p *Page) {
+			b := &p.Blocks[1]
+			b.Header.Time = p.Blocks[0].Header.Time.Add(-time.Second)
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+		{"time past the head", 0, func(p *Page) {
+			b := &p.Blocks[1]
+			b.Header.Time = c.headers[c.top].Time.Add(time.Second)
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := c.ledger()
+			bad := &source{c: c, edit: tc.edit, max: tc.max}
+			f := c.follower(l, bad)
+			ok, err := f.Step(ctx)
+			for i := 0; ok && err == nil && i < 8; i++ {
+				ok, err = f.Step(ctx)
 			}
-			good := &source{c: c}
-			if err := run(t, New(l, c, []Source{bad, good}, time.Now)); err != nil || l.Height() != 4 {
-				t.Fatalf("with an honest source: %v at %d", err, l.Height())
+			if Fatal(err) || err == nil || l.Height() >= uint64(c.top) {
+				t.Fatalf("a lying source alone: %v %v at %d", ok, err, l.Height())
 			}
-			if good.calls == 0 {
-				t.Fatal("the honest source was never asked")
+			if err := run(t, c.follower(l, bad, &source{c: c})); err != nil {
+				t.Fatalf("with an honest source: %v", err)
 			}
+			c.same(t, l)
 		})
 	}
 }
 
-func TestStopsOnDivergence(t *testing.T) {
-	c := makeChain(t, 4, 3)
-	l := openLedger(t)
-	if err := run(t, New(l, c, []Source{&source{c: c}}, time.Now)); !errors.Is(err, ErrDiverged) {
-		t.Fatalf("a header whose AppHash the fold does not reach: %v", err)
-	}
-	if l.Height() > 2 {
-		t.Fatalf("applied past the divergence: %d", l.Height())
-	}
-}
-
-func TestAppliesUpToTheHead(t *testing.T) {
-	c := makeChain(t, 1)
-	l := openLedger(t)
-	f := New(l, c, []Source{&source{c: c}}, time.Now)
-	if ok, err := f.Step(ctx); !ok || err != nil || l.Height() != 1 {
-		t.Fatalf("the head block: %v %v", ok, err)
-	}
-	if ok, err := f.Step(ctx); ok || err != nil {
-		t.Fatalf("past the head: %v %v", ok, err)
-	}
-}
-
-func TestRefusesAnotherGenesis(t *testing.T) {
-	c := makeChain(t, 3, 1)
-	l := openLedger(t)
-	if err := run(t, New(l, c, []Source{&source{c: c}}, time.Now)); !errors.Is(err, ErrDiverged) || l.Height() != 0 {
-		t.Fatalf("a first header whose AppHash is not the genesis state: %v at %d", err, l.Height())
-	}
-}
-
-func TestRefusesHeadersOffTheChain(t *testing.T) {
-	c := makeChain(t, 5)
-	for _, edit := range []func(*types.Header){
-		func(h *types.Header) {
-			if h.Height == 2 {
-				h.AppHash = make([]byte, 32)
+func TestWithheldBlocks(t *testing.T) {
+	c := busyChain(t)
+	ops := opBlocks(c)
+	for _, at := range []int64{ops[0], ops[2], ops[len(ops)-1]} {
+		t.Run(fmt.Sprint(at), func(t *testing.T) {
+			withhold := func(p *Page) {
+				p.Blocks = slices.DeleteFunc(p.Blocks, func(d Delivered) bool { return d.Header.Height == at })
 			}
-		},
-		func(h *types.Header) {
-			if h.Height == 3 {
-				h.Time = h.Time.Add(time.Hour)
+			l := c.ledger()
+			if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
+				t.Fatalf("withheld by the only source: %v at %d", err, l.Height())
 			}
-		},
-	} {
-		l := openLedger(t)
-		bad := &source{c: c, editHeader: edit}
-		if err := run(t, New(l, c, []Source{bad}, time.Now)); !errors.Is(err, ErrBlock) || l.Height() != 0 {
-			t.Fatalf("a header off the hash chain: %v at %d", err, l.Height())
-		}
-		if err := run(t, New(l, c, []Source{bad, &source{c: c}}, time.Now)); err != nil || l.Height() != 5 {
-			t.Fatalf("with an honest source: %v at %d", err, l.Height())
-		}
+			l = c.ledger()
+			f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
+			for range 6 {
+				if _, err := f.Step(ctx); Fatal(err) {
+					t.Fatalf("an unreachable source counted as agreeing: %v", err)
+				}
+			}
+			f = c.follower(l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold})
+			if _, err := f.Step(ctx); !errors.Is(err, ErrDiverged) {
+				t.Fatalf("withheld by both: %v", err)
+			}
+			f = c.follower(l, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
+			if _, err := f.Step(ctx); !errors.Is(err, ErrBlock) || Fatal(err) {
+				t.Fatalf("withheld by one, the other down: %v", err)
+			}
+			if _, err := f.Step(ctx); Fatal(err) {
+				t.Fatalf("withheld by one, the other down, again: %v", err)
+			}
+			if err := run(t, c.follower(l, &source{c: c, edit: withhold}, &source{c: c})); err != nil {
+				t.Fatal(err)
+			}
+			c.same(t, l)
+		})
 	}
 }
 
-func TestCatchesUpInOneWalk(t *testing.T) {
-	c := makeChain(t, 40)
-	l := openLedger(t)
-	s := &source{c: c}
-	f := New(l, c, []Source{s}, time.Now)
-	if err := run(t, f); err != nil || l.Height() != 40 || l.State().AppHash() != c.final {
-		t.Fatalf("catch-up: %v at %d", err, l.Height())
+func TestKeepsBlocksBeforeABadOne(t *testing.T) {
+	c := busyChain(t)
+	ops := opBlocks(c)
+	l := c.ledger()
+	bad := &source{c: c, edit: func(p *Page) {
+		if len(p.Blocks) > 2 {
+			p.Blocks[2].Txs = nil
+		}
+	}}
+	ok, err := c.follower(l, bad).Step(ctx)
+	if !ok || !errors.Is(err, ErrSource) || l.Height() != uint64(ops[1]) {
+		t.Fatalf("a bad third block: %v %v at %d", ok, err, l.Height())
 	}
-	if s.calls != 39+40 {
-		t.Fatalf("%d calls for 39 headers and 40 blocks", s.calls)
+	if err := run(t, c.follower(l, &source{c: c})); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+}
+
+func TestUnreachableSourcesRotate(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	down := &source{c: c, err: errors.New("down")}
+	if ok, err := c.follower(l, down).Step(ctx); ok || !errors.Is(err, ErrBlock) || Fatal(err) {
+		t.Fatalf("the only source down: %v %v", ok, err)
+	}
+	good := &source{c: c}
+	if err := run(t, c.follower(l, down, good)); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+}
+
+func TestSettle(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.quiet(2)
+	l := c.ledger()
+	if err := run(t, c.follower(l, &source{c: c})); err != nil {
+		t.Fatal(err)
+	}
+	f := c.follower(l)
+	c.quiet(3)
+	if err := f.Settle(&c.headers[c.top]); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+	if err := f.Settle(&c.headers[c.top-1]); err != nil || l.Height() != uint64(c.top) {
+		t.Fatalf("an older header: %v at %d", err, l.Height())
+	}
+	at := l.Height()
+	c.next(c.grant())
+	c.quiet(2)
+	if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != at {
+		t.Fatalf("a header past an operation: %v at %d", err, l.Height())
+	}
+}
+
+func TestCatchUpPastTheTrustPeriod(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.next(c.grant())
+	c.quiet(3)
+	dir := c.t.TempDir()
+	l := c.ledgerIn(dir)
+	withhold := func(p *Page) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
+	f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c})
+	if ok, err := f.Step(ctx); ok || !errors.Is(err, ErrWithheld) || Fatal(err) {
+		t.Fatalf("a withholding source: %v %v", ok, err)
+	}
+	if l.Height() != 0 {
+		t.Fatalf("the catch-up wrote the live ledger: %d", l.Height())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ledger.CatchUpFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the failed catch-up file is left: %v", err)
+	}
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+	if _, ok := l.Included(op.KeyID{}, 1); ok {
+		t.Fatal("an operation from a catch-up has a known inclusion")
+	}
+	if err := l.Tick(uint64(c.top)+1, l.Time()+1); err != nil {
+		t.Fatalf("the promoted ledger is not writable: %v", err)
+	}
+}
+
+func TestCatchUpOverPages(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	for range 4 {
+		c.next(c.grant())
+		c.quiet(1)
+	}
+	l := c.ledger()
+	s := &source{c: c, max: 1, err: nil}
+	f := c.follower(l, s)
+	for range 4 {
+		if ok, err := f.Step(ctx); !ok || err != nil {
+			t.Fatalf("a page of the catch-up: %v %v", ok, err)
+		}
+		if l.Height() != 0 {
+			t.Fatalf("the live ledger moved before the head: %d", l.Height())
+		}
+		if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != 0 {
+			t.Fatalf("a freshness head during a catch-up: %v at %d", err, l.Height())
+		}
+	}
+	s.err = errors.New("down")
+	if _, err := f.Step(ctx); err == nil || Fatal(err) {
+		t.Fatalf("an unreachable source during a catch-up: %v", err)
+	}
+	s.err = nil
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+	if s.calls != 6 {
+		t.Fatalf("%d requests: a transient error restarted the catch-up", s.calls)
+	}
+}
+
+func TestCatchUpPromoteIsRetried(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.next(c.grant())
+	c.next(c.grant())
+	c.quiet(1)
+	dir := t.TempDir()
+	l := c.ledgerIn(dir)
+	f := c.follower(l, &source{c: c, max: 1})
+	if ok, err := f.Step(ctx); !ok || err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	var err error
+	for range 4 {
+		if _, err = f.Step(ctx); err != nil {
+			break
+		}
+	}
+	if err == nil || Fatal(err) || l.Height() != 0 {
+		t.Fatalf("a promote that cannot write: %v at %d", err, l.Height())
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.Step(ctx); !ok || err != nil {
+		t.Fatalf("a retried promote: %v %v", ok, err)
+	}
+	c.same(t, l)
+}
+
+func TestQuietOldLedgerTicksWithoutACatchUp(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.quiet(2)
+	dir := t.TempDir()
+	l := c.ledgerIn(dir)
+	if err := l.ApplyAt(1, c.txs[1], uint64(c.headers[1].Time.Unix())); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(filepath.Join(dir, ledger.BlocksFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run(t, c.follower(l)); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+	after, err := os.Stat(filepath.Join(dir, ledger.BlocksFile))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatalf("a quiet head was reached through a catch-up: %v", err)
+	}
+}
+
+func TestCatchUpRefusesHistoryForgedWithOldKeys(t *testing.T) {
+	c := newTestChain(t, 7)
+	c.next(c.grant())
+	c.next(c.anchorSet("a", "h"))
+	c.quiet(2)
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	c.quiet(2)
+	forged := func(p *Page) {
+		h := c.headers[2]
+		txs := [][]byte{c.grant()}
+		h.DataHash = types.Txs(txsOf(txs)).Hash()
+		p.Blocks[1] = Delivered{Header: h, Commit: c.sign(&h, set(c.after[0])), Txs: txs}
+	}
+	l := c.ledger()
+	f := c.follower(l, &source{c: c, edit: forged}, &source{c: c})
+	if _, err := f.Step(ctx); !errors.Is(err, ErrWithheld) || Fatal(err) {
+		t.Fatalf("a history forged with an old key: %v", err)
+	}
+	if l.Height() != 0 {
+		t.Fatalf("the forged history reached the live ledger: %d", l.Height())
+	}
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+}
+
+func encodePage(t *testing.T, p Page) []byte {
+	t.Helper()
+	out := codec.AppendArray(nil, 2)
+	out = codec.AppendUint(out, uint64(p.Last))
+	out = codec.AppendArray(out, uint64(len(p.Blocks)))
+	for _, b := range p.Blocks {
+		hp := b.Header.ToProto()
+		hb, err := hp.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cb, err := b.Commit.ToProto().Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = codec.AppendArray(out, 4)
+		out = codec.AppendUint(out, uint64(b.Header.Height))
+		out = codec.AppendBytes(out, hb)
+		out = codec.AppendBytes(out, cb)
+		out = codec.AppendArray(out, uint64(len(b.Txs)))
+		for _, tx := range b.Txs {
+			out = codec.AppendBytes(out, tx)
+		}
+	}
+	return out
+}
+
+func TestDecodePage(t *testing.T) {
+	c := busyChain(t)
+	p, err := (&source{c: c}).Blocks(ctx, 0, c.top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := encodePage(t, p)
+	got, err := DecodePage(enc)
+	if err != nil || got.Last != p.Last || len(got.Blocks) != len(p.Blocks) {
+		t.Fatalf("round trip: %v", err)
+	}
+	for i := range got.Blocks {
+		if got.Blocks[i].Header.Hash().String() != p.Blocks[i].Header.Hash().String() || got.Blocks[i].Commit.Round != p.Blocks[i].Commit.Round ||
+			!slices.EqualFunc(got.Blocks[i].Txs, p.Blocks[i].Txs, func(a, b []byte) bool { return string(a) == string(b) }) {
+			t.Fatalf("block %d differs", i)
+		}
+	}
+	for cut := range len(enc) {
+		if _, err := DecodePage(enc[:cut]); err == nil {
+			t.Fatalf("a page cut at %d decodes", cut)
+		}
+	}
+	if _, err := DecodePage(append(enc, 0)); err == nil {
+		t.Fatal("trailing bytes decode")
 	}
 }
 
@@ -298,21 +589,6 @@ func TestFatal(t *testing.T) {
 	}
 }
 
-func TestWalkResumes(t *testing.T) {
-	c := makeChain(t, 30)
-	l := openLedger(t)
-	s := &source{c: c, failAt: 10}
-	f := New(l, c, []Source{s}, time.Now)
-	if err := run(t, f); !errors.Is(err, ErrBlock) || l.Height() != 0 {
-		t.Fatalf("a failed header: %v at %d", err, l.Height())
-	}
-	if err := run(t, f); err != nil || l.Height() != 30 || l.State().AppHash() != c.final {
-		t.Fatalf("resumed: %v at %d", err, l.Height())
-	}
-	if s.calls != 29+1+30 {
-		t.Fatalf("%d calls: the walk started over", s.calls)
-	}
-}
 
 func TestSlowAnchorFailsFast(t *testing.T) {
 	release := make(chan struct{})
@@ -338,5 +614,78 @@ func TestSlowAnchorFailsFast(t *testing.T) {
 	}
 	if d := time.Since(start); d > 2*time.Second {
 		t.Fatalf("a silent anchor held the light client for %v", d)
+	}
+}
+
+func TestHTTPBlocks(t *testing.T) {
+	c := busyChain(t)
+	p, err := (&source{c: c}).Blocks(ctx, 0, c.top)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := encodePage(t, p)
+	var status int
+	var answer []byte
+	var asked []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked, _ = io.ReadAll(r.Body)
+		if r.URL.Path != "/blocks" || r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(status)
+		w.Write(answer)
+	}))
+	defer srv.Close()
+	hb, err := NewHTTPBlocks(srv.URL, srv.Client(), time.Second, int64(len(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, answer = http.StatusOK, body
+	got, err := hb.Blocks(ctx, 0, c.top)
+	if err != nil || got.Last != p.Last || len(got.Blocks) != len(p.Blocks) {
+		t.Fatalf("a page: %v", err)
+	}
+	want := codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 2), 0), uint64(c.top))
+	if string(asked) != string(want) {
+		t.Fatalf("the query %x, want %x", asked, want)
+	}
+	for _, tc := range []struct {
+		name   string
+		status int
+		answer []byte
+	}{
+		{"below the base", http.StatusGone, nil},
+		{"an error", http.StatusInternalServerError, body},
+		{"too long", http.StatusOK, append(append([]byte(nil), body...), 0)},
+		{"cut", http.StatusOK, body[:len(body)/2]},
+		{"garbage", http.StatusOK, []byte{0xff}},
+	} {
+		status, answer = tc.status, tc.answer
+		if _, err := hb.Blocks(ctx, 0, c.top); err == nil || Fatal(err) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	if _, err := hb.Blocks(ctx, 5, 5); err == nil {
+		t.Fatal("an empty range was asked")
+	}
+	if _, err := NewHTTPBlocks(srv.URL, nil, time.Second, 1); err == nil {
+		t.Fatal("no client")
+	}
+}
+
+func TestDecodePageDoesNotTrustCounts(t *testing.T) {
+	b := codec.AppendArray(nil, 2)
+	b = codec.AppendUint(b, 9)
+	b = codec.AppendArray(b, 1<<20)
+	b = append(b, make([]byte, 1<<20)...)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := DecodePage(b); err == nil {
+		t.Fatal("garbage decodes")
+	}
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 16<<20 {
+		t.Fatalf("%d bytes allocated for a 1 MiB page with a forged count", n)
 	}
 }

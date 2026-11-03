@@ -5,43 +5,60 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/cometbft/cometbft/crypto/ed25519"
 	"github.com/cometbft/cometbft/light"
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/state"
 )
 
 var (
-	ErrBlock    = errors.New("follow: no source gave a block or header matching the verified hash")
+	ErrBlock    = errors.New("follow: no source gave the blocks up to the verified head")
 	ErrDiverged = errors.New("follow: the state differs from the verified chain")
+	ErrSource   = errors.New("follow: the source's blocks do not verify")
+	ErrWithheld = errors.New("follow: the source's blocks skip a block that changes the state")
 )
+
+var emptyData = types.Txs{}.Hash()
 
 type Headers interface {
 	Latest(ctx context.Context, now time.Time) (*types.LightBlock, error)
 }
 
+type Delivered struct {
+	Header types.Header
+	Commit *types.Commit
+	Txs    [][]byte
+}
+
+type Page struct {
+	Last   int64
+	Blocks []Delivered
+}
+
 type Source interface {
-	Block(ctx context.Context, height int64) (*types.Block, error)
-	Header(ctx context.Context, height int64) (*types.Header, error)
+	Blocks(ctx context.Context, from, to int64) (Page, error)
 }
 
 type Follower struct {
 	l       *ledger.Ledger
+	catch   *ledger.Ledger
 	headers Headers
 	sources []Source
 	next    int
+	refused []bool
 	now     func() time.Time
-	base    int64
-	hashes  [][32]byte
-	wFrom   int64
-	wCur    *types.Header
-	wHashes [][32]byte
+	trust   time.Duration
+	chainID string
 }
 
-func New(l *ledger.Ledger, headers Headers, sources []Source, now func() time.Time) *Follower {
-	return &Follower{l: l, headers: headers, sources: sources, now: now}
+func New(l *ledger.Ledger, headers Headers, sources []Source, now func() time.Time, trust time.Duration) *Follower {
+	return &Follower{l: l, headers: headers, sources: sources, refused: make([]bool, len(sources)), now: now, trust: trust,
+		chainID: string(l.State().Control().ChainID)}
 }
 
 func (f *Follower) Ledger() *ledger.Ledger { return f.l }
@@ -52,87 +69,202 @@ func Fatal(err error) bool {
 		errors.As(err, &expired)
 }
 
-func (f *Follower) known(h int64) ([32]byte, bool) {
-	if h <= f.base || h > f.base+int64(len(f.hashes)) {
-		return [32]byte{}, false
-	}
-	return f.hashes[h-f.base-1], true
-}
-
 func (f *Follower) Step(ctx context.Context) (bool, error) {
-	h := int64(f.l.Height()) + 1
-	if _, ok := f.known(h); !ok {
-		if f.wCur == nil || f.wFrom != h {
-			top, err := f.headers.Latest(ctx, f.now())
-			if err != nil {
-				return false, err
-			}
-			if top.Height < h {
-				return false, nil
-			}
-			f.wFrom, f.wCur, f.wHashes = h, top.Header, make([][32]byte, top.Height-h+1)
-			copy(f.wHashes[len(f.wHashes)-1][:], top.Hash())
-		}
-		if err := f.walk(ctx); err != nil {
-			return false, err
-		}
-	}
-	want, _ := f.known(h)
-	b, err := f.fetch(ctx, h, want)
+	top, err := f.headers.Latest(ctx, f.now())
 	if err != nil {
 		return false, err
 	}
-	before := f.l.State().AppHash()
-	if !bytes.Equal(b.AppHash, before[:]) {
-		return false, ErrDiverged
+	return f.Reach(ctx, top.Header)
+}
+
+func (f *Follower) Settle(top *types.Header) error {
+	if top.Height <= int64(f.l.Height()) || !settled(f.l, top) {
+		return nil
 	}
-	if b.Time.Unix() <= 0 {
-		return false, ErrDiverged
+	return f.tick(f.l, top)
+}
+
+func (f *Follower) Reach(ctx context.Context, top *types.Header) (bool, error) {
+	if top.Height <= int64(f.writer().Height()) {
+		return f.promote(top)
 	}
-	if err := f.l.Apply(b.Txs.ToSliceOfBytes(), uint64(b.Time.Unix())); err != nil {
-		if errors.Is(err, ledger.ErrBroken) {
+	if f.catch == nil && settled(f.l, top) {
+		return true, f.tick(f.l, top)
+	}
+	if f.catch == nil && f.now().Sub(time.Unix(int64(f.l.Time()), 0)) > f.trust {
+		c, err := f.l.CatchUp()
+		if err != nil {
 			return false, err
 		}
-		return false, fmt.Errorf("%w: %w", ErrDiverged, err)
+		f.catch = c
 	}
+	w := f.writer()
+	if settled(w, top) {
+		if err := f.tick(w, top); err != nil {
+			return false, err
+		}
+		_, err := f.promote(top)
+		return true, err
+	}
+	catching := f.catch != nil
+	for range f.sources {
+		i := f.next
+		n, err := f.page(ctx, f.sources[i], w, top)
+		if err == nil {
+			if !catching {
+				clear(f.refused)
+			}
+			_, err := f.promote(top)
+			return true, err
+		}
+		if Fatal(err) && !(catching && errors.Is(err, ErrDiverged)) {
+			return false, err
+		}
+		f.next = (f.next + 1) % len(f.sources)
+		if catching && (errors.Is(err, ErrWithheld) || errors.Is(err, ErrDiverged)) {
+			c := f.catch
+			f.catch, n = nil, 0
+			if derr := c.Discard(); derr != nil {
+				return false, derr
+			}
+		}
+		if n > 0 {
+			clear(f.refused)
+		}
+		if errors.Is(err, ErrWithheld) {
+			f.refused[i] = true
+			if !slices.Contains(f.refused, false) {
+				clear(f.refused)
+				return false, fmt.Errorf("%w: %w", ErrDiverged, err)
+			}
+		}
+		if n > 0 || catching {
+			return n > 0, err
+		}
+	}
+	return false, ErrBlock
+}
+
+func (f *Follower) writer() *ledger.Ledger {
+	if f.catch != nil {
+		return f.catch
+	}
+	return f.l
+}
+
+func (f *Follower) promote(top *types.Header) (bool, error) {
+	if f.catch == nil || int64(f.catch.Height()) < top.Height {
+		return false, nil
+	}
+	if err := f.l.Promote(f.catch); err != nil {
+		return false, err
+	}
+	f.catch = nil
+	clear(f.refused)
 	return true, nil
 }
 
-func (f *Follower) walk(ctx context.Context) error {
-	for k := f.wCur.Height - 1; k >= f.wFrom; k-- {
-		hdr, err := f.header(ctx, k, f.wCur)
-		if err != nil {
-			return err
-		}
-		copy(f.wHashes[k-f.wFrom][:], f.wCur.LastBlockID.Hash)
-		f.wCur = hdr
+func settled(l *ledger.Ledger, top *types.Header) bool {
+	h := l.State().AppHash()
+	return bytes.Equal(top.AppHash, h[:]) && bytes.Equal(top.DataHash, emptyData)
+}
+
+func (f *Follower) tick(l *ledger.Ledger, top *types.Header) error {
+	t := top.Time.Unix()
+	if t <= 0 || uint64(t) < l.Time() {
+		return ErrDiverged
 	}
-	f.base, f.hashes = f.wFrom-1, f.wHashes
-	f.wCur, f.wHashes = nil, nil
+	return l.Tick(uint64(top.Height), uint64(t))
+}
+
+func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *types.Header) (int, error) {
+	p, err := s.Blocks(ctx, int64(l.Height()), top.Height)
+	if err != nil {
+		return 0, err
+	}
+	if p.Last > top.Height || p.Last <= int64(l.Height()) {
+		return 0, ErrSource
+	}
+	n := 0
+	for i := range p.Blocks {
+		d := &p.Blocks[i]
+		if err := f.check(l, d, top, p.Last, n); err != nil {
+			return n, err
+		}
+		if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Unix())); err != nil {
+			if errors.Is(err, ledger.ErrBroken) {
+				return n, err
+			}
+			return n, fmt.Errorf("%w: %w", ErrDiverged, err)
+		}
+		n++
+	}
+	if p.Last < top.Height {
+		if n == 0 {
+			return 0, ErrSource
+		}
+		return n, nil
+	}
+	if int64(l.Height()) == top.Height {
+		return n, nil
+	}
+	if !settled(l, top) {
+		return n, ErrWithheld
+	}
+	if err := f.tick(l, top); err != nil {
+		return n, err
+	}
+	return n + 1, nil
+}
+
+func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *types.Header, last int64, applied int) error {
+	h, c := &d.Header, d.Commit
+	k := h.Height
+	if k <= int64(l.Height()) || k > last || h.ChainID != f.chainID || h.ValidateBasic() != nil || c == nil ||
+		c.ValidateBasic() != nil || !bytes.Equal(c.BlockID.Hash, h.Hash()) || !bytes.Equal(types.Txs(txs(d.Txs)).Hash(), h.DataHash) {
+		return ErrSource
+	}
+	if k == top.Height && !bytes.Equal(h.Hash(), top.Hash()) {
+		return ErrSource
+	}
+	t := h.Time.Unix()
+	if t <= 0 || uint64(t) < l.Time() || applied > 0 && uint64(t) == l.Time() || t > top.Time.Unix() {
+		return ErrSource
+	}
+	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
+		return ErrWithheld
+	}
+	vals, ok := validators(l, k-2)
+	if !ok || !bytes.Equal(h.ValidatorsHash, vals.Hash()) || vals.VerifyCommitLight(f.chainID, c.BlockID, k, c) != nil {
+		return ErrSource
+	}
+	next, ok := validators(l, k-1)
+	if !ok || !bytes.Equal(h.NextValidatorsHash, next.Hash()) {
+		return ErrSource
+	}
 	return nil
 }
 
-func (f *Follower) header(ctx context.Context, k int64, next *types.Header) (*types.Header, error) {
-	for range f.sources {
-		s := f.sources[f.next]
-		hdr, err := s.Header(ctx, k)
-		if err == nil && hdr != nil && hdr.Height == k && bytes.Equal(hdr.Hash(), next.LastBlockID.Hash) {
-			return hdr, nil
-		}
-		f.next = (f.next + 1) % len(f.sources)
+func txs(raw [][]byte) []types.Tx {
+	out := make([]types.Tx, len(raw))
+	for i, b := range raw {
+		out[i] = b
 	}
-	return nil, ErrBlock
+	return out
 }
 
-func (f *Follower) fetch(ctx context.Context, h int64, hash [32]byte) (*types.Block, error) {
-	for range f.sources {
-		s := f.sources[f.next]
-		b, err := s.Block(ctx, h)
-		if err == nil && b != nil && b.Height == h && b.ValidateBasic() == nil && bytes.Equal(b.Data.Txs.Hash(), b.DataHash) &&
-			bytes.Equal(b.Hash(), hash[:]) {
-			return b, nil
-		}
-		f.next = (f.next + 1) % len(f.sources)
+func validators(l *ledger.Ledger, after int64) (*types.ValidatorSet, bool) {
+	anchors, ok := l.AnchorsAfter(uint64(max(after, 0)))
+	if !ok || len(anchors) == 0 {
+		return nil, false
 	}
-	return nil, ErrBlock
+	return validatorSet(anchors), true
+}
+
+func validatorSet(anchors []state.Anchor) *types.ValidatorSet {
+	vs := make([]*types.Validator, len(anchors))
+	for i := range anchors {
+		vs[i] = types.NewValidator(ed25519.PubKey(bytes.Clone(anchors[i].Validator[:])), 1)
+	}
+	return types.NewValidatorSet(vs)
 }
