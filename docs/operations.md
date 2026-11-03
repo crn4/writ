@@ -29,7 +29,7 @@ Deterministic CBOR (RFC 8949 §4.2.1), restricted to: unsigned integers, byte st
 | `Owner` | `[0, SubjectID]` or `[1, Path]` | personal or infrastructure ownership |
 | `Prefix` | `[address, bits]` | address bytes(4) with `bits` ≤ 32, or bytes(16) with `bits` ≤ 128 and not IPv4-mapped; host bits zero |
 | `PortRange` | `[proto, low, high]` | `proto` 6 or 17 with 1 ≤ `low` ≤ `high` ≤ 65535; any other `proto` ≤ 255 with `low` = `high` = 0 |
-| `Cap` | `[action, [AreaItem] set]` | action 1 `grant`, 2 `enroll`, 3 `enroll-own`, 4 `invite`, 5 `rule`, 6 `route`, 7 `route-own`; the area is empty for `route-own` and non-empty for every other action |
+| `Cap` | `[action, [AreaItem] set]` | action 1 `grant`, 2 `enroll`, 3 `enroll-own`, 4 `invite`, 5 `rule`, 6 `route`, 7 `route-own`, 8 `pool`; the area is empty for `route-own` and non-empty for every other action |
 
 A key's first authored operation has `counter` 1. The root's counter is separate from every key's.
 
@@ -68,6 +68,7 @@ Signature = bytes(64)                      Ed25519 R‖S, or P-256 r‖s with lo
 | 11 | `adopt` | `[eras [EraRef] set, facts [FactRef] set]`, not both empty | — |
 | 12 | `anchor-set` | `[remove [bytes(32)] set, add [Anchor] set]`, not both empty | for each added anchor in order: its freshness key |
 | 13 | `root-keys` | `[[PubKey]+, threshold]` | each new key in order |
+| 14 | `pool` | `[pool PubKey, tags [Path] set, owner Path, memberLimit]` | pool key |
 
 ```
 Replace = [node FactRef, transfer]
@@ -80,5 +81,6 @@ Anchor  = [validator bytes(32), freshness PubKey]
 - `grant`: `[Cap]` has at most one Cap per action. `subject` is either a key never introduced (a new subject, with a `label`) or the current key of a subject that is not revoked (`label` is `null`). Guards are existing subjects that are not revoked; a non-root Grant has no guards.
 - `enroll`: a direct enrollment has `Owner` and `tags`; an enrollment by invite has both `null` and takes them from the invite, and has no `Replace`. `ipv4` is `null` for a node without IPv4. The node is introduced at index 0 and its tags at 1…n in `tags` order.
 - `invite` and `assert` introduce one fact at index 0. `nodeLifetime` is `null` or ≥ 1.
+- `pool` introduces the pool at index 0 and its tags at 1…n in `tags` order; `memberLimit` ≥ 1.
 - An Allow names exactly one source tag and one destination tag; a user tag appears only here. Its `[Prefix]` is non-empty only when the destination is a gateway.
 - Within one operation the parts apply in order, each checked against the state after the previous one: `adopt` — eras, then facts, each in list order; `enroll` — the replaced node's removal, the node, then its tags.

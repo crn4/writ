@@ -64,6 +64,7 @@ const (
 	opAdopt
 	opAnchorSet
 	opRootKeys
+	opPool
 )
 
 func sampleOps(t testing.TB) []Op {
@@ -85,7 +86,7 @@ func sampleOps(t testing.TB) []Op {
 		}
 		return o
 	}
-	ops := make([]Op, 0, opRootKeys+1)
+	ops := make([]Op, 0, opPool+1)
 	add := func(o Op, fill func(*Body)) {
 		fill(&o.Body)
 		ops = append(ops, o)
@@ -138,6 +139,9 @@ func sampleOps(t testing.TB) []Op {
 	})
 	add(base(KindRootKeys, KeyID{}, false), func(b *Body) {
 		b.RootKeys = RootKeys{Keys: must(NewPubKeys(subject, newKey)), Threshold: 2}
+	})
+	add(base(KindPool, testKeyID(2), true), func(b *Body) {
+		b.Pool = Pool{Key: newKey, Tags: tags, Owner: mustPath(t, "p", "ci"), MemberLimit: 50}
 	})
 	return ops
 }
@@ -272,6 +276,15 @@ func TestDecodeRejects(t *testing.T) {
 				a := must(NewArea(AreaItem{Path: mustPath(t, "a")}))
 				b := must(NewArea(AreaItem{Path: mustPath(t, "b")}))
 				o.Body.Grant.Caps = Caps{rawList(Cap{Action: ActRule, Area: a}, Cap{Action: ActRule, Area: b})}
+			})
+		}, ErrUnordered},
+		{"pool without members", func(t *testing.T) []byte {
+			return mutate(t, opPool, func(o *Op) { o.Body.Pool.MemberLimit = 0 })
+		}, ErrValue},
+		{"pool with unsorted tags", func(t *testing.T) []byte {
+			return mutate(t, opPool, func(o *Op) {
+				a, b := mustPath(t, "a"), mustPath(t, "b")
+				o.Body.Pool.Tags = Paths{rawList(b, a)}
 			})
 		}, ErrUnordered},
 		{"threshold over keys", func(t *testing.T) []byte {
@@ -553,6 +566,9 @@ func TestRouteOwnHasNoArea(t *testing.T) {
 		{"route-own without area", Cap{Action: ActRouteOwn}, true},
 		{"route-own with area", Cap{Action: ActRouteOwn, Area: area}, false},
 		{"route without area", Cap{Action: ActRoute}, false},
+		{"pool with area", Cap{Action: ActPool, Area: area}, true},
+		{"pool without area", Cap{Action: ActPool}, false},
+		{"action past pool", Cap{Action: ActPool + 1, Area: area}, false},
 	}
 	for _, c := range cases {
 		d := codec.NewDecoder(c.cap.Append(nil))

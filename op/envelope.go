@@ -161,6 +161,8 @@ func (o *Op) AppendIntroduced(dst []PubKey) []PubKey {
 		dst = append(dst, b.Rotate.New)
 	case KindInvite:
 		dst = append(dst, b.Invite.Key)
+	case KindPool:
+		dst = append(dst, b.Pool.Key)
 	case KindEnroll:
 		dst = append(dst, b.Enroll.Node)
 	case KindAnchorSet:
@@ -187,6 +189,8 @@ func (o *Op) AppendSigners(dst []KeyID, replaced KeyID) []KeyID {
 		dst = append(dst, b.Rotate.New.ID())
 	case KindInvite:
 		dst = append(dst, b.Invite.Key.ID())
+	case KindPool:
+		dst = append(dst, b.Pool.Key.ID())
 	case KindEnroll:
 		dst = append(dst, b.Enroll.Node.ID())
 		if b.Enroll.HasReplace && b.Enroll.Replace.Transfer {

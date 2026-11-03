@@ -10,8 +10,8 @@ import (
 
 type parsedCaps struct {
 	raw   []byte
-	has   [op.ActRouteOwn + 1]bool
-	areas [op.ActRouteOwn + 1][]op.AreaItem
+	has   [op.ActLast + 1]bool
+	areas [op.ActLast + 1][]op.AreaItem
 }
 
 func (c *parsedCaps) covers(act op.Action, p op.Path) bool {
@@ -33,7 +33,7 @@ func (f *Fold) capsOf(e state.EID) *parsedCaps {
 		return c
 	}
 	c.raw = append(c.raw[:0], raw...)
-	c.has = [op.ActRouteOwn + 1]bool{}
+	c.has = [op.ActLast + 1]bool{}
 	for i := range c.areas {
 		c.areas[i] = c.areas[i][:0]
 	}

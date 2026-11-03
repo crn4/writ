@@ -259,6 +259,36 @@ func (v Invite) Append(dst []byte) []byte {
 	return codec.AppendUint(dst, v.NodeLifetime)
 }
 
+func (v *Pool) decode(d *codec.Decoder, lim *Limits) error {
+	if err := d.ArrayOf(4); err != nil {
+		return err
+	}
+	if err := v.Key.decode(d, lim); err != nil {
+		return err
+	}
+	if err := v.Tags.decode(d, lim, elemPath, set); err != nil {
+		return err
+	}
+	if err := v.Owner.decode(d, lim); err != nil {
+		return err
+	}
+	if err := decodeUint32(d, &v.MemberLimit); err != nil {
+		return err
+	}
+	if v.MemberLimit == 0 {
+		return ErrValue
+	}
+	return nil
+}
+
+func (v Pool) Append(dst []byte) []byte {
+	dst = codec.AppendArray(dst, 4)
+	dst = v.Key.Append(dst)
+	dst = v.Tags.Append(dst)
+	dst = v.Owner.Append(dst)
+	return codec.AppendUint(dst, uint64(v.MemberLimit))
+}
+
 func (f *Fact) decode(d *codec.Decoder, lim *Limits) error {
 	n, err := d.Array()
 	if err != nil {

@@ -313,6 +313,8 @@ const (
 	ActRule      Action = 5
 	ActRoute     Action = 6
 	ActRouteOwn  Action = 7
+	ActPool      Action = 8
+	ActLast             = ActPool
 )
 
 type Cap struct {
@@ -328,7 +330,7 @@ func (c *Cap) decode(d *codec.Decoder, lim *Limits) error {
 	if err != nil {
 		return err
 	}
-	if act < uint64(ActGrant) || act > uint64(ActRouteOwn) {
+	if act < uint64(ActGrant) || act > uint64(ActLast) {
 		return ErrValue
 	}
 	c.Action = Action(act)

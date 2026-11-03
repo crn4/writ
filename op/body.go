@@ -20,6 +20,7 @@ const (
 	KindAdopt
 	KindAnchorSet
 	KindRootKeys
+	KindPool
 	kindEnd
 )
 
@@ -84,6 +85,13 @@ type Invite struct {
 	Enrollments  uint32
 	Expiry       uint64
 	NodeLifetime uint64
+}
+
+type Pool struct {
+	Key         PubKey
+	Tags        Paths
+	Owner       Path
+	MemberLimit uint32
 }
 
 type FactKind uint8
@@ -152,6 +160,7 @@ type Body struct {
 	Adopt         Adopt
 	AnchorSet     AnchorSet
 	RootKeys      RootKeys
+	Pool          Pool
 }
 
 func (b *Body) decode(d *codec.Decoder, lim *Limits, k Kind) error {
@@ -195,6 +204,9 @@ func (b *Body) decode(d *codec.Decoder, lim *Limits, k Kind) error {
 	case KindRootKeys:
 		b.RootKeys = RootKeys{}
 		return b.RootKeys.decode(d, lim)
+	case KindPool:
+		b.Pool = Pool{}
+		return b.Pool.decode(d, lim)
 	}
 	return ErrValue
 }
@@ -227,13 +239,15 @@ func (b *Body) append(dst []byte, k Kind) []byte {
 		return b.AnchorSet.Append(dst)
 	case KindRootKeys:
 		return b.RootKeys.Append(dst)
+	case KindPool:
+		return b.Pool.Append(dst)
 	}
 	return dst
 }
 
 func (b *Body) cosigners(k Kind) int {
 	switch k {
-	case KindGrant, KindRotate, KindInvite:
+	case KindGrant, KindRotate, KindInvite, KindPool:
 		return 1
 	case KindEnroll:
 		if b.Enroll.HasReplace && b.Enroll.Replace.Transfer {

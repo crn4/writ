@@ -109,7 +109,7 @@ MUTANTS = {
     "capsCacheStale": [("fold/capcache.go", "if c.raw != nil && bytes.Equal(c.raw, raw) {", "if c.raw != nil && bytes.Equal(c.raw, c.raw) {")],
     "nodeKeyIDSwapped": [("fold/facts.go", "KeyID: nodeID, WireGuard", "KeyID: wgID, WireGuard")],
     "nodeKeyIDZero": [("fold/facts.go", "KeyID: nodeID, WireGuard", "KeyID: op.KeyID{}, WireGuard")],
-    "capsCacheKeepsActions": [("fold/capcache.go", "\tc.has = [op.ActRouteOwn + 1]bool{}\n", "")],
+    "capsCacheKeepsActions": [("fold/capcache.go", "\tc.has = [op.ActLast + 1]bool{}\n", "")],
     "capsCacheKeepsAreas": [("fold/capcache.go", "\t\tc.areas[i] = c.areas[i][:0]\n", "\t\t_ = i\n")],
     "rulesScatterNoAdvance": [("access/build.go", "\t\tb.at[r.Dst]++\n", "")],
     "rulesScatterFromZero": [("access/build.go", "b.at = append(b.at[:0], tb.ruleAt[:n]...)", "b.at = append(b.at[:0], make([]uint32, n)...)")],
