@@ -147,6 +147,9 @@ func (f *Follower) Reach(ctx context.Context, top *types.Header) (bool, error) {
 			return n > 0, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	return false, ErrBlock
 }
 

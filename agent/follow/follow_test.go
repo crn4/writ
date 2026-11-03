@@ -359,6 +359,23 @@ func TestUnreachableSourcesRotate(t *testing.T) {
 	c.same(t, l)
 }
 
+type stuck struct{}
+
+func (stuck) Blocks(ctx context.Context, _, _ int64) (Page, error) {
+	<-ctx.Done()
+	return Page{}, ctx.Err()
+}
+
+func TestStepTimeoutIsNotAMissingBlock(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	sctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if ok, err := c.follower(l, stuck{}, stuck{}).Step(sctx); ok || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBlock) || Fatal(err) {
+		t.Fatalf("a step that ran out of time: %v %v", ok, err)
+	}
+}
+
 func TestSettle(t *testing.T) {
 	c := newTestChain(t, 4)
 	c.next(c.grant())

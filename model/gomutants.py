@@ -475,6 +475,7 @@ FOLLOW_MUTANTS = {
     'catchUpLiarFatal': [('agent/follow/follow.go', '\t\t\tif errors.Is(err, ErrDiverged) {\n\t\t\t\terr = fmt.Errorf("%w: %v", ErrWithheld, err)\n\t\t\t}\n', '')],
     'fatalConflictIgnored': [('agent/follow/follow.go', ' || errors.As(err, &conflict) ||', ' || false && errors.As(err, &conflict) ||')],
     'fatalPrioritiesIgnored': [('agent/follow/follow.go', ' || errors.As(err, &priorities)', ' || false && errors.As(err, &priorities)')],
+    'stepTimeoutAsBlock': [('agent/follow/follow.go', '\tif err := ctx.Err(); err != nil {\n\t\treturn false, err\n\t}\n\treturn false, ErrBlock', '\treturn false, ErrBlock')],
     'classifyFatalUnreachable': [('agent/clichain/clichain.go', '\tcase follow.Fatal(err):\n\t\treturn err\n', '')],
     'classifyNoHint': [('agent/clichain/clichain.go', '\t\treturn fmt.Errorf("%w; set a recent trusted block with writ chain trust HEIGHT:HASH", err)', '\t\treturn err')],
     'followTickAnyData': [('agent/follow/follow.go', '\treturn bytes.Equal(top.AppHash, h[:]) && bytes.Equal(top.DataHash, emptyData)', '\treturn bytes.Equal(top.AppHash, h[:])')],
@@ -650,6 +651,7 @@ def baseline_module(check):
 
 PACKAGES.update({name: 'agent/follow:Test(Target|Bench|Guarded|Heads).*' for name in ("followTargetMax", "followTargetBelow", "followTargetSafer", "followSlowKept", "followNoBench", "followBenchStrands", "followNoWitnessTimeout", "followPassesErrors", "followNoWait", "followNoHeadSkip", "followHeadsWaitAll", "followCancelledHeads")})
 PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
+PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
 PACKAGES.update({name: 'agent/follow:TestWitnessDisagreementStops' for name in ("fatalConflictIgnored", "fatalPrioritiesIgnored")})
 
 
