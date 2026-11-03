@@ -1,5 +1,6 @@
 // Fold model: eras, facts with a basis, revocation, orphans, Adopt.
-// Out of scope: CometBFT, freshness, Regenesis, names and quarantine, Rotate.
+// Out of scope: CometBFT, freshness, Regenesis, names and quarantine, Rotate; pool members themselves (pool.qnt): a pool
+// stands for its members on the source side of a flow, with a member limit of one node.
 module foldv {
   const MUTANTS: Set[str]
   def mut(x: str): bool = MUTANTS.contains(x)
@@ -21,10 +22,10 @@ module foldv {
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
-    Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("invite", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)), cap("routeOwn", Set()))
+    Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("invite", Set(a)), cap("pool", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)), cap("routeOwn", Set()))
   pure val ROOTMENU = Set(adminCaps("t1"), adminCaps("t2"))
   pure def subMenu(a: str): Set[Set[Cap]] =
-    Set(Set(cap("enroll", Set(a)), cap("rule", Set(a))), Set(cap("enrollOwn", Set(a)), cap("rule", Set(a))), Set(cap("route", Set(a))), Set(cap("invite", Set(a))), adminCaps(a))
+    Set(Set(cap("enroll", Set(a)), cap("rule", Set(a))), Set(cap("enrollOwn", Set(a)), cap("rule", Set(a))), Set(cap("route", Set(a))), Set(cap("invite", Set(a))), Set(cap("pool", Set(a))), adminCaps(a))
   pure val SUBMENU = subMenu("t1").union(subMenu("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
   pure def tagset(tag: str): Set[str] = if (tag == "") Set() else Set(tag)
@@ -72,16 +73,20 @@ module foldv {
   def nodeIds: Set[int] = facts.keys().filter(i => fact(i).kind == "node")
   def factLive(i: int): bool = not(fact(i).gone) and alive(fact(i).basis)
   def nodeActive(n: int): bool = isFact(n) and fact(n).kind == "node" and factLive(n)
+  def isHolder(n: int): bool = isFact(n) and fact(n).kind.in(Set("node", "pool"))
+  def holderActive(n: int): bool = isHolder(n) and factLive(n)
   def factActive(i: int): bool =
-    factLive(i) and (if (fact(i).kind == "tag" or fact(i).kind == "route") (mut("orphanNodeFacts") or nodeActive(fact(i).node)) else true)
+    factLive(i) and (if (fact(i).kind == "tag") (mut("orphanNodeFacts") or holderActive(fact(i).node))
+                     else if (fact(i).kind == "route") (mut("orphanNodeFacts") or nodeActive(fact(i).node)) else true)
   def factOrphan(i: int): bool =
     isFact(i) and not(fact(i).gone) and not(alive(fact(i).basis)) and t < death(fact(i).basis) + ORPH
     and (fact(i).kind != "invite" or mut("inviteAdoptable"))
   def nodeTagSet(n: int): Set[str] =
     facts.keys().filter(i => fact(i).kind == "tag" and fact(i).node == n and factActive(i)).map(i => fact(i).tag)
       .union(if (fact(n).owner != "") Set(fact(n).owner) else Set())
+  def holderIds: Set[int] = facts.keys().filter(i => isHolder(i))
   def activeNodesUnder(x: int): int =
-    nodeIds.filter(n => nodeActive(n) and (fact(n).basis == x or (isEra(fact(n).basis) and era(fact(n).basis).issuer == x))).size()
+    holderIds.filter(n => holderActive(n) and (fact(n).basis == x or (isEra(fact(n).basis) and era(fact(n).basis).issuer == x))).size()
   def limitOk(e: int, extra: int): bool = chain(e).forall(x => activeNodesUnder(x) + extra <= era(x).lim)
 
   // right of s to introduce fact f under era e (also used by Adopt and the authority invariant)
@@ -90,9 +95,12 @@ module foldv {
       if (f.kind == "node")
         (if (f.owner == "") covers(e, if (f.via) "invite" else "enroll", Set(f.area))
          else (s == f.owner and hasAct(e, "enrollOwn")))
+      else if (f.kind == "pool")
+        f.owner == "" and covers(e, "pool", Set(f.area))
       else if (f.kind == "tag")
         f.tag.in(AREAS) and (
-          if (fact(f.node).owner == "") covers(e, if (f.via) "invite" else "enroll", Set(fact(f.node).area, f.tag))
+          if (fact(f.node).kind == "pool") covers(e, "pool", Set(fact(f.node).area, f.tag))
+          else if (fact(f.node).owner == "") covers(e, if (f.via) "invite" else "enroll", Set(fact(f.node).area, f.tag))
           else (s == fact(f.node).owner and covers(e, "enrollOwn", Set(f.tag))))
       else if (f.kind == "allow")
         (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst))) or (f.dst == s and hasAct(e, "enrollOwn"))
@@ -106,16 +114,19 @@ module foldv {
   // ---------- access ----------
   def personalOk(b: int, al: int): bool =
     fact(b).owner == "" or mut("personalAnyAuthor") or fact(al).author == fact(b).owner
-  def nodeUsable(n: int): bool = nodeActive(n) or (mut("orphanNodeFacts") and isFact(n) and not(fact(n).gone))
+  def nodeUsable(n: int): bool = holderActive(n) or (mut("orphanNodeFacts") and isHolder(n) and not(fact(n).gone))
+  def receives(src: int, dst: int): bool =
+    (mut("poolAsPeer") or fact(dst).kind == "node") and (mut("poolToPersonal") or not(fact(src).kind == "pool" and fact(dst).owner != ""))
   def witnesses: Set[(int, int, int)] = {
-    val tm = nodeIds.filter(n => nodeUsable(n)).mapBy(n => nodeTagSet(n))
+    val tm = holderIds.filter(n => nodeUsable(n)).mapBy(n => nodeTagSet(n))
     val als = facts.keys().filter(i => fact(i).kind == "allow" and factActive(i))
     als.fold(Set(), (acc, al) => {
       val srcs = tm.keys().filter(n => tm.get(n).contains(fact(al).src))
       val dsts = tm.keys().filter(n => tm.get(n).contains(fact(al).dst) and personalOk(n, al))
-      acc.union(tuples(srcs, dsts, Set(al)).filter(w => w._1 != w._2))
+      acc.union(tuples(srcs, dsts, Set(al)).filter(w => w._1 != w._2 and receives(w._1, w._2)))
     })
   }
+
   def flows: Set[(int, int)] = witnesses.map(w => (w._1, w._2))
 
   // ---------- signature contribution (revocation spec, not implementation) ----------
@@ -159,11 +170,15 @@ module foldv {
   val invRetired: bool = facts.keys().forall(i =>
     (fact(i).kind.in(Set("tag", "route")) and isFact(fact(i).node) and fact(fact(i).node).gone) implies fact(i).gone)
 
+  // A pool is never a receiver, and a pool's members never reach a personal device. Stated apart from `receives`, whose
+  // mutant hooks it must keep seeing.
+  val invPools: bool = witnesses.forall(w => fact(w._2).kind == "node" and not(fact(w._1).kind == "pool" and fact(w._2).owner != ""))
+
   // An invite whose basis chain died is no longer in force.
   val invInviteGone: bool = deadInv.forall(i => not(factActive(i)))
 
   val antitoneStep: bool = flows.subseteq(prevFlows)
-  val allInvS: bool = invRetired and invInviteGone and invRevoke and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
+  val allInvS: bool = invPools and invRetired and invInviteGone and invRevoke and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
 
   // ---------- actions ----------
   def deadInvites: Set[int] = facts.keys().filter(i => fact(i).kind == "invite" and not(alive(fact(i).basis)))
@@ -224,6 +239,18 @@ module foldv {
     }
   }
 
+  action enrollPoolP(s: str, e: int, area: str, tag: str): bool = {
+    val pool = { ...NOFACT, kind: "pool", basis: e, author: s, node: nextId, area: area, holder: s }
+    val withPool = facts.put(nextId, pool)
+    val tagF = { ...NOFACT, kind: "tag", basis: e, author: s, node: nextId, tag: tag, holder: s }
+    all {
+      canUse(s, e), mut("poolNoLimit") or limitOk(e, 1),
+      authorized(e, s, pool) or (mut("poolNoRight") and covers(e, "enroll", Set(area))),
+      tag == "" or covers(e, "pool", Set(area, tag)) or (mut("poolNoRight") and covers(e, "enroll", Set(area, tag))),
+      finish(eras, if (tag == "") withPool else withPool.put(nextId + 1, tagF), nextId + 2, t, revoked, "enrollPool", false),
+    }
+  }
+
   action inviteP(s: str, e: int, area: str, tag: str, uses: int): bool = {
     val inv = { ...NOFACT, kind: "invite", basis: e, author: s, area: area, tag: tag, uses: uses, holder: s, until: t + ORPH }
     all {
@@ -246,7 +273,7 @@ module foldv {
 
   action assertP(s: str, e: int, f: Fact): bool = all {
     canUse(s, e), f.kind.in(Set("tag", "allow", "route")),
-    f.kind == "allow" or nodeActive(f.node),
+    f.kind == "allow" or (if (f.kind == "tag") holderActive(f.node) else nodeActive(f.node)),
     authorized(e, s, f)
       or (mut("inviteAsEnroll") and f.kind == "tag" and fact(f.node).owner == "" and covers(e, "invite", Set(fact(f.node).area, f.tag)))
       or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn")),
@@ -280,7 +307,7 @@ module foldv {
     else facts.keys().mapBy(i =>
       if (i == n or (fact(i).kind.in(Set("tag", "route")) and fact(i).node == n)) { ...fact(i), gone: true } else fact(i))
   action retireP(s: str, e: int, n: int): bool = all {
-    isFact(n), fact(n).kind == "node", not(fact(n).gone),
+    isHolder(n), not(fact(n).gone),
     entitledOver(s, e, fact(n).basis)
       or ((e == NOERA or (mut("ownerRetireAnyEra") and canUse(s, e))) and fact(n).owner == s and not(revoked.contains(s))),
     finish(eras, retireNode(n), nextId, t, revoked, "retire", true),
@@ -291,7 +318,7 @@ module foldv {
     all {
       canUse(s, e), isFact(i),
       if (mut("adoptLive")) not(fact(i).gone) else factOrphan(i),
-      fact(i).kind != "node" or limitOk(e, 1),
+      not(isHolder(i)) or limitOk(e, 1),
       mut("adoptNoRight") or authorized(e, s, f2)
         or (mut("adoptPersonalByOther") and fact(i).kind == "node" and hasAct(e, "enrollOwn")),
       finish(eras, facts.set(i, if (mut("adoptPersonalByOther")) { ...f2, author: if (fact(i).owner != "") fact(i).owner else s } else f2),
@@ -302,7 +329,7 @@ module foldv {
   action adoptEraP(s: str, e: int, x: int): bool = all {
     canUse(s, e), isEra(x), eraOrphan(x), era(x).subj != s,
     s == ROOT or (era(e).issuer == NOERA and hasAct(e, "grant") and capsSub(era(x).caps, era(e).caps) and era(x).lim <= era(e).lim),
-    mut("adoptEraNoLimit") or limitOk(e, nodeIds.filter(n => fact(n).basis == x and not(fact(n).gone)).size()),
+    mut("adoptEraNoLimit") or limitOk(e, holderIds.filter(n => fact(n).basis == x and not(fact(n).gone)).size()),
     mut("adoptRevokedEra") or not(revoked.contains(era(x).subj)),
     finish(eras.set(x, { ...era(x), issuer: e, author: s }), retractInvitesUnder(x), nextId, t, revoked, "adoptEra", false),
   }
@@ -389,6 +416,11 @@ module foldv {
     nondet area = oneOf(AREAS)
     nondet tag = oneOf(AREAS.union(Set("")))
     enrollP(s, e, own, area, tag),
+    nondet s = oneOf(ACTORS)
+    nondet e = oneOf(erasOf(s))
+    nondet area = oneOf(AREAS)
+    nondet tag = oneOf(AREAS.union(Set("")))
+    enrollPoolP(s, e, area, tag),
     nondet s = oneOf(ACTORS)
     nondet e = oneOf(erasOf(s))
     nondet area = oneOf(AREAS)

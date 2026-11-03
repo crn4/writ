@@ -8,8 +8,8 @@
 // Abstractions: one shared block time; a link is a rule between a group (pool or node) and a node; the cookie is
 // MAC(node secret, source, member key) inside the member-signed introduction; WireGuard keys and handshakes are out of
 // scope (a member key stands for both); a member's peers are the nodes holding it.
-// Out of scope (fold and data plane, checked there): PoolLimit within the era's node limit, Allow between pools or to
-// a personal device refused, Retire rights, a pool never a peer; endpoints; freshness of members (full agents).
+// Out of scope (fold and data plane, checked there): PoolLimit within the era's node limit, a pool only a flow source
+// and never towards a personal device, Retire rights, a pool never a peer; endpoints; freshness of members (full agents).
 module pool {
   const MUTANTS: Set[str]
   def mut(x: str): bool = MUTANTS.contains(x)

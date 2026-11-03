@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.47)
+# Private WireGuard network: distributed ordering, decentralized authority (2.48)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -64,7 +64,7 @@ Narrowings — Revoke, Retire, Retract — have no basis and are irreversible. T
 
 ### Access
 
-> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes are those named both by the Allow and by a Route in force on g. An Allow with prefixes permits only these prefixes, not g itself; when they share nothing with the Routes in force on g, it permits nothing. There are no other sources of access. A pool member's flows are permitted as its pool's: on either side of an Allow a pool member stands for its pool, which is in force by the same rule as a node.
+> A flow from node a to node b on port p is permitted if a and b are in force, an Allow{source, destination, ports} with p in ports is in force, a has a tag in force from the source, b has a tag in force from the destination, and, if b is a personal device, the author of the Allow is the owner of b. A flow to prefixes behind gateway g is permitted the same way, where the Allow's destination is a tag of g and the prefixes are those named both by the Allow and by a Route in force on g. An Allow with prefixes permits only these prefixes, not g itself; when they share nothing with the Routes in force on g, it permits nothing. There are no other sources of access. A pool member's flows are permitted as its pool's, on the source side of an Allow only: a pool, in force by the same rule as a node, is never the destination of a flow, and no flow goes from a pool to a personal device.
 
 The data plane (peers, AllowedIPs, filter, gateway routes, DNS) is built only from this definition.
 
@@ -102,7 +102,7 @@ Every key — subject, node, WireGuard, invite, pool, root — is introduced int
 
 ### Rules
 
-- `Assert{fact}` introduces a tag, Allow or Route. Right: tag on a node — `enroll` over the node and the tag, on a pool — `pool` over the pool and the tag; Allow — `rule` over the destination tags, and an Allow to prefixes behind a gateway additionally requires `route` over its destination tag (its prefixes are not checked against Routes when asserted); Route — `route` over the node (on a personal device — `route-own`, owner only); an Allow to prefixes behind the owner's own personal device needs `route-own`. An Allow whose source and destination are both tags in force on pools, or whose source is a tag in force on a pool and whose destination is a personal device, is inadmissible (receivers refuse such pool members anyway). A Route with a prefix inside the network's addresses, loopback, multicast or link-local addresses is inadmissible; a wider prefix (up to the default route) is admissible, and the gateway never forwards to those addresses.
+- `Assert{fact}` introduces a tag, Allow or Route. Right: tag on a node — `enroll` over the node and the tag, on a pool — `pool` over the pool and the tag; Allow — `rule` over the destination tags, and an Allow to prefixes behind a gateway additionally requires `route` over its destination tag (its prefixes are not checked against Routes when asserted); Route — `route` over the node (on a personal device — `route-own`, owner only); an Allow to prefixes behind the owner's own personal device needs `route-own`. A Route with a prefix inside the network's addresses, loopback, multicast or link-local addresses is inadmissible; a wider prefix (up to the default route) is admissible, and the gateway never forwards to those addresses.
 - `Retract{facts}` retracts a tag, Allow, Route or invite — by the subject of the fact's basis era or its issuer along the chain.
 - `Retire{node or pool}` — by the node or pool key itself, the owner of a personal device, the subject of the basis era, or its issuer along the chain. Removal retracts all its facts; a retired pool's members are dropped.
 
