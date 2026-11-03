@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -24,13 +25,17 @@ import (
 )
 
 var (
-	ErrConfig  = errors.New("follow: invalid light client config")
-	ErrTooLong = errors.New("follow: the RPC answer is too long")
-	ErrBelow   = errors.New("follow: the header is below the light client's first trusted height")
-	ErrNoHeads = errors.New("follow: no anchor told its head")
+	ErrConfig    = errors.New("follow: invalid light client config")
+	ErrTooLong   = errors.New("follow: the RPC answer is too long")
+	ErrBelow     = errors.New("follow: the header is below the light client's first trusted height")
+	ErrNoHeads   = errors.New("follow: no anchor told its head")
+	ErrNoTrusted = errors.New("follow: no anchor gives the trusted header")
 )
 
-var trustLevel = cmtmath.Fraction{Numerator: 2, Denominator: 3}
+var (
+	trustLevel = cmtmath.Fraction{Numerator: 2, Denominator: 3}
+	forkLevel  = cmtmath.Fraction{Numerator: 1, Denominator: 3}
+)
 
 type LightConfig struct {
 	ChainID        string
@@ -89,15 +94,66 @@ func NewLight(cfg LightConfig) (*Light, error) {
 		}
 		l.rpcs, l.tips = append(l.rpcs, r), append(l.tips, r)
 	}
-	primary, witnesses := l.providers()
-	ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
-	defer cancel()
 	trust := light.TrustOptions{Period: cfg.TrustPeriod, Height: cfg.TrustHeight, Hash: cfg.TrustHash}
-	if l.c, err = light.NewClient(ctx, cfg.ChainID, trust, primary, witnesses, lightdb.New(db, cfg.ChainID), l.options()...); err != nil {
-		db.Close()
-		return nil, err
+	for range l.rpcs {
+		ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
+		primary, witnesses := l.providers()
+		if l.c, err = light.NewClient(ctx, cfg.ChainID, trust, primary, witnesses, lightdb.New(db, cfg.ChainID), l.options()...); err == nil {
+			cancel()
+			return l, nil
+		}
+		set, aerr := l.setAside(ctx)
+		cancel()
+		if errors.Is(aerr, light.ErrLightClientAttack) {
+			err = aerr
+		}
+		if aerr != nil || !set {
+			break
+		}
 	}
-	return l, nil
+	db.Close()
+	return nil, err
+}
+
+func (l *Light) setAside(ctx context.Context) (bool, error) {
+	blocks := make([]*types.LightBlock, len(l.rpcs))
+	for i, r := range l.rpcs {
+		if lb, err := lighthttp.NewWithClient(l.cfg.ChainID, r.c).LightBlock(ctx, l.cfg.TrustHeight); err == nil {
+			blocks[i] = lb
+		}
+	}
+	liars, err := conflicting(l.cfg.ChainID, l.cfg.TrustHash, blocks)
+	if err != nil {
+		return false, err
+	}
+	for _, i := range liars {
+		l.pool.fail(i)
+	}
+	return len(liars) > 0, nil
+}
+
+func conflicting(chainID string, trustHash []byte, blocks []*types.LightBlock) ([]int, error) {
+	var trusted *types.LightBlock
+	for _, lb := range blocks {
+		if lb != nil && bytes.Equal(lb.Hash(), trustHash) {
+			trusted = lb
+			break
+		}
+	}
+	if trusted == nil {
+		return nil, ErrNoTrusted
+	}
+	var liars []int
+	for i, lb := range blocks {
+		if lb == nil || bytes.Equal(lb.Hash(), trustHash) {
+			continue
+		}
+		if lb.Height == trusted.Height && trusted.ValidatorSet.VerifyCommitLightTrusting(chainID, lb.Commit, forkLevel) == nil {
+			return nil, fmt.Errorf("%w: anchor %d gives another header at the trusted height, signed by more than a third of its set", light.ErrLightClientAttack, i)
+		}
+		liars = append(liars, i)
+	}
+	return liars, nil
 }
 
 func (l *Light) options() []light.Option {

@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.45)
+# Private WireGuard network: distributed ordering, decentralized authority (2.46)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -203,7 +203,6 @@ Everything below is built only from facts in force on nodes in force, according 
 - A node rebooted during a stall saves its first round from the stalled chain; if the chain then runs and stalls or halts again before the node completes a round on the running chain, the node notices it later by up to the length of the first stall.
 - A thief who has done Rotate deprives the owner of self-revocation: the issuer, guard or root remain.
 - Replay of soft state (endpoints) — denial of service.
-- An anchor that gives the light client another header than the trusted one when the node first sets up its light client, or other proposer priorities at any update, stops the nodes that ask it until a human looks: honest anchors never disagree, and the witness's block is not yet checked against the node's own anchor set first.
 - 100.64.0.0/10 overlaps with carriers' CGNAT — an address conflict, not a bypass.
 - A node that has not seen RootKeys still accepts the old root keys.
 

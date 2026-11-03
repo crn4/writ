@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync/atomic"
@@ -299,5 +300,27 @@ func TestRevive(t *testing.T) {
 				t.Fatalf("asked %v, out %v, span %v", asked[3].Load(), p.out(3), time.Duration(p.st[3].span.Load()))
 			}
 		})
+	}
+}
+
+func TestUnprioritized(t *testing.T) {
+	c := newTestChain(t, 4)
+	vals := set(c.after[0])
+	for i, v := range vals.Validators {
+		v.ProposerPriority = int64(100 * (i + 1))
+	}
+	vals.Proposer.ProposerPriority = 7
+	hash := vals.Hash()
+	lb := unprioritized(&types.LightBlock{ValidatorSet: vals})
+	for _, v := range append(lb.ValidatorSet.Validators, lb.ValidatorSet.Proposer) {
+		if v.ProposerPriority != 0 {
+			t.Fatalf("priority %d kept", v.ProposerPriority)
+		}
+	}
+	if !bytes.Equal(lb.ValidatorSet.Hash(), hash) {
+		t.Fatal("the set changed")
+	}
+	if unprioritized(&types.LightBlock{}).ValidatorSet != nil || unprioritized(nil) != nil {
+		t.Fatal("a block without a set")
 	}
 }

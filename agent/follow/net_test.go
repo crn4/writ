@@ -19,8 +19,14 @@ import (
 	"testing"
 	"time"
 
+	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/crypto"
 	cmtjson "github.com/cometbft/cometbft/libs/json"
+	"github.com/cometbft/cometbft/light"
+	"github.com/cometbft/cometbft/privval"
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	coretypes "github.com/cometbft/cometbft/rpc/core/types"
+	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/gate"
@@ -415,7 +421,7 @@ func TestFollowsPastAHoldingAnchor(t *testing.T) {
 
 var proposerPriority = regexp.MustCompile(`"proposer_priority":"-?\d+"`)
 
-func forgingProxy(t *testing.T, target string, at int64, priorities bool) string {
+func forgingProxy(t *testing.T, target string, at int64, priorities bool, signers []crypto.PrivKey) string {
 	t.Helper()
 	upstream := "http" + strings.TrimPrefix(target, "tcp")
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -446,7 +452,7 @@ func forgingProxy(t *testing.T, target string, at int64, priorities bool) string
 				return []byte(`"proposer_priority":"7777"`)
 			})
 		case !priorities && req.Method == "commit":
-			out = forgeCommit(t, out)
+			out = forgeCommit(t, out, signers)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(out)
@@ -455,7 +461,7 @@ func forgingProxy(t *testing.T, target string, at int64, priorities bool) string
 	return s.URL
 }
 
-func forgeCommit(t *testing.T, out []byte) []byte {
+func forgeCommit(t *testing.T, out []byte, signers []crypto.PrivKey) []byte {
 	var res struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id"`
@@ -472,6 +478,9 @@ func forgeCommit(t *testing.T, out []byte) []byte {
 	}
 	rc.Header.AppHash = bytes.Repeat([]byte{7}, 32)
 	rc.Commit.BlockID.Hash = rc.Header.Hash()
+	if len(signers) > 0 {
+		resign(t, rc.Commit, signers)
+	}
 	forged, err := cmtjson.Marshal(rc)
 	if err != nil {
 		t.Error(err)
@@ -482,42 +491,46 @@ func forgeCommit(t *testing.T, out []byte) []byte {
 	return out
 }
 
-func TestWitnessDisagreementStops(t *testing.T) {
+func TestWitnessDisagreementIsSetAside(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
 	c := anchortest.New(t, anchorBin, 4)
 	c.WaitHeight(0, 4)
 	trust := c.Height(0)
-	c.WaitHeight(1, trust)
-	open := func(witness string) (*Light, error) {
-		return NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
-			TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
-			WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
-			Dir: t.TempDir(), RPC: []string{c.URL(0), witness}, TLS: c.TLS()})
+	for i := range 4 {
+		c.WaitHeight(i, trust)
 	}
 	for _, tc := range []struct {
 		name       string
+		at         int
 		priorities bool
+		aside      bool
 	}{
-		{"another header", false},
-		{"other proposer priorities", true},
+		{"another header from a witness", 1, false, true},
+		{"another header from the first anchor", 0, false, true},
+		{"other proposer priorities", 1, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			headers, err := open(forgingProxy(t, c.RPC(1), trust, tc.priorities))
-			if err == nil {
-				headers.Close()
+			rpcs := []string{c.URL(0), c.URL(1), c.URL(2), c.URL(3)}
+			rpcs[tc.at] = forgingProxy(t, c.RPC(tc.at), trust, tc.priorities, nil)
+			headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
+				TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+				WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
+				Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
+			if err != nil {
+				t.Fatalf("a witness that disagrees on the trusted block without the set's signatures: %v", err)
 			}
-			if !Fatal(err) {
-				t.Fatalf("a witness that disagrees on the trusted block: %v", err)
+			defer headers.Close()
+			if headers.pool.out(tc.at) != tc.aside {
+				t.Fatalf("the forging anchor set aside: %v", headers.pool.out(tc.at))
+			}
+			c.WaitHeight(0, c.Height(0)+2)
+			if lb, err := headers.Latest(ctx, time.Now()); err != nil || lb.Height <= trust {
+				t.Fatalf("after the start: %v %v", lb, err)
 			}
 		})
 	}
-	honest, err := open(c.URL(1))
-	if err != nil {
-		t.Fatal(err)
-	}
-	honest.Close()
 }
 
 func TestLightStartRTTs(t *testing.T) {
@@ -606,5 +619,69 @@ func TestLightRecoversWhenAnchorsReturn(t *testing.T) {
 			t.Fatalf("still at %v after the anchors came back: %v", lb, err)
 		}
 		time.Sleep(300 * time.Millisecond)
+	}
+}
+
+const forkSigners = 2
+
+func resign(t *testing.T, commit *types.Commit, signers []crypto.PrivKey) {
+	signed := 0
+	for i := range commit.Signatures {
+		cs := &commit.Signatures[i]
+		var key crypto.PrivKey
+		for _, k := range signers {
+			if signed < forkSigners && bytes.Equal(k.PubKey().Address(), cs.ValidatorAddress) {
+				key = k
+			}
+		}
+		if key == nil {
+			*cs = types.NewCommitSigAbsent()
+			continue
+		}
+		v := &types.Vote{Type: cmtproto.PrecommitType, Height: commit.Height, Round: commit.Round, BlockID: commit.BlockID, Timestamp: cs.Timestamp,
+			ValidatorAddress: cs.ValidatorAddress, ValidatorIndex: int32(i)}
+		sig, err := key.Sign(types.VoteSignBytes(anchortest.ChainID, v.ToProto()))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		cs.Signature, cs.BlockIDFlag = sig, types.BlockIDFlagCommit
+		signed++
+	}
+	if signed != forkSigners {
+		t.Errorf("%d of the anchors signed the forged header", signed)
+	}
+}
+
+func anchorKeys(t *testing.T, c *anchortest.Cluster, n int) []crypto.PrivKey {
+	var out []crypto.PrivKey
+	for i := range n {
+		cfg := cmtcfg.DefaultConfig()
+		cfg.SetRoot(c.TN.Home(i))
+		out = append(out, privval.LoadFilePVEmptyState(cfg.PrivValidatorKeyFile(), filepath.Join(t.TempDir(), "state.json")).Key.PrivKey)
+	}
+	return out
+}
+
+func TestForkAtTheTrustedHeightStops(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 4)
+	trust := c.Height(0)
+	for i := range 4 {
+		c.WaitHeight(i, trust)
+	}
+	rpcs := []string{c.URL(0), forgingProxy(t, c.RPC(1), trust, false, anchorKeys(t, c, 4)), c.URL(2), c.URL(3)}
+	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: trust, TrustHash: c.BlockHash(0, trust),
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
+		Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
+	if err == nil {
+		headers.Close()
+	}
+	if !Fatal(err) || !errors.Is(err, light.ErrLightClientAttack) {
+		t.Fatalf("another header at the trusted height signed by half of the anchors: %v", err)
 	}
 }

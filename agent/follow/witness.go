@@ -170,10 +170,10 @@ func (g *guarded) LightBlock(ctx context.Context, height int64) (*types.LightBlo
 		switch {
 		case err == nil && time.Since(start) > g.pool.slow:
 			g.pool.fail(g.i)
-			return lb, nil
+			return unprioritized(lb), nil
 		case err == nil:
 			g.pool.ok(g.i)
-			return lb, nil
+			return unprioritized(lb), nil
 		case ctx.Err() != nil:
 			return nil, ctx.Err()
 		case errors.Is(err, provider.ErrHeightTooHigh) && time.Now().Before(deadline):
@@ -192,4 +192,17 @@ func (g *guarded) LightBlock(ctx context.Context, height int64) (*types.LightBlo
 			return nil, provider.ErrNoResponse
 		}
 	}
+}
+
+func unprioritized(lb *types.LightBlock) *types.LightBlock {
+	if lb == nil || lb.ValidatorSet == nil {
+		return lb
+	}
+	for _, v := range lb.ValidatorSet.Validators {
+		v.ProposerPriority = 0
+	}
+	if p := lb.ValidatorSet.Proposer; p != nil {
+		p.ProposerPriority = 0
+	}
+	return lb
 }

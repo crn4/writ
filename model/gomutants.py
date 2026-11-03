@@ -473,8 +473,13 @@ FOLLOW_MUTANTS = {
     'untilNoRetry': [('agent/follow/root.go', '\t\t\tif failed++; failed >= len(f.sources) || errors.Is(err, ErrBlock) {', '\t\t\tif failed++; true {')],
     'untilResetsOnAnyProgress': [('agent/follow/root.go', '\t\tcase err == nil:\n\t\tdefault:\n', '\t\tcase err == nil:\n\t\tcase ok:\n\t\t\tfailed = 0\n\t\tdefault:\n')],
     'catchUpLiarFatal': [('agent/follow/follow.go', '\t\t\tif errors.Is(err, ErrDiverged) {\n\t\t\t\terr = fmt.Errorf("%w: %v", ErrWithheld, err)\n\t\t\t}\n', '')],
-    'fatalConflictIgnored': [('agent/follow/follow.go', ' || errors.As(err, &conflict) ||', ' || false && errors.As(err, &conflict) ||')],
-    'fatalPrioritiesIgnored': [('agent/follow/follow.go', ' || errors.As(err, &priorities)', ' || false && errors.As(err, &priorities)')],
+    'conflictNoRetry': [('agent/follow/light.go', '\t\tif aerr != nil || !set {', '\t\tif aerr != nil || !set || true {')],
+    'attackNotReported': [('agent/follow/light.go', '\t\tif errors.Is(aerr, light.ErrLightClientAttack) {\n\t\t\terr = aerr\n\t\t}\n', '')],
+    'conflictNoSetAside': [('agent/follow/light.go', '\tfor _, i := range liars {\n\t\tl.pool.fail(i)\n\t}\n', '\t_ = liars\n')],
+    'conflictAnySignatures': [('agent/follow/light.go', ' && trusted.ValidatorSet.VerifyCommitLightTrusting(chainID, lb.Commit, forkLevel) == nil {', ' {')],
+    'conflictAnyHeight': [('agent/follow/light.go', 'if lb.Height == trusted.Height && trusted', 'if trusted')],
+    'conflictTwoThirds': [('agent/follow/light.go', '\tforkLevel  = cmtmath.Fraction{Numerator: 1, Denominator: 3}', '\tforkLevel  = cmtmath.Fraction{Numerator: 2, Denominator: 3}')],
+    'prioritiesKept': [('agent/follow/witness.go', '\tfor _, v := range lb.ValidatorSet.Validators {\n\t\tv.ProposerPriority = 0\n\t}\n', '')],
     'stepTimeoutAsBlock': [('agent/follow/follow.go', '\tif err := ctx.Err(); err != nil {\n\t\treturn false, err\n\t}\n\treturn false, ErrBlock', '\treturn false, ErrBlock')],
     'reviveNone': [('agent/follow/witness.go', '\t\t\ts.until.Store(0)\n\t\t\ts.revived.Store(max(now, 1))', '\t\t\ts.revived.Store(max(now, 1))')],
     'reviveAnyHead': [('agent/follow/witness.go', ' && s.head.Load() >= t && ', ' && ')],
@@ -664,7 +669,7 @@ PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in 
 PACKAGES.update({name: "agent/follow:Test(Revive|Heads|Bench|Guarded).*" for name in ("reviveNone", "reviveAnyHead", "reviveAnyRound", "reviveNoRate", "reviveResetsSpan", "headsSkipsBenched", "missedWhileOut", "missedStale", "okKeepsRevived")})
 PACKAGES.update({"latestNoRevive": "agent/follow:TestLightRecoversWhenAnchorsReturn"})
 PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
-PACKAGES.update({name: 'agent/follow:TestWitnessDisagreementStops' for name in ("fatalConflictIgnored", "fatalPrioritiesIgnored")})
+PACKAGES.update({name: 'agent/follow:Test(Conflicting|Unprioritized|WitnessDisagreementIsSetAside|ForkAtTheTrustedHeightStops)' for name in ("conflictNoRetry", "attackNotReported", "conflictNoSetAside", "conflictAnySignatures", "conflictAnyHeight", "conflictTwoThirds", "prioritiesKept")})
 
 
 PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("routeReservedIgnored", "routeReservedPartialByte", "routeReservedNoNetwork", "routeReservedContains")})

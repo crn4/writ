@@ -3,6 +3,7 @@ package follow
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -164,5 +165,48 @@ func TestUntil(t *testing.T) {
 	f = New(l, &heads{c: c}, []Source{&source{c: c, err: errors.New("down")}}, c.now, trust)
 	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); err == nil || l.Height() != 0 {
 		t.Fatalf("no blocks: %v at %d", err, l.Height())
+	}
+}
+
+func TestConflicting(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.quiet(1)
+	vals := set(c.after[0])
+	block := func(hdr types.Header, commit *types.Commit) *types.LightBlock {
+		return &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &hdr, Commit: commit}, ValidatorSet: vals}
+	}
+	honest := block(c.headers[1], c.commits[1])
+	other := c.headers[1]
+	other.AppHash = make([]byte, 32)
+	signedBy := func(n int) *types.Commit {
+		commit := c.sign(&other, vals)
+		for i := n; i < len(commit.Signatures); i++ {
+			commit.Signatures[i] = types.NewCommitSigAbsent()
+		}
+		return commit
+	}
+	unsigned := c.commits[1].Clone()
+	unsigned.BlockID.Hash = other.Hash()
+	trust := honest.Hash()
+	for _, tc := range []struct {
+		name   string
+		blocks []*types.LightBlock
+		liars  []int
+		want   error
+	}{
+		{"all honest", []*types.LightBlock{honest, honest, nil, honest}, nil, nil},
+		{"another header without its set's signatures", []*types.LightBlock{honest, block(other, unsigned), honest, nil}, []int{1}, nil},
+		{"another header signed by a third", []*types.LightBlock{honest, honest, block(other, signedBy(1)), honest}, []int{2}, nil},
+		{"another header signed by more than a third", []*types.LightBlock{honest, block(other, signedBy(2)), honest, honest}, nil, light.ErrLightClientAttack},
+		{"no anchor gives the trusted header", []*types.LightBlock{nil, block(other, unsigned), nil, nil}, nil, ErrNoTrusted},
+		{"another height", []*types.LightBlock{honest, block(c.headers[2], c.commits[2]), honest, honest}, []int{1}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			liars, err := conflicting(chainID, trust, tc.blocks)
+			if !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) || !slices.Equal(liars, tc.liars) {
+				t.Fatalf("%v %v, want %v %v", liars, err, tc.liars, tc.want)
+			}
+		})
 	}
 }
