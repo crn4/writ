@@ -438,3 +438,73 @@ func TestPromoteAfterAMergeThatReportedFailure(t *testing.T) {
 		t.Fatalf("a retried promote: height %d", r.Height())
 	}
 }
+
+func TestBatch(t *testing.T) {
+	src := newDev(t)
+	grants := make([][]byte, 4)
+	for i := range grants {
+		k := gen(t)
+		grants[i] = src.grant(&k, uint64(i+1))
+	}
+	stop := errors.New("stop")
+	for _, c := range []struct {
+		name    string
+		heights []uint64
+		fail    error
+		want    error
+		height  uint64
+	}{
+		{"three blocks", []uint64{2, 5, 9}, nil, nil, 9},
+		{"stopped after two", []uint64{2, 5}, stop, stop, 5},
+		{"a block that does not apply after two", []uint64{2, 5, 5}, nil, ErrHeight, 5},
+		{"nothing applied", nil, stop, stop, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir, l := follower(t, src)
+			path := filepath.Join(dir, BlocksFile)
+			err := l.Batch(func() error {
+				for i, h := range c.heights {
+					if err := l.ApplyAt(h, [][]byte{grants[i]}, start+10*h); err != nil {
+						return err
+					}
+					if b, _ := os.ReadFile(path); len(b) != 0 {
+						t.Fatalf("%d bytes written inside the batch", len(b))
+					}
+				}
+				return c.fail
+			})
+			if !errors.Is(err, c.want) || (c.want == nil) != (err == nil) {
+				t.Fatalf("%v, want %v", err, c.want)
+			}
+			r := reopened(t, dir)
+			if l.Height() != c.height || r.Height() != c.height || r.State().AppHash() != l.State().AppHash() {
+				t.Fatalf("height %d, reopened %d, want %d", l.Height(), r.Height(), c.height)
+			}
+			if err := l.ApplyAt(c.height+1, [][]byte{grants[3]}, start+10*(c.height+1)); err != nil {
+				t.Fatal(err)
+			}
+			if r := reopened(t, dir); r.Height() != c.height+1 {
+				t.Fatalf("a block after the batch is not synced on its own: %d", r.Height())
+			}
+			if err := l.Batch(func() error { return l.ApplyAt(c.height+2, nil, start+10*(c.height+2)) }); err != nil {
+				t.Fatal(err)
+			}
+			if r := reopened(t, dir); r.Height() != c.height+2 || r.State().AppHash() != l.State().AppHash() {
+				t.Fatalf("a second batch: %d", r.Height())
+			}
+		})
+	}
+	dir, l := follower(t, src)
+	if err := os.Chmod(filepath.Join(dir, BlocksFile), 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Batch(func() error { return l.ApplyAt(2, [][]byte{grants[0]}, start+20) }); !errors.Is(err, ErrBroken) {
+		t.Fatalf("an unwritable file: %v", err)
+	}
+	if err := os.Chmod(filepath.Join(dir, BlocksFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.ApplyAt(3, nil, start+30); !errors.Is(err, ErrBroken) {
+		t.Fatalf("a ledger whose batch was not written goes on: %v", err)
+	}
+}

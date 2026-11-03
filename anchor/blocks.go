@@ -26,7 +26,7 @@ type BlocksConfig struct {
 }
 
 func DefaultBlocksConfig() BlocksConfig {
-	return BlocksConfig{MaxBlocks: 64, MaxBytes: 4 << 20}
+	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20}
 }
 
 func (c *BlocksConfig) Validate() error {

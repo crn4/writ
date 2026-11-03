@@ -192,19 +192,24 @@ func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *ty
 	}
 	n := 0
 	var prev time.Time
-	for i := range p.Blocks {
-		d := &p.Blocks[i]
-		if err := f.check(l, d, top, p.Last, prev); err != nil {
-			return n, err
-		}
-		prev = d.Header.Time
-		if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Unix())); err != nil {
-			if errors.Is(err, ledger.ErrBroken) {
-				return n, err
+	if err := l.Batch(func() error {
+		for i := range p.Blocks {
+			d := &p.Blocks[i]
+			if err := f.check(l, d, top, p.Last, prev); err != nil {
+				return err
 			}
-			return n, fmt.Errorf("%w: %w", ErrDiverged, err)
+			prev = d.Header.Time
+			if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Unix())); err != nil {
+				if errors.Is(err, ledger.ErrBroken) {
+					return err
+				}
+				return fmt.Errorf("%w: %w", ErrDiverged, err)
+			}
+			n++
 		}
-		n++
+		return nil
+	}); err != nil {
+		return n, err
 	}
 	if p.Last < top.Height {
 		if n == 0 {

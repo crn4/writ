@@ -1199,6 +1199,16 @@ MUTANTS.update(SPARSE_MUTANTS)
 PACKAGES.update({name: "./ledger/" for name in SPARSE_MUTANTS})
 PACKAGES.update({"replicaSkipsTable": "./fold/", "tickNoop": "./fold/"})
 
+BATCH_MUTANTS = {
+    'batchNoFlush': [('ledger/ledger.go', '\tserr := appendSync(filepath.Join(l.dir, l.log), l.pending)', '\tvar serr error')],
+    'batchFlushOnSuccessOnly': [('ledger/ledger.go', '\tif len(l.pending) == 0 {\n\t\treturn err', '\tif len(l.pending) == 0 || err != nil {\n\t\treturn err')],
+    'batchKeepsPending': [('ledger/ledger.go', '\tl.pending = l.pending[:0]\n', '')],
+    'batchIgnored': [('ledger/ledger.go', '\tif l.batch {\n\t\tl.pending = appendBlock', '\tif l.batch && false {\n\t\tl.pending = appendBlock')],
+    'batchBrokenIgnored': [('ledger/ledger.go', '\tif serr != nil {\n\t\tl.broken = true\n', '\tif serr != nil {\n')],
+}
+MUTANTS.update(BATCH_MUTANTS)
+PACKAGES.update({name: "./ledger/" for name in BATCH_MUTANTS})
+
 BLOCKS_MUTANTS = {
     'blocksIndexEmpty': [('anchor/blocks.go', '\t\tif m.NumTxs > 0 {', '\t\tif m.NumTxs >= 0 {')],
     'blocksBelowBase': [('anchor/blocks.go', '\tif from+1 < x.store.Base() {', '\tif from < x.store.Base()-2 {')],

@@ -519,3 +519,47 @@ func TestWitnessDisagreementStops(t *testing.T) {
 	}
 	honest.Close()
 }
+
+func TestLightStartRTTs(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	const delay = 50 * time.Millisecond
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 3)
+	var rpcs []string
+	for i := range 4 {
+		rpcs = append(rpcs, slowProxy(t, c.RPC(i), delay))
+	}
+	c.WaitHeight(0, 20)
+	dir := t.TempDir()
+	open := func() (*Light, time.Duration) {
+		start := time.Now()
+		headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+			TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+			WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
+			Dir: dir, RPC: rpcs, TLS: c.TLS()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := headers.Latest(ctx, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		return headers, time.Since(start)
+	}
+	for _, tc := range []struct {
+		start string
+		most  int
+	}{
+		{"cold", 14},
+		{"warm", 8},
+	} {
+		c.WaitHeight(0, c.Height(0)+1)
+		headers, d := open()
+		headers.Close()
+		t.Logf("%s: %v, %.1f round trips of %v", tc.start, d, float64(d)/float64(delay), delay)
+		if d > time.Duration(tc.most)*delay {
+			t.Errorf("%s start took %v", tc.start, d)
+		}
+	}
+}

@@ -73,7 +73,7 @@ Unknown fields and trailing data are refused.
 | `endpoints.max_age_seconds` | 600 | oldest block, in block time behind the last one, a record or query may name |
 | `endpoints.publish_interval_ms`, `endpoints.query_interval_ms` | 10000, 1000 | least time between a node's accepted records and between its queries |
 | `endpoints.max_targets` | 256 | key ids in one query |
-| `blocks.max_blocks`, `blocks.max_bytes` | 64, 4 MiB | blocks and bytes in one `POST /blocks` answer; agents read at most their `light.max_answer` (64 MiB), so a larger page is refused by every agent |
+| `blocks.max_blocks`, `blocks.max_bytes` | 512, 4 MiB | blocks and bytes in one `POST /blocks` answer; agents read at most their `light.max_answer` (64 MiB), so a larger page is refused by every agent |
 | `peers` | — | persistent peers, `ID@host:port` |
 | `local_peers` | false | allow several peers on one IP address (local networks) |
 | `empty_blocks_seconds` | 10 | empty block interval when idle; 0 makes empty blocks without a pause |

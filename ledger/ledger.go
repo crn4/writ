@@ -60,6 +60,8 @@ type Ledger struct {
 	block    uint64
 	before   []state.Anchor
 	cut      int
+	batch    bool
+	pending  []byte
 }
 
 func Init(dir string, g *genesis.Genesis) error {
@@ -312,11 +314,31 @@ func (l *Ledger) ApplyAt(height uint64, txs [][]byte, t uint64) error {
 		l.broken = true
 		return err
 	}
+	if l.batch {
+		l.pending = appendBlock(l.pending, height, t, txs, h, l.caught)
+		return nil
+	}
 	if err := appendSync(filepath.Join(l.dir, l.log), appendBlock(nil, height, t, txs, h, l.caught)); err != nil {
 		l.broken = true
 		return ErrBroken
 	}
 	return nil
+}
+
+func (l *Ledger) Batch(fn func() error) error {
+	l.batch = true
+	err := fn()
+	l.batch = false
+	if len(l.pending) == 0 {
+		return err
+	}
+	serr := appendSync(filepath.Join(l.dir, l.log), l.pending)
+	l.pending = l.pending[:0]
+	if serr != nil {
+		l.broken = true
+		return ErrBroken
+	}
+	return err
 }
 
 func (l *Ledger) Tick(height, t uint64) error {
