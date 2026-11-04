@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
@@ -311,7 +312,7 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 		last += gap
 		quiet(last)
 	}
-	if hs, err := sparse.Tick(last); err != nil || hs != chain.hash {
+	if hs, err := sparse.Tick(last); err != nil || hs != chain.head {
 		t.Fatalf("a final tick changed the AppHash: %v", err)
 	}
 	if k, ok := sameFlows(tableFlows(sparse.Table(), sparseNet.s), tableFlows(chain.Table(), main.s)); !ok {
@@ -561,5 +562,70 @@ func TestReplayPrimesTheCache(t *testing.T) {
 	c.f.prime(txs)
 	if got := used(); got != 8 {
 		t.Fatalf("%d signatures cached by the batch, want 8", got)
+	}
+}
+
+func sameTable(t *testing.T, what string, got, want *access.Table, gs, ws *state.State) {
+	t.Helper()
+	if got.Time() != want.Time() || got.ValidUntil() != want.ValidUntil() {
+		t.Fatalf("%s: time %d until %d, want %d until %d", what, got.Time(), got.ValidUntil(), want.Time(), want.ValidUntil())
+	}
+	for i := range ws.Facts() {
+		if f := state.FID(i); got.InForce(f) != want.InForce(f) {
+			t.Fatalf("%s: fact %d in force %v", what, i, got.InForce(f))
+		}
+	}
+	if k, ok := sameFlows(tableFlows(got, gs), tableFlows(want, ws)); !ok {
+		t.Fatalf("%s: %v differs", what, k)
+	}
+}
+
+func TestReplayTableFollowsEachBlock(t *testing.T) {
+	n := newNet(t)
+	lazy := NewReplica(n.s.Rebuilt(), must(NewSigCache(Ed25519P256{}, 10)), n.now)
+	eager := NewChain(n.s.Rebuilt(), must(NewSigCache(Ed25519P256{}, 10)), n.now)
+	blocks := []struct {
+		gap  uint64
+		ops  func()
+		read bool
+	}{
+		{60, func() { n.admin("A", "a", "t1", 8, 6) }, true},
+		{60, func() { n.okErr(n.enroll("A", "a", "n1", "t1", "t1")); n.okErr(n.enroll("A", "a", "n2", "t1", "t1")) }, false},
+		{60, func() { n.okErr(n.assertAllow("A", "a", "t1", "t1")) }, true},
+		{60, func() {}, true},
+		{60, func() { n.okErr(n.retract("A", "a", "allow:A")) }, false},
+		{60, func() { n.okErr(n.assertAllow("A", "a", "t1", "t1")) }, true},
+		{7 * day, func() {}, true},
+		{60, func() {}, true},
+	}
+	flows := 0
+	for i, b := range blocks {
+		n.now += b.gap
+		n.hold = true
+		b.ops()
+		txs := n.take()
+		ee, el := make([]error, len(txs)), make([]error, len(txs))
+		he, err := eager.Finalize(txs, n.now, ee)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hl, err := lazy.Replay(txs, n.now, el)
+		if err != nil || hl != he {
+			t.Fatalf("block %d: replay differs: %v", i, err)
+		}
+		noErrors(t, el)
+		if b.read {
+			sameTable(t, fmt.Sprint("block ", i), lazy.Table(), eager.Table(), lazy.f.s, eager.f.s)
+			flows += len(tableFlows(lazy.Table(), lazy.f.s))
+			if lazy.Table() != lazy.Table() {
+				t.Fatalf("block %d: a second read rebuilt the table", i)
+			}
+		}
+	}
+	if flows == 0 {
+		t.Fatal("the scenario never opened a flow")
+	}
+	if f, ok := eager.f.s.FactByRef(n.facts["n1"]); !ok || eager.Table().InForce(f) {
+		t.Fatal("the scenario never let the nodes expire")
 	}
 }

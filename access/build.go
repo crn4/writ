@@ -4,12 +4,15 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
 const userGroup = 1 << 31
+
+var generations atomic.Uint64
 
 func member(key uint32, node state.FID) uint64 {
 	return uint64(key)<<32 | uint64(node)
@@ -37,7 +40,6 @@ type Builder struct {
 	unsort   []Rule
 	at       []uint32
 	sizes    [3]int
-	gen      uint64
 }
 
 func NewBuilder() *Builder {
@@ -70,8 +72,7 @@ func (b *Builder) endKey(s *state.State, e *state.TagEnd) (uint32, bool) {
 
 func (b *Builder) Build(s *state.State, t uint64) *Table {
 	n := s.Facts()
-	b.gen++
-	tb := &Table{gen: b.gen, t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
+	tb := &Table{gen: generations.Add(1), t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
 		groups: make([]bounds, 0, b.sizes[0]),
 		ports:  make([]op.PortRange, 0, b.sizes[1]), prefixes: make([]op.Prefix, 0, b.sizes[2])}
 	b.unsort = b.unsort[:0]

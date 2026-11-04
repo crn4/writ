@@ -508,3 +508,34 @@ func TestBatch(t *testing.T) {
 		t.Fatalf("a ledger whose batch was not written goes on: %v", err)
 	}
 }
+
+func TestReplayedTable(t *testing.T) {
+	src := newDev(t)
+	admin, node := gen(t), gen(t)
+	dir, l := follower(t, src)
+	if err := l.ApplyAt(2, [][]byte{src.grant(&admin, 1)}, start+20); err != nil {
+		t.Fatal(err)
+	}
+	before := l.Chain().Table().Generation()
+	c, err := l.CatchUp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ApplyAt(5, [][]byte{src.enroll(&admin, &node, 1)}, start+50); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Promote(c); err != nil {
+		t.Fatal(err)
+	}
+	enrolled := op.FactRef{Author: pub(&admin).ID(), Counter: 1}
+	for _, l := range []*Ledger{l, reopened(t, dir)} {
+		tb := l.Chain().Table()
+		f, ok := l.State().FactByRef(enrolled)
+		if !ok || !tb.InForce(f) || tb.Time() != start+50 || tb.Time() != l.Time() {
+			t.Fatalf("table at %d, ledger at %d, node %v in force %v", tb.Time(), l.Time(), ok, ok && tb.InForce(f))
+		}
+		if tb.Generation() == before {
+			t.Fatal("the promoted table reuses the generation of the table it replaced")
+		}
+	}
+}

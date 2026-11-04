@@ -12,24 +12,27 @@ type Chain struct {
 	check *Checker
 	build *access.Builder
 	table atomic.Pointer[access.Table]
-	hash  [32]byte
+	built [32]byte
+	head  [32]byte
+	at    uint64
+	stale atomic.Bool
 }
 
 func NewChain(s *state.State, v Verifier, t uint64) *Chain {
 	f := New(s, v)
 	f.last = t
-	c := &Chain{f: f, check: NewChecker(s, v, t), build: access.NewBuilder()}
-	c.hash = s.Commit()
-	c.table.Store(c.build.Build(s, t))
+	c := &Chain{f: f, check: NewChecker(s, v, t), build: access.NewBuilder(), at: t}
+	c.head = s.Commit()
+	c.refresh()
 	return c
 }
 
 func NewReplica(s *state.State, v Verifier, t uint64) *Chain {
 	f := New(s, v)
 	f.last = t
-	c := &Chain{f: f, build: access.NewBuilder()}
-	c.hash = s.Commit()
-	c.table.Store(c.build.Build(s, t))
+	c := &Chain{f: f, build: access.NewBuilder(), at: t}
+	c.head = s.Commit()
+	c.stale.Store(true)
 	return c
 }
 
@@ -46,22 +49,11 @@ func (c *Chain) Propose(txs [][]byte, t uint64, errs []error) error {
 }
 
 func (c *Chain) Finalize(txs [][]byte, t uint64, errs []error) ([32]byte, error) {
-	if err := c.f.Block(txs, t, errs); err != nil {
-		return [32]byte{}, err
+	h, err := c.apply(txs, t, errs)
+	if err != nil {
+		return h, err
 	}
-	h := c.f.s.Commit()
-	if old := c.table.Load(); h == c.hash && t < old.ValidUntil() {
-		c.table.Store(old.At(t))
-	} else {
-		c.table.Store(c.build.Build(c.f.s, t))
-	}
-	c.hash = h
-	if c.check == nil {
-		return h, nil
-	}
-	if ch, err := c.check.Committed(txs, t); err != nil || ch != h {
-		panic("fold: the check state diverged from the committed state")
-	}
+	c.refresh()
 	return h, nil
 }
 
@@ -71,9 +63,44 @@ func (c *Chain) Tick(t uint64) ([32]byte, error) {
 
 func (c *Chain) Replay(txs [][]byte, t uint64, errs []error) ([32]byte, error) {
 	c.f.prime(txs)
-	return c.Finalize(txs, t, errs)
+	h, err := c.apply(txs, t, errs)
+	if err != nil {
+		return h, err
+	}
+	c.stale.Store(true)
+	return h, nil
+}
+
+func (c *Chain) apply(txs [][]byte, t uint64, errs []error) ([32]byte, error) {
+	if err := c.f.Block(txs, t, errs); err != nil {
+		return [32]byte{}, err
+	}
+	h := c.f.s.Commit()
+	c.head, c.at = h, t
+	if c.check == nil {
+		return h, nil
+	}
+	if ch, err := c.check.Committed(txs, t); err != nil || ch != h {
+		panic("fold: the check state diverged from the committed state")
+	}
+	return h, nil
+}
+
+func (c *Chain) refresh() {
+	if old := c.table.Load(); old != nil && c.head == c.built && c.at < old.ValidUntil() {
+		c.table.Store(old.At(c.at))
+	} else {
+		c.table.Store(c.build.Build(c.f.s, c.at))
+	}
+	c.built = c.head
+	if c.stale.Load() {
+		c.stale.Store(false)
+	}
 }
 
 func (c *Chain) Table() *access.Table {
+	if c.stale.Load() {
+		c.refresh()
+	}
 	return c.table.Load()
 }

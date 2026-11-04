@@ -127,6 +127,7 @@ func TestFollowsAnchors(t *testing.T) {
 
 	l := netLedger(t, c)
 	f := New(l, headers, []Source{liar, blocksSource(t, c, c.URL(1))}, time.Now, time.Hour)
+	f.next = 0
 	deadline := time.Now().Add(60 * time.Second)
 	for l.Height() < uint64(h)+1 {
 		ok, err := f.Step(ctx)

@@ -52,7 +52,9 @@ func run(t *testing.T, f *Follower) error {
 func (c *testChain) now() time.Time { return time.Unix(int64(c.ref.Time()), 0) }
 
 func (c *testChain) follower(l *ledger.Ledger, sources ...Source) *Follower {
-	return New(l, c, sources, c.now, trust)
+	f := New(l, c, sources, c.now, trust)
+	f.next = 0
+	return f
 }
 
 func (c *testChain) same(t *testing.T, l *ledger.Ledger) {
@@ -777,5 +779,38 @@ func TestDecodePageDoesNotTrustCounts(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if n := after.TotalAlloc - before.TotalAlloc; n > 16<<20 {
 		t.Fatalf("%d bytes allocated for a 1 MiB page with a forged count", n)
+	}
+}
+
+func TestFirstSourceIsRandom(t *testing.T) {
+	c := busyChain(t)
+	sources := []*source{{c: c}, {c: c}, {c: c}, {c: c}}
+	all := make([]Source, len(sources))
+	for i, s := range sources {
+		all[i] = s
+	}
+	for range 100 {
+		before := 0
+		for _, s := range sources {
+			before += s.calls
+		}
+		if ok, err := New(c.ledger(), c, all, c.now, trust).Step(ctx); !ok || err != nil {
+			t.Fatalf("a step: %v %v", ok, err)
+		}
+		after := 0
+		for _, s := range sources {
+			after += s.calls
+		}
+		if after != before+1 {
+			t.Fatalf("%d requests for one page", after-before)
+		}
+	}
+	for i, s := range sources {
+		if s.calls == 0 {
+			t.Fatalf("source %d never came first in 100 followers", i)
+		}
+	}
+	if New(c.ledger(), c, all[:1], c.now, trust).next != 0 {
+		t.Fatal("a single source is not the first")
 	}
 }

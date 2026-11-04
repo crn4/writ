@@ -97,7 +97,7 @@ MUTANTS = {
     "blockTimeUnchecked": [("fold/block.go", "\tif t < f.last {", "\tif false {")],
     "proposeKeepsBlock": [("fold/check.go", "\tc.f.s.Rollback(c.base)\n\tc.f.last = last\n", "\tc.f.last = last\n")],
     "proposeDropsPool": [("fold/check.go", "\tc.replay()\n", "")],
-    "chainSkipsPublish": [("fold/chain.go", "\t} else {\n\t\tc.table.Store(c.build.Build(c.f.s, t))\n\t}", "\t}")],
+    "chainSkipsPublish": [("fold/chain.go", "\t} else {\n\t\tc.table.Store(c.build.Build(c.f.s, c.at))\n\t}", "\t}")],
     "cacheIgnoresSignature": [("fold/cache.go", "\tc.h.Write(s[:])\n", "")],
     "cacheIgnoresKey": [("fold/cache.go", "\tc.h.Write(key)\n", "")],
     "cacheIgnoresMessage": [("fold/cache.go", "\tc.h.Write(msg)\n", "")],
@@ -116,7 +116,7 @@ MUTANTS = {
     "rulesScatterFromZero": [("access/build.go", "b.at = append(b.at[:0], tb.ruleAt[:n]...)", "b.at = append(b.at[:0], make([]uint32, n)...)")],
     "membersKeepDuplicates": [("access/build.go", "\tb.pairs = slices.Compact(b.pairs)\n", "")],
     "memberKeyTruncated": [("access/build.go", "return uint64(key)<<32 | uint64(node)", "return uint64(key)<<31 | uint64(node)")],
-    "tableIgnoresDeadline": [("fold/chain.go", "h == c.hash && t < old.ValidUntil()", "h == c.hash")],
+    "tableIgnoresDeadline": [("fold/chain.go", "c.head == c.built && c.at < old.ValidUntil()", "c.head == c.built")],
     "tableIgnoresLifetime": [("access/build.go", "\t\ttb.until = min(tb.until, node.LifetimeEnd)\n", "")],
     "tableIgnoresDeath": [("access/build.go", "\t\ttb.until = min(tb.until, s.Death(fact.Basis))\n", "")],
     "tableIgnoresTagDeath": [("access/build.go", "\t\ttb.until = min(tb.until, s.Death(basis))\n", "")],
@@ -1183,8 +1183,8 @@ PACKAGES['tunnelRouteWaitsForPin'] = 'agent/clientroute:Test.*'
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in BRIDGE_REPLY_MUTANTS})
 
 SPARSE_MUTANTS = {
-    'replicaSkipsTable': [('fold/chain.go', '\tif old := c.table.Load(); h == c.hash && t < old.ValidUntil() {', '\tif old := c.table.Load(); h == c.hash {')],
-    'tickNoop': [('fold/chain.go', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.Finalize(nil, t, nil)', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.hash, nil')],
+    'replicaSkipsTable': [('fold/chain.go', '\tif old := c.table.Load(); old != nil && c.head == c.built && c.at < old.ValidUntil() {', '\tif old := c.table.Load(); old != nil && c.head == c.built {')],
+    'tickNoop': [('fold/chain.go', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.Finalize(nil, t, nil)', 'func (c *Chain) Tick(t uint64) ([32]byte, error) {\n\treturn c.head, nil')],
     'applyAtAnyHeight': [('ledger/ledger.go', '\tif height <= l.height {\n\t\treturn ErrHeight\n\t}\n\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.apply(height', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.apply(height')],
     'tickAnyHeight': [('ledger/ledger.go', '\tif height <= l.height {\n\t\treturn ErrHeight\n\t}\n\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)')],
     'tickBackInTime': [('ledger/ledger.go', '\tif t < l.time {\n\t\treturn fold.ErrTime\n\t}\n\th, err := l.chain.Tick(t)', '\th, err := l.chain.Tick(t)')],
@@ -1494,6 +1494,18 @@ ENDED_MUTANTS = {
     'noLeaveOnRetireExit': [('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n', '\tw.wg.Wait()\n\tif cause == nil {\n\t\tw.leave()\n\t}\n')],
 }
 MUTANTS.update(ENDED_MUTANTS)
+
+LAZY_TABLE_MUTANTS = {
+    'replayTableNeverBuilt': [('fold/chain.go', '\tif c.stale.Load() {\n\t\tc.refresh()\n\t}\n\treturn c.table.Load()', '\treturn c.table.Load()')],
+    'replayNotStale': [('fold/chain.go', '\tc.stale.Store(true)\n\treturn h, nil', '\treturn h, nil')],
+    'tableStaleTime': [('fold/chain.go', '\tc.head, c.at = h, t\n', '\tc.head = h\n')],
+    'tableIgnoresHead': [('fold/chain.go', 'c.head == c.built && c.at < old.ValidUntil()', 'c.at < old.ValidUntil()')],
+    'tableRebuiltOnRead': [('fold/chain.go', '\tif c.stale.Load() {\n\t\tc.stale.Store(false)\n\t}\n', '')],
+    'generationPerBuilder': [('access/build.go', 'type Builder struct {\n\tpaths    map[string]uint32\n', 'type Builder struct {\n\tgen      uint64\n\tpaths    map[string]uint32\n'), ('access/build.go', 'gen: generations.Add(1),', 'gen: func() uint64 { b.gen++; return b.gen }(),')],
+    'followFirstSourceFixed': [('agent/follow/follow.go', 'next: first(len(sources)), ', '')],
+}
+MUTANTS.update(LAZY_TABLE_MUTANTS)
+PACKAGES.update({'generationPerBuilder': './ledger/', 'followFirstSourceFixed': 'agent/follow:TestFirstSourceIsRandom'})
 PACKAGES.update({name: "agent/member:Test(Ended|Worker).*" for name in ENDED_MUTANTS})
 PACKAGES.update({"wrongExitCode": "agent/cmd/writ-agent:TestExitCode"})
 PACKAGES.update({name: "agent/cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})

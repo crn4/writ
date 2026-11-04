@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -57,8 +58,15 @@ type Follower struct {
 }
 
 func New(l *ledger.Ledger, headers Headers, sources []Source, now func() time.Time, trust time.Duration) *Follower {
-	return &Follower{l: l, headers: headers, sources: sources, refused: make([]bool, len(sources)), now: now, trust: trust,
+	return &Follower{l: l, headers: headers, sources: sources, next: first(len(sources)), refused: make([]bool, len(sources)), now: now, trust: trust,
 		chainID: string(l.State().Control().ChainID)}
+}
+
+func first(n int) int {
+	if n < 2 {
+		return 0
+	}
+	return rand.IntN(n)
 }
 
 func (f *Follower) Ledger() *ledger.Ledger { return f.l }
