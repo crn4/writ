@@ -19,6 +19,8 @@ import (
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/agent/members"
+	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
@@ -79,6 +81,7 @@ type agent struct {
 	cancel context.CancelFunc
 	done   chan error
 	closer []func()
+	admit  bool
 }
 
 func freePort(t *testing.T) uint16 {
@@ -161,7 +164,12 @@ func (a *agent) start() {
 	var key tunnel.Config
 	copy(key.PrivateKey[:], a.wg.Bytes())
 	key.ListenPort = a.port
-	tn, err := tunnel.New(td, conn.NewStdNetBind(), key, flt, a.ends, device.NewLogger(device.LogLevelSilent, ""))
+	var bind conn.Bind = conn.NewStdNetBind()
+	rb := reflex.NewBind(bind, 2048)
+	if a.admit {
+		bind = rb
+	}
+	tn, err := tunnel.New(td, bind, key, flt, a.ends, device.NewLogger(device.LogLevelSilent, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,10 +177,20 @@ func (a *agent) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var inst Tunnel[Plan] = Install{tn}
+	var reg *members.Registry
+	if a.admit {
+		reg = admitting(t, a, g, rb, tn)
+		src.SetMembers(reg)
+		inst = dropping{Install{tn}, func() { reg.Drop(tn.Refused()) }}
+	}
 	d, err := New(Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
-		src, f, g, Install{tn}, flt, slog.New(slog.DiscardHandler))
+		src, f, g, inst, flt, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if reg != nil {
+		d.SetAdmitter(reg)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.net, a.cancel, a.done = tnet, cancel, make(chan error, 1)

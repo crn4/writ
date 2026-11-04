@@ -39,7 +39,9 @@ func TestLoad(t *testing.T) {
 	}
 	if time.Duration(c.Freshness.TTL) != 2*time.Minute || time.Duration(c.Loop.Tick) != time.Second || c.Light.TrustHeight != 7 ||
 		len(must(c.Light.Hash())) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 ||
-		!c.DNS.Enabled || c.DNS.Port != 53 || time.Duration(c.DNS.TTL) != 5*time.Second {
+		!c.DNS.Enabled || c.DNS.Port != 53 || time.Duration(c.DNS.TTL) != 5*time.Second || !c.Pool.Receiver || c.Pool.MaxMembers != 64 ||
+		time.Duration(c.Pool.CookieRotate) != 2*time.Minute || time.Duration(c.Pool.Idle) != 5*time.Minute || c.Pool.Buckets != 256 ||
+		c.Pool.Deny != 16*c.Pool.MaxMembers || c.Pool.QueueShare != 4 || c.Pool.SourceFloor != 1 {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -118,6 +120,22 @@ func TestLoadRefuses(t *testing.T) {
 		{"an anchor inside the network's IPv4 range", `{"url": "https://10.0.0.2:26660"}`, `{"url": "https://100.64.0.2:26660"}`},
 		{"a reflector inside the network's IPv4 range", `"reflect": "10.0.0.1:26670"`, `"reflect": "100.100.0.1:26670"`},
 		{"an unspecified exit resolver", `"tunnel": {`, `"exit": {"resolvers": ["0.0.0.0"]}, "tunnel": {`},
+		{"no pool members", `"tunnel": {`, `"pool": {"max_members": 0}, "tunnel": {`},
+		{"too many pool members", `"tunnel": {`, `"pool": {"max_members": 4097}, "tunnel": {`},
+		{"a cookie secret rotated too often", `"tunnel": {`, `"pool": {"cookie_rotate": "5s"}, "tunnel": {`},
+		{"a cookie secret kept too long", `"tunnel": {`, `"pool": {"cookie_rotate": "2h"}, "tunnel": {`},
+		{"no cookies", `"tunnel": {`, `"pool": {"cookies_per_second": 0.5}, "tunnel": {`},
+		{"no introductions", `"tunnel": {`, `"pool": {"introductions_per_second": 0}, "tunnel": {`},
+		{"idle below a WireGuard rekey", `"tunnel": {`, `"pool": {"idle": "2m"}, "tunnel": {`},
+		{"no introduction queue", `"tunnel": {`, `"pool": {"queue": 0}, "tunnel": {`},
+		{"a huge introduction queue", `"tunnel": {`, `"pool": {"queue": 1025}, "tunnel": {`},
+		{"a source share above the queue", `"tunnel": {`, `"pool": {"queue": 4, "queue_per_source": 5}, "tunnel": {`},
+		{"no source share", `"tunnel": {`, `"pool": {"queue_per_source": 0}, "tunnel": {`},
+		{"no source buckets", `"tunnel": {`, `"pool": {"buckets": 0}, "tunnel": {`},
+		{"too many source buckets", `"tunnel": {`, `"pool": {"buckets": 65537}, "tunnel": {`},
+		{"no source floor", `"tunnel": {`, `"pool": {"source_floor": 0}, "tunnel": {`},
+		{"a floor above the rates", `"tunnel": {`, `"pool": {"source_floor": 21}, "tunnel": {`},
+		{"fewer deny entries than members", `"tunnel": {`, `"pool": {"deny": 63}, "tunnel": {`},
 		{"no resolver port", `"tunnel": {`, `"exit": {"resolver_port": 0}, "tunnel": {`},
 		{"no inflight queries", `"tunnel": {`, `"exit": {"dns_inflight": 0}, "tunnel": {`},
 		{"route state outside run", `"tunnel": {`, `"routes": {"state": "/var/writ.routes"}, "tunnel": {`},

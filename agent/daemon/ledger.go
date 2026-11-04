@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
@@ -15,14 +16,21 @@ type Chooser interface {
 	Choice() ([]dataplane.Choice, uint64)
 }
 
+type Members interface {
+	Generation() uint64
+	Attach(v members.View) *dataplane.Config
+}
+
 type Ledger struct {
-	l      *ledger.Ledger
-	node   op.KeyID
-	ttl    uint32
-	choice Chooser
-	table  uint64
-	chosen uint64
-	gen    uint64
+	l       *ledger.Ledger
+	members Members
+	joined  uint64
+	node    op.KeyID
+	ttl     uint32
+	choice  Chooser
+	table   uint64
+	chosen  uint64
+	gen     uint64
 }
 
 func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32, choice Chooser) (*Ledger, error) {
@@ -32,14 +40,20 @@ func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32, choice Chooser) (*Le
 	return &Ledger{l: l, node: node, ttl: ttl, choice: choice}, nil
 }
 
+func (s *Ledger) SetMembers(m Members) { s.members = m }
+
 func (s *Ledger) Height() uint64 { return s.l.Height() }
 
 func (s *Ledger) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.State()) }
 
 func (s *Ledger) Generation() uint64 {
 	_, chosen := s.choice.Choice()
-	if table := s.l.Chain().Table().Generation(); table != s.table || chosen != s.chosen {
-		s.table, s.chosen = table, chosen
+	joined := uint64(0)
+	if s.members != nil {
+		joined = s.members.Generation()
+	}
+	if table := s.l.Chain().Table().Generation(); table != s.table || chosen != s.chosen || joined != s.joined {
+		s.table, s.chosen, s.joined = table, chosen, joined
 		s.gen++
 	}
 	return s.gen
@@ -72,9 +86,13 @@ func (s *Ledger) Plan() (Plan, error) {
 		return Plan{}, ErrNotEnrolled
 	}
 	choice, _ := s.choice.Choice()
-	c, err := dataplane.Build(st, tbl, state.FID(st.Key(kid).Owner), choice)
+	self := state.FID(st.Key(kid).Owner)
+	c, err := dataplane.Build(st, tbl, self, choice)
 	if err != nil {
 		return Plan{}, err
+	}
+	if s.members != nil {
+		c = s.members.Attach(members.View{State: st, Table: tbl, Self: self, Base: c})
 	}
 	return Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self), choice, c.Explain(st, tbl, choice)}, nil
 }

@@ -53,12 +53,12 @@ func (a *applier) Stale() { a.stale++ }
 func TestAddressed(t *testing.T) {
 	var asked []netip.Addr
 	var names []*dns.Table
-	listened := 0
+	listened, refused := 0, 0
 	tn := &applier{}
 	a := &addressed{Installer: tn, assign: func(x netip.Addr) error {
 		asked = append(asked, x)
 		return nil
-	}, listen: func() { listened++ }, names: func(t *dns.Table) { names = append(names, t) }}
+	}, listen: func() { listened++ }, names: func(t *dns.Table) { names = append(names, t) }, refused: func() { refused++ }}
 	c := &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}
 	table := new(dns.Table)
 	for range 2 {
@@ -73,7 +73,7 @@ func TestAddressed(t *testing.T) {
 	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err != nil {
 		t.Fatal(err)
 	}
-	if len(asked) != 2 || asked[0] != netip.AddrFrom16(c.IPv6) || asked[1] != netip.AddrFrom4(c.IPv4) || tn.applied != 3 || listened != 2 {
+	if len(asked) != 2 || asked[0] != netip.AddrFrom16(c.IPv6) || asked[1] != netip.AddrFrom4(c.IPv4) || tn.applied != 3 || listened != 2 || refused != 3 {
 		t.Fatalf("asked %v, applied %d, DNS asked for %d times", asked, tn.applied, listened)
 	}
 	a.Stale()
@@ -81,8 +81,8 @@ func TestAddressed(t *testing.T) {
 		t.Fatalf("names %v, stale %d", names, tn.stale)
 	}
 	tn.fail = errors.New("install failed")
-	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err == nil || len(names) != 4 {
-		t.Fatal("names served for a plan that was not installed")
+	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err == nil || len(names) != 4 || refused != 3 {
+		t.Fatal("names served or members dropped for a plan that was not installed")
 	}
 	tn.fail = nil
 	b := &addressed{Installer: tn, assign: func(netip.Addr) error { return errors.New("refused") }}

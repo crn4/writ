@@ -159,6 +159,20 @@ type Exit struct {
 	Timeout   Duration `json:"dns_timeout"`
 }
 
+type Pool struct {
+	Receiver      bool     `json:"receiver"`
+	MaxMembers    int      `json:"max_members"`
+	CookieRotate  Duration `json:"cookie_rotate"`
+	CookieRate    float64  `json:"cookies_per_second"`
+	IntroduceRate float64  `json:"introductions_per_second"`
+	Idle          Duration `json:"idle"`
+	Queue         int      `json:"queue"`
+	QueueShare    int      `json:"queue_per_source"`
+	Buckets       int      `json:"buckets"`
+	SourceFloor   float64  `json:"source_floor"`
+	Deny          int      `json:"deny"`
+}
+
 type Privsep struct {
 	Timeout Duration `json:"timeout"`
 }
@@ -180,6 +194,7 @@ type Config struct {
 	Gateway   Gateway   `json:"gateway"`
 	Routes    Routes    `json:"routes"`
 	Exit      Exit      `json:"exit"`
+	Pool      Pool      `json:"pool"`
 }
 
 func Default() Config {
@@ -201,6 +216,8 @@ func Default() Config {
 		Gateway: Gateway{SNAT: true, State: "/run/writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000},
 		Routes:  Routes{File: "/etc/writ/routes.json", Max: 256, Table: 0x7772, Priority: 5100, Pid: RunDir + "writ-agent.pid", Lock: RunDir + "writ-agent.lock", State: RunDir + "writ-agent.routes", LockWait: Duration(10 * time.Second), Kernel: Duration(2 * time.Second), Settle: Duration(2 * time.Second)},
 		Exit:    Exit{Port: 53, Inflight: 256, Timeout: Duration(3 * time.Second)},
+		Pool: Pool{Receiver: true, MaxMembers: 64, CookieRotate: Duration(2 * time.Minute), CookieRate: 50, IntroduceRate: 20, Idle: Duration(5 * time.Minute), Queue: 16,
+			QueueShare: 4, Buckets: 256, SourceFloor: 1, Deny: 1024},
 	}
 }
 
@@ -272,7 +289,8 @@ func (c *Config) Validate() error {
 		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, c.Gateway.Enabled && runtime.GOOS != "linux", !strings.HasPrefix(c.Gateway.State, "/run/"), filepath.Clean(c.Gateway.State) != c.Gateway.State, !pos(c.Gateway.Timeout), c.Gateway.Mark == 0, c.Gateway.Mark&(c.Gateway.Mark-1) != 0,
 		!filepath.IsAbs(c.Routes.File), filepath.Clean(c.Routes.File) != c.Routes.File, c.Routes.Max < 1, c.Routes.Max > 4096, c.Routes.Table == 0, c.Routes.Table >= 253 && c.Routes.Table <= 255,
 		c.Routes.Priority < 4, c.Routes.Priority >= 32766, c.Exit.Inflight < 1, c.Exit.Port == 0, !pos(c.Exit.Timeout), len(c.Exit.Resolvers) > 8, !strings.HasPrefix(c.Routes.Pid, RunDir), filepath.Clean(c.Routes.Pid) != c.Routes.Pid, !strings.HasPrefix(c.Routes.Lock, RunDir), filepath.Clean(c.Routes.Lock) != c.Routes.Lock,
-		!strings.HasPrefix(c.Routes.State, RunDir), filepath.Clean(c.Routes.State) != c.Routes.State, !pos(c.Routes.LockWait), !pos(c.Routes.Kernel), c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle):
+		!strings.HasPrefix(c.Routes.State, RunDir), filepath.Clean(c.Routes.State) != c.Routes.State, !pos(c.Routes.LockWait), !pos(c.Routes.Kernel), c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle),
+		!c.Pool.valid():
 		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {
@@ -288,6 +306,13 @@ func (c *Config) Validate() error {
 		return err
 	}
 	return nil
+}
+
+func (p *Pool) valid() bool {
+	return p.MaxMembers >= 1 && p.MaxMembers <= 4096 && p.CookieRotate >= Duration(10*time.Second) && p.CookieRotate <= Duration(time.Hour) &&
+		p.CookieRate >= 1 && p.IntroduceRate >= 1 && p.Idle >= Duration(3*time.Minute) && p.Queue >= 1 && p.Queue <= 1024 &&
+		p.QueueShare >= 1 && p.QueueShare <= p.Queue && p.Buckets >= 1 && p.Buckets <= 65536 && p.SourceFloor > 0 && p.SourceFloor <= p.CookieRate &&
+		p.SourceFloor <= p.IntroduceRate && p.Deny >= p.MaxMembers && p.Deny <= 1<<20
 }
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")

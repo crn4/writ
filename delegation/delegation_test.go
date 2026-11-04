@@ -64,7 +64,7 @@ func TestRoundTrip(t *testing.T) {
 		d    Delegation
 	}{{"ed25519", ed}, {"p256", p256}, {"largest", big}, {"no label", empty}} {
 		b := tc.d.Append(nil)
-		if len(b) > MaxSize || IntroduceMagicSize+op.KeyIDSize+CookieSize+len(b)+sig.SignatureSize > IntroduceSize {
+		if len(b) > MaxSize || IntroduceMagicSize+op.KeyIDSize+CookieSize+NonceSize+len(b)+sig.SignatureSize > IntroduceSize {
 			t.Fatalf("%s: %d bytes do not fit the introduce budget", tc.name, len(b))
 		}
 		var got Delegation
@@ -82,8 +82,8 @@ func TestRoundTrip(t *testing.T) {
 			t.Fatalf("%s: decoded %+v", tc.name, got)
 		}
 	}
-	if MaxSize != 396 {
-		t.Fatalf("MaxSize is %d, documented as 396", MaxSize)
+	if MaxSize != 380 {
+		t.Fatalf("MaxSize is %d, documented as 380", MaxSize)
 	}
 	if n := len(big.Append(nil)); n != 346 {
 		t.Fatalf("the largest delegation is %d bytes, documented as 346", n)

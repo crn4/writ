@@ -27,6 +27,7 @@ import (
 	"github.com/crn4/writ/agent/dnsd"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
@@ -86,6 +87,8 @@ type Agent struct {
 	served  atomic.Int32
 	choice  *routes.Watch
 	chosen  atomic.Pointer[[]control.Route]
+	members *members.Registry
+	mstats  []tunnel.Stat
 }
 
 type Parent interface {
@@ -103,12 +106,13 @@ func (a *Agent) RoutesChanged(epoch byte) {
 
 type addressed struct {
 	daemon.Installer
-	assign func(netip.Addr) error
-	listen func()
-	names  func(*dns.Table)
-	routes func([]op.Prefix)
-	chosen func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
-	v6, v4 bool
+	assign  func(netip.Addr) error
+	listen  func()
+	names   func(*dns.Table)
+	routes  func([]op.Prefix)
+	chosen  func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
+	refused func()
+	v6, v4  bool
 }
 
 func (t *addressed) Apply(v daemon.Plan) (int, error) {
@@ -136,6 +140,9 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 		t.chosen(v.Config, v.Choice, v.Chosen)
 	}
 	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
+	if err == nil && t.refused != nil {
+		t.refused()
+	}
 	if err == nil && t.names != nil {
 		t.names(v.Names)
 	}
@@ -240,11 +247,61 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.close()
 		return nil, err
 	}
+	if err := a.admitMembers(ch.Gate.Now, inst); err != nil {
+		a.close()
+		return nil, err
+	}
 	if a.ctl, err = control.Listen(cfg.Control.Socket, a, a.allowed, callTimeout, cfg.Control.MaxClients, log); err != nil {
 		a.close()
 		return nil, err
 	}
 	return a, nil
+}
+
+func (a *Agent) admitMembers(now func() time.Time, inst *addressed) error {
+	reg, adm, err := newMembers(&a.cfg.Pool, members.Deps{Now: now, Wall: time.Now, Node: &a.keys.Node, Send: a.sendTo, Activity: a.memberActivity,
+		Log: a.log}, a.bind.Receiving)
+	if err != nil {
+		return err
+	}
+	if err := a.bind.Admit(adm); err != nil || reg == nil {
+		return err
+	}
+	a.members = reg
+	a.src.SetMembers(reg)
+	a.d.SetAdmitter(reg)
+	inst.refused = func() { reg.Drop(a.tun.Refused()) }
+	return nil
+}
+
+func newMembers(pc *config.Pool, deps members.Deps, receive func(bool)) (*members.Registry, *reflex.Admission, error) {
+	if !pc.Receiver {
+		return nil, nil, nil
+	}
+	deps.Receive = receive
+	reg, err := members.New(members.Config{MaxMembers: pc.MaxMembers, Deny: pc.Deny, Queue: pc.Queue, Idle: time.Duration(pc.Idle)}, deps)
+	if err != nil {
+		return nil, nil, err
+	}
+	return reg, &reflex.Admission{Queue: reg.Queue(), Notify: reg.Notify, Rotate: time.Duration(pc.CookieRotate), CookieRate: pc.CookieRate,
+		IntroduceRate: pc.IntroduceRate, Buckets: pc.Buckets, SourceFloor: pc.SourceFloor, QueueShare: pc.QueueShare}, nil
+}
+
+func (a *Agent) sendTo(to netip.AddrPort, b []byte) {
+	if ep, err := a.bind.ParseEndpoint(to.String()); err == nil {
+		a.bind.Send([][]byte{b}, ep)
+	}
+}
+
+func (a *Agent) memberActivity(dst []members.Activity) []members.Activity {
+	var err error
+	if a.mstats, err = a.tun.MemberStats(a.mstats[:0]); err != nil {
+		a.log.Warn("member statistics", "err", err)
+	}
+	for i := range a.mstats {
+		dst = append(dst, members.Activity{WireGuard: a.mstats[i].WireGuard, Last: a.mstats[i].Last})
+	}
+	return dst
 }
 
 func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, error) {

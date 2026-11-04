@@ -472,3 +472,119 @@ func TestLedgerGenerationFollowsChoice(t *testing.T) {
 		t.Fatal("a changed choice left the generation")
 	}
 }
+
+type admitter struct {
+	w     *world
+	ready chan struct{}
+}
+
+func (a *admitter) Ready() <-chan struct{} { return a.ready }
+
+func (a *admitter) Admit() {
+	a.w.mu.Lock()
+	defer a.w.mu.Unlock()
+	a.w.events = append(a.w.events, "admit")
+}
+
+func (a *admitter) Clear() {
+	a.w.mu.Lock()
+	defer a.w.mu.Unlock()
+	a.w.events = append(a.w.events, "clear")
+}
+
+func TestAdmitter(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T, w *world, d *Daemon[Plan], a *admitter)
+	}{
+		{"introductions are taken before the follower steps", func(t *testing.T, w *world, d *Daemon[Plan], a *admitter) {
+			w.fresh = true
+			w.steps = []step{{}}
+			w.tick(t, d)
+			w.expect(t, "admit", "step", "plan", "apply")
+		}},
+		{"a stale node takes no introductions and clears its members", func(t *testing.T, w *world, d *Daemon[Plan], a *admitter) {
+			w.fresh = true
+			w.tick(t, d)
+			w.fresh = false
+			w.tick(t, d)
+			w.expect(t, "admit", "plan", "apply", "clear", "stale", "clear")
+		}},
+		{"a node out of force clears its members", func(t *testing.T, w *world, d *Daemon[Plan], a *admitter) {
+			w.fresh = true
+			w.tick(t, d)
+			w.gen++
+			w.planErr = dataplane.ErrNotInForce
+			w.tick(t, d)
+			w.expect(t, "admit", "plan", "apply", "admit", "plan", "clear", "stale")
+		}},
+		{"a watchdog drop clears the members", func(t *testing.T, w *world, d *Daemon[Plan], a *admitter) {
+			w.fresh = true
+			w.tick(t, d)
+			d.drop.Store(true)
+			w.fresh = false
+			w.tick(t, d)
+			w.expect(t, "admit", "plan", "apply", "stale", "clear", "clear", "clear")
+		}},
+		{"a ready registry is admitted and installed without a step", func(t *testing.T, w *world, d *Daemon[Plan], a *admitter) {
+			w.fresh = true
+			w.tick(t, d)
+			w.steps = []step{{}}
+			w.gen++
+			if err := d.Admitted(); err != nil {
+				t.Fatal(err)
+			}
+			w.expect(t, "admit", "plan", "apply", "admit", "plan", "apply")
+			w.fresh = false
+			if err := d.Admitted(); err != nil {
+				t.Fatal(err)
+			}
+			w.expect(t)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := &world{}
+			d := w.daemon(t)
+			a := &admitter{w: w, ready: make(chan struct{}, 1)}
+			d.SetAdmitter(a)
+			c.run(t, w, d, a)
+		})
+	}
+}
+
+func TestReadyRunsTheAdmitter(t *testing.T) {
+	w := &world{fresh: true}
+	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &admitter{w: w, ready: make(chan struct{}, 1)}
+	d.SetAdmitter(a)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- d.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	if err := d.Do(ctx, func() {}); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		n := 0
+		for _, e := range w.events {
+			if e == "admit" {
+				n++
+			}
+		}
+		return n
+	}
+	before := count()
+	a.ready <- struct{}{}
+	deadline := time.Now().Add(5 * time.Second)
+	for count() == before && time.Now().Before(deadline) {
+		d.Do(ctx, func() {})
+	}
+	if count() == before {
+		t.Fatal("a ready registry was not admitted")
+	}
+}

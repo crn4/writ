@@ -36,6 +36,12 @@ type Sweeper interface {
 	Sweep()
 }
 
+type Admitter interface {
+	Ready() <-chan struct{}
+	Admit()
+	Clear()
+}
+
 type Source[V any] interface {
 	Height() uint64
 	Anchors() ([]fresh.Anchor, error)
@@ -63,6 +69,7 @@ type Daemon[V any] struct {
 	g      Gate
 	t      Tunnel[V]
 	sw     Sweeper
+	adm    Admitter
 	log    *slog.Logger
 	seen   bool
 	gen    uint64
@@ -86,6 +93,8 @@ func New[V any](cfg Config, src Source[V], f Follower, g Gate, t Tunnel[V], sw S
 }
 
 func (d *Daemon[V]) Status() Status { return *d.status.Load() }
+
+func (d *Daemon[V]) SetAdmitter(a Admitter) { d.adm = a }
 
 func (d *Daemon[V]) Wake() {
 	select {
@@ -124,10 +133,18 @@ func (d *Daemon[V]) Run(ctx context.Context) error {
 	if err := d.Tick(ctx); err != nil {
 		return err
 	}
+	var ready <-chan struct{}
+	if d.adm != nil {
+		ready = d.adm.Ready()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-ready:
+			if err := d.Admitted(); err != nil {
+				return err
+			}
 		case <-sweep.C:
 			d.sw.Sweep()
 		case f := <-d.calls:
@@ -165,22 +182,40 @@ func (d *Daemon[V]) watch(ctx context.Context, done chan struct{}) {
 
 func (d *Daemon[V]) Tick(ctx context.Context) error {
 	err := d.tick(ctx)
+	d.report()
+	return err
+}
+
+func (d *Daemon[V]) report() {
 	st := &Status{Height: d.src.Height(), Fresh: d.g.Fresh(), Up: d.up}
 	if d.up {
 		st.Peers = d.peers
 	}
 	d.status.Store(st)
+}
+
+func (d *Daemon[V]) Admitted() error {
+	if !d.g.Fresh() {
+		return nil
+	}
+	d.adm.Admit()
+	err := d.install()
+	d.report()
 	return err
 }
 
 func (d *Daemon[V]) tick(ctx context.Context) error {
 	if d.drop.Swap(false) {
 		d.t.Stale()
+		d.clear()
 		d.live.Store(false)
 		d.up, d.seen = false, false
 	}
 	if err := ctx.Err(); err != nil {
 		return d.fail(err)
+	}
+	if d.adm != nil && d.g.Fresh() {
+		d.adm.Admit()
 	}
 	caught := false
 	for {
@@ -216,6 +251,10 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 		d.down()
 		return nil
 	}
+	return d.install()
+}
+
+func (d *Daemon[V]) install() error {
 	gen := d.src.Generation()
 	if d.seen && gen == d.gen {
 		return nil
@@ -255,12 +294,20 @@ func (d *Daemon[V]) fail(err error) error {
 		d.log.Warn("tunnel down", "err", err)
 	}
 	d.t.Stale()
+	d.clear()
 	d.live.Store(false)
 	d.up, d.seen = false, false
 	return err
 }
 
+func (d *Daemon[V]) clear() {
+	if d.adm != nil {
+		d.adm.Clear()
+	}
+}
+
 func (d *Daemon[V]) stale() {
+	d.clear()
 	if d.up {
 		d.t.Stale()
 		d.live.Store(false)

@@ -21,12 +21,16 @@ type Peers struct {
 	Now     func() time.Time
 }
 
-type pongs struct {
+type bucket struct {
 	mu     sync.Mutex
 	rate   float64
 	tokens float64
 	last   time.Time
-	msg    []byte
+}
+
+type pongs struct {
+	bucket
+	msg []byte
 }
 
 func (b *Bind) SetPeers(p *Peers) { b.peers.Store(p) }
@@ -37,7 +41,7 @@ func (b *Bind) SetPongRate(rate float64) {
 	b.pong.mu.Unlock()
 }
 
-func (p *pongs) take(now time.Time) bool {
+func (p *bucket) take(now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.tokens = min(p.rate, p.tokens+now.Sub(p.last).Seconds()*p.rate)

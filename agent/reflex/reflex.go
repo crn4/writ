@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/crn4/writ/intro"
 	"github.com/crn4/writ/probe"
 	"github.com/crn4/writ/relay"
 	"golang.zx2c4.com/wireguard/conn"
@@ -23,6 +24,7 @@ type Bind struct {
 	max        int
 	relays     atomic.Pointer[map[relayKey]*relayEndpoint]
 	peers      atomic.Pointer[Peers]
+	admit      atomic.Pointer[admission]
 	pong       pongs
 	made       sync.Mutex
 	pool       sync.Pool
@@ -86,6 +88,8 @@ func (b *Bind) control(m []byte, ep conn.Endpoint) {
 		}
 	case probe.IsPing(m):
 		b.pinged(m, ep)
+	case intro.Kind(m) != intro.None:
+		b.introduction(m, ep)
 	case probe.IsPong(m), len(m) == relay.Size:
 		if b.exchanging.Load() > 0 {
 			b.reply(m, ep)

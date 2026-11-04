@@ -561,7 +561,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "delegation", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
+              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -944,7 +944,7 @@ ROUTES_MUTANTS.update(PARENT_ROUTES_MUTANTS)
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith(("cr", "rp"))})
 PACKAGES.update({name: "agent/rtnl:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith("rtnl")})
 REVIEW_ROUTES_MUTANTS = {
-    'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen {', 'table != s.table {')],
+    'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen || joined', 'table != s.table || joined')],
     'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
     'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
     'keepsNetworkAddrs': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && len(ex) >= 0 {')],
@@ -1139,7 +1139,7 @@ FABLE_FIX_MUTANTS = {
     'portlessVirtual': [('agent/clientroute/plan.go', 'func Virtual(physicalPort, anyPort bool) bool { return anyPort && !physicalPort }', 'func Virtual(physicalPort, anyPort bool) bool { return !physicalPort }')],
     'guardNoDHCP': [('agent/clientroute/ruleset.go', '\tif dhcp {\n\t\trule("output", fam(false), l4(protoUDP), port(0, 68), port(2, 67), then(nft.Accept))\n\t}\n', '')],
     'nudgeIgnored': [('agent/privsep/privsep.go', '\t\tif p.nudged.Swap(false) && p.ops.Tick != nil {', '\t\tif p.nudged.Swap(false) && false {')],
-    'kernelTimeoutUnchecked': [('agent/config/config.go', ', c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle):', ', !pos(c.Routes.Settle):')],
+    'kernelTimeoutUnchecked': [('agent/config/config.go', ', c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle),', ', !pos(c.Routes.Settle),')],
     'hookedNeedsRdr': [('agent/pf/pfctl_darwin.go', 'func (s Status) Hooked(exit bool) bool { return s.Filter && (!exit || s.Rdr) }', 'func (s Status) Hooked(exit bool) bool { return s.Filter && s.Rdr }')],
     'settledAnyTunnel': [('agent/clientroute/apply_darwin.go', '\t\tif i < 0 || index >= 0 && have[i].Index != index {', '\t\tif i < 0 {')],
     'zoneStrict': [('agent/rtsock/rtsock.go', '(a.Zone == b.Zone || a.Zone == 0 || b.Zone == 0)', 'a.Zone == b.Zone')],
@@ -1283,7 +1283,7 @@ DELEGATION_MUTANTS = {
     'delegationLabelUnbounded': [('delegation/delegation.go', '\tif len(b) > MaxLabel {\n\t\treturn false', '\tif false {\n\t\treturn false')],
     'delegationLabelAnyByte': [('delegation/delegation.go', 'if c < 0x20 || c > 0x7e {', 'if c > 0xff {')],
     'delegationNoSizeCheck': [('delegation/delegation.go', '\tif len(b) > MaxSize {\n\t\treturn ErrSize', '\tif false {\n\t\treturn ErrSize')],
-    'delegationBudgetNoSignature': [('delegation/delegation.go', 'op.KeyIDSize - CookieSize - sig.SignatureSize', 'op.KeyIDSize - CookieSize')],
+    'delegationBudgetNoSignature': [('delegation/delegation.go', 'CookieSize - NonceSize - sig.SignatureSize', 'CookieSize - NonceSize')],
     'delegationMemberIsPool': [('delegation/delegation.go', 'if d.Member.Alg == d.Pool.Alg && bytes.Equal(d.Member.Bytes, d.Pool.Bytes) {', 'if false {')],
     'delegationMemberUnparsed': [('delegation/delegation.go', '\tif _, err := sig.ParsePublicKey(d.Member.Alg, d.Member.Bytes); err != nil {\n\t\treturn err\n\t}\n', '')],
     'delegationSignAnyKey': [('delegation/delegation.go', 'if key.Alg() != d.Pool.Alg || !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {', 'if false && !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {')],
@@ -1328,6 +1328,103 @@ PACKAGES.update({name: "./filter/" for name in MEMBER_MUTANTS if name.startswith
 PACKAGES.update({name: "./dataplane/" for name in MEMBER_MUTANTS if name.startswith("dpMember") and name not in ("dpMemberAnyNode", "dpMemberDeadPool", "dpMemberAnyFact")})
 PACKAGES.update({name: "fold:TestBuildMember" for name in ("dpMemberAnyNode", "dpMemberDeadPool", "dpMemberAnyFact")})
 PACKAGES.update({name: "agent/tunnel:TestMembers" for name in MEMBER_MUTANTS if name.startswith("tunnel")})
+
+ADMIT_MUTANTS = {
+    'noCookie': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\t_, _ = id, mac\n\t\tif ok {')],
+    'leaveNoCookie': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.LeaveHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {', '\t\tid, mac, ok := intro.LeaveHeader(m)\n\t\t_, _ = id, mac\n\t\tif ok {')],
+    'cookieAnySource': [('agent/reflex/admit.go', '\tcopy(in[sha256.BlockSize:], a[:])\n\tbinary.BigEndian.PutUint16(in[sha256.BlockSize+16:], src.Port())\n', '\t_ = a\n')],
+    'cookieAnyPort': [('agent/reflex/admit.go', '\tbinary.BigEndian.PutUint16(in[sha256.BlockSize+16:], src.Port())\n', '')],
+    'cookieAnyMember': [('agent/reflex/admit.go', '\tcopy(in[sha256.BlockSize+18:], id[:])\n', '')],
+    'cookieNeverRotates': [('agent/reflex/admit.go', '\tif age < a.Rotate {\n', '\tif age >= 0 {\n')],
+    'cookieOldSecretKept': [('agent/reflex/admit.go', '\tif age < 2*a.Rotate {\n', '\tif age >= 0 {\n')],
+    'rotationRace': [('agent/reflex/admit.go', '\tif a.secret.CompareAndSwap(s, n) {\n\t\treturn n\n\t}\n\treturn a.secret.Load()', '\ta.secret.Store(n)\n\treturn n')],
+    'cookieAllocates': [('agent/reflex/admit.go', '\tinner := sha256.Sum256(in[:])\n', '\tinner := sha256.Sum256(append([]byte(nil), in[:]...))\n')],
+    'macAfterParse': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {', '\t\tvar in intro.Introduction\n\t\tok := intro.ParseIntroduce(m, &in) == nil\n\t\tid, mac := in.Member, in.Cookie\n\t\tif ok && ad.valid(now, src, &id, &mac) {')],
+    'bucketBeforeMAC': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {\n\t\t\tad.enqueue(m, src, ns)', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.entries.take(ns, &ad.entries.origins[ad.bucket(src)]) && ad.valid(now, src, &id, &mac) {\n\t\t\tad.enqueue(m, src, ns)')],
+    'noIntroduceBucket': [('agent/reflex/admit.go', '\tif !a.entries.take(now, s) {\n\t\treturn\n\t}\n', '')],
+    'noCookieBucket': [('agent/reflex/admit.go', '\t\tif !ad.hellos.take(ns, s) {\n\t\t\treturn\n\t\t}\n', '\t\t_ = s\n')],
+    'noSourceShare': [('agent/reflex/admit.go', 'return s.share.take(now, &c.rate) && (c.all.take', 'return (c.all.take')],
+    'noSourceFloor': [('agent/reflex/admit.go', '(c.all.take(now, &c.rate) || s.floor.take(now, &c.floor))', 'c.all.take(now, &c.rate)')],
+    'noGlobalCap': [('agent/reflex/admit.go', '(c.all.take(now, &c.rate) || s.floor.take(now, &c.floor))', 'true')],
+    'oneBucket': [('agent/reflex/admit.go', '\treturn int(binary.LittleEndian.Uint64(sum[:]) % uint64(a.Buckets))', '\treturn int(binary.LittleEndian.Uint64(sum[:]) % 1)')],
+    'bucketByPort': [('agent/reflex/admit.go', '\t\tcopy(in[33:], v[:6])\n', '\t\tcopy(in[33:], v[10:])\n')],
+    'noQueueShare': [('agent/reflex/admit.go', '\tif s.queued.Add(1) > int32(a.QueueShare) {', '\tif s.queued.Add(1) > int32(1<<30) {')],
+    'queueShareLeaks': [('agent/reflex/admit.go', '\tdefault:\n\t\ts.queued.Add(-1)\n\t}', '\tdefault:\n\t}')],
+    'stealthOff': [('agent/reflex/admit.go', '\tif ad == nil || !ad.on.Load() {', '\tif ad == nil {')],
+    'noCopyBeforeQueue': [('agent/reflex/admit.go', 'uint16(copy(r.Buf[:], m))', 'uint16(len(m))')],
+    'introductionAsRelay': [('agent/reflex/reflex.go', '\tcase intro.Kind(m) != intro.None:\n', '\tcase intro.Kind(m) != intro.None && false:\n')],
+    'noMemberSig': [('agent/members/members.go', 'err == nil && intro.VerifyIntroduce(j.req.Bytes(), &k) {', 'err == nil {')],
+    'noPoolSig': [('agent/members/members.go', '\tif d.Verify() == nil {\n', '\tif d.Verify() == nil || true {\n')],
+    'noPoolKind': [('agent/members/members.go', 'if !ok || s.Key(k).Role != state.RolePool || s.Fact(state.FID(s.Key(k).Owner)).Kind != state.FactPool {', 'if !ok {')],
+    'acceptRetired': [('agent/members/members.go', '\tcase !s.HolderInForce(*pool, t.Time()):\n', '\tcase false:\n')],
+    'trustLink': [('agent/members/members.go', '\tcase !t.PoolLinked(*pool, v.Self):\n', '\tcase false:\n')],
+    'personalAccepts': [('agent/members/members.go', '\tcase s.Node(v.Self).Personal:\n', '\tcase false:\n')],
+    'anyChain': [('agent/members/members.go', '\tcase !bytes.Equal(d.ChainID, s.ChainID()):\n', '\tcase false:\n')],
+    'acceptExpired': [('agent/members/members.go', '\tcase now >= d.NotAfter:\n', '\tcase false:\n')],
+    'noCap': [('agent/members/members.go', '\tcase d.NotAfter > now+delegation.MaxLifetime:\n', '\tcase false:\n')],
+    'noUnique': [('agent/members/members.go', '\tcase known(s, &in.Member, &d.WireGuard):\n', '\tcase false:\n')],
+    'noAddressCheck': [('agent/members/members.go', '\tif _, refused := v.Base.WithMembers(ms); len(refused) > 0 {', '\tif _, refused := v.Base.WithMembers(ms); len(refused) > 1 {')],
+    'noLimit': [('agent/members/members.go', '\tif len(r.entries)+len(r.pending) >= r.cfg.MaxMembers {', '\tif false {')],
+    'limitIgnoresPending': [('agent/members/members.go', '\tif len(r.entries)+len(r.pending) >= r.cfg.MaxMembers {', '\tif len(r.entries) >= r.cfg.MaxMembers {')],
+    'noPoolLimit': [('agent/members/members.go', '\tif r.ofPool(*pool) >= int(s.Pool(*pool).MemberLimit) {', '\tif false {')],
+    'poolLimitIgnoresPending': [('agent/members/members.go', '\tfor _, p := range r.pending {\n\t\tif p.pool == pool {\n\t\t\tn++', '\tfor _, p := range r.pending[:0] {\n\t\tif p.pool == pool {\n\t\t\tn++')],
+    'leftRejoins': [('agent/members/members.go', '\t\tif l.member == in.Member && now < l.until {', '\t\tif l.member == in.Member && now < l.until && false {')],
+    'leaveNoDeny': [('agent/members/members.go', '\tr.left = append(r.left, denied{member: id, until: r.entries[i].m.NotAfter})\n', '')],
+    'leaveNoSig': [('agent/members/members.go', '\tif i < 0 || !intro.VerifyLeave(q.Bytes(), &r.entries[i].key) {', '\tif i < 0 {')],
+    'leaveDenyUnbounded': [('agent/members/members.go', '\tif len(r.left) >= r.cfg.Deny {\n\t\treturn\n\t}\n', '')],
+    'denyNotPurgedOnTick': [('agent/members/members.go', '\tr.left = deleteExpired(r.left, now)\n\treturn r.gen', '\treturn r.gen')],
+    'denyBoundIsMembers': [('agent/members/members.go', '\tif len(r.left) >= r.cfg.Deny {', '\tif len(r.left) >= r.cfg.MaxMembers {')],
+    'ackStored': [('agent/members/members.go', '\t\t\tr.ack(q.From, &e.m.Key, e.m.NotAfter, &cookie, &nonce)', '\t\t\tcookie = intro.MAC{1}\n\t\t\tr.ack(q.From, &e.m.Key, e.m.NotAfter, &cookie, &nonce)')],
+    'ackNoCookie': [('intro/intro.go', '\tdst = append(dst, cookie[:]...)\n\tdst = append(dst, nonce[:]...)\n\treturn sign(dst, start, ackDomain', '\tdst = append(dst, make([]byte, MACSize)...)\n\tdst = append(dst, nonce[:]...)\n\treturn sign(dst, start, ackDomain')],
+    'wallClockBuckets': [('agent/reflex/admit.go', '\tns := int64(ad.Since())', '\tns := now.UnixNano()')],
+    'ipv6By64': [('agent/reflex/admit.go', '\t\tcopy(in[33:], v[:6])\n', '\t\tcopy(in[33:], v[:8])\n'), ('agent/reflex/admit.go', '\tvar in [32 + 1 + 6]byte', '\tvar in [32 + 1 + 8]byte')],
+    'repeatNonceNotEchoed': [('agent/members/members.go', '\t\t\tnonce := intro.IntroduceNonce(q.Bytes())', '\t\t\tnonce := intro.Nonce{}')],
+    'ackNonceNotEchoed': [('agent/members/members.go', '&j.in.Cookie, &j.in.Nonce)', '&j.in.Cookie, &intro.Nonce{})')],
+    'ackNonceUnsigned': [('intro/intro.go', '\tdst = append(dst, nonce[:]...)\n\treturn sign(dst, start, ackDomain, node, chainID, rand)', '\tdst = append(dst, make([]byte, NonceSize)...)\n\tout, err := sign(dst, start, ackDomain, node, chainID, rand)\n\tif err == nil {\n\t\tcopy(out[start+AckSize-sig.SignatureSize-NonceSize:], nonce[:])\n\t}\n\treturn out, err'), ('intro/intro.go', '\treturn ok && chainID != nil && verify(b, ackDomain, node, chainID)', '\tc := append([]byte(nil), b...)\n\tif ok {\n\t\tclear(c[AckSize-sig.SignatureSize-NonceSize : AckSize-sig.SignatureSize])\n\t}\n\treturn ok && chainID != nil && verify(c, ackDomain, node, chainID)')],
+    'introduceNonceUnsigned': [('intro/intro.go', '\tdst = append(dst, nonce[:]...)\n\tdst = d.Append(dst)', '\tdst = append(dst, make([]byte, NonceSize)...)\n\tdst = d.Append(dst)'), ('intro/intro.go', '\treturn sign(dst, start, introduceDomain, member, nil, rand)', '\tout, err := sign(dst, start, introduceDomain, member, nil, rand)\n\tif err == nil {\n\t\tcopy(out[start+IntroduceHead-NonceSize:], nonce[:])\n\t}\n\treturn out, err'), ('intro/intro.go', '\treturn verify(b, introduceDomain, member, nil)', '\tc := append([]byte(nil), b...)\n\tif len(c) >= IntroduceHead {\n\t\tclear(c[IntroduceHead-NonceSize : IntroduceHead])\n\t}\n\treturn verify(c, introduceDomain, member, nil)')],
+    'stealthIgnoresLink': [('agent/members/members.go', '&& s.HolderInForce(f, t.Time()) && t.PoolLinked(f, v.Self) {', '&& s.HolderInForce(f, t.Time()) {')],
+    'stealthIgnoresRetire': [('agent/members/members.go', '&& s.HolderInForce(f, t.Time()) && t.PoolLinked(f, v.Self) {', '&& t.PoolLinked(f, v.Self) {')],
+    'stealthKeptOnStale': [('agent/members/members.go', '\tr.view = View{}\n\tr.receive(false)\n', '\tr.view = View{}\n')],
+    'stealthNotUpdated': [('agent/members/members.go', '\tr.view, r.has = v, true\n\tr.receive(receiving(&v))\n', '\tr.view, r.has = v, true\n')],
+    'queueNotReleased': [('agent/members/members.go', '\t\t\tq.Release()\n', '')],
+    'runNoStealthHook': [('agent/run/run.go', '\tdeps.Receive = receive\n', '\tdeps.Receive = func(bool) { receive(true) }\n')],
+    'noExpiry': [('agent/members/members.go', 'r.remove(func(e *entry) bool { return now >= e.m.NotAfter }, "expired")', 'r.remove(func(e *entry) bool { return now >= e.m.NotAfter && false }, "expired")')],
+    'keepExpiredOnRebuild': [('agent/members/members.go', '\treturn now < e.m.NotAfter && int(e.m.Pool)', '\treturn int(e.m.Pool)')],
+    'keepOnRetire': [('agent/members/members.go', '\t\ts.HolderInForce(e.m.Pool, t.Time()) && !s.Node(v.Self).Personal', '\t\t!s.Node(v.Self).Personal')],
+    'keepUnlinked': [('agent/members/members.go', ' && t.PoolLinked(e.m.Pool, v.Self) &&\n', ' &&\n')],
+    'keepOnRegenesis': [('agent/members/members.go', '\t\tbytes.Equal(e.chain, s.ChainID()) && !known(', '\t\t!known(')],
+    'keepKnownKey': [('agent/members/members.go', ' && !known(s, &e.m.Key, &e.m.WireGuard)\n', '\n')],
+    'noRevalidation': [('agent/members/members.go', '\tr.remove(func(e *entry) bool { return !r.keep(&v, e, now) }, "revoked")\n', '\t_ = now\n')],
+    'keepOnStale': [('agent/members/members.go', '\tr.remove(func(*entry) bool { return true }, "stale")\n', '')],
+    'staleKeepsView': [('agent/members/members.go', '\tr.has = false\n', '')],
+    'repeatReverifies': [('agent/members/members.go', '\tif i := r.find(&id); i >= 0 {', '\tif i := r.find(&id); i >= 0 && false {')],
+    'repeatAnyDelegation': [('agent/members/members.go', '\t\tif bytes.Equal(e.deleg, q.Buf[intro.IntroduceHead:end]) {', '\t\tif end > 0 {')],
+    'noRecheck': [('agent/members/members.go', 'if r.find(&j.in.Member) >= 0 || r.check(&j.in, &pool, unix(now)) != accepted || pool != j.pool {', 'if r.find(&j.in.Member) >= 0 {\n\t\tpool = j.pool\n\t}\n\tif false {')],
+    'staleResultApplied': [('agent/members/members.go', '\tif j.epoch != r.epoch || !j.ok {', '\tif !j.ok {')],
+    'idleIgnoresHandshake': [('agent/members/members.go', '\t\t\t\tlast = r.acts[i].Last\n', '')],
+    'refusedKept': [('agent/members/members.go', 'func (r *Registry) Drop(refused []dataplane.Member) { r.dropRefused(refused, "refused by the tunnel") }', 'func (r *Registry) Drop(refused []dataplane.Member) {}')],
+    'staleAccepts': [('agent/daemon/daemon.go', '\tif d.adm != nil && d.g.Fresh() {\n\t\td.adm.Admit()', '\tif d.adm != nil {\n\t\td.adm.Admit()')],
+    'readyWhileStale': [('agent/daemon/daemon.go', '\tif !d.g.Fresh() {\n\t\treturn nil\n\t}\n\td.adm.Admit()', '\td.adm.Admit()')],
+    'daemonKeepsOnStale': [('agent/daemon/daemon.go', 'func (d *Daemon[V]) stale() {\n\td.clear()\n', 'func (d *Daemon[V]) stale() {\n')],
+    'watchdogKeepsMembers': [('agent/daemon/daemon.go', '\t\td.t.Stale()\n\t\td.clear()\n\t\td.live.Store(false)\n\t\td.up, d.seen = false, false\n\t}\n\tif err := ctx.Err()', '\t\td.t.Stale()\n\t\td.live.Store(false)\n\t\td.up, d.seen = false, false\n\t}\n\tif err := ctx.Err()')],
+    'memberAccepts': [('agent/run/run.go', '\tif !pc.Receiver {\n\t\treturn nil, nil, nil\n\t}\n', '')],
+    'refusedNotDropped': [('agent/run/run.go', '\tif err == nil && t.refused != nil {\n\t\tt.refused()\n\t}\n', '')],
+    'introHelloPadding': [('intro/intro.go', 'if len(b) != HelloSize || [MagicSize]byte(b) != helloMagic || !zero(b[end:]) {', 'if len(b) != HelloSize || [MagicSize]byte(b) != helloMagic {')],
+    'introNoSizeCheck': [('intro/intro.go', 'if len(b) < MinIntroduce || len(b) > MaxIntroduce || [MagicSize]byte(b) != introduceMagic {', 'if len(b) < IntroduceHead+sig.SignatureSize || [MagicSize]byte(b) != introduceMagic {')],
+    'introMemberMismatch': [('intro/intro.go', '\tif in.Delegation.Member.ID() != id {\n\t\treturn ErrMember', '\tif false {\n\t\treturn ErrMember')],
+    'introAckNoChain': [('intro/intro.go', 'return ok && chainID != nil && verify(b, ackDomain, node, chainID)', 'return ok && verify(b, ackDomain, node, nil) || ok && verify(b, ackDomain, node, chainID)')],
+    'introSameDomain': [('intro/intro.go', '\tleaveDomain     = "writ/leave\\x00"', '\tleaveDomain     = "writ/introduce\\x00"')],
+    'introCookieLarger': [('intro/intro.go', '\tHelloSize     = CookieSize\n', '\tHelloSize     = CookieSize - 4\n')],
+    'poolConfigUnchecked': [('agent/config/config.go', '\t\t!c.Pool.valid():', '\t\tfalse:')],
+    'idleBelowRekey': [('agent/config/config.go', 'p.Idle >= Duration(3*time.Minute)', 'p.Idle > 0')],
+}
+MUTANTS.update(ADMIT_MUTANTS)
+PACKAGES.update({name: "agent/reflex:Test.*" for name, e in ADMIT_MUTANTS.items() if e[0][0].startswith("agent/reflex")})
+PACKAGES.update({name: "agent/members:Test.*" for name, e in ADMIT_MUTANTS.items() if e[0][0].startswith("agent/members")})
+PACKAGES.update({name: "agent/daemon:TestAdmitter" for name, e in ADMIT_MUTANTS.items() if e[0][0].startswith("agent/daemon")})
+PACKAGES.update({"memberAccepts": "agent/run:TestNewMembers", "refusedNotDropped": "agent/run:TestAddressed", "runNoStealthHook": "agent/run:TestNewMembers",
+                 "poolConfigUnchecked": "agent/config:Test.*", "idleBelowRekey": "agent/config:Test.*"})
+PACKAGES.update({name: "./intro/" for name, e in ADMIT_MUTANTS.items() if e[0][0].startswith("intro")})
 
 
 def stale():
