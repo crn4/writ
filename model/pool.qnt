@@ -18,12 +18,13 @@ module pool {
   pure val PERSONAL = Set("lap")
   pure val POOLS = Set("p1", "p2")
   pure val STOLEN = Set("p2", "s2")
-  pure val MEMBERS = Set("m1", "m2", "m3")
-  pure val ADVKEYS = Set("m3")
+  pure val MEMBERS = Set("m1", "m2", "m3", "m4")
+  pure val ADVKEYS = Set("m3", "m4")
   pure val SOURCES = Set("a", "b")
   pure val MAXT = 40
   pure val CAP = 24
   pure val MAXMEMBERS = 2
+  pure val POOLLIMIT = Map("p1" -> 1, "p2" -> 2)
 
   type Deleg = { pool: str, key: str, notAfter: int, chain: int }
   type Intro = { d: Deleg, cookie: (str, str, str), signer: str }
@@ -37,6 +38,8 @@ module pool {
   var cookies: Set[(str, str, str)]
   var wire: Set[Intro]
   var members: str -> Set[Member]
+  var stale: Set[str]
+  var left: Set[(str, str, int)]
 
   def adv(signer: str): bool = signer == "x"
   def holds(signer: str, key: str): bool = signer == key and not(key.in(ADVKEYS)) or adv(signer) and (key.in(STOLEN) or key.in(ADVKEYS))
@@ -55,10 +58,10 @@ module pool {
   action init = all {
     t' = 1, chain' = 1, live' = POOLS,
     links' = Set(("p1", "s1"), ("p1", "s2"), ("p2", "s1"), ("p1", "lap"), ("s2", "s1"), ("p1", "p2")),
-    issued' = Set(), cookies' = Set(), wire' = Set(), members' = NODES.union(MEMBERS).mapBy(_ => Set()),
+    issued' = Set(), cookies' = Set(), wire' = Set(), members' = NODES.union(MEMBERS).mapBy(_ => Set()), stale' = Set(), left' = Set(),
   }
 
-  action sameChain = all { chain' = chain, live' = live, links' = links }
+  action sameChain = all { chain' = chain, live' = live, links' = links, stale' = stale, left' = left }
 
   action issue(p: str, key: str, notAfter: int): bool = all {
     p.in(POOLS) or p.in(STOLEN), live.contains(p) or not(p.in(POOLS)), t < notAfter, notAfter <= MAXT,
@@ -99,6 +102,9 @@ module pool {
     mut("noCap") or i.d.notAfter <= t + CAP,
     mut("noUnique") or all { not(i.d.key.in(NODES.union(POOLS))), members.get(n).forall(m => m.d.key != i.d.key) },
     mut("noLimit") or members.get(n).size() < MAXMEMBERS,
+    mut("noPoolLimit") or not(i.d.pool.in(POOLS)) or members.get(n).filter(m => m.d.pool == i.d.pool).size() < POOLLIMIT.get(i.d.pool),
+    mut("staleAccepts") or not(stale.contains(n)),
+    mut("leftRejoins") or not(left.exists(l => l._1 == n and l._2 == i.d.key)),
   }
 
   action introduce(n: str, i: Intro, src: str): bool = all {
@@ -109,26 +115,51 @@ module pool {
 
   action tick: bool = all {
     t < MAXT, t' = t + 1, members' = rebuild(members, t + 1),
-    sameChain, issued' = issued, cookies' = cookies, wire' = wire,
+    chain' = chain, live' = live, links' = links, stale' = stale, left' = left.filter(l => t + 1 < l._3), issued' = issued, cookies' = cookies, wire' = wire,
   }
 
   action retire(p: str): bool = all {
     live.contains(p), live' = live.exclude(Set(p)),
     members' = members.keys().mapBy(n => members.get(n).filter(m => mut("keepOnRetire") or m.d.pool != p)),
-    t' = t, chain' = chain, links' = links, issued' = issued, cookies' = cookies, wire' = wire,
+    t' = t, chain' = chain, links' = links, issued' = issued, cookies' = cookies, wire' = wire, stale' = stale, left' = left,
   }
 
   action unlink(p: str, n: str): bool = all {
     links.contains((p, n)), links' = links.exclude(Set((p, n))),
     members' = members.keys().mapBy(r => members.get(r).filter(m => mut("keepUnlinked") or not(m.d.pool == p and group(r) == n))),
-    t' = t, chain' = chain, live' = live, issued' = issued, cookies' = cookies, wire' = wire,
+    t' = t, chain' = chain, live' = live, issued' = issued, cookies' = cookies, wire' = wire, stale' = stale, left' = left,
   }
 
   action regenesis: bool = all {
     chain < 2, chain' = chain + 1,
     members' = members.keys().mapBy(n => members.get(n).filter(m => mut("anyChain") or m.d.chain == chain + 1)),
-    t' = t, live' = live, links' = links, issued' = issued, cookies' = cookies, wire' = wire,
+    t' = t, live' = live, links' = links, issued' = issued, cookies' = cookies, wire' = wire, stale' = stale, left' = left,
   }
+
+  action goStale(n: str): bool = all {
+    n.in(NODES), stale' = stale.union(Set(n)),
+    members' = if (mut("keepOnStale")) members else members.put(n, Set()),
+    t' = t, chain' = chain, live' = live, links' = links, issued' = issued, cookies' = cookies, wire' = wire, left' = left,
+  }
+
+  action refresh(n: str): bool = all {
+    stale.contains(n), stale' = stale.exclude(Set(n)),
+    t' = t, chain' = chain, live' = live, links' = links, issued' = issued, cookies' = cookies, wire' = wire, left' = left, members' = members,
+  }
+
+  action idle(n: str, key: str): bool = all {
+    members.get(n).exists(m => m.d.key == key),
+    members' = members.put(n, members.get(n).filter(m => m.d.key != key)),
+    t' = t, sameChain, issued' = issued, cookies' = cookies, wire' = wire,
+  }
+
+  action leave(n: str, key: str): bool = all {
+    members.get(n).exists(m => m.d.key == key),
+    members' = members.put(n, members.get(n).filter(m => m.d.key != key)),
+    left' = left.union(members.get(n).filter(m => m.d.key == key).map(m => (n, key, m.d.notAfter))),
+    t' = t, chain' = chain, live' = live, links' = links, stale' = stale, issued' = issued, cookies' = cookies, wire' = wire,
+  }
+
 
   val allKeys: Set[str] = MEMBERS.union(NODES).union(POOLS)
   val anyDeleg: Set[Deleg] = issued.union(Set({ pool: "p1", key: "m3", notAfter: 10, chain: 1 }, { pool: "p1", key: "s1", notAfter: 10, chain: 1 }))
@@ -145,6 +176,10 @@ module pool {
     nondet p = POOLS.oneOf() retire(p),
     nondet p = POOLS.oneOf() nondet n = NODES.oneOf() unlink(p, n),
     regenesis,
+    nondet n = NODES.oneOf() goStale(n),
+    nondet n = NODES.oneOf() refresh(n),
+    nondet n = NODES.oneOf() nondet k = MEMBERS.oneOf() idle(n, k),
+    nondet n = NODES.oneOf() nondet k = MEMBERS.oneOf() leave(n, k),
   }
 
   def all_members: Set[(str, Member)] = members.keys().map(n => members.get(n).map(m => (n, m))).flatten()
@@ -160,7 +195,10 @@ module pool {
   val invChain: bool = all_members.forall(x => x._2.d.chain == chain)
   val invIntro: bool = all_members.forall(x => x._2.intro.cookie == (x._1, x._2.via, x._2.d.key) and cookies.contains(x._2.intro.cookie))
   val invSigned: bool = all_members.forall(x => holds(x._2.intro.signer, x._2.d.key) and signedByPool(x._2.d))
-  val inv: bool = invRights and invExpired and invUnique and invCap and invMemberSide and invPersonal and invLimit and invChain and invIntro and invSigned
+  val invPoolLimit: bool = members.keys().forall(n => POOLS.forall(p => members.get(n).filter(m => m.d.pool == p).size() <= POOLLIMIT.get(p)))
+  val invStale: bool = stale.forall(n => members.get(n) == Set())
+  val invLeft: bool = left.forall(l => members.get(l._1).forall(m => m.d.key != l._2))
+  val inv: bool = invRights and invExpired and invUnique and invCap and invMemberSide and invPersonal and invLimit and invChain and invIntro and invSigned and invPoolLimit and invStale and invLeft
 
   pure val d1: Deleg = { pool: "p1", key: "m1", notAfter: 10, chain: 1 }
   def intro(d: Deleg, dst: str, src: str, signer: str): Intro = { d: d, cookie: (dst, src, d.key), signer: signer }
@@ -178,11 +216,18 @@ module pool {
     .then(introduce("s1", intro({ ...d1, pool: "s2", key: "m3" }, "s1", "a", "x"), "a"))
   run pPersonal = init.then(issue("p1", "m1", 10)).then(hello("lap", "a", "m1")).then(send(d1, "lap", "a", "m1")).then(introduce("lap", intro(d1, "lap", "a", "m1"), "a"))
   run pMember = pIssued.then(hello("m2", "a", "m1")).then(send(d1, "m2", "a", "m1")).then(introduce("m2", intro(d1, "m2", "a", "m1"), "a"))
-  run pThree = init.then(issue("p1", "m1", 10)).then(issue("p1", "m2", 10)).then(issue("p2", "m3", 10))
-    .then(hello("s1", "a", "m1")).then(hello("s1", "a", "m2")).then(hello("s1", "a", "m3"))
-    .then(send(d1, "s1", "a", "m1")).then(send({ ...d1, key: "m2" }, "s1", "a", "m2")).then(send({ ...d1, pool: "p2", key: "m3" }, "s1", "a", "x"))
+  def stolenIn(k: str): Intro = intro({ ...d1, pool: "p2", key: k }, "s1", "a", "x")
+  run pThree = init.then(issue("p1", "m1", 10)).then(issue("p2", "m3", 10)).then(issue("p2", "m4", 10))
+    .then(hello("s1", "a", "m1")).then(hello("s1", "a", "m3")).then(hello("s1", "a", "m4"))
+    .then(send(d1, "s1", "a", "m1")).then(send({ ...d1, pool: "p2", key: "m3" }, "s1", "a", "x")).then(send({ ...d1, pool: "p2", key: "m4" }, "s1", "a", "x"))
+    .then(introduce("s1", i1, "a")).then(introduce("s1", stolenIn("m3"), "a")).then(introduce("s1", stolenIn("m4"), "a"))
+  run pPoolFull = init.then(issue("p1", "m1", 10)).then(issue("p1", "m2", 10))
+    .then(hello("s1", "a", "m1")).then(hello("s1", "a", "m2"))
+    .then(send(d1, "s1", "a", "m1")).then(send({ ...d1, key: "m2" }, "s1", "a", "m2"))
     .then(introduce("s1", i1, "a")).then(introduce("s1", intro({ ...d1, key: "m2" }, "s1", "a", "m2"), "a"))
-    .then(introduce("s1", intro({ ...d1, pool: "p2", key: "m3" }, "s1", "a", "x"), "a"))
+  run pLeft = pJoined.then(leave("s1", "m1")).then(introduce("s1", i1, "a"))
+  run pStaleJoined = pJoined.then(goStale("s1"))
+  run pStaleIntro = pIssued.then(goStale("s1")).then(introduce("s1", i1, "a"))
   run pForgedMember = pIssued.then(hello("s2", "a", "m1")).then(forge(d1, "s2", ("s2", "a", "m1"))).then(introduce("s2", intro(d1, "s2", "a", "x"), "a"))
   run pForgedPool = init.then(hello("s1", "a", "m3")).then(forge({ ...d1, key: "m3" }, "s1", ("s1", "a", "m3")))
     .then(introduce("s1", intro({ ...d1, key: "m3" }, "s1", "a", "x"), "a"))
@@ -216,6 +261,12 @@ module cleanp {
   run memberReceiverTest = pMember.fail()
   run personalTest = pPersonal.fail()
   run limitTest = pThree.fail()
+  run poolLimitTest = pPoolFull.fail()
+  run staleTest = pStaleJoined.expect(members.get("s1") == Set() and inv)
+  run staleIntroTest = pStaleIntro.fail()
+  run refreshTest = pIssued.then(goStale("s1")).then(refresh("s1")).then(introduce("s1", i1, "a")).expect(members.get("s1").size() == 1 and inv)
+  run idleTest = pJoined.then(idle("s1", "m1")).then(introduce("s1", i1, "a")).expect(members.get("s1").size() == 1 and inv)
+  run leaveTest = pLeft.fail()
   run forgedMemberTest = pForgedMember.fail()
   run forgedPoolTest = pForgedPool.fail()
   run noCookieTest = pNoCookie.fail()
@@ -289,4 +340,20 @@ module mNoLimit {
 module mMemberAccepts {
   import pool(MUTANTS = Set("memberAccepts")).*
   run caughtTest = pMember.expect(not(inv))
+}
+module mNoPoolLimit {
+  import pool(MUTANTS = Set("noPoolLimit")).*
+  run caughtTest = pPoolFull.expect(not(inv))
+}
+module mKeepOnStale {
+  import pool(MUTANTS = Set("keepOnStale")).*
+  run caughtTest = pStaleJoined.expect(not(inv))
+}
+module mStaleAccepts {
+  import pool(MUTANTS = Set("staleAccepts")).*
+  run caughtTest = pStaleIntro.expect(not(inv))
+}
+module mLeftRejoins {
+  import pool(MUTANTS = Set("leftRejoins")).*
+  run caughtTest = pLeft.expect(not(inv))
 }
