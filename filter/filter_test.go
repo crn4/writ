@@ -65,6 +65,10 @@ func (p peers) Peer(a *[16]byte) (state.FID, int, bool) {
 
 func (p peers) Count() int { return 3 }
 
+func (p peers) Nodes() int { return 3 }
+
+func (f *Filter) from(b []byte, n state.FID) bool { return f.Inbound(b, n, int(n)-1) }
+
 func (p peers) Via(a *[16]byte) (state.FID, int, bool) { return 0, 0, false }
 
 func addr(n state.FID) [16]byte { return [16]byte{0xfd, 15: byte(n)} }
@@ -139,7 +143,7 @@ func TestFilterRules(t *testing.T) {
 	ping := grant{3, me, protoICMPv6, 0}
 	pingOut := grant{me, 1, protoICMPv6, 0}
 	f, _ := newFilter(t, 64)
-	if f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) {
+	if f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) {
 		t.Fatal("accepted before any view")
 	}
 	f.Swap(view(policy{ssh: true, web: true, ping: true, pingOut: true}))
@@ -148,32 +152,32 @@ func TestFilterRules(t *testing.T) {
 		ok   bool
 		do   func() bool
 	}{
-		{"permitted inbound", true, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) }},
+		{"permitted inbound", true, func() bool { return f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) }},
 		{"reply on it", true, func() bool { return f.Outbound(ip6(addr(me), addr(1), protoTCP, ports(22, 5000))) }},
-		{"other port", false, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 23)), 1) }},
-		{"other protocol", false, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(5000, 22)), 1) }},
-		{"another node's address", false, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5001, 22)), 2) }},
-		{"not to me", false, func() bool { return f.Inbound(ip6(addr(1), addr(2), protoTCP, ports(5002, 22)), 1) }},
+		{"other port", false, func() bool { return f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 23)), 1) }},
+		{"other protocol", false, func() bool { return f.from(ip6(addr(1), addr(me), protoUDP, ports(5000, 22)), 1) }},
+		{"another node's address", false, func() bool { return f.from(ip6(addr(1), addr(me), protoTCP, ports(5001, 22)), 2) }},
+		{"not to me", false, func() bool { return f.from(ip6(addr(1), addr(2), protoTCP, ports(5002, 22)), 1) }},
 		{"not permitted the other way", false, func() bool { return f.Outbound(ip6(addr(me), addr(1), protoTCP, ports(6000, 22))) }},
-		{"unsolicited reply", false, func() bool { return f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) }},
+		{"unsolicited reply", false, func() bool { return f.from(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) }},
 		{"permitted outbound", true, func() bool { return f.Outbound(ip6(addr(me), addr(2), protoTCP, ports(7000, 443))) }},
-		{"its reply", true, func() bool { return f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) }},
-		{"reply from another peer key", false, func() bool { return f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 3) }},
+		{"its reply", true, func() bool { return f.from(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) }},
+		{"reply from another peer key", false, func() bool { return f.from(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 3) }},
 		{"spoofed own address", false, func() bool { return f.Outbound(ip6(addr(1), addr(2), protoTCP, ports(7001, 443))) }},
 		{"received from a peer's address", true, func() bool { return f.Received(ip6(addr(1), addr(me), protoTCP, ports(5100, 22))) }},
 		{"received, not permitted", false, func() bool { return f.Received(ip6(addr(2), addr(me), protoTCP, ports(5100, 22))) }},
 		{"received from no peer", false, func() bool { return f.Received(ip6(addr(7), addr(me), protoTCP, ports(5100, 22))) }},
-		{"ping", true, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMPv6, echo(128, 7)), 3) }},
+		{"ping", true, func() bool { return f.from(ip6(addr(3), addr(me), protoICMPv6, echo(128, 7)), 3) }},
 		{"its echo reply", true, func() bool { return f.Outbound(ip6(addr(me), addr(3), protoICMPv6, echo(129, 7))) }},
-		{"echo reply without a request", false, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMPv6, echo(129, 8)), 3) }},
-		{"ICMP that is not echo", false, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMPv6, echo(1, 9)), 3) }},
-		{"ICMPv4 inside IPv6", false, func() bool { return f.Inbound(ip6(addr(3), addr(me), protoICMP, echo(8, 9)), 3) }},
-		{"IPv6 with v4-mapped addresses", false, func() bool { return f.Inbound(ip6(v4(1), v4(me), protoTCP, ports(5000, 22)), 1) }},
+		{"echo reply without a request", false, func() bool { return f.from(ip6(addr(3), addr(me), protoICMPv6, echo(129, 8)), 3) }},
+		{"ICMP that is not echo", false, func() bool { return f.from(ip6(addr(3), addr(me), protoICMPv6, echo(1, 9)), 3) }},
+		{"ICMPv4 inside IPv6", false, func() bool { return f.from(ip6(addr(3), addr(me), protoICMP, echo(8, 9)), 3) }},
+		{"IPv6 with v4-mapped addresses", false, func() bool { return f.from(ip6(v4(1), v4(me), protoTCP, ports(5000, 22)), 1) }},
 		{"a second request on the ping", false, func() bool { return f.Outbound(ip6(addr(me), addr(3), protoICMPv6, echo(128, 7))) }},
 		{"our ping out", true, func() bool { return f.Outbound(ip6(addr(me), addr(1), protoICMPv6, echo(128, 11))) }},
-		{"its reply in", true, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoICMPv6, echo(129, 11)), 1) }},
-		{"a request back on our ping", false, func() bool { return f.Inbound(ip6(addr(1), addr(me), protoICMPv6, echo(128, 11)), 1) }},
-		{"unknown node", false, func() bool { return f.Inbound(ip6(addr(7), addr(me), protoTCP, ports(5000, 22)), 7) }},
+		{"its reply in", true, func() bool { return f.from(ip6(addr(1), addr(me), protoICMPv6, echo(129, 11)), 1) }},
+		{"a request back on our ping", false, func() bool { return f.from(ip6(addr(1), addr(me), protoICMPv6, echo(128, 11)), 1) }},
+		{"unknown node", false, func() bool { return f.from(ip6(addr(7), addr(me), protoTCP, ports(5000, 22)), 7) }},
 	} {
 		if c.do() != c.ok {
 			t.Errorf("%s: got %v", c.name, !c.ok)
@@ -184,11 +188,11 @@ func TestFilterRules(t *testing.T) {
 func TestFilterIPv4(t *testing.T) {
 	f, _ := newFilter(t, 64)
 	f.Swap(view(policy{{1, me, protoUDP, 53}: true}))
-	if !f.Inbound(ip4(v4(1), v4(me), protoUDP, ports(4000, 53)), 1) || !f.Outbound(ip4(v4(me), v4(1), protoUDP, ports(53, 4000))) {
+	if !f.from(ip4(v4(1), v4(me), protoUDP, ports(4000, 53)), 1) || !f.Outbound(ip4(v4(me), v4(1), protoUDP, ports(53, 4000))) {
 		t.Fatal("permitted IPv4 flow")
 	}
 	ext := ip6(addr(1), addr(me), 0, ports(4002, 53))
-	if f.Inbound(ext, 1) || f.Inbound(nil, 1) || f.Inbound([]byte{0x45}, 1) {
+	if f.from(ext, 1) || f.from(nil, 1) || f.from([]byte{0x45}, 1) {
 		t.Fatal("an extension header or a short packet passed")
 	}
 }
@@ -198,34 +202,34 @@ func TestFilterSwapRechecks(t *testing.T) {
 	web := grant{me, 2, protoTCP, 443}
 	f, _ := newFilter(t, 64)
 	f.Swap(view(policy{ssh: true, web: true}))
-	f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1)
+	f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1)
 	f.Outbound(ip6(addr(me), addr(2), protoTCP, ports(7000, 443)))
 	if f.Len() != 2 {
 		t.Fatalf("%d flows", f.Len())
 	}
 	f.Swap(view(policy{web: true}))
-	if f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Outbound(ip6(addr(me), addr(1), protoTCP, ports(22, 5000))) {
+	if f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Outbound(ip6(addr(me), addr(1), protoTCP, ports(22, 5000))) {
 		t.Fatal("a revoked inbound flow kept passing")
 	}
-	if !f.Inbound(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) {
+	if !f.from(ip6(addr(2), addr(me), protoTCP, ports(443, 7000)), 2) {
 		t.Fatal("a still permitted outbound flow was closed")
 	}
 	f.Swap(view(policy{ssh: true, {2, me, protoTCP, 7000}: true}))
 	if f.Len() != 0 {
 		t.Fatal("an outbound flow survived the revocation of its own direction")
 	}
-	if !f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 1 {
+	if !f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 1 {
 		t.Fatal("the permitted flow did not open")
 	}
-	f.Inbound(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1)
+	f.from(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1)
 	moved := view(policy{ssh: true})
 	moved.Addrs = moved.Addrs[:1]
 	f.Swap(moved)
-	if f.Len() != 1 || f.Inbound(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1) {
+	if f.Len() != 1 || f.from(ip4(v4(1), v4(me), protoTCP, ports(5000, 22)), 1) {
 		t.Fatal("a flow to an address the node no longer has was kept")
 	}
 	f.Swap(nil)
-	if f.Inbound(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 0 {
+	if f.from(ip6(addr(1), addr(me), protoTCP, ports(5000, 22)), 1) || f.Len() != 0 {
 		t.Fatal("a stale filter passed a packet or kept a flow")
 	}
 }
@@ -235,18 +239,18 @@ func TestFilterCapacityAndSweep(t *testing.T) {
 	f.Swap(view(policy{{1, me, protoUDP, 53}: true}))
 	accepted := 0
 	for i := range 200 {
-		if f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(uint16(1000+i), 53)), 1) {
+		if f.from(ip6(addr(1), addr(me), protoUDP, ports(uint16(1000+i), 53)), 1) {
 			accepted++
 		}
 	}
 	if accepted == 200 || accepted > 64 || f.Len() != accepted {
 		t.Fatalf("%d flows accepted into 64 slots", accepted)
 	}
-	if !f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(1000, 53)), 1) {
+	if !f.from(ip6(addr(1), addr(me), protoUDP, ports(1000, 53)), 1) {
 		t.Fatal("an existing flow was refused when full")
 	}
 	*clock += int64(30 * time.Second)
-	f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(1000, 53)), 1)
+	f.from(ip6(addr(1), addr(me), protoUDP, ports(1000, 53)), 1)
 	*clock += int64(45 * time.Second)
 	f.Sweep()
 	if f.Len() != 1 {
@@ -288,23 +292,23 @@ func TestPerPeerLimit(t *testing.T) {
 	f.Swap(view(policy{{1, me, protoUDP, 53}: true, {2, me, protoUDP, 53}: true}))
 	opened := 0
 	for i := range 20 {
-		if f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(uint16(2000+i), 53)), 1) {
+		if f.from(ip6(addr(1), addr(me), protoUDP, ports(uint16(2000+i), 53)), 1) {
 			opened++
 		}
 	}
 	if opened != 5 {
 		t.Fatalf("peer 1 opened %d flows with a limit of 5", opened)
 	}
-	if !f.Inbound(ip6(addr(2), addr(me), protoUDP, ports(2000, 53)), 2) {
+	if !f.from(ip6(addr(2), addr(me), protoUDP, ports(2000, 53)), 2) {
 		t.Fatal("another peer was refused")
 	}
 	f.Swap(view(policy{{1, me, protoUDP, 53}: true}))
-	if f.Len() != 5 || f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(3000, 53)), 1) {
+	if f.Len() != 5 || f.from(ip6(addr(1), addr(me), protoUDP, ports(3000, 53)), 1) {
 		t.Fatal("the limit was not recounted after a new view")
 	}
 	*clock += int64(2 * time.Minute)
 	f.Sweep()
-	if f.Len() != 0 || !f.Inbound(ip6(addr(1), addr(me), protoUDP, ports(3000, 53)), 1) {
+	if f.Len() != 0 || !f.from(ip6(addr(1), addr(me), protoUDP, ports(3000, 53)), 1) {
 		t.Fatal("the sweep did not give the peer its quota back")
 	}
 }
@@ -313,11 +317,11 @@ func TestPacketPathDoesNotAllocate(t *testing.T) {
 	f, _ := newFilter(t, 1024)
 	f.Swap(view(policy{{1, me, protoTCP, 22}: true}))
 	first := ip6(addr(1), addr(me), protoTCP, ports(5000, 22))
-	if !f.Inbound(first, 1) {
+	if !f.from(first, 1) {
 		t.Fatal("refused")
 	}
 	reply := ip6(addr(me), addr(1), protoTCP, ports(22, 5000))
-	if n := testing.AllocsPerRun(1000, func() { f.Inbound(first, 1); f.Outbound(reply) }); n != 0 {
+	if n := testing.AllocsPerRun(1000, func() { f.from(first, 1); f.Outbound(reply) }); n != 0 {
 		t.Fatalf("%v allocations per packet", n)
 	}
 }
@@ -326,10 +330,10 @@ func BenchmarkInboundEstablished(b *testing.B) {
 	f, _ := newFilter(b, 1<<16)
 	f.Swap(view(policy{{1, me, protoTCP, 22}: true}))
 	pkt := ip6(addr(1), addr(me), protoTCP, ports(5000, 22))
-	f.Inbound(pkt, 1)
+	f.from(pkt, 1)
 	b.ReportAllocs()
 	for b.Loop() {
-		f.Inbound(pkt, 1)
+		f.from(pkt, 1)
 	}
 }
 
@@ -352,7 +356,7 @@ func BenchmarkInboundFirst(b *testing.B) {
 	i := 0
 	for b.Loop() {
 		binary.BigEndian.PutUint16(pkt[40:42], uint16(1+i%30000))
-		f.Inbound(pkt, 1)
+		f.from(pkt, 1)
 		if i++; i%30000 == 0 {
 			v := f.view.Load()
 			f.Swap(nil)

@@ -70,7 +70,7 @@ func (t *fragments) record(f *Filter, v *View, p *packet, out bool, node state.F
 	t.counts[slot]++
 }
 
-func (f *Filter) later(v *View, p *packet, out bool, peer state.FID, check bool) bool {
+func (f *Filter) later(v *View, p *packet, out bool, from *sender) bool {
 	t := &f.frags
 	k := fragKey{src: p.src, dst: p.dst, proto: p.proto, out: out, id: p.id}
 	h := fragHash(f.seed, &k)
@@ -88,14 +88,11 @@ func (f *Filter) later(v *View, p *packet, out bool, peer state.FID, check bool)
 	if out {
 		t.addr = p.dst
 	}
-	node, _, ok := v.Peers.Peer(&t.addr)
+	node, slot, ok := v.Peers.Peer(&t.addr)
 	if t.slots[i].routed {
-		node, _, ok = v.Peers.Via(&t.addr)
+		node, slot, ok = v.Peers.Via(&t.addr)
 	}
-	if !ok || node != t.slots[i].node || check && node != peer {
-		return false
-	}
-	return true
+	return ok && node == t.slots[i].node && !from.differs(node, slot)
 }
 
 func (t *fragments) reset(v *View) {

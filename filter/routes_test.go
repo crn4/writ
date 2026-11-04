@@ -88,26 +88,26 @@ func TestClientRoutes(t *testing.T) {
 		do   func() bool
 	}{
 		{"a flow into a routed prefix", true, func() bool { return f.Outbound(ip4(v4(me), target, protoTCP, ports(5000, 443))) }},
-		{"its reply through the gateway", true, func() bool { return f.Inbound(ip4(target, v4(me), protoTCP, ports(443, 5000)), 1) }},
-		{"its reply through another gateway", false, func() bool { return f.Inbound(ip4(target, v4(me), protoTCP, ports(443, 5000)), 2) }},
+		{"its reply through the gateway", true, func() bool { return f.from(ip4(target, v4(me), protoTCP, ports(443, 5000)), 1) }},
+		{"its reply through another gateway", false, func() bool { return f.from(ip4(target, v4(me), protoTCP, ports(443, 5000)), 2) }},
 		{"the LAN opening a flow", false, func() bool { return f.Received(ip4(target, v4(me), protoTCP, ports(443, 5001))) }},
 		{"a LAN host opening toward a listening port", false, func() bool { return f.Received(ip4(target, v4(me), protoTCP, ports(6000, 22))) }},
 		{"a port the Allow does not name", false, func() bool { return f.Outbound(ip4(v4(me), target, protoTCP, ports(5000, 80))) }},
 		{"an unrouted target", false, func() bool { return f.Outbound(ip4(v4(me), ip("10.3.0.1"), protoTCP, ports(5000, 443))) }},
 		{"a target routed through the other gateway on its port", true, func() bool { return f.Outbound(ip4(v4(me), dns, protoUDP, ports(5300, 53))) }},
-		{"that answer through its gateway", true, func() bool { return f.Inbound(ip4(dns, v4(me), protoUDP, ports(53, 5300)), 2) }},
-		{"that answer through the first gateway", false, func() bool { return f.Inbound(ip4(dns, v4(me), protoUDP, ports(53, 5300)), 1) }},
+		{"that answer through its gateway", true, func() bool { return f.from(ip4(dns, v4(me), protoUDP, ports(53, 5300)), 2) }},
+		{"that answer through the first gateway", false, func() bool { return f.from(ip4(dns, v4(me), protoUDP, ports(53, 5300)), 1) }},
 		{"the other gateway's target on the first one's port", false, func() bool { return f.Outbound(ip4(v4(me), dns, protoTCP, ports(5000, 443))) }},
 		{"a source that is not ours", false, func() bool { return f.Outbound(ip4(ip("192.168.0.2"), target, protoTCP, ports(5002, 443))) }},
 		{"IPv6 into a routed prefix", true, func() bool { return f.Outbound(ip6(addr(me), v6, protoTCP, ports(5000, 443))) }},
 		{"its IPv6 reply", true, func() bool { return f.Received(ip6(v6, addr(me), protoTCP, ports(443, 5000))) }},
 		{"a ping into the LAN", true, func() bool { return f.Outbound(ip4(v4(me), target, protoICMP, echo(8, 7))) }},
-		{"its echo reply", true, func() bool { return f.Inbound(ip4(target, v4(me), protoICMP, echo(0, 7)), 1) }},
-		{"a ping from the LAN on that flow", false, func() bool { return f.Inbound(ip4(target, v4(me), protoICMP, echo(8, 7)), 1) }},
+		{"its echo reply", true, func() bool { return f.from(ip4(target, v4(me), protoICMP, echo(0, 7)), 1) }},
+		{"a ping from the LAN on that flow", false, func() bool { return f.from(ip4(target, v4(me), protoICMP, echo(8, 7)), 1) }},
 		{"an echo reply that opens", false, func() bool { return f.Outbound(ip4(v4(me), target, protoICMP, echo(0, 8))) }},
 		{"our echo reply on our own ping", false, func() bool { return f.Outbound(ip4(v4(me), target, protoICMP, echo(0, 7))) }},
-		{"a LAN host on a port its gateway may open", false, func() bool { return f.Inbound(ip4(target, v4(me), protoTCP, ports(6001, 22)), 1) }},
-		{"the gateway itself on that port", true, func() bool { return f.Inbound(ip4(v4(1), v4(me), protoTCP, ports(6001, 22)), 1) }},
+		{"a LAN host on a port its gateway may open", false, func() bool { return f.from(ip4(target, v4(me), protoTCP, ports(6001, 22)), 1) }},
+		{"the gateway itself on that port", true, func() bool { return f.from(ip4(v4(1), v4(me), protoTCP, ports(6001, 22)), 1) }},
 		{"a gateway's own address is not routed", false, func() bool { return f.Received(ip4(v4(1), v4(me), protoTCP, ports(443, 5000))) }},
 	} {
 		if c.do() != c.ok {
@@ -135,12 +135,12 @@ func TestClientRouteErrors(t *testing.T) {
 		ok   bool
 		do   func() bool
 	}{
-		{"the gateway's own error", true, func() bool { return f.Inbound(ip4(v4(1), v4(me), protoICMP, icmp4Error(3, sent)), 1) }},
-		{"a router inside the routed prefix", true, func() bool { return f.Inbound(ip4(ip("10.1.9.9"), v4(me), protoICMP, icmp4Error(11, sent)), 1) }},
+		{"the gateway's own error", true, func() bool { return f.from(ip4(v4(1), v4(me), protoICMP, icmp4Error(3, sent)), 1) }},
+		{"a router inside the routed prefix", true, func() bool { return f.from(ip4(ip("10.1.9.9"), v4(me), protoICMP, icmp4Error(11, sent)), 1) }},
 		{"a router outside every routed prefix", false, func() bool { return f.Received(ip4(ip("8.8.8.8"), v4(me), protoICMP, icmp4Error(3, sent))) }},
 		{"a router routed through the other gateway", false, func() bool { return f.Received(ip4(ip("10.2.9.9"), v4(me), protoICMP, icmp4Error(3, sent))) }},
 		{"the other gateway's own error", false, func() bool { return f.Received(ip4(v4(2), v4(me), protoICMP, icmp4Error(3, sent))) }},
-		{"the error delivered by the other gateway", false, func() bool { return f.Inbound(ip4(v4(1), v4(me), protoICMP, icmp4Error(3, sent)), 2) }},
+		{"the error delivered by the other gateway", false, func() bool { return f.from(ip4(v4(1), v4(me), protoICMP, icmp4Error(3, sent)), 2) }},
 		{"a routed router's error about a flow to the gateway itself", false, func() bool { return f.Received(ip4(ip("10.1.9.9"), v4(me), protoICMP, icmp4Error(3, own))) }},
 		{"the gateway's error about a flow to itself", true, func() bool { return f.Received(ip4(v4(1), v4(me), protoICMP, icmp4Error(3, own))) }},
 		{"our error about the LAN's reply", true, func() bool { return f.Outbound(ip4(v4(me), target, protoICMP, icmp4Error(3, reply))) }},
@@ -166,13 +166,13 @@ func TestClientRouteFragments(t *testing.T) {
 	if !f.Outbound(fragment4(query, 0x2000, 40)) || !f.Outbound(fragment4(query, 0x0010, 40)) {
 		t.Fatal("a fragmented query into a routed prefix")
 	}
-	if !f.Inbound(fragment4(answer, 0x2000, 41), 2) {
+	if !f.from(fragment4(answer, 0x2000, 41), 2) {
 		t.Fatal("the first fragment of the answer")
 	}
-	if f.Inbound(fragment4(answer, 0x0010, 41), 1) {
+	if f.from(fragment4(answer, 0x0010, 41), 1) {
 		t.Fatal("a later fragment through another gateway")
 	}
-	if !f.Inbound(fragment4(answer, 0x0010, 41), 2) || !f.Received(fragment4(answer, 0x0020, 41)) {
+	if !f.from(fragment4(answer, 0x0010, 41), 2) || !f.Received(fragment4(answer, 0x0020, 41)) {
 		t.Fatal("later fragments of the answer")
 	}
 }
@@ -184,7 +184,7 @@ func TestClientRouteRecheck(t *testing.T) {
 	target := ip("10.1.1.1")
 	open := func(port uint16) bool { return f.Outbound(ip4(v4(me), target, protoTCP, ports(port, 443))) }
 	reply := func(port uint16, gw state.FID) bool {
-		return f.Inbound(ip4(target, v4(me), protoTCP, ports(443, port)), gw)
+		return f.from(ip4(target, v4(me), protoTCP, ports(443, port)), gw)
 	}
 	if !open(5000) {
 		t.Fatal("refused")
@@ -196,7 +196,7 @@ func TestClientRouteRecheck(t *testing.T) {
 	moved := g
 	moved.via = append([]clientGrant{{2, opPrefix("10.1.0.0/16"), protoTCP, 443}}, g.via...)
 	f.Swap(clientView(moved, routeTo{opPrefix("10.1.0.0/16"), 2}, routeTo{opPrefix("10.2.0.0/16"), 2}))
-	if reply(5000, 1) || reply(5000, 2) {
+	if reply(5000, 1) || reply(5000, 2) || f.Received(ip4(target, v4(me), protoTCP, ports(443, 5000))) {
 		t.Fatal("a flow survived its prefix moving to another gateway")
 	}
 	if !open(5001) || !reply(5001, 2) {
@@ -222,10 +222,10 @@ func TestGatewayIgnoresRoutedSources(t *testing.T) {
 	v.Peers = routed(v.Peers.(peers), routeTo{opPrefix("172.16.0.0/12"), 1})
 	f.Swap(v)
 	lan := ip("10.1.1.1")
-	if f.Inbound(ip4(ip("172.16.0.9"), lan, protoTCP, ports(5000, 443)), 1) {
+	if f.from(ip4(ip("172.16.0.9"), lan, protoTCP, ports(5000, 443)), 1) {
 		t.Fatal("a gateway forwarded a source taken from a routed prefix")
 	}
-	if !f.Inbound(ip4(v4(1), lan, protoTCP, ports(5000, 443)), 1) {
+	if !f.from(ip4(v4(1), lan, protoTCP, ports(5000, 443)), 1) {
 		t.Fatal("refused")
 	}
 	if f.Outbound(ip4(lan, ip("172.16.0.9"), protoTCP, ports(443, 5000))) {
@@ -242,7 +242,7 @@ func TestRoutedPathDoesNotAllocate(t *testing.T) {
 		t.Fatal("refused")
 	}
 	in := ip4(target, v4(me), protoTCP, ports(443, 5000))
-	if n := testing.AllocsPerRun(1000, func() { f.Outbound(out); f.Inbound(in, 1) }); n != 0 {
+	if n := testing.AllocsPerRun(1000, func() { f.Outbound(out); f.from(in, 1) }); n != 0 {
 		t.Fatalf("%v allocations per packet", n)
 	}
 }
@@ -265,7 +265,7 @@ func BenchmarkRoutedEstablished(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		f.Inbound(in, 1)
+		f.from(in, 1)
 	}
 }
 

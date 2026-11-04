@@ -1,6 +1,7 @@
 package tunnel
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/hex"
 	"errors"
@@ -46,6 +47,9 @@ type Tunnel struct {
 	ends      Endpoints
 	bind      conn.Bind
 	peers     []dataplane.Peer
+	members   []dataplane.Member
+	refused   []dataplane.Member
+	set       func(string) error
 	keepalive string
 	fw        *filter.Forward
 	view      *filter.View
@@ -72,7 +76,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	return &Tunnel{dev: dev, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
+	return &Tunnel{dev: dev, set: dev.IpcSet, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
 }
 
 func (t *Tunnel) PrepareForward(fw *filter.Forward) {
@@ -96,7 +100,8 @@ func (t *Tunnel) SetForward(fw *filter.Forward) {
 func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !slices.IsSortedFunc(c.Peers, func(a, b dataplane.Peer) int { return cmp.Compare(a.Node, b.Node) }) {
+	if !slices.IsSortedFunc(c.Peers, func(a, b dataplane.Peer) int { return cmp.Compare(a.Node, b.Node) }) ||
+		!slices.IsSortedFunc(c.Members, func(a, b dataplane.Member) int { return byKey(&a, &b) }) {
 		return t.fail(ErrUnsorted)
 	}
 	var add strings.Builder
@@ -118,6 +123,7 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 			j++
 		}
 	}
+	c = t.installMembers(c)
 	addrs := [][16]byte{c.IPv6}
 	if c.HasIPv4 {
 		addrs = append(addrs, dataplane.Mapped(c.IPv4))
@@ -133,6 +139,78 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 		return t.fail(err)
 	}
 	return nil
+}
+
+func byKey(a, b *dataplane.Member) int { return bytes.Compare(a.WireGuard[:], b.WireGuard[:]) }
+
+func (t *Tunnel) installMembers(c *dataplane.Config) *dataplane.Config {
+	t.refused = nil
+	if len(c.Members) > 0 {
+		c, t.refused = c.WithMembers(c.Members)
+	}
+	var put []*dataplane.Member
+	old, cur := t.members, c.Members
+	for i, j := 0, 0; i < len(old) || j < len(cur); {
+		switch {
+		case j == len(cur) || i < len(old) && byKey(&old[i], &cur[j]) < 0:
+			t.drop(&old[i])
+			i++
+		case i == len(old) || byKey(&cur[j], &old[i]) < 0:
+			put = append(put, &cur[j])
+			j++
+		default:
+			if old[i].IPv6 != cur[j].IPv6 {
+				t.drop(&old[i])
+				put = append(put, &cur[j])
+			}
+			i++
+			j++
+		}
+	}
+	failed := len(t.refused)
+	for _, m := range put {
+		if t.set(member(m)) != nil {
+			t.drop(m)
+			t.refused = append(t.refused, *m)
+		}
+	}
+	if len(t.refused) > failed {
+		kept := slices.DeleteFunc(slices.Clone(cur), func(m dataplane.Member) bool {
+			return slices.ContainsFunc(t.refused[failed:], func(r dataplane.Member) bool { return r.WireGuard == m.WireGuard })
+		})
+		c, _ = c.WithMembers(kept)
+	}
+	t.members = c.Members
+	return c
+}
+
+func (t *Tunnel) drop(m *dataplane.Member) {
+	t.dev.RemovePeer(device.NoisePublicKey(m.WireGuard))
+}
+
+func member(m *dataplane.Member) string {
+	return "public_key=" + hex.EncodeToString(m.WireGuard[:]) + "\nreplace_allowed_ips=true\nallowed_ip=" + netip.AddrFrom16(m.IPv6).String() + "/128\n"
+}
+
+func (t *Tunnel) Refused() []dataplane.Member {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.refused)
+}
+
+func (t *Tunnel) MemberStats(dst []Stat) ([]Stat, error) {
+	t.mu.Lock()
+	members := t.members
+	t.mu.Unlock()
+	n := len(dst)
+	dst, err := t.Stats(dst)
+	kept := dst[:n]
+	for _, st := range dst[n:] {
+		if _, ok := slices.BinarySearchFunc(members, st.WireGuard, func(m dataplane.Member, k [32]byte) int { return bytes.Compare(m.WireGuard[:], k[:]) }); ok {
+			kept = append(kept, st)
+		}
+	}
+	return kept, err
 }
 
 func same(a, b *dataplane.Peer) bool {
@@ -253,7 +331,7 @@ func (t *Tunnel) Stale() {
 func (t *Tunnel) stale() {
 	t.flt.Swap(nil)
 	t.dev.RemoveAllPeers()
-	t.peers, t.view = nil, nil
+	t.peers, t.members, t.view = nil, nil, nil
 }
 
 func (t *Tunnel) Close() {

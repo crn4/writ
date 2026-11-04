@@ -307,7 +307,7 @@ MUTANTS = {
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
     "filterOutboundUnchecked": [("filter/filter.go", "\tif !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {", "\tif !own || p.reply {")],
     "filterUnsolicitedReply": [("filter/filter.go", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
-    "filterAnyPeer": [("filter/filter.go", "\tif !ok || check && node != peer {\n\t\treturn 0, 0, false", "\tif !ok {\n\t\treturn 0, 0, false")],
+    "filterAnyPeer": [("filter/filter.go", "\tif !ok || from.differs(node, slot) {\n\t\treturn 0, 0, false", "\tif !ok {\n\t\treturn 0, 0, false")],
     "filterNotSelf": [("filter/filter.go", "\town := self(v, &p.dst)", "\town := true")],
     "filterStaleKeeps": [("filter/filter.go", "\t\tif v == nil {\n\t\t\treturn false\n\t\t}", "\t\tif v == nil {\n\t\t\treturn true\n\t\t}")],
     "filterFragments": [("filter/fragments.go", "\tif !found || t.slots[i].until <= now {\n\t\treturn false", "\tif false {\n\t\treturn false")],
@@ -756,7 +756,7 @@ GATEWAY_MUTANTS = {
     'fragKeptOnSwap': [('filter/fragments.go', '\tclear(t.slots)\n\tt.n = 0\n', '')],
     'fragNoIdle': [('filter/fragments.go', ' || t.slots[i].until <= now {', ' || now < 0 {')],
     'fragTinyFirst': [('filter/packet.go', '\t\tif p.frag == first {\n\t\t\tneed = minL4', '\t\tif false {\n\t\t\tneed = minL4')],
-    'fragFirstUnchecked': [('filter/filter.go', '\tcase p.frag == later:\n\t\treturn f.later(v, &p, false, peer, check)', '\tcase p.frag != whole:\n\t\treturn f.later(v, &p, false, peer, check) || p.frag == first')],
+    'fragFirstUnchecked': [('filter/filter.go', '\tcase p.frag == later:\n\t\treturn f.later(v, &p, false, &from)', '\tcase p.frag != whole:\n\t\treturn f.later(v, &p, false, &from) || p.frag == first')],
 }
 GATEWAY_MUTANTS.update({
     'fwdNoBroadcast': [('filter/forward.go', '\t\tif b, ok := broadcast(c); ok {', '\t\tif b, ok := broadcast(c); ok && false {')],
@@ -822,7 +822,7 @@ GATEWAY_FIXES = {
     'gwNotGateway': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if f.view.Load() != v || !own && p.options {'), ('filter/filter.go', '\tif fw == nil || self(v, a) {', '\tif fw == nil {\n\t\treturn true\n\t}\n\tif self(v, a) {')],
     'viewNotRechecked': [('filter/filter.go', 'if f.view.Load() != v || !own && (v.Forward == nil || p.options) {', 'if !own && (v.Forward == nil || p.options) {')],
     'ownLocalNotRechecked': [('filter/filter.go', '\t\tcase !self(v, &fl.key.local):\n\t\t\tok = false\n', '')],
-    'fragRefreshed': [('filter/fragments.go', '\t\treturn false\n\t}\n\treturn true\n}', '\t\treturn false\n\t}\n\tt.slots[i].until = now + int64(f.cfg.FragIdle)\n\treturn true\n}')],
+    'fragRefreshed': [('filter/fragments.go', '\treturn ok && node == t.slots[i].node && !from.differs(node, slot)\n}', '\tok = ok && node == t.slots[i].node && !from.differs(node, slot)\n\tif ok {\n\t\tt.slots[i].until = now + int64(f.cfg.FragIdle)\n\t}\n\treturn ok\n}')],
     'fragOptions': [('filter/fragments.go', ' || p.options && !self(v, &p.dst) && !self(v, &p.src) {', ' {')],
     'fwdNoNetworkAddress': [('filter/forward.go', '\t\t\tfw.blocked.Insert(n, 32)\n', '\t\t\t_ = n\n')],
     'fwdBadPrefixAccepted': [('filter/forward.go', '\t\tif !fw.routes.Insert(r, int32(r.Bits)) {\n\t\t\treturn nil, ErrPrefix\n\t\t}', '\t\tfw.routes.Insert(r, int32(r.Bits))')],
@@ -848,9 +848,9 @@ MUTANTS.update({
     'filterFragments': [('filter/fragments.go', '\tif !found || t.slots[i].until <= now {\n\t\treturn false', '\tif found && now < 0 {\n\t\treturn false')],
     'gwConnectedIgnored': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn c == c || routed && r >= c')],
     'gwConnectedAnyRoute': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn routed && c == c && r == r')],
-    'gwPrefixNoRecheck': [('filter/filter.go', '\t\t\tok = via(v, node, &fl.key, &scratch)', '\t\t\tok = scratch == scratch')],
+    'gwPrefixNoRecheck': [('filter/filter.go', '\t\t\tok = via(v, node, slot, &fl.key, &scratch)', '\t\t\tok = scratch == scratch')],
     'errNotMatched': [('filter/filter.go', '\treturn i >= 0 && s.slots[i].node == node', '\treturn i == i && node == node')],
-    'fragAnyPeer': [('filter/fragments.go', '\tif !ok || node != t.slots[i].node || check && node != peer {', '\tif !ok || node != node {')],
+    'fragAnyPeer': [('filter/fragments.go', '\treturn ok && node == t.slots[i].node && !from.differs(node, slot)', '\t_, _ = node, slot\n\treturn ok')],
 })
 PACKAGES.update({name: "./filter/" for name in GATEWAY_MUTANTS})
 MUTANTS.update(DNS_MUTANTS)
@@ -870,17 +870,17 @@ ROUTES_MUTANTS = {
     'filterReplyOpens': [('filter/filter.go', '\tif p.reply || routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{', '\tif routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{')],
     'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range op.Unroutable() {\n\t\tfw.blocked.Insert(p, int32(p.Bits))\n\t}\n', '')],
     'viewNotRecheckedError': [('filter/filter.go', '\tif f.view.Load() != v {\n\t\treturn false\n\t}\n\ti := s.find(k, h)\n\tif i < 0 {', '\ti := s.find(k, h)\n\tif i < 0 {')],
-    'errNotMatched': [('filter/filter.go', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn false\n\t}\n\tfl := &s.slots[i]\n\tif check && fl.node != peer {', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn true\n\t}\n\tfl := &s.slots[i]\n\tif check && fl.node != peer {')],
-    'errAnyPeer': [('filter/filter.go', '\tif node, _, ok := v.Peers.Peer(&s.addr); ok && node == fl.node {', '\tif _, _, ok := v.Peers.Peer(&s.addr); ok {')],
+    'errNotMatched': [('filter/filter.go', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn false\n\t}\n\tfl := &s.slots[i]\n\tif from.differs(fl.node, int(fl.slot)) {', '\ti := s.find(k, h)\n\tif i < 0 {\n\t\treturn true\n\t}\n\tfl := &s.slots[i]\n\tif from.differs(fl.node, int(fl.slot)) {')],
+    'errAnyPeer': [('filter/filter.go', '\tif node, slot, ok := v.Peers.Peer(&s.addr); ok && node == fl.node && slot == int(fl.slot) {', '\tif _, _, ok := v.Peers.Peer(&s.addr); ok {')],
     'routedOpensInbound': [('filter/filter.go', '\tif p.reply || routed {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{', '\tif p.reply || routed && false {\n\t\treturn 0, 0, false, false\n\t}\n\tfl := flow{')],
-    'replyAnyGateway': [('filter/filter.go', '\t\tif check && fl.node != peer || !echoDirection(p, fl.out, false) {', '\t\tif !echoDirection(p, fl.out, false) {')],
+    'replyAnyGateway': [('filter/filter.go', '\t\tif from.differs(fl.node, int(fl.slot)) || !echoDirection(p, fl.out, false) {', '\t\tif !echoDirection(p, fl.out, false) {')],
     'routedEchoAny': [('filter/filter.go', '\t\tif !echoDirection(p, fl.out, true) {', '\t\tif false {')],
     'routedNoRecheck': [('filter/filter.go', '\t\t\tok = permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))', '\t\t\tok = fl.routed || permitted(v, node, fl.routed, &fl.key.remote, &scratch, fl.key.proto, flowPort(fl, true))')],
     'chooseKeepsFlows': [('filter/filter.go', '\t\tif !ok || node != fl.node {\n\t\t\treturn false\n\t\t}\n\t\tswitch {', '\t\tif !ok && !fl.routed || node != fl.node && !fl.routed {\n\t\t\treturn false\n\t\t}\n\t\tswitch {')],
     'routedAsOwnPermit': [('filter/filter.go', '\tif !routed {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}', '\tif true {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}')],
-    'laterRoutedByPeer': [('filter/fragments.go', '\tif t.slots[i].routed {\n\t\tnode, _, ok = v.Peers.Via(&t.addr)', '\tif false {\n\t\tnode, _, ok = v.Peers.Via(&t.addr)')],
-    'errOuterAny': [('filter/filter.go', '\tnode, _, ok := v.Peers.Via(&s.addr)\n\treturn ok && node == fl.node', '\treturn true')],
-    'errViaOnOwn': [('filter/filter.go', '\tif !fl.routed {\n\t\treturn false\n\t}\n\tnode, _, ok := v.Peers.Via(&s.addr)', '\tnode, _, ok := v.Peers.Via(&s.addr)')],
+    'laterRoutedByPeer': [('filter/fragments.go', '\tif t.slots[i].routed {\n\t\tnode, slot, ok = v.Peers.Via(&t.addr)', '\tif false {\n\t\tnode, slot, ok = v.Peers.Via(&t.addr)')],
+    'errOuterAny': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(&s.addr)\n\treturn ok && node == fl.node && slot == int(fl.slot)', '\treturn true')],
+    'errViaOnOwn': [('filter/filter.go', '\tif !fl.routed {\n\t\treturn false\n\t}\n\tnode, slot, ok := v.Peers.Via(&s.addr)', '\tnode, slot, ok := v.Peers.Via(&s.addr)')],
     'recordUnrouted': [('filter/filter.go', '\t\tf.frags.record(f, v, &p, true, node, slot, routed)', '\t\tf.frags.record(f, v, &p, true, node, slot, routed && false)')],
     'routeWithoutChoice': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := r, true; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
     'routeNotIntersected': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := ch.Prefix, r.Bits == r.Bits; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
@@ -1296,6 +1296,38 @@ DELEGATION_MUTANTS = {
 }
 MUTANTS.update(DELEGATION_MUTANTS)
 PACKAGES.update({name: "./delegation/" if name.startswith("delegation") else "cli:TestPoolDelegate.*" for name in DELEGATION_MUTANTS})
+
+MEMBER_MUTANTS = {
+    'filterErrorAnyMember': [('filter/filter.go', 'ok && node == fl.node && slot == int(fl.slot) {\n\t\treturn true', 'ok && node == fl.node && slot >= 0 {\n\t\treturn true')],
+    'filterSenderAnyMember': [('filter/filter.go', 'return s.check && (node != s.node || slot != s.slot)', 'return s.check && node != s.node')],
+    'filterForwardsMember': [('filter/filter.go', 'return slot < v.Peers.Nodes() && forwardable(', 'return forwardable(')],
+    'dpMemberSelf': [('dataplane/dataplane.go', ' || m.IPv6 == c.IPv6 || m.WireGuard == c.WireGuard {', ' {')],
+    'dpMemberOutsideNetwork': [('dataplane/dataplane.go', 'if [6]byte(m.IPv6[:6]) != c.Network || ', 'if ')],
+    'dpMemberPeerAddress': [('dataplane/dataplane.go', '\tif _, _, ok := c.Peer(&m.IPv6); ok {\n\t\treturn true\n\t}\n', '')],
+    'dpMemberRefusesStanding': [('dataplane/dataplane.go', '\t\tif base.taken(&ms[i], keys, n.Members) {', '\t\tif c.taken(&ms[i], keys, n.Members) {')],
+    'dpMemberPeerKey': [('dataplane/dataplane.go', '\tif _, ok := slices.BinarySearchFunc(keys, m.WireGuard,', '\tif _, ok := slices.BinarySearchFunc(keys[:0], m.WireGuard,')],
+    'dpMemberMemberAddress': [('dataplane/dataplane.go', 'if a.IPv6 == m.IPv6 || a.WireGuard', 'if a.WireGuard')],
+    'dpMemberMemberKey': [('dataplane/dataplane.go', ' || a.WireGuard == m.WireGuard || ', ' || ')],
+    'dpMemberMemberSigner': [('dataplane/dataplane.go', ' || a.Key == m.Key {', ' {')],
+    'dpMemberVia': [('dataplane/dataplane.go', '\t\tc.byAddr = append(c.byAddr, entry{m.IPv6, m.Pool, len(c.Peers) + i})\n', '\t\tc.byAddr = append(c.byAddr, entry{m.IPv6, m.Pool, len(c.Peers) + i})\n\t\tc.via.Insert(op.Prefix{Addr: m.IPv6, Size: 16, Bits: 128}, 0)\n')],
+    'dpMemberSlotAtZero': [('dataplane/dataplane.go', 'entry{m.IPv6, m.Pool, len(c.Peers) + i}', 'entry{m.IPv6, m.Pool, i}')],
+    'dpMemberNotCounted': [('dataplane/dataplane.go', 'return len(c.Peers) + len(c.Members) }', 'return len(c.Peers) }')],
+    'dpMemberAddressNoDomain': [('dataplane/dataplane.go', '\th.Write([]byte(memberDomain))\n', '')],
+    'dpMemberAnyNode': [('dataplane/dataplane.go', 'if !t.PoolLinked(pool, f) || s.Node(f).Personal {', 'if !t.InForce(f) || s.Node(f).Personal {')],
+    'dpMemberDeadPool': [('dataplane/dataplane.go', '\tif !s.HolderInForce(pool, t.Time()) {\n\t\treturn nil, ErrNotInForce', '\tif false {\n\t\treturn nil, ErrNotInForce')],
+    'dpMemberAnyFact': [('dataplane/dataplane.go', 'if int(pool) >= s.Facts() || s.Fact(pool).Kind != state.FactPool {', 'if int(pool) >= s.Facts() {')],
+    'tunnelMemberFailStales': [('agent/tunnel/tunnel.go', '\t\tif t.set(member(m)) != nil {\n\t\t\tt.drop(m)', '\t\tif t.set(member(m)) != nil {\n\t\t\tt.stale()')],
+    'tunnelMemberFailKept': [('agent/tunnel/tunnel.go', '\t\tif t.set(member(m)) != nil {\n\t\t\tt.drop(m)\n', '\t\tif t.set(member(m)) != nil {\n')],
+    'tunnelMemberKeepsGone': [('agent/tunnel/tunnel.go', '\t\t\tt.drop(&old[i])\n\t\t\ti++\n', '\t\t\ti++\n')],
+    'tunnelMemberSameAnyAddress': [('agent/tunnel/tunnel.go', '\t\t\tif old[i].IPv6 != cur[j].IPv6 {', '\t\t\tif false {')],
+    'tunnelMemberUnchecked': [('agent/tunnel/tunnel.go', '\tif len(c.Members) > 0 {\n\t\tc, t.refused = c.WithMembers(c.Members)\n\t}\n', '')],
+    'tunnelMemberWideAllowed': [('agent/tunnel/tunnel.go', 'netip.AddrFrom16(m.IPv6).String() + "/128\\n"', 'netip.AddrFrom16(m.IPv6).String() + "/64\\n"')],
+}
+MUTANTS.update(MEMBER_MUTANTS)
+PACKAGES.update({name: "./filter/" for name in MEMBER_MUTANTS if name.startswith("filter")})
+PACKAGES.update({name: "./dataplane/" for name in MEMBER_MUTANTS if name.startswith("dpMember") and name not in ("dpMemberAnyNode", "dpMemberDeadPool", "dpMemberAnyFact")})
+PACKAGES.update({name: "fold:TestBuildMember" for name in ("dpMemberAnyNode", "dpMemberDeadPool", "dpMemberAnyFact")})
+PACKAGES.update({name: "agent/tunnel:TestMembers" for name in MEMBER_MUTANTS if name.startswith("tunnel")})
 
 
 def stale():

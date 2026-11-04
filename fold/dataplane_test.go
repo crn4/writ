@@ -96,9 +96,42 @@ func TestDataPlaneIPv4(t *testing.T) {
 	}
 }
 
+func invMemberPlane(s *state.State, tb *access.Table, pool state.FID, flows map[flowKey]bool) error {
+	c, err := dataplane.BuildMember(s, tb, pool, []byte("member"), [32]byte{1})
+	if !s.HolderInForce(pool, tb.Time()) {
+		if !errors.Is(err, dataplane.ErrNotInForce) {
+			return fmt.Errorf("member plan of pool %d not in force: %v", pool, err)
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	want := map[state.FID]bool{}
+	for k := range flows {
+		if k.src == pool {
+			want[k.dst] = true
+		}
+	}
+	if len(c.Peers) != len(want) || c.Self != pool || c.Count() != len(want) {
+		return fmt.Errorf("pool %d: %d member peers, %d by the flows", pool, len(c.Peers), len(want))
+	}
+	for _, p := range c.Peers {
+		if !want[p.Node] || s.Node(p.Node).Personal {
+			return fmt.Errorf("pool %d: member peer %d has no flow or is personal", pool, p.Node)
+		}
+	}
+	return nil
+}
+
 func invDataPlane(s *state.State, tb *access.Table, flows map[flowKey]bool) error {
 	for i := range s.Facts() {
 		self := state.FID(i)
+		if s.Fact(self).Kind == state.FactPool {
+			if err := invMemberPlane(s, tb, self, flows); err != nil {
+				return err
+			}
+		}
 		c, err := dataplane.Build(s, tb, self, nil)
 		if !tb.InForce(self) {
 			if !errors.Is(err, dataplane.ErrNotInForce) {

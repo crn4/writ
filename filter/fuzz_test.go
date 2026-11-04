@@ -2,6 +2,7 @@ package filter
 
 import (
 	"encoding/binary"
+	"slices"
 	"testing"
 
 	"github.com/crn4/writ/state"
@@ -36,6 +37,20 @@ type reference struct {
 	routes  []routeTo
 	cvia    []clientGrant
 	routed  map[refRouted]state.FID
+	members []state.FID
+}
+
+var poolUniverse = []grant{{pool, me, protoTCP, 22}, {pool, me, protoICMPv6, 0}}
+
+func fid(n state.FID) state.FID {
+	if n == memberA || n == memberB {
+		return pool
+	}
+	return n
+}
+
+func (r *reference) known(n state.FID) bool {
+	return n >= 1 && n <= 3 || slices.Contains(r.members, n)
 }
 
 type refRouted struct {
@@ -161,11 +176,11 @@ func (r *reference) permitted(src, dst state.FID, proto uint8, port uint16) bool
 	if proto != protoTCP && proto != protoUDP {
 		port = 0
 	}
-	return r.grants[grant{src, dst, proto, port}]
+	return r.grants[grant{fid(src), fid(dst), proto, port}]
 }
 
-func (r *reference) swap(live bool, grants map[grant]bool) {
-	r.live, r.grants = live, grants
+func (r *reference) swap(live bool, grants map[grant]bool, members []state.FID) {
+	r.live, r.grants, r.members = live, grants, members
 	for k := range r.fwd {
 		if !live || !r.gateway || !lanOpen[k.target] || !r.permittedVia(k.node, k.target, k.proto, k.tport) {
 			delete(r.fwd, k)
@@ -177,7 +192,7 @@ func (r *reference) swap(live bool, grants map[grant]bool) {
 		}
 	}
 	for k, fl := range r.flows {
-		ok := live
+		ok := live && r.known(k.node)
 		if ok && fl.out {
 			ok = r.permitted(me, k.node, k.proto, k.remote)
 		} else if ok {
@@ -190,7 +205,7 @@ func (r *reference) swap(live bool, grants map[grant]bool) {
 }
 
 func (r *reference) inbound(v6 bool, peer, src state.FID, proto uint8, sport, dport uint16, reply bool) bool {
-	if !r.live || src != peer || src < 1 || src > 3 {
+	if !r.live || src != peer || !r.known(src) {
 		return false
 	}
 	k := refKey{v6, src, proto, dport, sport}
@@ -205,7 +220,7 @@ func (r *reference) inbound(v6 bool, peer, src state.FID, proto uint8, sport, dp
 }
 
 func (r *reference) outbound(v6 bool, dst state.FID, proto uint8, sport, dport uint16, reply bool) bool {
-	if !r.live || dst < 1 || dst > 3 {
+	if !r.live || !r.known(dst) {
 		return false
 	}
 	k := refKey{v6, dst, proto, sport, dport}
@@ -243,7 +258,18 @@ func build(proto uint8, src, dst [16]byte, sport, dport uint16, reply bool, v6 b
 	return ip4(src, dst, proto, l4)
 }
 
+func slotOf(f *Filter, n state.FID) int {
+	if n != memberA && n != memberB {
+		return int(n) - 1
+	}
+	if v := f.view.Load(); v != nil {
+		return v.Peers.(memberPeers).slot(n)
+	}
+	return -1
+}
+
 func FuzzFilter(f *testing.F) {
+	f.Add([]byte{0, 0xff, 0xf1, 1, 1, 0, 1, 4, 1, 22, 22, 0, 1, 5, 1, 22, 22, 0, 2, 4, 1, 22, 22, 0, 0, 0xff, 0xa1, 1, 1, 0, 1, 4, 1, 22, 22, 4})
 	f.Add([]byte{0, 0xff, 1, 1, 1, 0, 0, 0, 1, 2, 0, 1, 1, 2, 2, 1, 1, 0})
 	f.Add([]byte{0, 0x3f, 2, 1, 1, 2, 2, 1, 1, 1, 0, 0, 0, 0x01, 1, 1, 0, 3, 3, 2, 0})
 	f.Fuzz(func(t *testing.T, data []byte) {
@@ -259,6 +285,17 @@ func FuzzFilter(f *testing.F) {
 				for i, g := range universe {
 					if a&(1<<i) != 0 {
 						grants[g], pol[g] = true, true
+					}
+				}
+				for i, g := range poolUniverse {
+					if b&(0x40<<i) != 0 {
+						grants[g], pol[g] = true, true
+					}
+				}
+				var members []state.FID
+				for i, m := range []state.FID{memberA, memberB} {
+					if b&(0x10<<i) != 0 {
+						members = append(members, m)
 					}
 				}
 				live := b%8 != 0
@@ -281,27 +318,30 @@ func FuzzFilter(f *testing.F) {
 						}
 					}
 				}
-				r.swap(live, grants)
+				r.swap(live, grants, members)
 				switch {
 				case !live:
 					flt.Swap(nil)
 				case r.gateway:
-					flt.Swap(gatewayView(gateway{policy: pol, via: r.via}, "10.0.0.0/8", "192.168.1.128/25"))
+					flt.Swap(withMembers(gatewayView(gateway{policy: pol, via: r.via}, "10.0.0.0/8", "192.168.1.128/25"), members...))
 				default:
-					flt.Swap(clientView(client{policy: pol, via: r.cvia}, r.routes...))
+					flt.Swap(withMembers(clientView(client{policy: pol, via: r.cvia}, r.routes...), members...))
 				}
 			case 1, 2:
 				protos := []uint8{protoTCP, protoUDP, protoICMPv6}
 				proto := protos[int(a)%len(protos)]
-				node := state.FID(b%4 + 1)
+				node := state.FID(b%6 + 1)
+				member := node == memberA || node == memberB
 				sport, dport := fuzzPorts[int(c)%len(fuzzPorts)], fuzzPorts[int(d)%len(fuzzPorts)]
 				reply := e&1 != 0 && proto == protoICMPv6
 				if proto == protoICMPv6 {
 					dport = sport
 				}
-				v6 := e&2 == 0 || proto == protoICMPv6
+				v6 := e&2 == 0 || proto == protoICMPv6 || member
 				peerAddr, meAddr := addr(node), addr(me)
-				if !v6 {
+				if member {
+					peerAddr = memberAddr(node)
+				} else if !v6 {
 					peerAddr, meAddr = v4(node), v4(me)
 				}
 				if op == 1 {
@@ -314,8 +354,11 @@ func FuzzFilter(f *testing.F) {
 						break
 					}
 					peer := state.FID(e>>2%4 + 1)
+					if member {
+						peer = []state.FID{node, memberA + memberB - node, 1}[e>>2%4]
+					}
 					want := r.inbound(v6, peer, node, proto, sport, dport, reply)
-					if got := flt.Inbound(pkt, peer); got != want {
+					if got := flt.Inbound(pkt, fid(peer), slotOf(flt, peer)); got != want {
 						t.Fatalf("inbound from %d via %d, proto %d %d→%d: got %v, want %v", node, peer, proto, sport, dport, got, want)
 					}
 				} else {
@@ -373,7 +416,7 @@ func FuzzFilter(f *testing.F) {
 				}
 				peer := state.FID(e>>1%4 + 1)
 				want := r.routedIn(peer, true, target, proto, lport, tport, reply)
-				if got := flt.Inbound(pkt, peer); got != want {
+				if got := flt.from(pkt, peer); got != want {
 					t.Fatalf("routed reply from %s via %d, proto %d: got %v, want %v", lanTargets[target], peer, proto, got, want)
 				}
 			}

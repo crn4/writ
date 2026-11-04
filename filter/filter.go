@@ -26,6 +26,7 @@ type Peers interface {
 	Peer(addr *[16]byte) (node state.FID, slot int, ok bool)
 	Via(addr *[16]byte) (node state.FID, slot int, ok bool)
 	Count() int
+	Nodes() int
 }
 
 type Forward struct {
@@ -221,21 +222,31 @@ func forwardable(v *View, a *[16]byte) bool {
 	return true
 }
 
-func via(v *View, node state.FID, k *key, a *[16]byte) bool {
+func via(v *View, node state.FID, slot int, k *key, a *[16]byte) bool {
 	var size uint8
 	*a, size = family(&k.local)
-	return forwardable(v, &k.local) && v.Policy.PermittedVia(node, v.Self, a, size, k.proto, port(k.proto, k.lport))
+	return slot < v.Peers.Nodes() && forwardable(v, &k.local) && v.Policy.PermittedVia(node, v.Self, a, size, k.proto, port(k.proto, k.lport))
 }
 
-func (f *Filter) Inbound(b []byte, peer state.FID) bool {
-	return f.receive(b, peer, true)
+type sender struct {
+	node  state.FID
+	slot  int
+	check bool
+}
+
+func (s *sender) differs(node state.FID, slot int) bool {
+	return s.check && (node != s.node || slot != s.slot)
+}
+
+func (f *Filter) Inbound(b []byte, peer state.FID, slot int) bool {
+	return f.receive(b, sender{peer, slot, true})
 }
 
 func (f *Filter) Received(b []byte) bool {
-	return f.receive(b, 0, false)
+	return f.receive(b, sender{})
 }
 
-func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
+func (f *Filter) receive(b []byte, from sender) bool {
 	var p packet
 	v := f.view.Load()
 	if v == nil || !parse(b, &p) {
@@ -243,16 +254,16 @@ func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
 	}
 	switch {
 	case p.frag == later:
-		return f.later(v, &p, false, peer, check)
+		return f.later(v, &p, false, &from)
 	case p.err:
 		k := key{local: p.in.src, remote: p.in.dst, proto: p.in.proto, lport: p.in.sport, rport: p.in.dport}
-		return f.reported(v, &p, &k, &p.src, peer, check)
+		return f.reported(v, &p, &k, &p.src, &from)
 	}
 	k := key{local: p.dst, remote: p.src, proto: p.proto, lport: p.dport, rport: p.sport}
 	h := hash(f.seed, &k)
 	s := f.shard(h)
 	s.mu.Lock()
-	node, slot, routed, ok := f.inbound(v, s, &p, &k, h, peer, check)
+	node, slot, routed, ok := f.inbound(v, s, &p, &k, h, &from)
 	s.mu.Unlock()
 	if ok && p.frag == first {
 		f.frags.record(f, v, &p, false, node, slot, routed)
@@ -260,14 +271,14 @@ func (f *Filter) receive(b []byte, peer state.FID, check bool) bool {
 	return ok
 }
 
-func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer state.FID, check bool) (state.FID, int, bool, bool) {
+func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, from *sender) (state.FID, int, bool, bool) {
 	own := self(v, &p.dst)
 	if f.view.Load() != v || !own && (v.Forward == nil || p.options) {
 		return 0, 0, false, false
 	}
 	if i := s.find(k, h); i >= 0 {
 		fl := &s.slots[i]
-		if check && fl.node != peer || !echoDirection(p, fl.out, false) {
+		if from.differs(fl.node, int(fl.slot)) || !echoDirection(p, fl.out, false) {
 			return 0, 0, false, false
 		}
 		fl.last = f.now()
@@ -275,7 +286,7 @@ func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer st
 	}
 	s.addr = p.src
 	node, slot, routed, ok := resolve(v, &s.addr)
-	if !ok || check && node != peer {
+	if !ok || from.differs(node, slot) {
 		return 0, 0, false, false
 	}
 	if p.reply || routed {
@@ -287,7 +298,7 @@ func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64, peer st
 			return 0, 0, false, false
 		}
 	} else {
-		if !via(v, node, k, &s.fam) {
+		if !via(v, node, slot, k, &s.fam) {
 			return 0, 0, false, false
 		}
 		fl.fwd = true
@@ -311,10 +322,10 @@ func (f *Filter) Outbound(b []byte) bool {
 	}
 	switch {
 	case p.frag == later:
-		return f.later(v, &p, true, 0, false)
+		return f.later(v, &p, true, &sender{})
 	case p.err:
 		k := key{local: p.in.dst, remote: p.in.src, proto: p.in.proto, lport: p.in.dport, rport: p.in.sport}
-		return f.reported(v, &p, &k, &p.dst, 0, false)
+		return f.reported(v, &p, &k, &p.dst, &sender{})
 	}
 	k := key{local: p.src, remote: p.dst, proto: p.proto, lport: p.sport, rport: p.dport}
 	h := hash(f.seed, &k)
@@ -361,7 +372,7 @@ func permitted(v *View, node state.FID, routed bool, remote, scratch *[16]byte, 
 	return v.Policy.PermittedVia(v.Self, node, scratch, size, proto, port)
 }
 
-func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, peer state.FID, check bool) bool {
+func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, from *sender) bool {
 	if p.dst != p.in.src {
 		return false
 	}
@@ -377,18 +388,18 @@ func (f *Filter) reported(v *View, p *packet, k *key, peerAddr *[16]byte, peer s
 		return false
 	}
 	fl := &s.slots[i]
-	if check && fl.node != peer {
+	if from.differs(fl.node, int(fl.slot)) {
 		return false
 	}
 	s.addr = *peerAddr
-	if node, _, ok := v.Peers.Peer(&s.addr); ok && node == fl.node {
+	if node, slot, ok := v.Peers.Peer(&s.addr); ok && node == fl.node && slot == int(fl.slot) {
 		return true
 	}
 	if !fl.routed {
 		return false
 	}
-	node, _, ok := v.Peers.Via(&s.addr)
-	return ok && node == fl.node
+	node, slot, ok := v.Peers.Via(&s.addr)
+	return ok && node == fl.node && slot == int(fl.slot)
 }
 
 func echoDirection(p *packet, out, sending bool) bool {
@@ -439,7 +450,7 @@ func (f *Filter) Swap(v *View) {
 		}
 		switch {
 		case fl.fwd:
-			ok = via(v, node, &fl.key, &scratch)
+			ok = via(v, node, slot, &fl.key, &scratch)
 		case !self(v, &fl.key.local):
 			ok = false
 		case fl.out:

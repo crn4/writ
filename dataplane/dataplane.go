@@ -14,9 +14,15 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-var ErrNotInForce = errors.New("dataplane: the node is not in force")
+var (
+	ErrNotInForce = errors.New("dataplane: the node is not in force")
+	ErrNotPool    = errors.New("dataplane: not a pool")
+)
 
-const addressDomain = "writ/address\x00"
+const (
+	addressDomain = "writ/address\x00"
+	memberDomain  = "writ/member-address\x00"
+)
 
 type Peer struct {
 	Node      state.FID
@@ -27,6 +33,14 @@ type Peer struct {
 	Routes    []op.Prefix
 }
 
+type Member struct {
+	Pool      state.FID
+	Key       op.KeyID
+	WireGuard [32]byte
+	IPv6      [16]byte
+	NotAfter  uint64
+}
+
 type entry struct {
 	addr [16]byte
 	node state.FID
@@ -34,14 +48,16 @@ type entry struct {
 }
 
 type Config struct {
-	Self    state.FID
-	IPv6    [16]byte
-	HasIPv4 bool
-	IPv4    [4]byte
-	Peers   []Peer
-	Network params.ULA
-	byAddr  []entry
-	via     *prefix.Trie
+	Self      state.FID
+	IPv6      [16]byte
+	HasIPv4   bool
+	IPv4      [4]byte
+	WireGuard [32]byte
+	Peers     []Peer
+	Members   []Member
+	Network   params.ULA
+	byAddr    []entry
+	via       *prefix.Trie
 }
 
 func Address(prefix params.ULA, nodeKey []byte) [16]byte {
@@ -50,6 +66,18 @@ func Address(prefix params.ULA, nodeKey []byte) [16]byte {
 	h := sha256.New()
 	h.Write([]byte(addressDomain))
 	h.Write(nodeKey)
+	var sum [sha256.Size]byte
+	copy(a[len(prefix):], h.Sum(sum[:0]))
+	return a
+}
+
+func MemberAddress(prefix params.ULA, poolKey, memberKey []byte) [16]byte {
+	var a [16]byte
+	copy(a[:], prefix[:])
+	h := sha256.New()
+	h.Write([]byte(memberDomain))
+	h.Write(poolKey)
+	h.Write(memberKey)
 	var sum [sha256.Size]byte
 	copy(a[len(prefix):], h.Sum(sum[:0]))
 	return a
@@ -66,6 +94,7 @@ func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*C
 	prefix := s.Params().NetworkPrefix
 	n := s.Node(self)
 	c := &Config{Self: self, Network: prefix, IPv6: Address(prefix, s.Key(n.Key).Raw()), HasIPv4: n.HasIPv4, IPv4: n.IPv4}
+	copy(c.WireGuard[:], s.Key(n.WireGuard).Raw())
 	peer := make([]bool, s.Facts())
 	rules := t.Rules(self)
 	for i := range rules {
@@ -94,10 +123,7 @@ func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*C
 		if !ok || f == self {
 			continue
 		}
-		pn := s.Node(f)
-		p := Peer{Node: f, IPv6: Address(prefix, s.Key(pn.Key).Raw()), HasIPv4: pn.HasIPv4, IPv4: pn.IPv4}
-		copy(p.WireGuard[:], s.Key(pn.WireGuard).Raw())
-		c.Peers = append(c.Peers, p)
+		c.addPeer(s, f)
 	}
 	c.sort()
 	if err := c.route(s, t, choice); err != nil {
@@ -107,8 +133,82 @@ func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*C
 	return c, nil
 }
 
+func (c *Config) addPeer(s *state.State, f state.FID) {
+	pn := s.Node(f)
+	c.Peers = append(c.Peers, Peer{Node: f, IPv6: Address(c.Network, s.Key(pn.Key).Raw()), HasIPv4: pn.HasIPv4, IPv4: pn.IPv4})
+	copy(c.Peers[len(c.Peers)-1].WireGuard[:], s.Key(pn.WireGuard).Raw())
+}
+
+func BuildMember(s *state.State, t *access.Table, pool state.FID, memberKey []byte, wg [32]byte) (*Config, error) {
+	if int(pool) >= s.Facts() || s.Fact(pool).Kind != state.FactPool {
+		return nil, ErrNotPool
+	}
+	if !s.HolderInForce(pool, t.Time()) {
+		return nil, ErrNotInForce
+	}
+	prefix := s.Params().NetworkPrefix
+	c := &Config{Self: pool, Network: prefix, IPv6: MemberAddress(prefix, s.Key(s.Pool(pool).Key).Raw(), memberKey), WireGuard: wg}
+	for i := range s.Facts() {
+		f := state.FID(i)
+		if !t.PoolLinked(pool, f) || s.Node(f).Personal {
+			continue
+		}
+		c.addPeer(s, f)
+	}
+	c.index()
+	return c, nil
+}
+
+func (c *Config) WithMembers(ms []Member) (*Config, []Member) {
+	base := *c
+	base.Members = nil
+	base.addresses()
+	n := *c
+	n.Members = make([]Member, 0, len(ms))
+	keys := make([][32]byte, len(c.Peers))
+	for i := range c.Peers {
+		keys[i] = c.Peers[i].WireGuard
+	}
+	slices.SortFunc(keys, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) })
+	var refused []Member
+	for i := range ms {
+		if base.taken(&ms[i], keys, n.Members) {
+			refused = append(refused, ms[i])
+			continue
+		}
+		n.Members = append(n.Members, ms[i])
+	}
+	n.sortMembers()
+	n.addresses()
+	return &n, refused
+}
+
+func (c *Config) taken(m *Member, keys [][32]byte, accepted []Member) bool {
+	if [6]byte(m.IPv6[:6]) != c.Network || m.IPv6 == c.IPv6 || m.WireGuard == c.WireGuard {
+		return true
+	}
+	if _, _, ok := c.Peer(&m.IPv6); ok {
+		return true
+	}
+	if _, ok := slices.BinarySearchFunc(keys, m.WireGuard, func(a, b [32]byte) int { return bytes.Compare(a[:], b[:]) }); ok {
+		return true
+	}
+	for i := range accepted {
+		a := &accepted[i]
+		if a.IPv6 == m.IPv6 || a.WireGuard == m.WireGuard || a.Key == m.Key {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *Config) sortMembers() {
+	slices.SortFunc(c.Members, func(a, b Member) int { return bytes.Compare(a.WireGuard[:], b.WireGuard[:]) })
+}
+
 func (c *Config) Index() {
 	c.sort()
+	c.sortMembers()
 	c.index()
 }
 
@@ -131,7 +231,11 @@ func (c *Config) index() {
 			c.via.Insert(p, sentinel)
 		}
 	}
-	n := len(c.Peers)
+	c.addresses()
+}
+
+func (c *Config) addresses() {
+	n := len(c.Peers) + len(c.Members)
 	for i := range c.Peers {
 		if c.Peers[i].HasIPv4 {
 			n++
@@ -145,6 +249,10 @@ func (c *Config) index() {
 			c.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), p.Node, i})
 		}
 	}
+	for i := range c.Members {
+		m := &c.Members[i]
+		c.byAddr = append(c.byAddr, entry{m.IPv6, m.Pool, len(c.Peers) + i})
+	}
 	slices.SortFunc(c.byAddr, func(a, b entry) int { return bytes.Compare(a.addr[:], b.addr[:]) })
 }
 
@@ -153,7 +261,9 @@ func (c *Config) Lookup(addr *[16]byte) (state.FID, bool) {
 	return f, ok
 }
 
-func (c *Config) Count() int { return len(c.Peers) }
+func (c *Config) Count() int { return len(c.Peers) + len(c.Members) }
+
+func (c *Config) Nodes() int { return len(c.Peers) }
 
 func (c *Config) Peer(addr *[16]byte) (state.FID, int, bool) {
 	lo, hi := 0, len(c.byAddr)
