@@ -163,6 +163,10 @@ func (e *Env) describe(d *draft.Draft) string {
 		v := &body.Invite
 		line("invite key %s for area %s, tags %s", e.nameOf(v.Key.ID()), pathOf(v.Owner), e.pathsOf(v.Tags))
 		line("%d enrollments until %s, node lifetime %ds", v.Enrollments, stamp(v.Expiry), v.NodeLifetime)
+	case op.KindPool:
+		v := &body.Pool
+		line("pool key %s for area %s, tags %s", e.nameOf(v.Key.ID()), pathOf(v.Owner), e.pathsOf(v.Tags))
+		line("%d members", v.MemberLimit)
 	case op.KindAssert:
 		f := &body.Assert.Fact
 		switch f.Kind {
@@ -176,7 +180,7 @@ func (e *Env) describe(d *draft.Draft) string {
 	case op.KindRetract:
 		line("facts %s", e.list(body.Retract.Facts.Len(), func(c *op.Cursor) string { return e.factRefOf(c.FactRef()) }, body.Retract.Facts.List))
 	case op.KindRetire:
-		line("node %s", e.factRefOf(body.Retire.Node))
+		line("node or pool %s", e.factRefOf(body.Retire.Node))
 	case op.KindAdopt:
 		a := &body.Adopt
 		line("eras %s", e.list(a.Eras.Len(), func(c *op.Cursor) string { r := c.EraRef(); return e.refString(r.Author, r.Counter) }, a.Eras.List))

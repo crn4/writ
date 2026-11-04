@@ -102,7 +102,7 @@ func split(s string) []string {
 
 var actions = map[string]op.Action{
 	"grant": op.ActGrant, "enroll": op.ActEnroll, "enroll-own": op.ActEnrollOwn, "invite": op.ActInvite,
-	"rule": op.ActRule, "route": op.ActRoute, "route-own": op.ActRouteOwn,
+	"rule": op.ActRule, "route": op.ActRoute, "route-own": op.ActRouteOwn, "pool": op.ActPool,
 }
 
 func parseCaps(s string) (op.Caps, error) {

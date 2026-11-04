@@ -22,11 +22,12 @@ writ op rotate -as NAME [-era REF] -new NAME
 writ op enroll -as NAME -era REF -node NAME|ALG:HEX -wg HEX -name N (-area PATH | -personal) [-tags PATHS] [-ipv4 A] [-replace REF [-transfer]]
 writ op enroll-invite -invite NAME -node NAME|ALG:HEX -wg HEX -name N
 writ op invite -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-uses N] [-expires DUR] [-lifetime DUR]
+writ op pool -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-members N]
 writ op tag -as NAME -era REF -node REF -tag PATH
 writ op allow -as NAME -era REF -from TAG -to TAG -ports PORTS [-prefixes CIDRS]
 writ op route -as NAME -era REF -node REF -prefixes CIDRS
 writ op retract -as NAME -era REF -facts REFS
-writ op retire -as NAME [-era REF] -node REF
+writ op retire -as NAME [-era REF] (-node REF | -pool KEY|REF)
 writ op adopt -as NAME [-era REF] [-eras REFS] [-facts REFS]
 writ op anchor-set -as root [-add NAME@VALIDATOR,...] [-remove VALIDATOR,...]
 writ op root-keys -as root -keys NAMES -threshold N
@@ -56,7 +57,7 @@ func (e *Env) op(args []string) error {
 	}
 	build, ok := map[string]func() (func() error, error){
 		"grant": b.grant, "extend": b.extend, "revoke-era": b.revokeEra, "revoke-subject": b.revokeSubject,
-		"rotate": b.rotate, "enroll": b.enroll, "enroll-invite": b.enrollInvite, "invite": b.invite,
+		"rotate": b.rotate, "enroll": b.enroll, "enroll-invite": b.enrollInvite, "invite": b.invite, "pool": b.pool,
 		"tag": b.tag, "allow": b.allow, "route": b.route, "retract": b.retract, "retire": b.retire, "adopt": b.adopt,
 		"anchor-set": b.anchorSet, "root-keys": b.rootKeys,
 	}[kind]
@@ -461,6 +462,34 @@ func (b *builder) invite() (func() error, error) {
 	}, nil
 }
 
+func (b *builder) pool() (func() error, error) {
+	key := b.fs.String("key", "", "pool key name")
+	owner := b.fs.String("owner", "", "area of the pool")
+	tags := b.fs.String("tags", "", "tags of the pool")
+	members := b.fs.Uint("members", 1, "member limit")
+	return func() error {
+		pub, err := b.e.public(*key)
+		if err != nil {
+			return err
+		}
+		ow, err := parsePath(*owner)
+		if err != nil {
+			return err
+		}
+		ts, err := parsePaths(*tags)
+		if err != nil {
+			return err
+		}
+		n, err := count32("members", *members)
+		if err != nil {
+			return err
+		}
+		b.o.Kind, b.o.Body.Pool = op.KindPool, op.Pool{Key: pub, Tags: ts, Owner: ow, MemberLimit: n}
+		b.notice = func() { b.factNotice("pool", ts.Len()) }
+		return nil
+	}, nil
+}
+
 func (b *builder) assert(f op.Fact) {
 	b.o.Kind, b.o.Body.Assert = op.KindAssert, op.Assert{Fact: f}
 	b.notice = func() { fmt.Fprintf(b.e.Out, "  fact %s.0\n", b.ref()) }
@@ -541,14 +570,48 @@ func (b *builder) retract() (func() error, error) {
 
 func (b *builder) retire() (func() error, error) {
 	node := b.fs.String("node", "", "node")
+	pool := b.fs.String("pool", "", "pool: its key name, key id or reference")
 	return func() error {
-		r, err := b.e.factRef(*node)
+		if (*node == "") == (*pool == "") {
+			return fmt.Errorf("retire: give exactly one of -node and -pool")
+		}
+		var r op.FactRef
+		var err error
+		if *pool != "" {
+			r, err = b.poolRef(*pool)
+		} else {
+			r, err = b.e.factRef(*node)
+		}
 		if err != nil {
 			return err
 		}
 		b.o.Kind, b.o.Body.Retire = op.KindRetire, op.Retire{Node: r}
 		return nil
 	}, nil
+}
+
+func (b *builder) poolRef(s string) (op.FactRef, error) {
+	st := b.l.State()
+	if strings.Contains(s, ":") {
+		r, err := b.e.factRef(s)
+		if err != nil {
+			return r, err
+		}
+		if f, ok := st.FactByRef(r); !ok || st.Fact(f).Kind != state.FactPool {
+			return r, fmt.Errorf("retire: %s is not a pool", s)
+		}
+		return r, nil
+	}
+	id, err := b.e.id(s)
+	if err != nil {
+		return op.FactRef{}, err
+	}
+	k, ok := st.KeyByID(id)
+	if !ok || st.Key(k).Role != state.RolePool {
+		return op.FactRef{}, fmt.Errorf("retire: %s is not a pool key", s)
+	}
+	fact := st.Fact(state.FID(st.Key(k).Owner))
+	return op.FactRef{Author: b.e.keyID(st, fact.RefAuthor), Counter: fact.RefCounter, Index: fact.RefIndex}, nil
 }
 
 func (b *builder) adopt() (func() error, error) {

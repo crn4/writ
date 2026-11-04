@@ -445,24 +445,86 @@ func (e *Env) show() error {
 	}
 	for f := range state.FID(s.Facts()) {
 		fact := s.Fact(f)
-		status := "gone"
-		switch {
-		case s.FactInForce(f, t):
-			status = "in force"
-		case s.FactOrphan(f, t):
-			status = "orphan"
-		case fact.GoneAt == 0:
-			status = "not in force"
-		}
 		detail := ""
 		switch fact.Kind {
 		case state.FactNode:
 			detail = " " + string(s.Bytes(s.Node(f).Name))
 		case state.FactTag:
 			detail = " " + pathString(s.Bytes(s.Attached(f).Path))
+		case state.FactPool:
+			detail = fmt.Sprintf(" key %s members %d", e.nameOf(s.Key(s.Pool(f).Key).ID), s.Pool(f).MemberLimit)
 		}
-		fmt.Fprintf(e.Out, "%s %s.%d%s %s\n", kindName(fact.Kind), e.refString(e.keyID(s, fact.RefAuthor), fact.RefCounter),
-			fact.RefIndex, detail, status)
+		fmt.Fprintf(e.Out, "%s %s%s %s\n", kindName(fact.Kind), e.factString(s, f), detail, factStatus(s, f, t))
+	}
+	return nil
+}
+
+func factStatus(s *state.State, f state.FID, t uint64) string {
+	switch {
+	case s.FactInForce(f, t):
+		return "in force"
+	case s.FactOrphan(f, t):
+		return "orphan"
+	case s.Fact(f).GoneAt == 0:
+		return "not in force"
+	}
+	return "gone"
+}
+
+func (e *Env) factString(s *state.State, f state.FID) string {
+	fact := s.Fact(f)
+	return fmt.Sprintf("%s.%d", e.refString(e.keyID(s, fact.RefAuthor), fact.RefCounter), fact.RefIndex)
+}
+
+func (e *Env) poolCmd(args []string) error {
+	if len(args) < 2 || strings.HasPrefix(args[1], "-") {
+		if len(args) == 1 && args[0] == "list" {
+			return e.pools()
+		}
+		return ErrUsage
+	}
+	for _, a := range args[2:] {
+		if a == "-key" || a == "-pool" || a == "-node" || strings.HasPrefix(a, "-key=") || strings.HasPrefix(a, "-pool=") || strings.HasPrefix(a, "-node=") {
+			return ErrUsage
+		}
+	}
+	switch args[0] {
+	case "add":
+		return e.op(append([]string{"pool", "-key", args[1]}, args[2:]...))
+	case "retire":
+		return e.op(append([]string{"retire", "-pool", args[1]}, args[2:]...))
+	}
+	return ErrUsage
+}
+
+func (e *Env) pools() error {
+	l, err := e.ledger()
+	if err != nil {
+		return err
+	}
+	s, t := l.State(), l.Time()
+	tags := make([][]string, s.Facts())
+	for f := range state.FID(s.Facts()) {
+		if s.Fact(f).Kind != state.FactTag || !s.FactInForce(f, t) {
+			continue
+		}
+		a := s.Attached(f)
+		if s.Fact(a.Node).Kind == state.FactPool {
+			tags[a.Node] = append(tags[a.Node], pathString(s.Bytes(a.Path)))
+		}
+	}
+	for f := range state.FID(s.Facts()) {
+		if s.Fact(f).Kind != state.FactPool {
+			continue
+		}
+		p := s.Pool(f)
+		id := s.Key(p.Key).ID
+		shown := "none"
+		if len(tags[f]) > 0 {
+			shown = strings.Join(tags[f], ",")
+		}
+		fmt.Fprintf(e.Out, "pool %s key %s id %x area %s tags %s members %d %s\n", e.factString(s, f), e.nameOf(id), id[:],
+			pathOf(s.PoolArea(f)), shown, p.MemberLimit, factStatus(s, f, t))
 	}
 	return nil
 }
@@ -494,7 +556,7 @@ func opName(k op.Kind) string {
 	names := [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.KindRevokeEra: "revoke-era",
 		op.KindRevokeSubject: "revoke-subject", op.KindRotate: "rotate", op.KindEnroll: "enroll", op.KindInvite: "invite",
 		op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
-		op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys"}
+		op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool"}
 	if int(k) < len(names) && names[k] != "" {
 		return names[k]
 	}

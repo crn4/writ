@@ -48,7 +48,7 @@ Signature = bytes(64)                      Ed25519 R‖S, or P-256 r‖s with lo
 - At most 32 signatures, 32 root signatures and 32 root keys; `keyIndex` < 32.
 - Every signer signs `"writ/op\x00" ‖ encoded Op`; `kind` is inside the signed bytes.
 - `counter` is `null` exactly for the two Revoke kinds.
-- `era` is `null` exactly in these cases, and present otherwise: the root as author; a guard's `revoke-era`; a subject's `revoke-era` of its own era and `revoke-subject` of itself; the owner's `retire` of a personal device; a node's own `retire` (author = node key); an `enroll` by invite (author = invite key). The role is read from this: an issuer's `revoke-era` names the issuer's era.
+- `era` is `null` exactly in these cases, and present otherwise: the root as author; a guard's `revoke-era`; a subject's `revoke-era` of its own era and `revoke-subject` of itself; the owner's `retire` of a personal device; a node's or a pool's own `retire` (author = node or pool key); an `enroll` by invite (author = invite key). The role is read from this: an issuer's `revoke-era` names the issuer's era.
 - An operation is identified by `SHA-256` of its signed bytes, never of the envelope: signatures are malleable.
 
 ## Kinds
