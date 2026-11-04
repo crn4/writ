@@ -135,6 +135,22 @@ func TestLabelAccepts(t *testing.T) {
 	}
 }
 
+func TestText(t *testing.T) {
+	for _, l := range []string{"", "Any text: #1 / main", strings.Repeat("~", 300)} {
+		d := NewDecoder(AppendLabel(nil, []byte(l)))
+		got, err := d.Text()
+		if err != nil || string(got) != l || d.Done() != nil {
+			t.Errorf("Text(%q) = %q, %v", l, got, err)
+		}
+	}
+	for _, in := range []string{"41ff", "62ff", "7800", "f6"} {
+		d := NewDecoder(unhex(t, in))
+		if _, err := d.Text(); err == nil {
+			t.Errorf("Text(%s) accepted", in)
+		}
+	}
+}
+
 func TestNullConsumesOnlyNull(t *testing.T) {
 	d := NewDecoder(unhex(t, "f600"))
 	if !d.Null() || d.Null() {

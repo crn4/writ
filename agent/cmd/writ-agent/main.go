@@ -26,6 +26,7 @@ import (
 const (
 	usage = `writ-agent run [-config FILE]
 writ-agent init [-config FILE]
+writ-agent member init -dir DIR
 writ-agent status [-config FILE]
 writ-agent sign FILE [-config FILE] [-yes]
 writ-agent route add|del GATEWAY PREFIX [-config FILE] [-replace]
@@ -35,6 +36,7 @@ writ-agent route list [-config FILE]
 writ-agent uninstall [-config FILE]`
 	defaultConfig = "/etc/writ/agent.json"
 	callTimeout   = 15 * time.Second
+	memberKeys    = "member.key"
 )
 
 var errUsage = errors.New("usage:\n" + usage)
@@ -49,6 +51,9 @@ func main() {
 func execute(args []string, in io.Reader, out io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
+	}
+	if args[0] == "member" {
+		return member(args[1:], out)
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -115,21 +120,46 @@ func initKeys(cfg *config.Config, out io.Writer) error {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return err
 	}
-	k, err := keys.Load(cfg.Keys())
-	if errors.Is(err, os.ErrNotExist) {
-		if k, err = keys.Generate(rand.Reader); err != nil {
-			return err
-		}
-		if err = keys.Save(cfg.Keys(), k); err != nil {
-			return err
-		}
-	}
+	k, err := loadOrGenerate(cfg.Keys())
 	if err != nil {
 		return err
 	}
 	pub, wg := k.NodePublic(), k.WireGuardPublic()
 	fmt.Fprintf(out, "node %s:%s\nwireguard %s\n", genesis.AlgName(pub.Alg), hex.EncodeToString(pub.Bytes), hex.EncodeToString(wg[:]))
 	return nil
+}
+
+func member(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "init" {
+		return errUsage
+	}
+	fs := flag.NewFlagSet("member init", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	dir := fs.String("dir", "", "directory for the pool member keys")
+	if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *dir == "" {
+		return errUsage
+	}
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		return err
+	}
+	k, err := loadOrGenerate(filepath.Join(*dir, memberKeys))
+	if err != nil {
+		return err
+	}
+	pub, wg := k.NodePublic(), k.WireGuardPublic()
+	fmt.Fprintf(out, "member %s:%s\nwireguard %s\n", genesis.AlgName(pub.Alg), hex.EncodeToString(pub.Bytes), hex.EncodeToString(wg[:]))
+	return nil
+}
+
+func loadOrGenerate(path string) (*keys.Keys, error) {
+	k, err := keys.Load(path)
+	if !errors.Is(err, os.ErrNotExist) {
+		return k, err
+	}
+	if k, err = keys.Generate(rand.Reader); err != nil {
+		return nil, err
+	}
+	return k, keys.Save(path, k)
 }
 
 func sign(cfg *config.Config, file string, yes bool, in io.Reader, out io.Writer) error {

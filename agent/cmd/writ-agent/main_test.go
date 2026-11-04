@@ -113,6 +113,41 @@ func TestInitIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestMemberInit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "job")
+	first, err := exec(t, "", "member", "init", "-dir", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(first), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "member ed25519:") || !strings.HasPrefix(lines[1], "wireguard ") {
+		t.Fatalf("%q", first)
+	}
+	alg, raw, _ := strings.Cut(strings.TrimPrefix(lines[0], "member "), ":")
+	if _, err := (genesis.Key{Alg: alg, Public: raw}).PubKey(); err != nil {
+		t.Fatalf("the member key does not parse: %v", err)
+	}
+	if wg := strings.TrimPrefix(lines[1], "wireguard "); len(wg) != 64 {
+		t.Fatalf("wireguard %q", wg)
+	}
+	if fi, err := os.Stat(filepath.Join(dir, memberKeys)); err != nil || fi.Mode().Perm()&0o077 != 0 {
+		t.Fatalf("the key file: %v %v", fi, err)
+	}
+	again, err := exec(t, "", "member", "init", "-dir", dir)
+	if err != nil || again != first {
+		t.Fatalf("member init changed the keys: %q %v", again, err)
+	}
+	other, err := exec(t, "", "member", "init", "-dir", filepath.Join(t.TempDir(), "job2"))
+	if err != nil || other == first {
+		t.Fatalf("two jobs share keys: %q %v", other, err)
+	}
+	for _, args := range [][]string{{"member"}, {"member", "init"}, {"member", "run", "-dir", dir}, {"member", "init", "-dir", dir, "x"}, {"member", "init", "-config", dir}} {
+		if _, err := exec(t, "", args...); err == nil {
+			t.Fatalf("%v accepted", args)
+		}
+	}
+}
+
 func TestStatusAndSign(t *testing.T) {
 	cfg, f := setup(t)
 	out, err := exec(t, "", "status", "-config", cfg)

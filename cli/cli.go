@@ -44,6 +44,7 @@ writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-versio
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                       (writ op help for kinds)
 writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | pool retire KEY|REF -as NAME [-era REF] | pool list
+writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
 writ queue | queue drop DRAFT [-later]`
 

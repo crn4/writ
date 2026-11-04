@@ -74,6 +74,7 @@ writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL]
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                        (writ op help)
 writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | pool retire KEY|REF -as NAME [-era REF] | pool list
+writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
@@ -81,6 +82,8 @@ writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chai
 writ chain regenesis -record FILE -rpc URLS
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 ```
+
+`writ pool delegate KEY` signs a delegation (format in `docs/operations.md`) with the local pool key KEY for one pool member: `-member` is the pool member's key as `ALG:HEX` and `-wg` its WireGuard public key in base64 or hex, both as `writ-agent member init` prints them on the machine of the job, where the private keys stay. The command works only in a home that follows a chain: it follows it to the verified head, refuses if the chain's time differs from the clock by more than `max_lag_seconds`, refuses unless KEY is the key of a pool in force and the member key is not a key of the state, and names that head (height and hash) as the trusted header the pool member starts from. NotAfter is the head's time plus `-for` (default 2h, at most 24h); `-label` is at most 64 bytes of printable ASCII and is shown to the nodes. The encoded delegation is printed in base64 on the last line, or written to `-out` as raw bytes. Whoever holds the pool key can admit pool members with the pool's rights until the pool is retired: keep it in a signing service for the jobs, not in the jobs' secrets.
 
 Regenesis: see `docs/regenesis.md`.
 

@@ -84,3 +84,18 @@ Anchor  = [validator bytes(32), freshness PubKey]
 - `pool` introduces the pool at index 0 and its tags at 1…n in `tags` order; `memberLimit` ≥ 1.
 - An Allow names exactly one source tag and one destination tag; a user tag appears only here. Its `[Prefix]` is non-empty only when the destination is a gateway.
 - Within one operation the parts apply in order, each checked against the state after the previous one: `adopt` — eras, then facts, each in list order; `enroll` — the replaced node's removal, the node, then its tags.
+
+## Delegation
+
+A pool admits a pool member with a delegation signed by the pool key. It is not an operation and never enters the log; a pool member presents it to nodes in its introduce packet.
+
+```
+SignedDelegation = [Delegation, Signature]
+Delegation       = [chainID, pool PubKey, member PubKey, wireguard bytes(32), notAfter, trustHeight, trustHash bytes(32), label]
+```
+
+- The codec rules above apply, except that `label` is a text string of 0–64 bytes of printable ASCII (0x20–0x7e), not an LDH label.
+- `chainID` is bytes(1..50); `member` differs from `pool`; `wireguard` is not 32 zero bytes; `notAfter` and `trustHeight` are at least 1.
+- `trustHeight` and `trustHash` are a header of the chain verified by the signer (its height and block hash): the trusted header the pool member's light client starts from.
+- The pool key signs `"writ/delegation\x00" ‖ encoded Delegation`.
+- The encoded `SignedDelegation` is at most 396 bytes, and a decoder rejects longer input before reading it: the introduce packet is at most 512 bytes, a 4-byte magic, a 32-byte KeyID, a 16-byte cookie, the delegation and a 64-byte pool member signature (512 − 4 − 32 − 16 − 64 = 396). The largest delegation the fields allow (a 50-byte chainID, P-256 keys, 64-bit times, a 64-byte label) is 346 bytes.

@@ -489,6 +489,8 @@ func (e *Env) poolCmd(args []string) error {
 		}
 	}
 	switch args[0] {
+	case "delegate":
+		return e.delegate(args[1:])
 	case "add":
 		return e.op(append([]string{"pool", "-key", args[1]}, args[2:]...))
 	case "retire":

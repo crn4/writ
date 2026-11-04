@@ -561,7 +561,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
+              "keyfile", "config", "draft", "delegation", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -1276,6 +1276,26 @@ POOL_MUTANTS = {
     'poolRetireKeepsKey': [('state/ops.go', '\ts.editKey(s.HolderKey(f)).Dead = true\n', '\ts.editKey(s.HolderKey(f)).Dead = s.facts[f].Kind == FactNode\n')],
 }
 MUTANTS.update(POOL_MUTANTS)
+
+DELEGATION_MUTANTS = {
+    'delegationNoDomain': [('delegation/delegation.go', 'return d.AppendBody(append(dst, domain[:]...))', 'return d.AppendBody(dst)')],
+    'delegationOpDomain': [('delegation/delegation.go', "var domain = [...]byte{'w', 'r', 'i', 't', '/', 'd', 'e', 'l', 'e', 'g', 'a', 't', 'i', 'o', 'n', 0}", "var domain = [...]byte{'w', 'r', 'i', 't', '/', 'o', 'p', 0}")],
+    'delegationLabelUnbounded': [('delegation/delegation.go', '\tif len(b) > MaxLabel {\n\t\treturn false', '\tif false {\n\t\treturn false')],
+    'delegationLabelAnyByte': [('delegation/delegation.go', 'if c < 0x20 || c > 0x7e {', 'if c > 0xff {')],
+    'delegationNoSizeCheck': [('delegation/delegation.go', '\tif len(b) > MaxSize {\n\t\treturn ErrSize', '\tif false {\n\t\treturn ErrSize')],
+    'delegationBudgetNoSignature': [('delegation/delegation.go', 'op.KeyIDSize - CookieSize - sig.SignatureSize', 'op.KeyIDSize - CookieSize')],
+    'delegationMemberIsPool': [('delegation/delegation.go', 'if d.Member.Alg == d.Pool.Alg && bytes.Equal(d.Member.Bytes, d.Pool.Bytes) {', 'if false {')],
+    'delegationMemberUnparsed': [('delegation/delegation.go', '\tif _, err := sig.ParsePublicKey(d.Member.Alg, d.Member.Bytes); err != nil {\n\t\treturn err\n\t}\n', '')],
+    'delegationSignAnyKey': [('delegation/delegation.go', 'if key.Alg() != d.Pool.Alg || !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {', 'if false && !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {')],
+    'delegateAnyRole': [('cli/delegate.go', 'if !ok || s.Key(k).Role != state.RolePool || !s.FactInForce(', 'if !ok || !s.FactInForce(')],
+    'delegateRetiredPool': [('cli/delegate.go', ' || !s.FactInForce(state.FID(s.Key(k).Owner), l.Time()) {', ' {')],
+    'delegateKnownWireGuard': [('cli/delegate.go', 'if _, known := s.KeyByID(op.WireGuardID(&w)); known {', 'if false {')],
+    'delegateKnownMember': [('cli/delegate.go', 'if _, known := s.KeyByID(mk.ID()); known || mk.ID() == pub.ID() {', 'if false {')],
+    'delegateNoClockCheck': [('cli/delegate.go', '\tif err := e.current(l); err != nil {\n\t\treturn err\n\t}\n\ts := l.State()', '\ts := l.State()')],
+    'delegateLongLife': [('cli/delegate.go', 'if life == 0 || life > delegation.MaxLifetime {', 'if life == 0 {')],
+}
+MUTANTS.update(DELEGATION_MUTANTS)
+PACKAGES.update({name: "./delegation/" if name.startswith("delegation") else "cli:TestPoolDelegate.*" for name in DELEGATION_MUTANTS})
 
 
 def stale():

@@ -211,3 +211,7 @@ func smallestFor(size int) uint64 {
 	}
 	return 1 << (4 * size)
 }
+
+func (d *Decoder) Text() ([]byte, error) {
+	return d.payload(majorText)
+}
