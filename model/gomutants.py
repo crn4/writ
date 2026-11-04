@@ -1438,9 +1438,9 @@ MODE_MUTANTS = {
     'memberNonceReused': [('agent/member/handshake.go', '\tvar nonce intro.Nonce\n\tif _, err := io.ReadFull(h.Rand, nonce[:]); err != nil {\n\t\treturn netip.AddrPort{}, intro.MAC{}, err\n\t}\n', '\tvar nonce intro.Nonce\n')],
     'memberCookieAnyNonce': [('agent/member/handshake.go', 'return ok && gn == n && gid == id', '_ = gn\n\t\t\t\treturn ok && gid == id')],
     'memberCookieAnyMember': [('agent/member/handshake.go', 'return ok && gn == n && gid == id', '_ = gid\n\t\t\t\treturn ok && gn == n')],
-    'memberNoLeave': [('agent/member/worker.go', '\t\t\tw.wg.Wait()\n\t\t\tw.leave()\n', '\t\t\tw.wg.Wait()\n'), ('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n\tw.cfg.Log', '\tw.wg.Wait()\n\tw.cfg.Log')],
+    'memberNoLeave': [('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n', '\tw.wg.Wait()\n')],
     'memberRecordUnverified': [('agent/member/worker.go', ' || !r.Verify(&t.Key, w.cfg.Handshake.ChainID, nil) {', ' {')],
-    'memberPastNotAfter': [('agent/member/worker.go', '\tfor !w.Expired() {\n', '\tfor {\n')],
+    'memberPastNotAfter': [('agent/member/worker.go', '\tfor err == nil && !w.Expired() {\n', '\tfor err == nil {\n')],
     'memberModeAccepts': [('agent/run/run.go', '\treturn reflex.NewBind(b, packetSize(mtu))\n}',
                        '\trb := reflex.NewBind(b, packetSize(mtu))\n\tpc := config.Default().Pool\n\tk, _ := sig.GenerateKey(sig.Ed25519, rand.Reader)\n'
                        '\t_, adm, _ := newMembers(&pc, members.Deps{Now: time.Now, Wall: time.Now, Node: &k, Send: func(netip.AddrPort, []byte) {}, '
@@ -1484,6 +1484,18 @@ OWNER_MUTANTS = {
     'delegationAnyFile': [('agent/cmd/writ-agent/serve.go', 'if err == nil && !info.Mode().IsRegular() {', 'if err == nil && info == nil {')],
 }
 MUTANTS.update(OWNER_MUTANTS)
+
+ENDED_MUTANTS = {
+    'exitOnUnlink': [('agent/member/worker.go', '\tif snap.Fresh && snap.Ended != nil {\n', '\tif snap.Fresh && (snap.Ended != nil || ok && len(snap.Targets) == 0) {\n\t\tif snap.Ended == nil {\n\t\t\treturn ErrRetired\n\t\t}\n')],
+    'exitWhenStale': [('agent/member/worker.go', '\tif snap.Fresh && snap.Ended != nil {\n', '\tif snap.Ended != nil {\n')],
+    'noExitOnRetire': [('agent/member/source.go', ' && st.Key(kid).Role == state.RolePool && !st.KeyUsable(kid, t) {', ' && st.Key(kid).Role == state.RolePool && false {')],
+    'noExitOnRegenesis': [('agent/member/source.go', '\tif !bytes.Equal(st.ChainID(), d.ChainID) || st.Control().Regenesis != regen {\n', '\tif false {\n')],
+    'wrongExitCode': [('agent/cmd/writ-agent/main.go', '\texitEnded     = 3\n', '\texitEnded     = 1\n')],
+    'noLeaveOnRetireExit': [('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n', '\tw.wg.Wait()\n\tif cause == nil {\n\t\tw.leave()\n\t}\n')],
+}
+MUTANTS.update(ENDED_MUTANTS)
+PACKAGES.update({name: "agent/member:Test(Ended|Worker).*" for name in ENDED_MUTANTS})
+PACKAGES.update({"wrongExitCode": "agent/cmd/writ-agent:TestExitCode"})
 PACKAGES.update({name: "agent/cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})
 
 

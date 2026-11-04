@@ -16,7 +16,12 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-var ErrChain = errors.New("member: the delegation is for another chain")
+var (
+	ErrChain     = errors.New("member: the delegation is for another chain")
+	ErrEnded     = errors.New("member: the delegation can never work again")
+	ErrRetired   = errors.New("member: the pool is retired or removed")
+	ErrRegenesis = errors.New("member: the chain went through a Regenesis")
+)
 
 type Source struct {
 	l       *ledger.Ledger
@@ -31,13 +36,14 @@ type Source struct {
 	targets []Target
 	built   uint64
 	cached  bool
+	regen   uint64
 }
 
 func NewSource(l *ledger.Ledger, d *delegation.Delegation, now func() time.Time, book *Book, ttl uint32) (*Source, error) {
 	if l == nil || d == nil || now == nil || book == nil || ttl == 0 {
 		return nil, daemon.ErrConfig
 	}
-	return &Source{l: l, d: d, now: now, book: book, ttl: ttl}, nil
+	return &Source{l: l, d: d, now: now, book: book, ttl: ttl, regen: l.State().Control().Regenesis}, nil
 }
 
 func (s *Source) Height() uint64 { return s.l.Height() }
@@ -55,9 +61,24 @@ func (s *Source) Generation() uint64 {
 	return s.gen
 }
 
+func (s *Source) Ended() error {
+	return ended(s.l.State(), s.l.Chain().Table().Time(), s.d, s.regen)
+}
+
+func ended(st *state.State, t uint64, d *delegation.Delegation, regen uint64) error {
+	if !bytes.Equal(st.ChainID(), d.ChainID) || st.Control().Regenesis != regen {
+		return ErrRegenesis
+	}
+	kid, ok := st.KeyByID(d.Pool.ID())
+	if ok && st.Key(kid).Role == state.RolePool && !st.KeyUsable(kid, t) {
+		return ErrRetired
+	}
+	return nil
+}
+
 func (s *Source) pool(st *state.State) (state.FID, error) {
 	if !bytes.Equal(st.ChainID(), s.d.ChainID) {
-		return 0, ErrChain
+		return 0, errors.Join(dataplane.ErrNotInForce, ErrChain)
 	}
 	kid, ok := st.KeyByID(s.d.Pool.ID())
 	if !ok || st.Key(kid).Role != state.RolePool || s.Expired() {

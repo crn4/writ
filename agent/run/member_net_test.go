@@ -19,6 +19,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
@@ -202,7 +203,7 @@ func TestPoolMemberMode(t *testing.T) {
 	}
 	submit(c, b)
 	pool := anchortest.Key(t, "ci")
-	pd, _ := ad.draft(op.KindPool, func(b *op.Body) {
+	pd, poolRef := ad.draft(op.KindPool, func(b *op.Body) {
 		b.Pool = op.Pool{Key: anchortest.Pub(&pool), Tags: must(op.NewPaths(path("t1", "ci"))), Owner: path("t1"), MemberLimit: 2}
 	})
 	if _, err := pd.Sign(&pool, rand.Reader); err != nil {
@@ -266,4 +267,22 @@ func TestPoolMemberMode(t *testing.T) {
 	if time.Now().Unix() < int64(short.d.NotAfter) {
 		t.Fatal("the member stopped before its NotAfter")
 	}
+
+	last := newPoolMember(t, c, gen, &pool, 10*time.Minute)
+	last.start()
+	defer last.cancel()
+	within(t, 60*time.Second, "the last member's flow", func() bool { return last.reaches(srv, 22) })
+	retire, _ := ad.draft(op.KindRetire, func(b *op.Body) { b.Retire = op.Retire{Node: poolRef} })
+	submit(c, retire.Append(nil))
+	select {
+	case err := <-last.done:
+		if !errors.Is(err, ErrMemberEnded) || !errors.Is(err, member.ErrRetired) {
+			t.Fatalf("the member of a retired pool stopped with %v", err)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the member of a retired pool kept running")
+	}
+	within(t, 10*time.Second, "removal of the member of a retired pool", func() bool {
+		return nodeLog.has("pool member removed", hex.EncodeToString(func() []byte { id := last.d.Member.ID(); return id[:] }()))
+	})
 }

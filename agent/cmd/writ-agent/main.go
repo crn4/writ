@@ -44,6 +44,8 @@ writ-agent uninstall [-config FILE]`
 	memberKeys    = "member.key"
 	memberDeleg   = "delegation"
 	maxDelegFile  = 4096
+	exitError     = 1
+	exitEnded     = 3
 )
 
 var errUsage = errors.New("usage:\n" + usage)
@@ -51,8 +53,23 @@ var errUsage = errors.New("usage:\n" + usage)
 func main() {
 	if err := execute(os.Args[1:], os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent:", err)
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
+}
+
+func exitCode(err error) int {
+	if errors.Is(err, run.ErrMemberEnded) {
+		return exitEnded
+	}
+	return exitError
+}
+
+func childExit(err error) error {
+	var e interface{ ExitCode() int }
+	if errors.As(err, &e) && e.ExitCode() == exitEnded {
+		return fmt.Errorf("the member child: %w", run.ErrMemberEnded)
+	}
+	return err
 }
 
 func execute(args []string, in io.Reader, out io.Writer) error {

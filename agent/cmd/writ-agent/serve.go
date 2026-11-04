@@ -252,7 +252,7 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 	err = cmd.Wait()
 	parent.Close()
 	<-served
-	return err
+	return childExit(err)
 }
 
 func parentOps(cfg *config.Config, ifname string, label []byte) (privsep.Ops, integrator) {

@@ -26,11 +26,15 @@ import (
 	"golang.zx2c4.com/wireguard/tun"
 )
 
-var ErrMemberKeys = errors.New("agent: the delegation names other member keys")
+var (
+	ErrMemberKeys  = errors.New("agent: the delegation names other member keys")
+	ErrMemberEnded = member.ErrEnded
+)
 
 type Member struct {
 	plane
 	light  *follow.Light
+	fresh  func() bool
 	tun    *tunnel.Tunnel
 	bind   *reflex.Bind
 	d      *daemon.Daemon[daemon.Plan]
@@ -62,7 +66,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		ch.Close()
 		return nil, member.ErrChain
 	}
-	m := &Member{plane: plane{log: log, parent: parent}, light: ch.Light,
+	m := &Member{plane: plane{log: log, parent: parent}, light: ch.Light, fresh: ch.Gate.Fresh,
 		addr: netip.AddrFrom16(dataplane.MemberAddress(ch.Genesis.Params.NetworkPrefix, d.Pool.Bytes, d.Member.Bytes))}
 	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
@@ -118,7 +122,10 @@ func (m *Member) snapshot(ctx context.Context) (member.Snapshot, bool, error) {
 	var ok bool
 	var err error
 	if e := m.d.Do(ctx, func() {
-		if !m.d.Status().Fresh {
+		if snap.Fresh = m.d.Status().Fresh && m.fresh(); !snap.Fresh {
+			return
+		}
+		if snap.Ended = m.src.Ended(); snap.Ended != nil {
 			return
 		}
 		if snap.Targets, err = m.src.Targets(); err != nil {
@@ -131,7 +138,7 @@ func (m *Member) snapshot(ctx context.Context) (member.Snapshot, bool, error) {
 			ok = true
 		}
 	}); e != nil {
-		return snap, false, nil
+		return member.Snapshot{}, false, nil
 	}
 	return snap, ok, err
 }

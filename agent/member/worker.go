@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/netip"
@@ -23,6 +24,8 @@ type Anchor interface {
 }
 
 type Snapshot struct {
+	Fresh   bool
+	Ended   error
 	Height  uint64
 	Hash    [32]byte
 	Targets []Target
@@ -92,31 +95,40 @@ func (w *Worker) Run(ctx context.Context) error {
 	defer tick.Stop()
 	jobs, stop := context.WithCancel(ctx)
 	defer stop()
-	for !w.Expired() {
-		w.round(jobs)
+	var err, cause error
+	for err == nil && !w.Expired() {
+		if cause = w.round(jobs); cause != nil {
+			err = fmt.Errorf("%w: %w", ErrEnded, cause)
+			break
+		}
 		select {
 		case <-ctx.Done():
-			stop()
-			w.wg.Wait()
-			w.leave()
-			return ctx.Err()
+			err = ctx.Err()
 		case <-tick.C:
 		}
 	}
 	stop()
 	w.wg.Wait()
 	w.leave()
-	w.cfg.Log.Info("the delegation expired; left the pool's nodes")
-	return nil
+	switch {
+	case cause != nil:
+		w.cfg.Log.Warn("the delegation can never work again; left the pool's nodes", "cause", cause.Error())
+	case err == nil:
+		w.cfg.Log.Info("the delegation expired; left the pool's nodes")
+	}
+	return err
 }
 
-func (w *Worker) round(ctx context.Context) {
+func (w *Worker) round(ctx context.Context) error {
 	snap, ok, err := w.cfg.Snapshot(ctx)
 	if err != nil {
 		w.cfg.Log.Warn("pool member", "err", err)
 	}
+	if snap.Fresh && snap.Ended != nil {
+		return snap.Ended
+	}
 	if !ok {
-		return
+		return nil
 	}
 	now := w.cfg.Wall()
 	if w.queryDue(now, snap.Targets) {
@@ -139,6 +151,7 @@ func (w *Worker) round(ctx context.Context) {
 			w.join(ctx, t)
 		})
 	}
+	return nil
 }
 
 func (w *Worker) join(ctx context.Context, t Target) {
