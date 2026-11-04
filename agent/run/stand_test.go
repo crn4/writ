@@ -58,6 +58,8 @@ func standHelper(args []string) int {
 		return 0
 	case "hold":
 		return hold(args[1])
+	case "hello":
+		return hello(args[1])
 	}
 	return exitHelper(args)
 }
@@ -252,6 +254,7 @@ type standNode struct {
 	path    string
 	cmd     *exec.Cmd
 	running bool
+	lines   []string
 	mu      sync.Mutex
 }
 
@@ -317,6 +320,9 @@ func (s *standNode) start(t *testing.T, bin string) {
 		sc := bufio.NewScanner(pr)
 		for sc.Scan() {
 			t.Logf("%s: %s", s.name, sc.Text())
+			s.mu.Lock()
+			s.lines = append(s.lines, sc.Text())
+			s.mu.Unlock()
 		}
 	}()
 	if err := s.cmd.Start(); err != nil {
@@ -410,6 +416,7 @@ type stand struct {
 	bin     string
 	gw, cli *standNode
 	gwRef   op.FactRef
+	gen     string
 }
 
 func (s *stand) assert(f op.Fact) op.FactRef {
@@ -451,7 +458,7 @@ func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
-		Caps:      must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActRoute, Area: area})),
+		Caps:      must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActRoute, Area: area}, op.Cap{Action: op.ActPool, Area: area})),
 		NodeLimit: 16, DeviceLimit: 16, FactLimit: 40, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
@@ -482,7 +489,7 @@ func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	}
 	gwRef := enroll(gw, "gw", 1)
 	enroll(cli, "cli", 2)
-	return &stand{t: t, c: c, ad: ad, bin: bin, gw: gw, cli: cli, gwRef: gwRef}
+	return &stand{t: t, c: c, ad: ad, bin: bin, gw: gw, cli: cli, gwRef: gwRef, gen: gen}
 }
 
 func TestStandClientGatewayLAN(t *testing.T) {

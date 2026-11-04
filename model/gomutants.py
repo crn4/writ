@@ -1475,6 +1475,17 @@ PACKAGES.update({name: "agent/member:Test.*" for name, e in MODE_MUTANTS.items()
 PACKAGES.update({name: "anchor:TestMember.*" for name, e in MODE_MUTANTS.items() if e[0][0].startswith(("anchor/", "nodes/"))})
 PACKAGES.update({"memberModeAccepts": "agent/run:TestMemberBindSilent", "memberConfigUnchecked": "agent/config:Test.*", "memberKeepaliveUnchecked": "agent/config:Test.*", "memberStallBelowKeepalive": "agent/config:Test.*"})
 
+OWNER_MUTANTS = {
+    'memberDirUnchecked': [('agent/cmd/writ-agent/serve.go', '\t\t{"member dir", dir, "directory", fmt.Sprintf("chown -R %s %s && chmod -R go-w %s", name, dir, dir), 0o022},\n', '')],
+    'memberKeyShared': [('agent/cmd/writ-agent/serve.go', 'errors.Is(err, errOwner) || err == nil && mode.Perm()&f.shut != 0 {', 'errors.Is(err, errOwner) {')],
+    'memberPreflightAlways': [('agent/cmd/writ-agent/serve.go', '\tif euid != 0 {\n\t\treturn nil\n\t}\n', '')],
+    'delegationFollowsLinks': [('agent/cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NONBLOCK')],
+    'delegationBlocks': [('agent/cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NOFOLLOW')],
+    'delegationAnyFile': [('agent/cmd/writ-agent/serve.go', 'if err == nil && !info.Mode().IsRegular() {', 'if err == nil && info == nil {')],
+}
+MUTANTS.update(OWNER_MUTANTS)
+PACKAGES.update({name: "agent/cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})
+
 
 def stale():
     out = []

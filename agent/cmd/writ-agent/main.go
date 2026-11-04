@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,7 +140,7 @@ func initKeys(cfg *config.Config, out io.Writer) error {
 }
 
 func readDelegation(path string) (*delegation.Delegation, error) {
-	f, err := os.Open(path)
+	f, err := openRegular(path)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +176,24 @@ func memberRun(args []string, child bool) error {
 	if *deleg == "" {
 		*deleg = filepath.Join(*dir, memberDeleg)
 	}
-	d, err := readDelegation(*deleg)
+	keyDir, err1 := filepath.Abs(*dir)
+	file, err2 := filepath.Abs(*deleg)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	if !child {
+		pre, err := config.LoadMember(*path, 1, [32]byte{})
+		if err != nil {
+			return fmt.Errorf("config: %w", err)
+		}
+		if err := memberPreflight(&pre, keyDir, file, os.Geteuid()); err != nil {
+			return err
+		}
+	}
+	d, err := readDelegation(file)
+	if err != nil && child {
+		return fmt.Errorf("delegation, read as %s: %w", userName(os.Getuid()), err)
+	}
 	if err != nil {
 		return fmt.Errorf("delegation: %w", err)
 	}
@@ -182,14 +201,8 @@ func memberRun(args []string, child bool) error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	keyPath := filepath.Join(*dir, memberKeys)
 	if child {
-		return memberChild(&cfg, keyPath, d)
-	}
-	keyDir, err1 := filepath.Abs(*dir)
-	file, err2 := filepath.Abs(*deleg)
-	if err := errors.Join(err1, err2); err != nil {
-		return err
+		return memberChild(&cfg, filepath.Join(keyDir, memberKeys), d)
 	}
 	return serve(&cfg, *path, []string{"member-child", "-dir", keyDir, "-delegation", file})
 }
@@ -217,6 +230,13 @@ func member(args []string, out io.Writer) error {
 	pub, wg := k.NodePublic(), k.WireGuardPublic()
 	fmt.Fprintf(out, "member %s:%s\nwireguard %s\n", genesis.AlgName(pub.Alg), hex.EncodeToString(pub.Bytes), hex.EncodeToString(wg[:]))
 	return nil
+}
+
+func userName(uid int) string {
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		return fmt.Sprintf("user %s", u.Username)
+	}
+	return fmt.Sprintf("uid %d", uid)
 }
 
 func loadOrGenerate(path string) (*keys.Keys, error) {

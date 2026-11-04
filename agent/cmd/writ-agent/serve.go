@@ -313,6 +313,77 @@ func owned(path string, uid uint32) error {
 	return nil
 }
 
+var (
+	errLink       = errors.New("is a symbolic link")
+	errNotRegular = errors.New("is not a regular file")
+)
+
+func openRegular(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, fmt.Errorf("%s %w: replace it with a regular file", path, errLink)
+	}
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s %w", path, errNotRegular)
+	}
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+func memberPreflight(cfg *config.Config, dir, deleg string, euid int) error {
+	if euid != 0 {
+		return nil
+	}
+	if cfg.User == "" {
+		return errNoUser
+	}
+	uid, _, err := lookup(cfg.User)
+	if err != nil {
+		return err
+	}
+	return memberOwned(dir, deleg, cfg.User, uid)
+}
+
+func memberOwned(dir, deleg, name string, uid uint32) error {
+	key := filepath.Join(dir, memberKeys)
+	for _, f := range [...]struct {
+		what, path, kind, fix string
+		shut                  os.FileMode
+	}{
+		{"member dir", dir, "directory", fmt.Sprintf("chown -R %s %s && chmod -R go-w %s", name, dir, dir), 0o022},
+		{"member key", key, "regular file", fmt.Sprintf("chown %s %s && chmod 600 %s", name, key, key), 0o077},
+		{"delegation", deleg, "regular file", fmt.Sprintf("chown %s %s && chmod go-w %s", name, deleg, deleg), 0o022},
+	} {
+		info, err := os.Lstat(f.path)
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.what, err)
+		}
+		mode := info.Mode()
+		if mode&os.ModeSymlink != 0 {
+			return fmt.Errorf("%s %s is a symbolic link: replace it with a %s owned by %s", f.what, f.path, f.kind, name)
+		}
+		if mode.IsDir() != (f.kind == "directory") || !mode.IsDir() && !mode.IsRegular() {
+			return fmt.Errorf("%s %s is not a %s: replace it with a %s owned by %s", f.what, f.path, f.kind, f.kind, name)
+		}
+		err = owned(f.path, uid)
+		if errors.Is(err, errOwner) || err == nil && mode.Perm()&f.shut != 0 {
+			st, _ := info.Sys().(*syscall.Stat_t)
+			return fmt.Errorf("%s %s is owned by %s with mode %04o, not owned by %s alone: %s", f.what, f.path, userName(int(st.Uid)), mode.Perm(), name, f.fix)
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", f.what, err)
+		}
+	}
+	return nil
+}
+
 type runner interface {
 	Run(ctx context.Context) error
 }
@@ -355,7 +426,7 @@ func inChild(cfg *config.Config, keyPath string, open func(*keys.Keys, tun.Devic
 	k, err := keys.Load(keyPath)
 	if err != nil {
 		td.Close()
-		return err
+		return fmt.Errorf("keys, read as %s: %w", userName(os.Getuid()), err)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
