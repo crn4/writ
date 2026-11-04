@@ -219,3 +219,15 @@ func (b *Bind) Register(ctx context.Context, via netip.AddrPort, sign func(relay
 	}
 	return nil
 }
+
+func (b *Bind) Ask(ctx context.Context, to netip.AddrPort, msg []byte, match func([]byte) bool) ([]byte, error) {
+	return b.ask(ctx, to, msg, match)
+}
+
+func (b *Bind) SendTo(to netip.AddrPort, msg []byte) error {
+	dst, err := b.Bind.ParseEndpoint(unmap(to).String())
+	if err != nil {
+		return err
+	}
+	return b.Bind.Send([][]byte{msg}, dst)
+}

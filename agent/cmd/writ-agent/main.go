@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -19,6 +20,7 @@ import (
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/run"
 	"github.com/crn4/writ/cli"
+	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
 )
@@ -27,6 +29,7 @@ const (
 	usage = `writ-agent run [-config FILE]
 writ-agent init [-config FILE]
 writ-agent member init -dir DIR
+writ-agent member run -dir DIR [-config FILE] [-delegation FILE]
 writ-agent status [-config FILE]
 writ-agent sign FILE [-config FILE] [-yes]
 writ-agent route add|del GATEWAY PREFIX [-config FILE] [-replace]
@@ -37,6 +40,8 @@ writ-agent uninstall [-config FILE]`
 	defaultConfig = "/etc/writ/agent.json"
 	callTimeout   = 15 * time.Second
 	memberKeys    = "member.key"
+	memberDeleg   = "delegation"
+	maxDelegFile  = 4096
 )
 
 var errUsage = errors.New("usage:\n" + usage)
@@ -54,6 +59,9 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	}
 	if args[0] == "member" {
 		return member(args[1:], out)
+	}
+	if args[0] == "member-child" {
+		return memberRun(args[1:], true)
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -78,7 +86,7 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	}
 	switch args[0] {
 	case "run":
-		return serve(&cfg, *path)
+		return serve(&cfg, *path, []string{"child"})
 	case "child":
 		return childMain(&cfg)
 	case "init":
@@ -129,7 +137,67 @@ func initKeys(cfg *config.Config, out io.Writer) error {
 	return nil
 }
 
+func readDelegation(path string) (*delegation.Delegation, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, maxDelegFile+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxDelegFile {
+		return nil, delegation.ErrSize
+	}
+	if len(b) == 0 || b[0] != 0x82 {
+		if b, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(b))); err != nil {
+			return nil, err
+		}
+	}
+	var d delegation.Delegation
+	if err := d.Decode(b); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func memberRun(args []string, child bool) error {
+	fs := flag.NewFlagSet("member run", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	path := fs.String("config", defaultConfig, "agent config")
+	dir := fs.String("dir", "", "directory of the pool member keys")
+	deleg := fs.String("delegation", "", "the delegation, raw or base64 (default DIR/delegation)")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || *dir == "" {
+		return errUsage
+	}
+	if *deleg == "" {
+		*deleg = filepath.Join(*dir, memberDeleg)
+	}
+	d, err := readDelegation(*deleg)
+	if err != nil {
+		return fmt.Errorf("delegation: %w", err)
+	}
+	cfg, err := config.LoadMember(*path, d.TrustHeight, d.TrustHash)
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	keyPath := filepath.Join(*dir, memberKeys)
+	if child {
+		return memberChild(&cfg, keyPath, d)
+	}
+	keyDir, err1 := filepath.Abs(*dir)
+	file, err2 := filepath.Abs(*deleg)
+	if err := errors.Join(err1, err2); err != nil {
+		return err
+	}
+	return serve(&cfg, *path, []string{"member-child", "-dir", keyDir, "-delegation", file})
+}
+
 func member(args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "run" {
+		return memberRun(args[1:], false)
+	}
 	if len(args) == 0 || args[0] != "init" {
 		return errUsage
 	}

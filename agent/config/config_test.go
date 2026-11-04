@@ -136,6 +136,16 @@ func TestLoadRefuses(t *testing.T) {
 		{"no source floor", `"tunnel": {`, `"pool": {"source_floor": 0}, "tunnel": {`},
 		{"a floor above the rates", `"tunnel": {`, `"pool": {"source_floor": 21}, "tunnel": {`},
 		{"fewer deny entries than members", `"tunnel": {`, `"pool": {"deny": 63}, "tunnel": {`},
+		{"no member retry", `"tunnel": {`, `"member": {"retry": "0s"}, "tunnel": {`},
+		{"a member retry ceiling below the retry", `"tunnel": {`, `"member": {"retry": "5s", "retry_max": "4s"}, "tunnel": {`},
+		{"no member timeout", `"tunnel": {`, `"member": {"timeout": "0s"}, "tunnel": {`},
+		{"member reintroductions too often", `"tunnel": {`, `"member": {"reintroduce": "5s"}, "tunnel": {`},
+		{"member reintroductions within their timeout", `"tunnel": {`, `"member": {"reintroduce": "20s", "timeout": "30s"}, "tunnel": {`},
+		{"a member stall below a WireGuard rekey", `"tunnel": {`, `"member": {"stall": "2m"}, "tunnel": {`},
+		{"member directory queries too often", `"tunnel": {`, `"member": {"directory": "500ms"}, "tunnel": {`},
+		{"no member leave time", `"tunnel": {`, `"member": {"leave_timeout": "0s"}, "tunnel": {`},
+		{"no member handshakes at once", `"tunnel": {`, `"member": {"parallel": 0}, "tunnel": {`},
+		{"too many member handshakes at once", `"tunnel": {`, `"member": {"parallel": 257}, "tunnel": {`},
 		{"no resolver port", `"tunnel": {`, `"exit": {"resolver_port": 0}, "tunnel": {`},
 		{"no inflight queries", `"tunnel": {`, `"exit": {"dns_inflight": 0}, "tunnel": {`},
 		{"route state outside run", `"tunnel": {`, `"routes": {"state": "/var/writ.routes"}, "tunnel": {`},
@@ -218,5 +228,38 @@ func TestKernelTimeoutBelowPrivsep(t *testing.T) {
 	e.Tunnel.Endpoints = 8
 	if err := e.Validate(); err == nil {
 		t.Fatal("a tiny endpoint cache accepted")
+	}
+}
+
+func TestLoadMember(t *testing.T) {
+	noTrust := strings.Replace(sample, `"trust_height": 7, "trust_hash": "`+"0101010101010101010101010101010101010101010101010101010101010101"+`"`, `"trust_height": 0`, 1)
+	if noTrust == sample {
+		t.Fatal("the sample's trust did not change")
+	}
+	c, err := LoadMember(write(t, noTrust), 42, [32]byte{0xab})
+	if err != nil || c.Light.TrustHeight != 42 || must(c.Light.Hash())[0] != 0xab || time.Duration(c.Member.Retry) != time.Second ||
+		time.Duration(c.Member.Stall) != 4*time.Minute || c.Member.Parallel != 8 {
+		t.Fatalf("%+v %v", c.Member, err)
+	}
+	if _, err := LoadMember(write(t, noTrust), 1<<63, [32]byte{1}); err == nil {
+		t.Fatal("a trust height above int64 accepted")
+	}
+	if _, err := LoadMember(write(t, noTrust), 0, [32]byte{1}); err == nil {
+		t.Fatal("no trust height accepted")
+	}
+	for _, ka := range []string{"0s", "61s"} {
+		if _, err := LoadMember(write(t, strings.Replace(noTrust, `"tunnel": {`, `"tunnel": {"keepalive": "`+ka+`", `, 1)), 42, [32]byte{1}); err == nil {
+			t.Fatalf("a member with keepalive %s accepted", ka)
+		}
+	}
+	short := strings.Replace(noTrust, `"tunnel": {`, `"member": {"stall": "200s"}, "tunnel": {`, 1)
+	if _, err := LoadMember(write(t, short), 42, [32]byte{1}); err == nil {
+		t.Fatal("a member stall within a rekey and a keepalive accepted")
+	}
+	if _, err := LoadMember(write(t, strings.Replace(short, `"tunnel": {`, `"tunnel": {"keepalive": "20s", `, 1)), 42, [32]byte{1}); err != nil {
+		t.Fatalf("a member stall beyond a rekey and its keepalive: %v", err)
+	}
+	if _, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, `"tunnel": {"keepalive": "0s", `, 1))); err != nil {
+		t.Fatalf("a node without keepalive: %v", err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/genesis"
 	"io"
+	"math"
 	"net/netip"
 	"net/url"
 	"os"
@@ -173,6 +174,17 @@ type Pool struct {
 	Deny          int      `json:"deny"`
 }
 
+type Member struct {
+	Retry       Duration `json:"retry"`
+	RetryMax    Duration `json:"retry_max"`
+	Timeout     Duration `json:"timeout"`
+	Reintroduce Duration `json:"reintroduce"`
+	Stall       Duration `json:"stall"`
+	Directory   Duration `json:"directory"`
+	Leave       Duration `json:"leave_timeout"`
+	Parallel    int      `json:"parallel"`
+}
+
 type Privsep struct {
 	Timeout Duration `json:"timeout"`
 }
@@ -195,6 +207,7 @@ type Config struct {
 	Routes    Routes    `json:"routes"`
 	Exit      Exit      `json:"exit"`
 	Pool      Pool      `json:"pool"`
+	Member    Member    `json:"member"`
 }
 
 func Default() Config {
@@ -218,6 +231,8 @@ func Default() Config {
 		Exit:    Exit{Port: 53, Inflight: 256, Timeout: Duration(3 * time.Second)},
 		Pool: Pool{Receiver: true, MaxMembers: 64, CookieRotate: Duration(2 * time.Minute), CookieRate: 50, IntroduceRate: 20, Idle: Duration(5 * time.Minute), Queue: 16,
 			QueueShare: 4, Buckets: 256, SourceFloor: 1, Deny: 1024},
+		Member: Member{Retry: Duration(time.Second), RetryMax: Duration(30 * time.Second), Timeout: Duration(3 * time.Second), Reintroduce: Duration(10 * time.Minute),
+			Stall: Duration(4 * time.Minute), Directory: Duration(30 * time.Second), Leave: Duration(2 * time.Second), Parallel: 8},
 	}
 }
 
@@ -227,6 +242,28 @@ func Load(path string) (Config, error) {
 		return c, err
 	}
 	return c, c.Validate()
+}
+
+func LoadMember(path string, trustHeight uint64, trustHash [32]byte) (Config, error) {
+	c := Default()
+	if err := load(path, &c); err != nil {
+		return c, err
+	}
+	if trustHeight > math.MaxInt64 {
+		return c, ErrInvalid
+	}
+	c.Light.TrustHeight, c.Light.TrustHash = int64(trustHeight), hex.EncodeToString(trustHash[:])
+	return c, c.ValidateMember()
+}
+
+func (c *Config) ValidateMember() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if c.Tunnel.Keepalive < Duration(time.Second) || c.Tunnel.Keepalive > Duration(time.Minute) || c.Member.Stall < Duration(180*time.Second)+c.Tunnel.Keepalive {
+		return ErrInvalid
+	}
+	return nil
 }
 
 func load(path string, v any) error {
@@ -290,7 +327,7 @@ func (c *Config) Validate() error {
 		!filepath.IsAbs(c.Routes.File), filepath.Clean(c.Routes.File) != c.Routes.File, c.Routes.Max < 1, c.Routes.Max > 4096, c.Routes.Table == 0, c.Routes.Table >= 253 && c.Routes.Table <= 255,
 		c.Routes.Priority < 4, c.Routes.Priority >= 32766, c.Exit.Inflight < 1, c.Exit.Port == 0, !pos(c.Exit.Timeout), len(c.Exit.Resolvers) > 8, !strings.HasPrefix(c.Routes.Pid, RunDir), filepath.Clean(c.Routes.Pid) != c.Routes.Pid, !strings.HasPrefix(c.Routes.Lock, RunDir), filepath.Clean(c.Routes.Lock) != c.Routes.Lock,
 		!strings.HasPrefix(c.Routes.State, RunDir), filepath.Clean(c.Routes.State) != c.Routes.State, !pos(c.Routes.LockWait), !pos(c.Routes.Kernel), c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle),
-		!c.Pool.valid():
+		!c.Pool.valid(), !c.Member.valid():
 		return ErrInvalid
 	}
 	if _, err := c.Advertised(); err != nil {
@@ -313,6 +350,11 @@ func (p *Pool) valid() bool {
 		p.CookieRate >= 1 && p.IntroduceRate >= 1 && p.Idle >= Duration(3*time.Minute) && p.Queue >= 1 && p.Queue <= 1024 &&
 		p.QueueShare >= 1 && p.QueueShare <= p.Queue && p.Buckets >= 1 && p.Buckets <= 65536 && p.SourceFloor > 0 && p.SourceFloor <= p.CookieRate &&
 		p.SourceFloor <= p.IntroduceRate && p.Deny >= p.MaxMembers && p.Deny <= 1<<20
+}
+
+func (m *Member) valid() bool {
+	return m.Retry > 0 && m.RetryMax >= m.Retry && m.Timeout > 0 && m.Reintroduce >= Duration(10*time.Second) && m.Reintroduce >= m.Timeout &&
+		m.Stall >= Duration(180*time.Second) && m.Directory >= Duration(time.Second) && m.Leave > 0 && m.Parallel >= 1 && m.Parallel <= 256
 }
 
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")

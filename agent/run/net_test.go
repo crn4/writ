@@ -2,6 +2,7 @@ package run
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -176,6 +177,7 @@ type node struct {
 	net    *netstack.Net
 	cancel context.CancelFunc
 	done   chan error
+	log    slog.Handler
 }
 
 func freePort(t *testing.T) uint16 {
@@ -236,7 +238,7 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), n.parent)
+	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent)
 	if err != nil {
 		n.t.Fatal(err)
 	}

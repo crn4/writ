@@ -97,7 +97,7 @@ func TestServeDNSChecksSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer names.Close()
-	a := &Agent{names: names}
+	a := &Agent{plane: plane{names: names}}
 	u, tc, err := netcfg.Listen(netip.MustParseAddr("127.0.0.1"), 0)
 	if err != nil {
 		t.Fatal(err)

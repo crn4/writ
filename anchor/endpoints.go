@@ -11,7 +11,6 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
-	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/nodes"
@@ -31,18 +30,28 @@ var (
 )
 
 type EndpointConfig struct {
-	MaxAgeSeconds     int64 `json:"max_age_seconds"`
-	PublishIntervalMS int64 `json:"publish_interval_ms"`
-	QueryIntervalMS   int64 `json:"query_interval_ms"`
-	MaxTargets        int   `json:"max_targets"`
+	MaxAgeSeconds     int64   `json:"max_age_seconds"`
+	PublishIntervalMS int64   `json:"publish_interval_ms"`
+	QueryIntervalMS   int64   `json:"query_interval_ms"`
+	MaxTargets        int     `json:"max_targets"`
+	MemberSourceRate  float64 `json:"member_source_rate"`
+	MemberSourceBurst int     `json:"member_source_burst"`
+	MemberBuckets     int     `json:"member_buckets"`
+	MemberPoolRate    float64 `json:"member_pool_rate"`
+	MemberPoolBurst   int     `json:"member_pool_burst"`
+	MemberReplay      int     `json:"member_replay"`
 }
 
 func DefaultEndpointConfig() EndpointConfig {
-	return EndpointConfig{MaxAgeSeconds: 600, PublishIntervalMS: 10_000, QueryIntervalMS: 1_000, MaxTargets: 256}
+	return EndpointConfig{MaxAgeSeconds: 600, PublishIntervalMS: 10_000, QueryIntervalMS: 1_000, MaxTargets: 256,
+		MemberSourceRate: 2, MemberSourceBurst: 8, MemberBuckets: 4096, MemberPoolRate: 20, MemberPoolBurst: 40, MemberReplay: 65536}
 }
 
 func (c *EndpointConfig) Validate() error {
-	if c.MaxAgeSeconds < 1 || c.PublishIntervalMS < 0 || c.QueryIntervalMS < 0 || c.MaxTargets < 1 || c.MaxTargets > 1<<16 {
+	if c.MaxAgeSeconds < 1 || c.PublishIntervalMS < 0 || c.QueryIntervalMS < 0 || c.MaxTargets < 1 || c.MaxTargets > 1<<16 ||
+		!(c.MemberSourceRate >= 0.01) || c.MemberSourceRate > 1e6 || c.MemberSourceBurst < 1 || c.MemberBuckets < 1 || c.MemberBuckets > 1<<20 ||
+		!(c.MemberPoolRate >= 0.01) || c.MemberPoolRate > 1e6 || c.MemberPoolBurst < 1 ||
+		c.MemberReplay < 1 || c.MemberReplay > 1<<22 {
 		return ErrConfig
 	}
 	return nil
@@ -73,20 +82,27 @@ type slot struct {
 	record    []byte
 	published time.Time
 	queried   time.Time
+	pool      int64
 }
 
 type endpoints struct {
-	chainID []byte
-	cfg     EndpointConfig
-	blocks  heads
-	view    *atomic.Pointer[directory]
-	now     func() time.Time
-	mu      sync.Mutex
-	slots   []slot
+	chainID  []byte
+	cfg      EndpointConfig
+	blocks   heads
+	view     *atomic.Pointer[directory]
+	now      func() time.Time
+	start    time.Time
+	sources  *sources
+	poolRate rate
+	mu       sync.Mutex
+	slots    []slot
+	replays  map[op.KeyID]replay
 }
 
 func newEndpoints(chainID string, cfg EndpointConfig, blocks heads, view *atomic.Pointer[directory]) *endpoints {
-	return &endpoints{chainID: []byte(chainID), cfg: cfg, blocks: blocks, view: view, now: time.Now}
+	return &endpoints{chainID: []byte(chainID), cfg: cfg, blocks: blocks, view: view, now: time.Now, start: time.Now(),
+		sources: newSources(cfg.MemberSourceRate, cfg.MemberSourceBurst, cfg.MemberBuckets), poolRate: newRate(cfg.MemberPoolRate, cfg.MemberPoolBurst),
+		replays: map[op.KeyID]replay{}}
 }
 
 func (e *endpoints) recent(height uint64, hash *[32]byte) bool {
@@ -206,15 +222,7 @@ func (e *endpoints) query(b []byte) ([]byte, error) {
 		return nil, ErrRate
 	}
 	e.slot(from).queried = now
-	var out []byte
-	count := 0
-	for _, f := range targets {
-		if int(f) < len(e.slots) && e.slots[f].record != nil && e.recent(e.slots[f].height, &e.slots[f].hash) {
-			out = append(out, e.slots[f].record...)
-			count++
-		}
-	}
-	return append(codec.AppendArray(make([]byte, 0, len(out)+9), uint64(count)), out...), nil
+	return e.answerLocked(targets), nil
 }
 
 func (e *endpoints) serve(w http.ResponseWriter, req *http.Request, query bool) {
@@ -233,6 +241,10 @@ func (e *endpoints) serve(w http.ResponseWriter, req *http.Request, query bool) 
 	} else {
 		err = e.publish(body)
 	}
+	e.reply(w, res, err)
+}
+
+func (e *endpoints) reply(w http.ResponseWriter, res []byte, err error) {
 	switch {
 	case err == nil:
 		w.Header().Set("Content-Type", "application/cbor")

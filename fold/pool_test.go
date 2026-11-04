@@ -506,11 +506,27 @@ func TestPoolAccess(t *testing.T) {
 					t.Fatalf("%s: %d names for %d peers", name, names.Len(), len(c.Peers))
 				}
 			}
+			inForce := n.s.HolderInForce(p, tb.Time())
+			if mc, err := dataplane.BuildMember(n.s, tb, p, []byte("member"), [32]byte{1}); inForce != (err == nil) {
+				t.Fatalf("member plan of a pool in force %v: %v", inForce, err)
+			} else if err == nil && dns.Build(n.s, mc, 5).Len() != len(mc.Peers) {
+				t.Fatalf("a member has %d names for %d peers", dns.Build(n.s, mc, 5).Len(), len(mc.Peers))
+			}
 			dir := nodes.Build(n.s, tb)
 			if id := n.id("p"); dir.Len() != 3 {
 				t.Fatalf("directory of %d", dir.Len())
 			} else if _, ok := dir.Lookup(&id); ok {
 				t.Fatal("a pool in the node directory")
+			} else if pl, ok := dir.Pool(&id); ok != inForce || ok && pl.Fact != p {
+				t.Fatalf("pool in force %v, in the pool directory %v", inForce, ok)
+			}
+			for _, name := range []string{"n1", "n2", "phone"} {
+				id := n.id(name)
+				if nd, ok := dir.Lookup(&id); !ok || nd.Personal != n.s.Node(n.fid(name)).Personal {
+					t.Fatalf("%s: personal not carried", name)
+				} else if _, ok := dir.Pool(&id); ok {
+					t.Fatalf("%s in the pool directory", name)
+				}
 			}
 			n.checkDerived()
 		})

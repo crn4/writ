@@ -268,7 +268,17 @@ func FuzzDecode(f *testing.F) {
 	q.Sign(&k, chain, rand.Reader)
 	f.Add(q.Append(nil))
 	f.Add(AppendAnswer(nil, []*Record{&r}))
+	_, mq := memberQueryOf(f, sig.Ed25519, op.KeyID{1})
+	f.Add(mq.Append(nil))
 	f.Fuzz(func(t *testing.T, b []byte) {
+		if q, err := DecodeMemberQuery(b, 16); err == nil {
+			if !bytes.Equal(q.Append(nil), b) {
+				t.Fatal("a member query decodes from a non-canonical encoding")
+			}
+			if len(b) > MaxMemberQuery(len(q.Targets)) {
+				t.Fatalf("a member query of %d bytes above its bound", len(b))
+			}
+		}
 		if r, err := DecodeRecord(b); err == nil {
 			if !bytes.Equal(r.Append(nil), b) {
 				t.Fatal("a record decodes from a non-canonical encoding")

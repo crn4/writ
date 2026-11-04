@@ -29,6 +29,7 @@ import (
 	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/privsep"
 	"github.com/crn4/writ/agent/run"
+	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/params"
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/tun"
@@ -63,7 +64,7 @@ func lookup(name string) (uint32, uint32, error) {
 	return uint32(uid), uint32(gid), nil
 }
 
-func serve(cfg *config.Config, path string) error {
+func serve(cfg *config.Config, path string, child []string) error {
 	if os.Geteuid() != 0 {
 		return errNotRoot
 	}
@@ -115,7 +116,7 @@ func serve(cfg *config.Config, path string) error {
 	if err := rt.start(); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}
-	return supervise(cfg, uid, gid, g.Params, exe, []string{"child", "-config", path}, rt, h)
+	return supervise(cfg, uid, gid, g.Params, exe, append(child, "-config", path), rt, h)
 }
 
 type hangup struct {
@@ -312,7 +313,28 @@ func owned(path string, uid uint32) error {
 	return nil
 }
 
+type runner interface {
+	Run(ctx context.Context) error
+}
+
 func childMain(cfg *config.Config) error {
+	return inChild(cfg, cfg.Keys(), func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
+		a, err := run.Open(*cfg, k, td, newBind(&cfg.Tunnel), log, parent)
+		if err == nil {
+			go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
+		}
+		return a, err
+	})
+}
+
+func memberChild(cfg *config.Config, keyPath string, d *delegation.Delegation) error {
+	return inChild(cfg, keyPath, func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
+		os.NewFile(routesFD, "routes").Close()
+		return run.OpenMember(*cfg, k, d, td, newBind(&cfg.Tunnel), log, parent)
+	})
+}
+
+func inChild(cfg *config.Config, keyPath string, open func(*keys.Keys, tun.Device, *privsep.Client, *slog.Logger) (runner, error)) error {
 	signal.Ignore(syscall.SIGHUP)
 	if os.Geteuid() == 0 {
 		return errRoot
@@ -330,7 +352,7 @@ func childMain(cfg *config.Config) error {
 		return err
 	}
 	defer parent.Close()
-	k, err := keys.Load(cfg.Keys())
+	k, err := keys.Load(keyPath)
 	if err != nil {
 		td.Close()
 		return err
@@ -338,12 +360,11 @@ func childMain(cfg *config.Config) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
-	a, err := run.Open(*cfg, k, td, newBind(&cfg.Tunnel), slog.New(slog.NewTextHandler(os.Stderr, nil)), parent)
+	a, err := open(k, td, parent, slog.New(slog.NewTextHandler(os.Stderr, nil)))
 	if err != nil {
 		td.Close()
 		return err
 	}
-	go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
 	if err := a.Run(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}

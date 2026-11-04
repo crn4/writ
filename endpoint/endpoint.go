@@ -186,11 +186,7 @@ func (q *Query) appendBody(dst []byte) []byte {
 	dst = q.Node.Append(dst)
 	dst = codec.AppendUint(dst, q.Height)
 	dst = codec.AppendBytes(dst, q.HeaderHash[:])
-	dst = codec.AppendArray(dst, uint64(len(q.Targets)))
-	for i := range q.Targets {
-		dst = codec.AppendBytes(dst, q.Targets[i][:])
-	}
-	return dst
+	return appendTargets(dst, q.Targets)
 }
 
 func (q *Query) AppendMessage(dst, chainID []byte) []byte {
@@ -238,16 +234,8 @@ func DecodeQuery(b []byte, maxTargets int) (Query, error) {
 	if d.FixedBytes(q.HeaderHash[:]) != nil {
 		return Query{}, ErrWire
 	}
-	n, err := d.Array()
-	if err != nil || n > maxTargets {
-		return Query{}, ErrWire
-	}
-	q.Targets = make([]op.KeyID, n)
-	for i := range q.Targets {
-		t := &q.Targets[i]
-		if d.FixedBytes(t[:]) != nil || t.IsRoot() || i > 0 && bytes.Compare(q.Targets[i-1][:], t[:]) >= 0 {
-			return Query{}, ErrWire
-		}
+	if q.Targets, err = decodeTargets(&d, maxTargets); err != nil {
+		return Query{}, err
 	}
 	if d.FixedBytes(q.Sig[:]) != nil || d.Done() != nil {
 		return Query{}, ErrWire

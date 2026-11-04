@@ -74,10 +74,10 @@ func mustPath(t testing.TB, s ...string) op.Path {
 func newPeerNet(t testing.TB) *peerNet {
 	p := &peerNet{testNet: newNet(t, 1), admin: key(t, "admin"), srv: key(t, "srv"), cli: key(t, "cli"), far: key(t, "far")}
 	a, _ := op.NewArea(op.AreaItem{Path: mustPath(t, "t1"), Subtree: true})
-	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a}, op.Cap{Action: op.ActRule, Area: a})
+	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a}, op.Cap{Action: op.ActRule, Area: a}, op.Cap{Action: op.ActPool, Area: a}, op.Cap{Action: op.ActEnrollOwn, Area: a})
 	guards, _ := op.NewSubjects()
 	g := op.Op{ChainID: []byte(chainID), Counter: 1, NotAfter: p.time + params.Day, Kind: op.KindGrant}
-	g.Body.Grant = op.Grant{Subject: pub(&p.admin), Label: []byte("admin"), Caps: caps, NodeLimit: 5, DeviceLimit: 5, FactLimit: 20,
+	g.Body.Grant = op.Grant{Subject: pub(&p.admin), Label: []byte("admin"), Caps: caps, NodeLimit: 8, DeviceLimit: 5, FactLimit: 30,
 		Term: start + 30*params.Day, Guards: guards}
 	txs := [][]byte{p.sign(&g, &p.admin)}
 	for i, n := range []*sig.PrivateKey{&p.srv, &p.cli, &p.far} {
@@ -103,6 +103,7 @@ func newPeerNet(t testing.TB) *peerNet {
 	p.e = newEndpoints(chainID, DefaultEndpointConfig(), p.heads, &p.app.view)
 	p.clock = time.Unix(1, 0)
 	p.e.now = func() time.Time { return p.clock }
+	p.e.start = p.clock
 	return p
 }
 

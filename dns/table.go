@@ -43,7 +43,9 @@ func Zone(network []byte) []byte {
 func Build(s *state.State, c *dataplane.Config, ttl uint32) *Table {
 	p := s.Params()
 	t := newTable(p.NetworkName.Bytes(), ttl)
-	t.node(s, c.Self, c.IPv6, c.HasIPv4, c.IPv4)
+	if s.Fact(c.Self).Kind == state.FactNode {
+		t.node(s, c.Self, c.IPv6, c.HasIPv4, c.IPv4)
+	}
 	for i := range c.Peers {
 		pr := &c.Peers[i]
 		t.node(s, pr.Node, pr.IPv6, pr.HasIPv4, pr.IPv4)

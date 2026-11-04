@@ -70,7 +70,6 @@ type Agent struct {
 	tun     *tunnel.Tunnel
 	d       *daemon.Daemon[daemon.Plan]
 	ctl     *control.Server
-	log     *slog.Logger
 	src     *daemon.Ledger
 	book    reach.Book
 	reach   *reach.Worker
@@ -80,11 +79,9 @@ type Agent struct {
 	relays  []netip.AddrPort
 	sym     atomic.Bool
 	relayed atomic.Int32
-	parent  Parent
+	plane
 	bound   boundState
 	gw      *gateway
-	names   *dnsd.Server
-	served  atomic.Int32
 	choice  *routes.Watch
 	chosen  atomic.Pointer[[]control.Route]
 	members *members.Registry
@@ -172,7 +169,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, log: log, parent: parent}
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, plane: plane{log: log, parent: parent}}
 	if rebinding {
 		a.bound.b, a.bound.idle = rb, dialer.Reset
 		a.bound.hostAddresses()
@@ -183,17 +180,13 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 			a.bound.report = pb.Bound
 		}
 	}
-	start := time.Now()
-	fc := cfg.Filter
-	flt, err := filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
-		IdleUDP: time.Duration(fc.IdleUDP), IdleICMP: time.Duration(fc.IdleICMP), Fragments: fc.Frags, FragPeer: fc.FragPeer,
-		FragIdle: time.Duration(fc.FragIdle)}, func() int64 { return int64(time.Since(start)) })
+	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
 		a.light.Close()
 		return nil, err
 	}
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second)}
-	a.bind = reflex.NewBind(bind, (cfg.Tunnel.MTU+15)/16*16+32)
+	a.bind = reflex.NewBind(bind, packetSize(cfg.Tunnel.MTU))
 	a.bind.SetPongRate(cfg.Endpoints.PongRate)
 	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
 		a.light.Close()
@@ -220,17 +213,9 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	if parent != nil {
 		inst.assign = parent.Address
 	}
-	if cfg.DNS.Enabled {
-		p := g.Params
-		if a.names, err = dnsd.New(dnsd.Config{Zone: dns.Zone(p.NetworkName.Bytes()), Clients: cfg.DNS.TCPClients, Idle: time.Duration(cfg.DNS.TCPIdle),
-			Pause: time.Duration(cfg.DNS.Pause), Inflight: cfg.Exit.Inflight}); err != nil {
-			a.close()
-			return nil, err
-		}
-		inst.names = a.names.Set
-		if parent != nil {
-			inst.listen = a.listenDNS
-		}
+	if err := a.openNames(&cfg, g, inst); err != nil {
+		a.close()
+		return nil, err
 	}
 	if cfg.Gateway.Enabled {
 		own, err := td.Name()
@@ -581,6 +566,42 @@ func (a *Agent) allowed(uid uint32) bool {
 	return uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)
 }
 
+type plane struct {
+	log    *slog.Logger
+	parent Parent
+	names  *dnsd.Server
+	served atomic.Int32
+}
+
+func packetSize(mtu int) int { return (mtu+15)/16*16 + 32 }
+
+func memberBind(b conn.Bind, mtu int) *reflex.Bind {
+	return reflex.NewBind(b, packetSize(mtu))
+}
+
+func newFilter(fc *config.Filter) (*filter.Filter, error) {
+	start := time.Now()
+	return filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
+		IdleUDP: time.Duration(fc.IdleUDP), IdleICMP: time.Duration(fc.IdleICMP), Fragments: fc.Frags, FragPeer: fc.FragPeer,
+		FragIdle: time.Duration(fc.FragIdle)}, func() int64 { return int64(time.Since(start)) })
+}
+
+func (p *plane) openNames(cfg *config.Config, g *genesis.Genesis, inst *addressed) error {
+	if !cfg.DNS.Enabled {
+		return nil
+	}
+	var err error
+	if p.names, err = dnsd.New(dnsd.Config{Zone: dns.Zone(g.Params.NetworkName.Bytes()), Clients: cfg.DNS.TCPClients, Idle: time.Duration(cfg.DNS.TCPIdle),
+		Pause: time.Duration(cfg.DNS.Pause), Inflight: cfg.Exit.Inflight}); err != nil {
+		return err
+	}
+	inst.names = p.names.Set
+	if p.parent != nil {
+		inst.listen = p.listenDNS
+	}
+	return nil
+}
+
 func (a *Agent) dnsState() string {
 	switch {
 	case a.names == nil:
@@ -598,22 +619,22 @@ func (a *Agent) dnsState() string {
 	return "not integrated"
 }
 
-func (a *Agent) listenDNS() {
-	files, err := a.parent.DNS()
+func (p *plane) listenDNS() {
+	files, err := p.parent.DNS()
 	if err != nil {
-		a.log.Warn("DNS not served", "err", err)
+		p.log.Warn("DNS not served", "err", err)
 		return
 	}
 	for i := 0; i+1 < len(files); i += 2 {
-		if err := a.serveDNS(files[i], files[i+1]); err != nil {
-			a.log.Warn("DNS not served", "err", err)
+		if err := p.serveDNS(files[i], files[i+1]); err != nil {
+			p.log.Warn("DNS not served", "err", err)
 			continue
 		}
-		a.served.Add(1)
+		p.served.Add(1)
 	}
 }
 
-func (a *Agent) serveDNS(uf, tf *os.File) error {
+func (p *plane) serveDNS(uf, tf *os.File) error {
 	defer uf.Close()
 	defer tf.Close()
 	pc, err := net.FilePacketConn(uf)
@@ -632,7 +653,7 @@ func (a *Agent) serveDNS(uf, tf *os.File) error {
 		l.Close()
 		return errDNSSocket
 	}
-	return a.names.Serve(u, t)
+	return p.names.Serve(u, t)
 }
 
 func (a *Agent) close() {

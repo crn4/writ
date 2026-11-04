@@ -555,3 +555,7 @@ func (w *Worker) Direct(snap *Snapshot, id op.KeyID, a netip.AddrPort) {
 		return
 	}
 }
+
+func (h *HTTP) MemberQuery(ctx context.Context, query []byte) ([]byte, error) {
+	return h.post(ctx, "/member-endpoints", query)
+}

@@ -90,6 +90,7 @@ func (n *Node) handler() http.Handler {
 	m.Handle("POST /fresh", n.resp)
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
+	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
 	m.HandleFunc("POST /blocks", n.index.serve)
 	m.Handle("/", n.rpc)
 	return m
