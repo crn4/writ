@@ -1500,6 +1500,58 @@ PACKAGES.update({"wrongExitCode": "agent/cmd/writ-agent:TestExitCode"})
 PACKAGES.update({name: "agent/cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})
 
 
+SNAPSHOT_FORMAT_MUTANTS = {
+    'snapNoPartHash': [('snapshot/filev2.go', '\t\tif !f.part(ph, PartPage, i, fill) {', '\t\tif !f.part(ph, PartPage, i, fill) && false {')],
+    'snapFmtNoMetaHash': [('snapshot/filev2.go', '\tif !f.part(ph, PartMeta, 0, fill) {', '\tif !f.part(ph, PartMeta, 0, fill) && false {')],
+    'snapFmtNoMetaSum': [('snapshot/filev2.go', '\tif sha256.Sum256(metaBytes) != m.MetaHash {', '\tif false {')],
+    'snapFmtNoChunkHash': [('snapshot/filev2.go', '\t\tif !f.part(ph, PartChunk, i, fill) {', '\t\tif !f.part(ph, PartChunk, i, fill) && false {')],
+    'snapFmtNoControlHash': [('snapshot/filev2.go', '\tif !f.part(ph, PartControl, at, fill) {', '\tif !f.part(ph, PartControl, at, fill) && false {')],
+    'snapFmtControlPageTime': [('snapshot/filev2.go', '\t\t\t\tif !merged.next(ops[next].Height, ops[next].Time) {', '\t\t\t\tif false {')],
+    'snapFmtControlOpsAlloc': [('snapshot/control.go', '\tif n > len(b)/minEntryBytes {', '\tif false {')],
+    'snapFmtControlOpsParams': [('snapshot/params.go', '\t\tp.MaxControlOps > p.MaxControlBytes/minEntryBytes,\n', '')],
+    'snapFmtManifestFields': [('snapshot/manifest.go', '\tif fields != manifestFields {', '\tif fields != manifestFields && false {')],
+    'snapFmtNoOpsCount': [('snapshot/filev2.go', '\tif r.Count() != m.OpsCount {', '\tif false {')],
+    'snapFmtNoCounts': [('snapshot/filev2.go', '\tif f.Meta.Counts != m.Counts {', '\tif false {')],
+    'snapFmtNoMetaAppHash': [('snapshot/filev2.go', 'err != nil || app != m.AppHash {', 'err != nil || app != app {')],
+    'snapFmtNoRegenCount': [('snapshot/filev2.go', '\tif uint64(len(f.Control.Regenesis)) != m.Regenesis {', '\tif false {')],
+    'snapFmtNoRegenChainID': [('snapshot/filev2.go', 'n > 0 && string(f.Control.Regenesis[n-1].Record.ChainID) != string(m.ChainID) {', 'n > 0 && false {')],
+    'snapFmtNoChunkBytes': [('snapshot/filev2.go', '\t\tif len(f.Parts[i]) > p.ChunkBytes {', '\t\tif false {')],
+    'snapFmtFileVersion': [('snapshot/filev2.go', '\tif v != FileVersionV2 {\n\t\treturn f, ErrVersion', '\tif v != FileVersionV2 && false {\n\t\treturn f, ErrVersion')],
+    'snapFmtManifestVersion': [('snapshot/manifest.go', '\tif v != FileVersionV2 {\n\t\treturn ErrVersion', '\tif v != FileVersionV2 && false {\n\t\treturn ErrVersion')],
+    'snapFmtNoManifestBytes': [('snapshot/manifest.go', '\tif len(b) > p.MaxManifestBytes {', '\tif false {')],
+    'snapFmtNoMaxParts': [('snapshot/manifest.go', '\tif n > p.MaxParts {', '\tif false {')],
+    'snapFmtNoMaxOps': [('snapshot/manifest.go', '\tif m.OpsCount > uint64(p.MaxOps) {', '\tif false {')],
+    'snapFmtEmptyAnchors': [('snapshot/manifest.go', '\tif m.AnchorsPrev.Len() == 0 {', '\tif false {')],
+    'snapFmtNoChainIDBound': [('snapshot/manifest.go', '\tif len(m.ChainID) == 0 || len(m.ChainID) > op.MaxChainID {', '\tif false {')],
+    'snapFmtNoHeightBound': [('snapshot/manifest.go', '\tif m.Height == 0 || m.Height > maxHeight {', '\tif false {')],
+    'snapFmtManifestTrailing': [('snapshot/manifest.go', '\t\treturn codec.ErrRange\n\t}\n\treturn d.Done()\n}', '\t\treturn codec.ErrRange\n\t}\n\treturn nil\n}')],
+    'snapFmtNoGenesisHash': [('snapshot/control.go', '\tif sha256.Sum256(c.Genesis) != c.GenesisHash {', '\tif false {')],
+    'snapFmtNoRegenHeight': [('snapshot/control.go', 'e.Record.Height != e.Height || ', '')],
+    'snapFmtNoRegenNumber': [('snapshot/control.go', ' || e.Record.Number != uint64(i)+1', '')],
+    'snapFmtRegenAtH': [('snapshot/control.go', 'e.Height >= bounds.Height', 'e.Height > bounds.Height')],
+    'snapFmtNoMaxRegenesis': [('snapshot/control.go', '\tif n > p.MaxRegenesis {', '\tif false {')],
+    'snapFmtNoControlOps': [('snapshot/control.go', '\tif n > p.MaxControlOps {', '\tif false {')],
+    'snapFmtNoControlBytes': [('snapshot/control.go', '\tif len(b) > p.MaxControlBytes {', '\tif false {')],
+    'snapFmtControlOrder': [('snapshot/control.go', '\t\tif !seq.next(c.Ops[i].Height, c.Ops[i].Time) {', '\t\tif !seq.next(c.Ops[i].Height, c.Ops[i].Time) && false {')],
+    'snapNoHeightTime': [('snapshot/page.go', 'h == s.height && t != s.time, ', '')],
+    'snapFmtHeightDown': [('snapshot/page.go', 'h < s.height, ', '')],
+    'snapFmtTimeDown': [('snapshot/page.go', 'h == s.height && t != s.time, t < s.time:', 'h == s.height && t != s.time:')],
+    'snapFmtBeyondH': [('snapshot/page.go', 'h > s.bounds.Height, ', '')],
+    'snapFmtAfterTimeH': [('snapshot/page.go', 't > s.bounds.Time,\n', '\n')],
+    'snapFmtTimeAtH': [('snapshot/page.go', '\t\th == s.bounds.Height && t != s.bounds.Time,\n', '')],
+    'snapFmtZeroHeight': [('snapshot/page.go', 'case h == 0, t == 0, ', 'case ')],
+    'snapFmtEmptyTx': [('snapshot/page.go', '\tif len(e.Tx) == 0 {\n\t\treturn codec.ErrLength', '\tif false {\n\t\treturn codec.ErrLength')],
+    'snapFmtPageTrailing': [('snapshot/page.go', '\tif r.left == 0 && r.d.Done() != nil {', '\tif false {')],
+    'snapFmtNoPageBytes': [('snapshot/page.go', '\tif len(page) > r.pageBytes {', '\tif false {')],
+    'snapFmtEmptyPage': [('snapshot/page.go', '\tif err != nil || n == 0 {\n\t\treturn r.fail(ErrPage)', '\tif err != nil {\n\t\treturn r.fail(ErrPage)')],
+    'snapFmtPageNoMaxOps': [('snapshot/page.go', '\tif uint64(n) > r.maxOps-r.count {', '\tif false {')],
+    'snapFmtOpenMidPage': [('snapshot/page.go', '\tif r.left != 0 {\n\t\treturn r.fail(ErrPage)', '\tif false {\n\t\treturn r.fail(ErrPage)')],
+    'snapFmtWriterOverfills': [('snapshot/page.go', '\tif arrayHeadSize(w.n+1)+len(w.body) > w.pageBytes {', '\tif arrayHeadSize(w.n+1)+len(w.body) > w.pageBytes+4096 {')],
+    'snapFmtWriterNoSequence': [('snapshot/page.go', '\tif !seq.next(e.Height, e.Time) {\n\t\treturn ErrSequence', '\tif false {\n\t\treturn ErrSequence')],
+}
+MUTANTS.update(SNAPSHOT_FORMAT_MUTANTS)
+PACKAGES.update({name: "./snapshot/" for name in SNAPSHOT_FORMAT_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():
