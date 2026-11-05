@@ -40,6 +40,7 @@ module snapshot {
   pure val NARROW = Set("revokeEra", "revokeSubj", "retract", "retire")
   pure val CONTROL = Set("rootKeys", "anchorSet", "regen")
   pure val CREATEF = Set("enroll", "pool", "invite", "allow", "enrollInv")
+  pure val INVUSES = 1
 
   type Cap = (str, str)
   type Op = { id: int, k: str, by: str, era: int, key: str, co: str, ch: int, na: int, x: int, subj: str,
@@ -197,7 +198,7 @@ module snapshot {
         eras: st.eras.keys().mapBy(y => if (er(st, y).subj == o.subj and ownAliveAt(st, y, tm)) { ...er(st, y), closedAt: tm } else er(st, y)) }
     else if (o.k == "rotate") { ...st, subjs: st.subjs.put(o.by, { ...sb(st, o.by), key: o.co }), used: used2 }
     else if (o.k == "enroll" or o.k == "pool") { ...st, facts: st.facts.put(o.id, newFact(o, kindOf(o), o.era, o.by, o.subj, o.area, "", 0, INF)), used: used2 }
-    else if (o.k == "invite") { ...st, facts: st.facts.put(o.id, newFact(o, "invite", o.era, o.by, "", o.area, "", 1, o.term)), used: used2 }
+    else if (o.k == "invite") { ...st, facts: st.facts.put(o.id, newFact(o, "invite", o.era, o.by, "", o.area, "", INVUSES, o.term)), used: used2 }
     else if (o.k == "enrollInv")
       { ...st, facts: (if (isFact(st, o.x)) st.facts.put(o.x, { ...f, uses: f.uses - 1 }) else st.facts)
                         .put(o.id, newFact(o, "node", f.basis, f.by, "", f.area, "", 0, INF)), used: used2 }
@@ -228,17 +229,34 @@ module snapshot {
       .map(i => (signed[i], imin(nt(signed[i]) + (if (bit(shift, i)) 1 else 0), T)))
     foldp(sortOps(chosen))
   }
-  // Carry the applied Revokes (in ap) that prove deaths the Adopts in sn.ops rely on, except for the eras in `had`.
-  def withProofs(sn: Snap, ap: List[COp], had: Set[int]): Snap = {
-    val need = proofEras(sn.ops).exclude(had)
-    val needS = need.map(e => grantSubj(sn.ops, e, sn.ops.length()))
-    val add = ap.select(p => ((p._1.k == "revokeEra" and need.contains(p._1.x)) or (p._1.k == "revokeSubj" and needS.contains(p._1.subj)))
-      and sn.ops.select(q => q._1 == p._1).length() == 0)
-    if (mut("noCarryPrev")) sn else { ...sn, ops: add.foldl(sn.ops, (l, p) => ins(l, p)) }
+  // The honest carried set (the design rule): the ops of the records in the closure of the verifiable records (creation,
+  // every Extend and Adopt), for each such Adopt the Revokes of the eras in its previous basis's chain, the Rotates of
+  // the subjects of those eras and of the carried ops' authors after the subject's first carried Grant (where its key
+  // chain starts), and all Control ops; the closure is computed over the
+  // carried set itself, to a fixpoint, starting from the records verifiable by the fields at T.
+  pure def mergeOps(a: List[COp], b: List[COp]): List[COp] = b.select(p => a.select(q => q._1 == p._1).length() == 0).foldl(a, (l, p) => ins(l, p))
+  // `extra`: ops already in the snapshot (forced by the adversary) whose Adopts need proofs too.
+  def carryFor(st: State, ap: List[COp], es: Set[int], fs: Set[int], extra: List[COp]): List[COp] = {
+    val core = mergeOps(extra, ap.select(p => (p._1.k == "grant" and es.contains(p._1.id)) or ((p._1.k == "extend" or p._1.k == "adoptEra") and es.contains(p._1.x))
+      or (CREATEF.contains(p._1.k) and fs.contains(p._1.id)) or (p._1.k == "adoptFact" and fs.contains(p._1.x)) or CONTROL.contains(p._1.k)))
+    val need = proofEras(core)
+    val needS = need.map(e => grantSubj(core, e, core.length()))
+    val subs = es.map(x => er(st, x).subj).union(core.foldl(Set(), (z, q) => z.union(Set(q._1.by))))
+    ap.select(p => (p._1.k == "grant" and es.contains(p._1.id)) or ((p._1.k == "extend" or p._1.k == "adoptEra") and es.contains(p._1.x))
+      or (CREATEF.contains(p._1.k) and fs.contains(p._1.id)) or (p._1.k == "adoptFact" and fs.contains(p._1.x)) or CONTROL.contains(p._1.k)
+      or (p._1.k == "rotate" and subs.contains(p._1.by) and core.select(q => q._1.k == "grant" and q._1.subj == p._1.by and okey(q) < okey(p)).length() > 0)
+      or (not(mut("noCarryPrev")) and ((p._1.k == "revokeEra" and need.contains(p._1.x)) or (p._1.k == "revokeSubj" and needS.contains(p._1.subj)))))
   }
   def build(mask: int, shift: int, T: int): Snap = {
     val r = forkRun(mask, shift, T)
-    withProofs({ st: r._1, T: T, ops: r._2.select(p => not(NARROW.contains(p._1.k))) }, r._2, Set())
+    topUp({ st: r._1, T: T, ops: List() }, r._2)
+  }
+  // Add to sn the applied ops (ap) that the closure of sn's verifiable records needs, to a fixpoint.
+  def topUp(sn: Snap, ap: List[COp]): Snap = {
+    val idx = { ...sn, ops: mergeOps(sn.ops, ap) }
+    val fin = 0.to(MAXOPS).fold((verEras(idx), verFacts(idx)),
+      (c, _) => proofStep({ ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, c._1, c._2, sn.ops)) }, c._1, c._2))
+    { ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, fin._1, fin._2, sn.ops)) }
   }
   // Eras whose death an Adopt in ops relies on: the previous basis at the Adopt and its issuer then.
   pure def proofEras(ops: List[COp]): Set[int] =
@@ -268,6 +286,7 @@ module snapshot {
     else if (f.k == "caps" and isEra(st, f.a)) { ...sn, st: { ...st, eras: st.eras.put(f.a, { ...x, caps: x.caps.union(admin("t2")) }) } }
     else if (f.k == "lim" and isEra(st, f.a)) { ...sn, st: { ...st, eras: st.eras.put(f.a, { ...x, lim: x.lim + 1 }) } }
     else if (f.k == "key") (if (f.s == ROOT) { ...sn, st: { ...st, root: "T1" } } else { ...sn, st: { ...st, subjs: st.subjs.put(f.s, { ...sb(st, f.s), key: "T1" }) } })
+    else if (f.k == "uses" and isFact(st, f.a)) { ...sn, st: { ...st, facts: st.facts.put(f.a, { ...fa, uses: fa.uses + 1 }) } }
     else if (f.k == "ungo" and isFact(st, f.a)) { ...sn, st: { ...st, facts: st.facts.put(f.a, { ...fa, gone: -1 }) } }
     else if (f.k == "unclose" and isEra(st, f.a)) { ...sn, st: { ...st, eras: st.eras.put(f.a, { ...x, closedAt: -1 }) } }
     else if (f.k == "unrevoke" and st.subjs.keys().contains(f.s)) { ...sn, st: { ...st, subjs: st.subjs.put(f.s, { ...sb(st, f.s), revokedAt: -1 }) } }
@@ -279,10 +298,14 @@ module snapshot {
     else sn
   }
   // As a real quorum would, the adversary carries the proofs that its forced Adopts need too (not the ones it dropped).
-  def adversary(mask: int, shift: int, f1: Forg, f2: Forg): Snap = {
-    val b = build(mask, shift, t)
-    withProofs(forge(forge(b, f1), f2), forkRun(mask, shift, t)._2, proofEras(b.ops))
+  // Like a real quorum, the adversary carries what its forged state needs (topUp after the forgeries that add or edit);
+  // the forgeries that remove ops (drop, erase) come last, so a removal stays a removal.
+  pure def removal(f: Forg): bool = f.k == "drop" or f.k == "erase"
+  def finish(b: Snap, ap: List[COp], fs: List[Forg]): Snap = {
+    val a = fs.select(f => not(removal(f))).foldl(b, (z, f) => forge(z, f))
+    fs.select(f => removal(f)).foldl(topUp(a, ap), (z, f) => forge(z, f))
   }
+  def adversary(mask: int, shift: int, f1: Forg, f2: Forg): Snap = finish(build(mask, shift, t), forkRun(mask, shift, t)._2, [f1, f2])
 
   // ---------- client: what the carried ops prove ----------
   pure def lastIdx(ops: List[COp], f: (Op) => bool): int = ops.indices().fold(-1, (m, i) => if (f(ops[i]._1) and i > m) i else m)
@@ -420,8 +443,10 @@ module snapshot {
       val iv = if (o.k == "enrollInv") inviteOrigin(sn.ops, o.x)._1 else NOERA
       Set(o.era, issuerAt(sn.ops, o.era, j)._1, prev, issuerAt(sn.ops, prev, j)._1, iv)
     }).flatten()
+    // The author's era of every carried Revoke and its issuer then.
+    val e3 = sn.ops.indices().filter(j => isProof(sn.ops[j]._1)).map(j => Set(sn.ops[j]._1.era, issuerAt(sn.ops, sn.ops[j]._1.era, j)._1)).flatten()
     val f2 = fs.union(js.filter(j => sn.ops[j]._1.k == "enrollInv").map(j => sn.ops[j]._1.x))
-    (es.union(e2).union(es.map(x => er(sn.st, x).issuer)).union(f2.map(i => fc(sn.st, i).basis)).filter(x => isEra(sn.st, x)), f2)
+    (es.union(e2).union(e3).union(es.map(x => er(sn.st, x).issuer)).union(f2.map(i => fc(sn.st, i).basis)).filter(x => isEra(sn.st, x)), f2)
   }
   def closure(sn: Snap, es: Set[int], fs: Set[int]): (Set[int], Set[int]) =
     0.to(MAXOPS - 1).fold((es, fs), (c, _) => proofStep(sn, c._1, c._2))
@@ -482,7 +507,12 @@ module snapshot {
     val f = fc(sn.st, i)
     if (o.k == "enrollInv") {
       val iv = fc(sn.st, o.x)
-      all { iv.kind == "invite", hm(hk, "noInviteBound") or tau < iv.until, aliveP(sn, inviteOrigin(sn.ops, o.x)._1, tau, p, hk) }
+      // The carried Enrolls by this invite are within its enrollments, and its remaining uses within what is left.
+      val used = sn.ops.indices().filter(j => sn.ops[j]._1.k == "enrollInv" and sn.ops[j]._1.x == o.x).size()
+      all {
+        iv.kind == "invite", hm(hk, "noInviteBound") or tau < iv.until, aliveP(sn, inviteOrigin(sn.ops, o.x)._1, tau, p, hk),
+        hm(hk, "noInviteUses") or (used <= INVUSES and iv.uses <= INVUSES - used),
+      }
     } else {
       val prev = basisAt(sn.ops, i, p)._1
       all {
@@ -768,7 +798,7 @@ module snapshot {
   // ---------- nondeterministic step ----------
   pure val KINDS = Set("grant", "extend", "revokeEra", "revokeSubj", "rotate", "enroll", "pool", "invite", "enrollInv", "allow",
                        "retract", "retire", "adoptEra", "adoptFact", "rootKeys", "anchorSet", "regen")
-  pure val FKINDS = Set("force", "term", "issuer", "basis", "caps", "lim", "key", "ungo", "unclose", "unrevoke", "close", "drop", "time", "erase")
+  pure val FKINDS = Set("force", "term", "issuer", "basis", "caps", "lim", "key", "ungo", "unclose", "unrevoke", "close", "drop", "time", "erase", "uses")
   pure val IDS = 0.to(MAXOPS - 1)
   action step = {
     nondet k = KINDS.oneOf()
@@ -866,7 +896,7 @@ module snapshot {
   // Three forgeries: e.g. force two chain-rejected ops and the Adopt that relies on them.
   action deliver3(f1: Forg, f2: Forg, f3: Forg): bool = deliverX(true, f1, f2, f3)
   action deliverX(q: bool, f1: Forg, f2: Forg, f3: Forg): bool = {
-    val sn = forge(adversary(ALL, 0, f1, f2), f3)
+    val sn = finish(build(ALL, 0, t), forkRun(ALL, 0, t)._2, [f1, f2, f3])
     all {
       clientOk(sn, if (q) sn.st else honest, true),
       acc' = { on: true, fresh: true, q: q, sn: sn },
@@ -992,6 +1022,24 @@ module snapshot {
     .then(thief("A", 1, "n3", pEnroll(0, "", "n3")))
     .then(thief("A", 1, "", pX("retire", 0, 1)))
     .then(thief("A", 1, "n3", pGrant(0, "U", ENR, 1, 4)))
+  // U's era revoked at 3, its window closed by 8: dead records outside the closure carry no ops.
+  run sDeadOld = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
+    .then(hon("A", pGrant(0, "U", ENR, 2, 9)))
+    .then(hon("U", pEnroll(1, "", "n1")))
+    .then(hon("A", pX("revokeEra", 0, 1)))
+    .then(tick).then(tick).then(tick).then(tick)
+  // The thief (as A) makes a one-use invite with its own key and enrolls two nodes by it; the chain refuses the second.
+  run sInviteTwice = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
+    .then(thief("A", 1, "i3", { ...P0, k: "invite", era: 0, d: 4 }))
+    .then(thief("A", 1, "n3", { ...P0, k: "enrollInv", x: 1 }))
+    .then(thief("A", 1, "T1", { ...P0, k: "enrollInv", x: 1 }))
+  // Honest: A invites, the invite is used once.
+  run sInviteOnce = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
+    .then(hon("A", { ...P0, k: "invite", era: 0, d: 4 }))
+    .then(hon("A", { ...P0, k: "enrollInv", x: 1, nk: "n1" }))
   // sAdopt without the Adopt.
   run sAdoptPre = init
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
@@ -1212,6 +1260,17 @@ module cleank {
     .expect(signed.length() == 5 and foldp(natSeq(t))._2.length() == 4 and honest.root == "r2")
   run dupKeyGoneTest = sDupKeyGone.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
   run dupKeyGoneRunsTest = sDupKeyGone.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3)
+  run narrowCarryTest = sDeadOld.then(deliverAll(true, NOF, NOF)).expect(acc.on and acc.sn.ops.length() == 1 and inv)
+  // U rotates U1 -> U2 before A grants U era 5; B's era 2 of U (the first Grant) is outside the closure at 9: the
+  // Rotate before the first carried Grant is not carried, U's chain starts at era 5's Grant.
+  run rotateBeforeFirstGrantTest = initSeed(SEED_ADOPT).then(tick).then(hon("U", { ...P0, k: "rotate" }))
+    .then(hon("A", pGrant(0, "U", Set(("pool", "t1"), ("rule", "t1")), 2, 5))).then(tick).then(tick).then(tick)
+    .then(deliverAll(true, NOF, NOF))
+    .expect(t == 9 and acc.on and inv and not(verified(acc.sn, false)._1.contains(2)) and acc.sn.ops.select(q => q._1.k == "rotate").length() == 0)
+  run inviteTwiceTest = sInviteTwice.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
+  run inviteTwiceRunsTest = sInviteTwice.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3)
+  run inviteOnceHonestTest = sInviteOnce.then(deliverAll(true, NOF, NOF)).expect(acc.on and fc(acc.sn.st, 1).uses == 0 and isFact(acc.sn.st, 2) and inv)
+  run inviteRemainingTest = sInviteOnce.then(deliverAll(true, fg("uses", 1, 0, ""), NOF)).fail()
   run replayTest = sNet.then(deliverAll(true, fg("force", 4, 1, ""), NOF)).fail()
   run forgedOneAnchorTest = sNet.then(deliverAll(false, fg("term", 1, 0, ""), NOF)).fail()
   // Every scenario behind a .fail() test runs, so those tests fail at the client, not in the history.
@@ -1462,4 +1521,10 @@ module mKeyUniqueAtSnapshotOnly {
     .then(deliverX(true, fg("force", 3, 0, ""), NOF, NOF)).expect(not(inv))
   run indepTest = initSeed(SEED_ADOPT).then(thief("A", 1, "r1", { ...P0, k: "rotate" })).then(hon(ROOT, { ...P0, k: "rootKeys" }))
     .then(deliverX(true, fg("force", 3, 0, ""), NOF, NOF)).expect(not(invIndep))
+}
+module mNoInviteUses {
+  import snapshot(MUTANTS = Set("noInviteUses")).*
+  run caughtTest = sInviteTwice.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
+  run indepTest = sInviteTwice.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(invFork))
+  run remainingAcceptedTest = sInviteOnce.then(deliverAll(true, fg("uses", 1, 0, ""), NOF)).expect(acc.on)
 }
