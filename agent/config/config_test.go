@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/crn4/writ/anchor"
 )
 
 const sample = `{
@@ -58,7 +60,8 @@ func TestLoadRefuses(t *testing.T) {
 	for _, c := range []struct{ name, from, to string }{
 		{"unknown field", `"dir"`, `"dri"`},
 		{"relative dir", `"/var/lib/writ-agent"`, `"writ-agent"`},
-		{"one anchor", `, {"url": "https://10.0.0.2:26660"}`, ``},
+		{"no anchor", `[{"url": "https://10.0.0.1:26660", "reflect": "10.0.0.1:26670"}, {"url": "https://10.0.0.2:26660"}]`, `[]`},
+		{"no anchors field", `"anchors": [{"url": "https://10.0.0.1:26660", "reflect": "10.0.0.1:26670"}, {"url": "https://10.0.0.2:26660"}],`, ``},
 		{"a pinned key of an unknown algorithm", `{"url": "https://10.0.0.2:26660"}`, `{"url": "https://10.0.0.2:26660", "key": {"alg": "rsa", "public": "00"}}`},
 		{"a pinned key that does not parse", `{"url": "https://10.0.0.2:26660"}`, `{"url": "https://10.0.0.2:26660", "key": {"alg": "ed25519", "public": "00"}}`},
 		{"plain HTTP", `"https://10.0.0.2:26660"`, `"http://10.0.0.2:26660"`},
@@ -172,6 +175,39 @@ func TestLoadRefuses(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: %v", err)
+	}
+}
+
+func TestLoadAnchorCount(t *testing.T) {
+	two := `[{"url": "https://10.0.0.1:26660", "reflect": "10.0.0.1:26670"}, {"url": "https://10.0.0.2:26660"}]`
+	for _, c := range []struct {
+		name    string
+		anchors string
+		want    int
+	}{
+		{"none", `[]`, 0},
+		{"one", `[{"url": "https://10.0.0.1:26660"}]`, 1},
+		{"two", two, 2},
+		{"four", `[{"url": "https://10.0.0.1:26660"}, {"url": "https://10.0.0.2:26660"}, {"url": "https://10.0.0.3:26660"}, {"url": "https://10.0.0.4:26660"}]`, 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Load(write(t, strings.Replace(sample, two, c.anchors, 1)))
+			switch {
+			case c.want == 0 && err == nil:
+				t.Fatal("accepted")
+			case c.want > 0 && (err != nil || len(got.Anchors) != c.want):
+				t.Fatalf("%d anchors: %v", len(got.Anchors), err)
+			}
+		})
+	}
+}
+
+func TestBlockTrailWithinSlack(t *testing.T) {
+	nc := anchor.DefaultNodeConfig("/")
+	slack := time.Duration(Default().Freshness.Slack)
+	trail := 2*time.Duration(nc.EmptyBlocksSeconds)*time.Second + time.Duration(nc.CommitTimeoutMS)*time.Millisecond
+	if trail >= slack {
+		t.Fatalf("block time trails real time by up to %v when idle, not within the freshness slack %v", trail, slack)
 	}
 }
 

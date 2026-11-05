@@ -87,8 +87,8 @@ func parseRPC(s string) ([]string, error) {
 			return nil, chain.ErrURL
 		}
 	}
-	if len(rpc) < 2 {
-		return nil, fmt.Errorf("at least two anchors, so that one witnesses the other: %w", ErrValue)
+	if len(rpc) < 1 {
+		return nil, fmt.Errorf("at least one anchor: %w", ErrValue)
 	}
 	return rpc, nil
 }
@@ -328,7 +328,7 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services, at least two")
+	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services, at least one")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

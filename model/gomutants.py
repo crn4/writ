@@ -324,7 +324,11 @@ MUTANTS = {
     "submitNoWait": [("cli/chain.go", "\t_, err = e.sync(l, uint64(last))", "\t_, err = e.sync(l, 0)")],
     "rootEveryTime": [("cli/chain.go", "\tderived := k.TrustHeight == 0\n", "\tderived := true\n")],
     "trustKeepsStore": [("cli/chain.go", "\tif err := os.RemoveAll(filepath.Join(e.Config.Chain(), lightStore)); err != nil {", "\tif err := error(nil); err != nil {")],
-    "rpcOneAnchor": [("cli/chain.go", "\tif len(rpc) < 2 {", "\tif len(rpc) < 1 {")],
+    "rpcNoAnchor": [("cli/chain.go", "\tif len(rpc) < 1 {", "\tif len(rpc) < 0 {")],
+    "configNoAnchor": [("agent/config/config.go", "!filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1,", "!filepath.IsAbs(gen), l.TrustHeight < 1,")],
+    "lightNoAnchor": [("agent/follow/light.go", "cfg.Dir != \"\" && len(cfg.RPC) >= 1 &&", "cfg.Dir != \"\" &&")],
+    "lightNoSelfWitness": [("agent/follow/light.go", "\tif len(ps) == 1 {\n\t\tps = append(ps, l.provider(0))\n\t}\n", "")],
+    "retainByDefault": [("anchor/app.go", "\tif a.cfg.RetainSeconds == 0 || a.oldest == 0 ||", "\tif a.oldest == 0 ||")],
     "rpcDuplicates": [("cli/chain.go", " || slices.Contains(rpc[:i], u) {", " || slices.Contains(rpc[:i], u) && false {")],
     "trustHeightWithoutHash": [("cli/chain.go", " ||\n\t\tc.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == \"\") {", " ||\n\t\tc.MaxAnswerBytes < 1 {")],
     "collectNoSignature": [("fresh/wire.go", "\t\tif !anchors[a].Key.Verify(msg, &r.Sig) {", "\t\tif false {")],
@@ -517,7 +521,7 @@ PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVer
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
                                          "submitRevokeSubjectAnyState", "submitFirstAnchorOnly", "submitNoWait", "rootEveryTime",
-                                         "trustKeepsStore", "rpcOneAnchor", "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
+                                         "trustKeepsStore", "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
 PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})
 PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses")})
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
@@ -660,7 +664,10 @@ def baseline_module(check):
 PACKAGES.update({name: 'agent/follow:Test(Target|Bench|Guarded|Heads).*' for name in ("followTargetMax", "followTargetBelow", "followTargetSafer", "followSlowKept", "followNoBench", "followBenchStrands", "followNoWitnessTimeout", "followPassesErrors", "followNoWait", "followNoHeadSkip", "followHeadsWaitAll", "followCancelledHeads")})
 PACKAGES.update({name: 'agent/follow:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
 PACKAGES.update({name: "agent/follow:Test(Revive|Heads|Bench|Guarded).*" for name in ("reviveNone", "reviveAnyHead", "reviveAnyRound", "reviveNoRate", "reviveResetsSpan", "headsSkipsBenched", "missedWhileOut", "missedStale", "okKeepsRevived")})
+PACKAGES.update({"rpcNoAnchor": "./cli/:TestParseRPC"})
 PACKAGES.update({"latestNoRevive": "agent/follow:TestLightRecoversWhenAnchorsReturn"})
+PACKAGES.update({"configNoAnchor": "agent/config:Test.*", "lightNoAnchor": "agent/follow:TestLightConfigAnchors", "lightNoSelfWitness": "agent/follow:TestProviders",
+                 "retainByDefault": "anchor:TestSnapshotsKeptAndRetained"})
 PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
 PACKAGES.update({name: 'agent/follow:Test(Conflicting|Unprioritized|WitnessDisagreementIsSetAside|ForkAtTheTrustedHeightStops)' for name in ("conflictNoRetry", "attackNotReported", "conflictNoSetAside", "conflictAnySignatures", "conflictAnyHeight", "conflictTwoThirds", "prioritiesKept")})
 

@@ -213,7 +213,7 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 	t.Cleanup(func() { os.RemoveAll(sock) })
 	cfg := config.Default()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
-	for i := range 4 {
+	for i := range c.TN.Anchors {
 		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i), Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
@@ -515,6 +515,61 @@ func TestAgentFromConfig(t *testing.T) {
 	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrPartial) {
 		t.Fatalf("a ledger without a genesis opened: %v", err)
 	}
+}
+
+func TestOneAnchor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 1)
+	c.WaitHeight(0, 3)
+	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
+	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
+	grant := op.Op{Counter: 1, Kind: op.KindGrant}
+	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
+		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 3, DeviceLimit: 3,
+		FactLimit: 20, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+	c.Submit(0, c.Sign(&grant, true, &ad.key))
+
+	gen := writeGenesis(t, &c.G)
+	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
+	if len(srv.cfg.Anchors) != 1 {
+		t.Fatalf("%d anchors in the config", len(srv.cfg.Anchors))
+	}
+	srv.start()
+	defer srv.stop()
+	cli.start()
+	defer cli.stop()
+	within(t, 60*time.Second, "fresh with one anchor", func() bool { return srv.status().Fresh && cli.status().Fresh })
+	for _, e := range []struct {
+		n    *node
+		name string
+	}{{srv, "srv"}, {cli, "cli"}} {
+		d, _ := enrollDraft(ad, e.n, e.name)
+		b, err := control.Sign(e.n.cfg.Control.Socket, d.Append(nil), signWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		submit(c, b)
+	}
+	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "srv")},
+			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+	})
+	submit(c, allow.Append(nil))
+	srv.serve(22)
+	within(t, 60*time.Second, "permitted flow", func() bool { return cli.reaches(srv, 22) })
+
+	ttl := time.Duration(cli.cfg.Freshness.TTL)
+	revoke := op.Op{Counter: 2, Kind: op.KindRevokeSubject}
+	revoke.Body.RevokeSubject = op.RevokeSubject{Subject: anchortest.Pub(&ad.key).ID()}
+	c.Submit(0, c.Sign(&revoke, true))
+	start := time.Now()
+	within(t, ttl, "the revocation cuts the flow", func() bool { return !cli.reaches(srv, 22) && !srv.status().Up })
+	t.Logf("revoked in %v (TTL %v)", time.Since(start), ttl)
+
+	c.Kill(0)
+	within(t, ttl+time.Second, "stale within TTL without its anchor", func() bool { return !srv.status().Fresh && !cli.status().Fresh })
 }
 
 func TestKilledAgentLeavesNoTunnel(t *testing.T) {

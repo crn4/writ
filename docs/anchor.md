@@ -12,7 +12,7 @@ writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] 
 
 `export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`).
 
-`testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with validator, node and freshness keys (generated, or kept when the files are already there; `keys` does only this step), adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (the anchor's TLS service over TCP and the reflector over UDP).
+`testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with validator, node and freshness keys (generated, or kept when the files are already there; `keys` does only this step), adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (the anchor's TLS service over TCP and the reflector over UDP). `-n 1` makes a single anchor, which is trusted entirely (`docs/architecture.md`, number of anchors).
 
 ## Service and TLS
 
@@ -83,14 +83,14 @@ Unknown fields and trailing data are refused.
 | `blocks.max_blocks`, `blocks.max_bytes` | 512, 4 MiB | blocks and bytes in one `POST /blocks` answer; agents read at most their `light.max_answer` (64 MiB), so a larger page is refused by every agent |
 | `peers` | — | persistent peers, `ID@host:port` |
 | `local_peers` | false | allow several peers on one IP address (local networks) |
-| `empty_blocks_seconds` | 10 | empty block interval when idle; 0 makes empty blocks without a pause |
+| `empty_blocks_seconds` | 10 | empty block interval when idle; 0 makes empty blocks without a pause; block time trails real time by up to about 2 × this interval + `commit_timeout_ms`, which must stay below the agents' `freshness.slack` (30 s), or idle freshness rounds fail |
 | `commit_timeout_ms` | 1000 | CometBFT commit timeout |
 | `sig_cache_log` | 16 | signature cache of 2^k entries (k ≤ 24) |
 | `app.dir` | `HOME/writ` | snapshot directory (absolute) |
 | `app.snapshot_interval` | 1000 | blocks between snapshots |
 | `app.snapshot_keep` | 3 | snapshots kept |
 | `app.chunk_log` | 10 | records per snapshot chunk, 2^k (k ≤ 14); lowered when a chunk would exceed `chunk_bytes` |
-| `app.retain_seconds` | 2592000 | blocks younger than this (P) are never pruned |
+| `app.retain_seconds` | 0 | 0 keeps every block; above 0, blocks older than this and below the oldest kept snapshot are pruned; set it to at least P, the agents' `light.trust_period`. Kept blocks grow without bound: about 3.15 million empty blocks a year at 10 s, about 2.8 KB each in the block and state stores of a single anchor (measured before LevelDB compaction), so about 9 GB a year when idle, more with more anchors' signatures in each commit |
 | `app.chunk_bytes` | 15728640 | largest snapshot chunk, below CometBFT's 16 000 000-byte message; keep it the same on all anchors |
 | `app.block_time_tolerance_seconds` | 60 | refuse a proposal whose time is more than this ahead of the anchor's clock |
 | `app.halt_height` | 0 | refuse every proposal above this height, propose none and stop rather than apply a block above it (0: none); an anchor of the old set keeps serving the old chain up to H after Regenesis with `halt_height` H |

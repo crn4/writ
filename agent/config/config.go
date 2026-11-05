@@ -294,7 +294,7 @@ func pos(ds ...Duration) bool {
 func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *Loop) error {
 	_, err := l.Hash()
 	switch {
-	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 2, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1,
+	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1,
 		!pos(l.TrustPeriod, l.ClockDrift, l.BlockLag, l.Timeout, l.Stall, l.WitnessWait, l.Bench),
 		l.WitnessWait >= l.WitnessTimeout, l.Slow <= 0, l.Slow >= l.WitnessTimeout, l.WitnessTimeout > l.Timeout, l.Bench > l.BenchMax, !pos(f.TTL, f.Slack, f.Timeout),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Slack >= f.TTL/2, !pos(lp.Tick, lp.Sweep, lp.Step):

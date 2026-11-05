@@ -73,7 +73,7 @@ type Light struct {
 
 func (cfg *LightConfig) valid() bool {
 	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 && cfg.BlockLag > 0 &&
-		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 2 &&
+		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 1 &&
 		cfg.WitnessWait > 0 && cfg.WitnessWait < cfg.WitnessTimeout && cfg.Slow > 0 && cfg.Slow < cfg.WitnessTimeout && cfg.WitnessTimeout <= cfg.Timeout && cfg.Bench > 0 && cfg.Bench <= cfg.BenchMax
 }
 
@@ -162,12 +162,18 @@ func (l *Light) options() []light.Option {
 }
 
 func (l *Light) providers() (provider.Provider, []provider.Provider) {
-	ps := make([]provider.Provider, 0, len(l.rpcs))
+	ps := make([]provider.Provider, 0, max(len(l.rpcs), 2))
 	for k := range l.rpcs {
-		i := (l.primary + k) % len(l.rpcs)
-		ps = append(ps, &guarded{p: lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c), i: i, pool: l.pool})
+		ps = append(ps, l.provider((l.primary+k)%len(l.rpcs)))
+	}
+	if len(ps) == 1 {
+		ps = append(ps, l.provider(0))
 	}
 	return ps[0], ps[1:]
+}
+
+func (l *Light) provider(i int) provider.Provider {
+	return &guarded{p: lighthttp.NewWithClient(l.cfg.ChainID, l.rpcs[i].c), i: i, pool: l.pool}
 }
 
 func (l *Light) rotate() {

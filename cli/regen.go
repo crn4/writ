@@ -194,7 +194,7 @@ func (e *Env) regenSign(args []string) error {
 func (e *Env) chainRegenesis(args []string) error {
 	fs := newFlags("chain regenesis")
 	file := fs.String("record", "", "signed Regenesis record")
-	rpcs := fs.String("rpc", "", "addresses of the new chain's anchors, at least two")
+	rpcs := fs.String("rpc", "", "addresses of the new chain's anchors, at least one")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}

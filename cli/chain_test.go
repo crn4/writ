@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 )
@@ -229,7 +230,7 @@ func TestChainConfigIsChecked(t *testing.T) {
 	s.asChain(t, chainJSON(nowhere, nowhere+"2"))
 	hash := strings.Repeat("ab", 32)
 	for _, c := range []string{
-		chainJSON(nowhere),
+		chainJSON(),
 		chainJSON(nowhere, nowhere),
 		chainJSON(nowhere, "http://127.0.0.1:2"),
 		strings.Replace(chainJSON(nowhere, nowhere+"2"), "{", `{"trust_height": 3, `, 1),
@@ -241,6 +242,29 @@ func TestChainConfigIsChecked(t *testing.T) {
 		writeChain(t, s, c)
 		if _, err := s.exec("chain show"); err == nil {
 			t.Fatalf("a bad chain.json was used: %s", c)
+		}
+	}
+	writeChain(t, s, chainJSON(nowhere))
+	if c, err := s.e.chainConfig(); err != nil || len(c.RPC) != 1 {
+		t.Fatalf("one anchor: %+v %v", c, err)
+	}
+}
+
+func TestParseRPC(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want int
+		err  error
+	}{
+		{"", 0, ErrValue},
+		{nowhere, 1, nil},
+		{nowhere + "," + nowhere + "2", 2, nil},
+		{nowhere + "," + nowhere, 0, chain.ErrURL},
+		{"http://127.0.0.1:2", 0, chain.ErrURL},
+	} {
+		got, err := parseRPC(c.in)
+		if !errors.Is(err, c.err) || err == nil && len(got) != c.want || c.err == nil && err != nil {
+			t.Errorf("%q: %v %v", c.in, got, err)
 		}
 	}
 }
@@ -260,18 +284,18 @@ func TestChainInitTakesAnchors(t *testing.T) {
 	if err := os.RemoveAll(s.e.Config.Dev()); err != nil {
 		t.Fatal(err)
 	}
-	for _, rpc := range []string{nowhere, nowhere + "," + nowhere, nowhere + ",http://127.0.0.1:2"} {
-		if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + rpc); err == nil {
-			t.Fatalf("chain init -rpc %s", rpc)
+	for _, rpc := range []string{"=", " " + nowhere + "," + nowhere, " " + nowhere + ",http://127.0.0.1:2", " http://127.0.0.1:2"} {
+		if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc" + rpc); err == nil {
+			t.Fatalf("chain init -rpc%s", rpc)
 		}
 	}
 	if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + "," + nowhere + "2 -trust 5:ab"); !errors.Is(err, ErrValue) {
 		t.Fatalf("a short trust hash: %v", err)
 	}
 	hash := strings.Repeat("cd", 32)
-	s.run("chain init -genesis " + genesisFile + " -rpc " + nowhere + "," + nowhere + "2 -trust 9:" + hash)
+	s.run("chain init -genesis " + genesisFile + " -rpc " + nowhere + " -trust 9:" + hash)
 	c, err := s.e.chainConfig()
-	if err != nil || c.TrustHeight != 9 || c.TrustHash != hash || len(c.RPC) != 2 {
+	if err != nil || c.TrustHeight != 9 || c.TrustHash != hash || len(c.RPC) != 1 {
 		t.Fatalf("chain.json: %+v %v", c, err)
 	}
 }

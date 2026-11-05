@@ -3,7 +3,9 @@ package follow
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -322,5 +324,73 @@ func TestUnprioritized(t *testing.T) {
 	}
 	if unprioritized(&types.LightBlock{}).ValidatorSet != nil || unprioritized(nil) != nil {
 		t.Fatal("a block without a set")
+	}
+}
+
+func lightConfig(rpc int) LightConfig {
+	cfg := LightConfig{ChainID: "c", TrustHeight: 1, TrustHash: make([]byte, 32), TrustPeriod: time.Hour, ClockDrift: time.Second, BlockLag: time.Second,
+		Timeout: time.Second, MaxAnswer: 1 << 20, Stall: time.Minute, WitnessWait: 100 * time.Millisecond, Slow: 150 * time.Millisecond,
+		WitnessTimeout: 200 * time.Millisecond, Bench: time.Second, BenchMax: 4 * time.Second, Dir: "light", TLS: &tls.Config{}}
+	for i := range rpc {
+		cfg.RPC = append(cfg.RPC, fmt.Sprintf("https://127.0.0.%d:26660", i+1))
+	}
+	return cfg
+}
+
+func TestLightConfigAnchors(t *testing.T) {
+	for _, c := range []struct {
+		rpc   int
+		valid bool
+	}{{0, false}, {1, true}, {2, true}, {4, true}} {
+		cfg := lightConfig(c.rpc)
+		if cfg.valid() != c.valid {
+			t.Errorf("%d anchors: valid %v", c.rpc, !c.valid)
+		}
+		if c.valid {
+			continue
+		}
+		if _, err := NewLight(cfg); !errors.Is(err, ErrConfig) {
+			t.Errorf("%d anchors: %v", c.rpc, err)
+		}
+	}
+}
+
+func TestProviders(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		rpc       int
+		primary   int
+		order     []int
+		witnesses int
+	}{
+		{"one anchor witnesses itself", 1, 0, []int{0, 0}, 1},
+		{"two anchors", 2, 1, []int{1, 0}, 1},
+		{"four anchors", 4, 2, []int{2, 3, 0, 1}, 3},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := lightConfig(c.rpc)
+			l := &Light{cfg: cfg, pool: newPool(&cfg), primary: c.primary}
+			for _, u := range cfg.RPC {
+				r, err := NewRPC(u, cfg.Timeout, cfg.MaxAnswer, cfg.TLS, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				l.rpcs = append(l.rpcs, r)
+			}
+			p, ws := l.providers()
+			if len(ws) != c.witnesses {
+				t.Fatalf("%d witnesses", len(ws))
+			}
+			got := []int{p.(*guarded).i}
+			for _, w := range ws {
+				if w == p {
+					t.Fatal("the primary is its own witness object")
+				}
+				got = append(got, w.(*guarded).i)
+			}
+			if fmt.Sprint(got) != fmt.Sprint(c.order) {
+				t.Fatalf("order %v", got)
+			}
+		})
 	}
 }

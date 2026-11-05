@@ -79,6 +79,8 @@ func TestSnapshotsKeptAndRetained(t *testing.T) {
 		{1, 25, 2, []int64{2, 4}},
 		{2, 25, 4, []int64{4, 6}},
 		{0, 5, 4, []int64{4, 6}},
+		{0, 0, 0, []int64{4, 6}},
+		{2, 0, 0, []int64{6, 8}},
 	} {
 		w.blocks(c.blocks)
 		w.app.cfg.RetainSeconds = c.seconds
@@ -160,15 +162,14 @@ func TestDamagedSnapshotFallsBack(t *testing.T) {
 
 func TestConfigValidate(t *testing.T) {
 	good := DefaultConfig(t.TempDir())
-	if err := good.Validate(); err != nil {
-		t.Fatal(err)
+	if err := good.Validate(); err != nil || good.RetainSeconds != 0 {
+		t.Fatalf("the default keeps every block: %d %v", good.RetainSeconds, err)
 	}
 	for _, edit := range []func(*Config){
 		func(c *Config) { c.Dir = "relative" },
 		func(c *Config) { c.SnapshotInterval = 0 },
 		func(c *Config) { c.SnapshotKeep = 0 },
 		func(c *Config) { c.ChunkLog = 15 },
-		func(c *Config) { c.RetainSeconds = 0 },
 		func(c *Config) { c.ChunkBytes = 100 },
 		func(c *Config) { c.ChunkBytes = 16_000_000 },
 	} {

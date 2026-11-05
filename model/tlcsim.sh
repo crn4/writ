@@ -16,6 +16,6 @@ Antitone == [][${P}narrowing' => ${P}flows' \\subseteq ${P}flows]_<<$V>>
 T
 { printf 'INIT q_init\nNEXT q_step\nPROPERTY Antitone\nINVARIANT'; for i in invPools invInviteGone invRevoke invIrreversible invRevokedNoEras invPersonal invAuthority invDepth invLimits invRetired $EXTRA; do printf ' %s' ${P}$i; done; echo; } > tla/MS_$M.cfg
 cd tla
-/usr/bin/perl -e "alarm $SEC; exec @ARGV" java -XX:+UseParallelGC -Xmx4g -cp tla2tools.jar tlc2.TLC -simulate -depth $D -workers 4 -deadlock -metadir meta/tlcs-$M MS_$M.tla > sim-$M-$D-$INIT.log 2>&1
+/usr/bin/perl -e "alarm $SEC; exec @ARGV" java -XX:+UseParallelGC -Xmx4g -cp tla2tools.jar tlc2.TLC -simulate -depth $D -workers ${TLC_WORKERS:-8} -deadlock -metadir meta/tlcs-$M MS_$M.tla > sim-$M-$D-$INIT.log 2>&1
 echo "exit=$?"
 grep -E 'is violated|exception|traces generated|Finished in' sim-$M-$D-$INIT.log | sed -E 's/cleanv_foldv_|v_[A-Za-z]+_foldv_//g' | head -4

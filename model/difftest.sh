@@ -9,7 +9,7 @@ echo "accepted steps by kind (main runs):"
 awk '/run d[0-9]+Test = /{m=1} /run d[0-9]+Reject/{m=0} m && /^    \.then\(/{sub(/^    \.then\(/,""); sub(/[()].*/,""); c[$0]++} END{for(k in c) printf "  %s %d\n", k, c[k]}' "$out" | sort
 logs=()
 status=0
-for digits in 012 345 67 89; do
+for digits in 01 2 3 4 5 6 7 89; do
   if ! grep -qE "^  run d[0-9]*[$digits](Test|Reject)" "$out"; then
     echo "shard: skipped (no tests)"
     continue

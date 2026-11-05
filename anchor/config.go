@@ -23,11 +23,11 @@ type Config struct {
 const maxChunkBytes = 16_000_000 - 1<<10
 
 func DefaultConfig(dir string) Config {
-	return Config{Dir: dir, SnapshotInterval: 1000, SnapshotKeep: 3, ChunkLog: 10, RetainSeconds: 30 * 86400, ChunkBytes: 15 << 20, TimeTolerance: 60}
+	return Config{Dir: dir, SnapshotInterval: 1000, SnapshotKeep: 3, ChunkLog: 10, ChunkBytes: 15 << 20, TimeTolerance: 60}
 }
 
 func (c *Config) Validate() error {
-	if !filepath.IsAbs(c.Dir) || c.SnapshotInterval < 1 || c.SnapshotKeep < 1 || c.ChunkLog > snapshot.MaxChunkLog || c.RetainSeconds < 1 ||
+	if !filepath.IsAbs(c.Dir) || c.SnapshotInterval < 1 || c.SnapshotKeep < 1 || c.ChunkLog > snapshot.MaxChunkLog ||
 		c.ChunkBytes < 1<<10 || c.ChunkBytes > maxChunkBytes || c.TimeTolerance < 1 || c.HaltHeight < 0 {
 		return ErrConfig
 	}

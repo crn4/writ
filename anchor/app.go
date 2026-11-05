@@ -300,7 +300,7 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 }
 
 func (a *App) retainHeight() int64 {
-	if a.oldest == 0 || a.time < a.cfg.RetainSeconds {
+	if a.cfg.RetainSeconds == 0 || a.oldest == 0 || a.time < a.cfg.RetainSeconds {
 		return 0
 	}
 	cut := a.time - a.cfg.RetainSeconds

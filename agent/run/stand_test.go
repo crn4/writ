@@ -272,7 +272,7 @@ func newStandNode(t *testing.T, c *anchortest.Cluster, gen, ns, name, wan string
 	n.cfg.Endpoints.Discover, n.cfg.Endpoints.Loopback = false, false
 	n.cfg.Endpoints.Advertise = []string{fmt.Sprintf("%s:%d", wan, n.cfg.Tunnel.ListenPort)}
 	n.cfg.Anchors = n.cfg.Anchors[:0]
-	for i := range 4 {
+	for i := range c.TN.Anchors {
 		n.cfg.Anchors = append(n.cfg.Anchors, config.Anchor{URL: c.URL(i)})
 	}
 	etc := filepath.Join(t.TempDir(), "etc")
@@ -438,6 +438,18 @@ func (s *stand) pfx(p string) op.Prefix {
 	return o
 }
 
+func standAnchors(t *testing.T) int {
+	s := os.Getenv("STAND_ANCHORS")
+	if s == "" {
+		return 4
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1 {
+		t.Fatalf("STAND_ANCHORS=%q", s)
+	}
+	return n
+}
+
 func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	if os.Getuid() != 0 {
 		t.Skip("needs root")
@@ -452,7 +464,7 @@ func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	}
 	uid, _ := strconv.Atoi(u.Uid)
 	standNet(t)
-	c := anchortest.NewOn(t, anchorBin, 4, standWan)
+	c := anchortest.NewOn(t, anchorBin, standAnchors(t), standWan)
 	c.WaitHeight(0, 3)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
 	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))

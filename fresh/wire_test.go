@@ -122,6 +122,37 @@ func TestCollect(t *testing.T) {
 	}
 }
 
+func TestCollectOneAnchor(t *testing.T) {
+	var nonce, other Nonce
+	nonce[0], other[0] = 1, 2
+	ss, as := anchors(t, 1)
+	strangers, _ := anchors(t, 1)
+	stranger := strangers[0]
+	forged := ss[0].respond(t, &nonce, 5)
+	forged.Height = 6
+	for _, c := range []struct {
+		name   string
+		resps  []Response
+		head   uint64
+		quorum bool
+	}{
+		{"its answer", []Response{ss[0].respond(t, &nonce, 5)}, 5, true},
+		{"twice", []Response{ss[0].respond(t, &nonce, 5), ss[0].respond(t, &nonce, 7)}, 7, true},
+		{"no answer", nil, 0, false},
+		{"other nonce", []Response{ss[0].respond(t, &other, 5)}, 0, false},
+		{"a key outside the set", []Response{stranger.respond(t, &nonce, 5)}, 0, false},
+		{"forged header", []Response{forged}, 0, false},
+		{"signed unverifiable header", []Response{ss[0].respondHash(t, &nonce, 9, sha256.Sum256([]byte("fork")))}, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, q := Collect(chainID, &nonce, as, c.resps, check)
+			if h.Height != c.head || q != c.quorum {
+				t.Fatalf("head %d quorum %v", h.Height, q)
+			}
+		})
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	var n Nonce
 	f.Add(AppendRequest(nil, &n))

@@ -34,6 +34,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
 )
 
 var anchorBin string
@@ -684,5 +685,95 @@ func TestForkAtTheTrustedHeightStops(t *testing.T) {
 	}
 	if !Fatal(err) || !errors.Is(err, light.ErrLightClientAttack) {
 		t.Fatalf("another header at the trusted height signed by half of the anchors: %v", err)
+	}
+}
+
+func TestOneAnchor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 1)
+	c.WaitHeight(0, 3)
+	headers, err := NewLight(LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute, Dir: t.TempDir(), RPC: []string{c.URL(0)}, TLS: c.TLS()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer headers.Close()
+	l := netLedger(t, c)
+	var g *gate.Gate
+	now := func() time.Time {
+		if g == nil {
+			return time.Now()
+		}
+		return g.Now()
+	}
+	p := fresh.Params{TTL: 8, Slack: 3}
+	ttl := time.Duration(p.TTL) * time.Second
+	f := New(l, headers, []Source{blocksSource(t, c, c.URL(0))}, now, time.Hour)
+	endpoint := gate.NewHTTP(c.URL(0), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}})
+	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: p, Timeout: 2 * time.Second,
+		SavePath: filepath.Join(t.TempDir(), "fresh")}, []gate.Endpoint{endpoint}, headers.HeaderCheck(now, f.Settle), osClock{}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tick := func() bool {
+		for {
+			ok, err := f.Step(ctx)
+			if Fatal(err) {
+				t.Fatal(err)
+			}
+			if !ok || err != nil {
+				break
+			}
+		}
+		if g.Due(l.Height()) {
+			anchors, err := gate.Anchors(l.State())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := g.Round(ctx, anchors, l.Height); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return g.Fresh()
+	}
+	until := func(limit time.Duration, what string, ok func() bool) {
+		t.Helper()
+		for start := time.Now(); !ok(); time.Sleep(300 * time.Millisecond) {
+			if time.Since(start) > limit {
+				t.Fatalf("%s: not within %v", what, limit)
+			}
+		}
+	}
+	until(40*time.Second, "fresh with one anchor", tick)
+	if h, hash, err := headers.Trusted(); err != nil || h < 2 || bytes.Equal(hash[:], make([]byte, 32)) {
+		t.Fatalf("trusted head %d %x %v", h, hash, err)
+	}
+
+	member := anchortest.Key(t, "member")
+	id := anchortest.Pub(&member).ID()
+	c.Submit(0, c.Grant(&member, 1))
+	until(ttl, "the Grant", func() bool { _, ok := l.State().KeyByID(id); return tick() && ok })
+	revoke := op.Op{Counter: 2, Kind: op.KindRevokeSubject}
+	revoke.Body.RevokeSubject = op.RevokeSubject{Subject: id}
+	c.Submit(0, c.Sign(&revoke, true))
+	until(ttl, "the revocation", func() bool {
+		k, ok := l.State().KeyByID(id)
+		return tick() && ok && l.State().Key(k).RevokedAt != 0
+	})
+	got := l.State().AppHash()
+	c.WaitHeight(0, int64(l.Height())+1)
+	if want := c.AppHash(0, int64(l.Height())+1); !bytes.Equal(got[:], want) {
+		t.Fatalf("AppHash at %d differs from the anchor's", l.Height())
+	}
+
+	c.Kill(0)
+	stale := time.Now()
+	for tick() {
+		if time.Since(stale) > ttl+time.Second {
+			t.Fatal("fresh past TTL without its anchor")
+		}
+		time.Sleep(300 * time.Millisecond)
 	}
 }
