@@ -340,6 +340,7 @@ module snapshot {
     }
     else if (o.k == "revokeSubj") all {
       hm(hk, "noRevokeRight") or o.by == ROOT or o.by == o.subj,
+      sb(sn.st, o.subj).key != "",
       hm(hk, "revokeNotBinding") or (sb(sn.st, o.subj).revokedAt >= 0 and sb(sn.st, o.subj).revokedAt <= tau),
       // Every era of the subject granted before it and alive by its term then is closed no later than it.
       hm(hk, "subjNotBindingEras") or sn.ops.indices().filter(j => j < p and sn.ops[j]._1.k == "grant" and sn.ops[j]._1.subj == o.subj)
@@ -361,6 +362,17 @@ module snapshot {
     else (if (hm(hk, "noRotateChain")) keysEver(sn.ops, o.by).contains(o.key) else o.key == keyAt(sn.ops, o.by, i))
       and (o.k == "revokeSubj" or notRevokedAt(sn.st, o.by, tau))
 
+  // An op that introduces a key (its co-signer): Rotate, Enroll, Pool, Invite, Enroll by invite, RootKeys, and a Grant to
+  // a new subject. At that height the key must not be the current key of another role: the root (RootKeys chain), a
+  // subject (Grant/Rotate chain), or a record still in force (its carried creation op; gone by the field after tau).
+  pure def introduces(ops: List[COp], o: Op, i: int): bool =
+    Set("rotate", "enroll", "pool", "invite", "enrollInv", "rootKeys").contains(o.k) or (o.k == "grant" and keyAt(ops, o.subj, i) == "")
+  pure def keyFreeAt(sn: Snap, k: str, i: int, tau: int): bool = all {
+    rootAt(sn.ops, i) != k,
+    SUBJS.forall(s => keyAt(sn.ops, s, i) != k),
+    sn.ops.slice(0, i).select(q => CREATEF.contains(q._1.k) and q._1.co == k
+      and (fc(sn.st, q._1.id).gone < 0 or fc(sn.st, q._1.id).gone > tau)).length() == 0,
+  }
   // Steps 1 (inclusion), 4 (Control signatures) and 5 (signatures, keys) for every carried op.
   def opsOk(sn: Snap, hk: bool): bool = sn.ops.indices().forall(i => {
     val o = sn.ops[i]._1
@@ -377,6 +389,7 @@ module snapshot {
       keyOk(sn, o, i, tau, hk),
       hm(hk, "noCosig") or o.k != "grant" or keyAt(sn.ops, o.subj, i) == "" or o.co == keyAt(sn.ops, o.subj, i),
       revokeOk(sn, i, hk),
+      hm(hk, "keyUniqueAtSnapshotOnly") or not(introduces(sn.ops, o, i)) or keyFreeAt(sn, o.co, i, tau),
     }
   })
   def controlOk(sn: Snap, hk: bool): bool = all {
@@ -626,16 +639,64 @@ module snapshot {
     sop(3, "revokeEra", ROOT, NOERA, "r1", "", 0, "", Set(), 0, 0, "", ""),
     sop(4, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 9, "", ""),
   ]
+  // Seeds with the thief's signed ops that the chain rejected (all at their own time tm: NotAfter tm + W).
+  pure def at(o: Op, tm: int): Op = { ...o, na: tm + W }
+  pure val ENRC = Set(("enroll", "t1"), ("rule", "t1"))
+  // B grants U era 2; the thief (A1) adopts it under A's era while B's era is alive.
+  pure val SEED_FIAT: List[Op] = [
+    sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 10, "", ""),
+    sop(1, "grant", ROOT, NOERA, "r1", "B1", -1, "B", admin("t1"), 2, 11, "", ""),
+    sop(2, "grant", "B", 1, "B1", "U1", -1, "U", ENRC, 1, 10, "", ""),
+    sop(3, "adoptEra", "A", 0, "A1", "", 2, "", Set(), 0, 0, "", ""),
+  ]
+  // ... with U's node 3; the thief adopts the node under A's era.
+  pure val SEED_FIATCHAIN: List[Op] = [
+    sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 10, "", ""),
+    sop(1, "grant", ROOT, NOERA, "r1", "B1", -1, "B", admin("t1"), 2, 11, "", ""),
+    sop(2, "grant", "B", 1, "B1", "U1", -1, "U", ENRC, 1, 11, "", ""),
+    sop(3, "enroll", "U", 2, "U1", "n1", -1, "", Set(), 0, 0, "t1", ""),
+    sop(4, "adoptFact", "A", 0, "A1", "", 3, "", Set(), 0, 0, "", ""),
+  ]
+  // Root revokes A's era 0; the thief grants U (T1) under it; root grants A era 3; the thief adopts U's era into it.
+  pure val SEED_CREATE: List[Op] = [
+    sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 10, "", ""),
+    sop(1, "revokeEra", ROOT, NOERA, "r1", "", 0, "", Set(), 0, 0, "", ""),
+    sop(2, "grant", "A", 0, "A1", "T1", -1, "U", ENRC, 1, 8, "", ""),
+    sop(3, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 13, "", ""),
+    sop(4, "adoptEra", "A", 3, "A1", "", 2, "", Set(), 0, 0, "", ""),
+  ]
+  // B grants U era 2; the thief adopts it under A's era (invalid); root revokes A's era; the thief (r1) adopts it.
+  pure val SEED_MID: List[Op] = [
+    sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 10, "", ""),
+    sop(1, "grant", ROOT, NOERA, "r1", "B1", -1, "B", admin("t1"), 2, 11, "", ""),
+    sop(2, "grant", "B", 1, "B1", "U1", -1, "U", ENRC, 1, 11, "", ""),
+    sop(3, "adoptEra", "A", 0, "A1", "", 2, "", Set(), 0, 0, "", ""),
+    sop(4, "revokeEra", ROOT, NOERA, "r1", "", 0, "", Set(), 0, 0, "", ""),
+    sop(5, "adoptEra", ROOT, NOERA, "r1", "", 2, "", Set(), 0, 0, "", ""),
+  ]
+  // A lacks pool; the thief gives U key T1 and a pool era 2 (invalid, term 6), U pools under it (invalid); root grants
+  // A a full era 4; era 2 expires by 6; at 6 the thief adopts the pool into era 4.
+  pure val SEED_WIDE: List[Op] = [
+    sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1").exclude(Set(("pool", "t1"))), 3, 12, "", ""),
+    sop(1, "grant", "A", 0, "A1", "T1", -1, "U", ENRC, 1, 5, "", ""),
+    sop(2, "grant", "A", 0, "A1", "T1", -1, "U", Set(("pool", "t1"), ("rule", "t1")), 1, 6, "", ""),
+    sop(3, "pool", "U", 2, "T1", "n3", -1, "", Set(), 0, 0, "t1", ""),
+    sop(4, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1"), 2, 16, "", ""),
+    at(sop(5, "adoptFact", "A", 4, "A1", "", 3, "", Set(), 0, 0, "", ""), 6),
+  ]
   pure val SEED_POOL: List[Op] = [
     sop(0, "grant", ROOT, NOERA, "r1", "A1", -1, "A", admin("t1").union(admin("t2")), 3, 9, "", ""),
     sop(1, "pool", "A", 0, "A1", "n1", -1, "", Set(), 0, 0, "t1", ""),
     sop(2, "enroll", "A", 0, "A1", "n2", -1, "", Set(), 0, 0, "t2", ""),
     sop(3, "allow", "A", 0, "A1", "", -1, "", Set(), 0, 0, "t1", "t2"),
   ]
-  action initS = { nondet sd = Set(SEED_NET, SEED_ADOPT, SEED_ADOPT2, SEED_POOL).oneOf() initSeed(sd) }
+  action initS = {
+    nondet sd = Set(SEED_NET, SEED_ADOPT, SEED_ADOPT2, SEED_POOL, SEED_FIAT, SEED_FIATCHAIN, SEED_CREATE, SEED_MID, SEED_WIDE).oneOf()
+    initSeed(sd)
+  }
   action initSeed(sd: List[Op]): bool = {
     all {
-      t' = sd.length(), signed' = sd,
+      t' = nt(sd[sd.length() - 1]) + 1, signed' = sd,
       sigs' = sd.foldl(Set(), (g, o) => g.union(Set((o, o.key))).union(if (o.co == "") Set() else Set((o, o.co)))),
       acc' = { on: false, fresh: false, q: false, sn: NOSNAP },
       mem' = { on: false, fresh: false, q: false, sn: NOSNAP, view: Set(), at: 0, pool: -1 },
@@ -739,6 +800,14 @@ module snapshot {
     nondet src = 0.to(MAXT).oneOf()
     nondet hdrAt = 0.to(MAXT).oneOf()
     nondet wh = IDS.union(Set(-1)).oneOf()
+    val applied = foldp(natSeq(t))._2.foldl(Set(), (z, q) => z.union(Set(q._1.id)))
+    val bad = signed.indices().filter(i => not(applied.contains(i)))
+    val rev = signed.indices().filter(i => signed[i].k == "revokeEra" or signed[i].k == "revokeSubj")
+    nondet ib = (if (bad == Set()) Set(0) else bad).oneOf()
+    nondet jb = (if (bad == Set()) Set(0) else bad).oneOf()
+    nondet ir = (if (rev == Set()) Set(0) else rev).oneOf()
+    nondet fkb = Set("close", "unclose", "erase", "drop", "force").oneOf()
+    nondet third = Set(true, false).oneOf()
     val f1 = { k: fk1, a: a1, b: b1, s: s1 }
     val f2 = { k: fk2, a: a2, b: b2, s: s2 }
     any {
@@ -750,6 +819,8 @@ module snapshot {
       deliver(q, 2^MAXOPS - 1, 0, f1, NOF),
       member(q, mask, shift, f1, src, hdrAt, x, wh),
       deliver(q, 2^MAXOPS - 1, 0, NOF, NOF),
+      deliverX(q, fg("force", ib, 0, ""), if (fkb == "force") fg("force", ir, 0, "") else fg(fkb, a2, b2, ""),
+               if (third) fg("force", jb, 0, "") else NOF),
       stutter,
     }
   }
@@ -777,6 +848,9 @@ module snapshot {
   // The invariants that do not restate the client's checks (invSigned does: it is S1 with every hook off).
   val invIndep: bool = invFork and invLimitsNow and invUnique and invHonestQuorum and invMember and invMemberTTL
   val inv: bool = invSigned and invIndep and invLive
+  // Diagnostic for blind runs of a mutant: violated only when the accepted snapshot fails the clean client's checks AND
+  // an independent invariant fails, i.e. the mutant's own weakening gave a right beyond a fork.
+  val invBlind: bool = invSigned or (invIndep and invLive)
 
   // ---------- scenarios ----------
   pure val P0: P = { k: "", era: NOERA, x: -1, subj: "", caps: Set(), lim: 1, d: 4, area: "t1", dst: "t1", nk: "n1" }
@@ -789,12 +863,13 @@ module snapshot {
   pure val ALL = 2^MAXOPS - 1
   pure def fg(k: str, a: int, b: int, s: str): Forg = { k: k, a: a, b: b, s: s }
   action deliverAll(q: bool, f1: Forg, f2: Forg): bool = deliver(q, ALL, 0, f1, f2)
-  // Three forgeries (tests only): e.g. carry a real Revoke again, force an Adopt and shift a field.
-  action deliver3(f1: Forg, f2: Forg, f3: Forg): bool = {
+  // Three forgeries: e.g. force two chain-rejected ops and the Adopt that relies on them.
+  action deliver3(f1: Forg, f2: Forg, f3: Forg): bool = deliverX(true, f1, f2, f3)
+  action deliverX(q: bool, f1: Forg, f2: Forg, f3: Forg): bool = {
     val sn = forge(adversary(ALL, 0, f1, f2), f3)
     all {
-      clientOk(sn, sn.st, true),
-      acc' = { on: true, fresh: true, q: true, sn: sn },
+      clientOk(sn, if (q) sn.st else honest, true),
+      acc' = { on: true, fresh: true, q: q, sn: sn },
       t' = t, signed' = signed, sigs' = sigs, mem' = { ...mem, fresh: false },
     }
   }
@@ -911,6 +986,12 @@ module snapshot {
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 6)))
     .then(thief("A", 1, "n3", pEnroll(0, "", "n3")))
     .then(thief("A", 1, "n3", pEnroll(0, "", "n3")))
+  // The thief (as A) enrolls node 1 with key n3, retires it, then grants U the key n3 (the chain rejects: used once).
+  run sDupKeyGone = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 6)))
+    .then(thief("A", 1, "n3", pEnroll(0, "", "n3")))
+    .then(thief("A", 1, "", pX("retire", 0, 1)))
+    .then(thief("A", 1, "n3", pGrant(0, "U", ENR, 1, 4)))
   // sAdopt without the Adopt.
   run sAdoptPre = init
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
@@ -1044,6 +1125,14 @@ module cleank {
   run seedNetTest = initSeed(SEED_NET).expect(seededValid and invLive and flows(honest, t) == Set())
   run seedAdoptTest = initSeed(SEED_ADOPT).expect(seededValid and invLive)
   run seedAdopt2Test = initSeed(SEED_ADOPT2).expect(seededValid and invLive and er(honest, 0).closedAt == 3)
+  run seedFiatTest = initSeed(SEED_FIAT).expect(foldp(natSeq(t))._2.length() == 3 and invLive)
+  run seedFiatChainTest = initSeed(SEED_FIATCHAIN).expect(foldp(natSeq(t))._2.length() == 4 and invLive)
+  run seedCreateTest = initSeed(SEED_CREATE).expect(foldp(natSeq(t))._2.length() == 3 and invLive)
+  run seedMidTest = initSeed(SEED_MID).expect(foldp(natSeq(t))._2.length() == 4 and invLive)
+  run seedWideTest = initSeed(SEED_WIDE).expect(foldp(natSeq(t))._2.length() == 3 and t == 7 and invLive)
+  run seedMidRejectedTest = initSeed(SEED_MID).then(deliverX(true, fg("force", 3, 0, ""), fg("force", 5, 0, ""), NOF)).fail()
+  run seedWideRejectedTest = initSeed(SEED_WIDE).then(deliverX(true, fg("force", 2, 0, ""), fg("force", 3, 0, ""), fg("force", 5, 0, ""))).fail()
+  run seedFiatRejectedTest = initSeed(SEED_FIAT).then(deliverX(true, fg("force", 3, 0, ""), fg("close", 1, 3, ""), NOF)).fail()
   run seedPoolTest = initSeed(SEED_POOL).expect(seededValid and invLive and flows(honest, t) == Set((1, 2)))
   run honestTest = sNet.then(deliverAll(true, NOF, NOF)).expect(acc.on and acc.sn.st == honest and flows(acc.sn.st, t).size() == 2 and inv)
   run honestOneAnchorTest = sRevoked.then(deliverAll(false, NOF, NOF)).expect(acc.on and flows(acc.sn.st, t) == Set() and inv)
@@ -1117,6 +1206,12 @@ module cleank {
   run twoAdoptsHonestTest = sTwoAdopts.then(deliverAll(true, NOF, NOF)).expect(acc.on and er(acc.sn.st, 2).issuer == NOERA and inv)
   run twoAdoptsNoFirstRevokeTest = sTwoAdopts.then(deliverAll(true, fg("drop", 3, 0, ""), NOF)).fail()
   run prevWideTest = sPrevWide.then(deliver3(fg("force", 2, 0, ""), fg("force", 3, 0, ""), fg("force", 5, 0, ""))).fail()
+  run liveKeyReusedTest = initSeed(SEED_ADOPT).then(thief("A", 1, "r1", { ...P0, k: "rotate" })).then(hon(ROOT, { ...P0, k: "rootKeys" }))
+    .then(deliverX(true, fg("force", 3, 0, ""), NOF, NOF)).fail()
+  run liveKeyRunsTest = initSeed(SEED_ADOPT).then(thief("A", 1, "r1", { ...P0, k: "rotate" })).then(hon(ROOT, { ...P0, k: "rootKeys" }))
+    .expect(signed.length() == 5 and foldp(natSeq(t))._2.length() == 4 and honest.root == "r2")
+  run dupKeyGoneTest = sDupKeyGone.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
+  run dupKeyGoneRunsTest = sDupKeyGone.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3)
   run replayTest = sNet.then(deliverAll(true, fg("force", 4, 1, ""), NOF)).fail()
   run forgedOneAnchorTest = sNet.then(deliverAll(false, fg("term", 1, 0, ""), NOF)).fail()
   // Every scenario behind a .fail() test runs, so those tests fail at the client, not in the history.
@@ -1282,8 +1377,8 @@ module mNoLimitNow {
 }
 module mNoUnique {
   import snapshot(MUTANTS = Set("noUnique")).*
-  run caughtTest = sDupKey.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).expect(not(inv))
-  run indepTest = sDupKey.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).expect(not(invIndep))
+  run caughtTest = sDupKeyGone.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
+  run indepTest = sDupKeyGone.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(invIndep))
 }
 module mNoAppHash {
   import snapshot(MUTANTS = Set("noAppHash")).*
@@ -1360,4 +1455,11 @@ module mNoClosure {
   import snapshot(MUTANTS = Set("noClosure")).*
   run caughtTest = sPrevWide.then(deliver3(fg("force", 2, 0, ""), fg("force", 3, 0, ""), fg("force", 5, 0, ""))).expect(not(inv))
   run indepTest = sPrevWide.then(deliver3(fg("force", 2, 0, ""), fg("force", 3, 0, ""), fg("force", 5, 0, ""))).expect(not(invIndep))
+}
+module mKeyUniqueAtSnapshotOnly {
+  import snapshot(MUTANTS = Set("keyUniqueAtSnapshotOnly")).*
+  run caughtTest = initSeed(SEED_ADOPT).then(thief("A", 1, "r1", { ...P0, k: "rotate" })).then(hon(ROOT, { ...P0, k: "rootKeys" }))
+    .then(deliverX(true, fg("force", 3, 0, ""), NOF, NOF)).expect(not(inv))
+  run indepTest = initSeed(SEED_ADOPT).then(thief("A", 1, "r1", { ...P0, k: "rotate" })).then(hon(ROOT, { ...P0, k: "rootKeys" }))
+    .then(deliverX(true, fg("force", 3, 0, ""), NOF, NOF)).expect(not(invIndep))
 }
