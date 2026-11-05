@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"math/big"
 	"testing"
@@ -138,5 +139,45 @@ func BenchmarkSign(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestSignP256Deterministic(t *testing.T) {
+	secret := sha256.Sum256([]byte("p256 deterministic"))
+	k, err := NewPrivateKey(P256, secret[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := k.Public()
+	for _, msg := range [][]byte{nil, []byte("writ"), make([]byte, 1000)} {
+		a, err := k.Sign(nil, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := k.Sign(nil, msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a != b {
+			t.Fatal("two signatures with no randomness differ")
+		}
+		if !pub.Verify(msg, &a) {
+			t.Fatal("a deterministic signature does not verify")
+		}
+		if new(big.Int).SetBytes(a[p256CoordSize:]).Cmp(p256Half) > 0 {
+			t.Fatal("a deterministic signature has a high S")
+		}
+		c, err := k.Sign(rand.Reader, msg)
+		if err != nil || c == a || !pub.Verify(msg, &c) {
+			t.Fatalf("a randomized signature: %v", err)
+		}
+	}
+	other, err := k.Sign(nil, []byte("other"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same, _ := k.Sign(nil, []byte("writ"))
+	if other == same {
+		t.Fatal("two messages gave one signature")
 	}
 }

@@ -1,10 +1,12 @@
 package sig
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/sha256"
+	"encoding/asn1"
 	"errors"
 	"io"
 	"math/big"
@@ -111,7 +113,7 @@ func (k *PrivateKey) Sign(rand io.Reader, msg []byte) (Signature, error) {
 		copy(s[:], ed25519.Sign(k.ed, msg))
 	case P256:
 		digest := sha256.Sum256(msg)
-		r, sv, err := ecdsa.Sign(rand, k.p256, digest[:])
+		r, sv, err := k.signP256(rand, digest[:])
 		if err != nil {
 			return s, err
 		}
@@ -127,4 +129,19 @@ func (k *PrivateKey) Sign(rand io.Reader, msg []byte) (Signature, error) {
 		return Signature{}, ErrSecret
 	}
 	return s, nil
+}
+
+func (k *PrivateKey) signP256(rand io.Reader, digest []byte) (*big.Int, *big.Int, error) {
+	if rand != nil {
+		return ecdsa.Sign(rand, k.p256, digest)
+	}
+	der, err := k.p256.Sign(nil, digest, crypto.SHA256)
+	if err != nil {
+		return nil, nil, err
+	}
+	var v struct{ R, S *big.Int }
+	if rest, err := asn1.Unmarshal(der, &v); err != nil || len(rest) != 0 {
+		return nil, nil, ErrSecret
+	}
+	return v.R, v.S, nil
 }
