@@ -399,6 +399,14 @@ MUTANTS.update({
     "regenRootSameKeyTwice": [("regen/regen.go", "if c == index || a == alg && string(b) == string(raw) {", "if c == index || false && a == alg && string(b) == string(raw) {")],
     "regenRootKeysNoThreshold": [("regen/regen.go", "\tif threshold == 0 {\n\t\treturn ErrSignature\n\t}\n", "")],
 })
+MUTANTS.update({
+    "snapNoUnique": [("state/unique.go", "\tfor f := range s.facts {", "\tfor f := range s.facts[:0] {"), ("state/unique.go", "\tfor k := range s.keys {", "\tfor k := range s.keys[:0] {")],
+    "uniqueIgnoresRemoval": [("state/unique.go", "h == f || t >= s.NodeRemoval(f)", "h == f || f != h")],
+    "uniqueByTaken": [("state/unique.go", "h == f || t >= s.NodeRemoval(f)", "h == f || !s.nameTaken(f, t)")],
+    "uniqueNoIPv4": [("state/unique.go", "if n.HasIPv4 && !s.sole(", "if false && n.HasIPv4 && !s.sole(")],
+    "uniqueNoLabel": [("state/unique.go", "holder != KID(k) && s.labelTaken(KID(k), t)", "false && holder != KID(k)")],
+})
+PACKAGES.update({name: "./state/" for name in ("snapNoUnique", "uniqueIgnoresRemoval", "uniqueByTaken", "uniqueNoIPv4", "uniqueNoLabel")})
 PACKAGES.update({"regenRootSameKeyTwice": "./regen/", "regenRootCountsTwice": "./regen/", "regenRootKeysNoThreshold": "./regen/"})
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"

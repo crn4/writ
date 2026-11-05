@@ -238,6 +238,9 @@ func checkTail(t *testing.T, n *net) {
 	if err := r.CheckDerived(n.now); err != nil {
 		t.Fatalf("snapshot and tail: derived state: %v", err)
 	}
+	if err := r.CheckUnique(n.now); err != nil {
+		t.Fatalf("snapshot and tail: unique names, addresses and labels: %v", err)
+	}
 	if k, ok := sameFlows(tableFlowsAt(n.s, n.now), tableFlowsAt(r, n.now)); !ok {
 		t.Fatalf("snapshot and tail: %v differs", k)
 	}
@@ -253,6 +256,9 @@ func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 	if derived {
 		if err := s.CheckDerived(now); err != nil {
 			t.Fatalf("derived state: %v", err)
+		}
+		if err := s.CheckUnique(now); err != nil {
+			t.Fatalf("unique names, addresses and labels: %v", err)
 		}
 	}
 	for _, err := range []error{

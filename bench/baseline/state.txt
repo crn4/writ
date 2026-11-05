@@ -1,0 +1,12 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/state
+cpu: Apple M2 Pro
+BenchmarkCheckUnique-4   	     674	   1723831 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCheckUnique-4   	     690	   1711794 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCheckUnique-4   	     702	   1698130 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCheckUnique-4   	     703	   1709740 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCheckUnique-4   	     700	   1689734 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCheckUnique-4   	     703	   1715656 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/state	9.922s
