@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
@@ -29,22 +30,22 @@ type Verifier interface {
 }
 
 type Fold struct {
-	s        *state.State
-	verify   Verifier
-	msg      []byte
-	x        ctx
-	env      op.Envelope
-	last     uint64
-	capCache []parsedCaps
-	buf      []byte
-	keys     []op.PubKey
-	pend     []pendingSig
-	items    []batchItem
-	anchors  []state.Anchor
+	s       *state.State
+	verify  Verifier
+	msg     []byte
+	x       ctx
+	env     op.Envelope
+	last    uint64
+	rules   authz.Rules
+	buf     []byte
+	keys    []op.PubKey
+	pend    []pendingSig
+	items   []batchItem
+	anchors []state.Anchor
 }
 
 func New(s *state.State, v Verifier) *Fold {
-	return &Fold{s: s, verify: v, anchors: s.Control().Anchors}
+	return &Fold{s: s, verify: v, rules: authz.New(s), anchors: s.Control().Anchors}
 }
 
 func (f *Fold) startBlock() {
@@ -68,6 +69,12 @@ type signer struct {
 	n   uint8
 	key [sig.MaxKeySize]byte
 }
+
+func (c *ctx) actor() authz.Actor {
+	return authz.Actor{Root: c.e.Op.Author.IsRoot(), Author: c.author, Subject: c.subject, Era: c.era}
+}
+
+var denied = [...]error{authz.NoRight: ErrRight, authz.BadState: ErrState, authz.BadRef: ErrRef}
 
 func (c *ctx) cosigner(alg sig.Alg, key []byte) {
 	s := &c.signers[c.n]

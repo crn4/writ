@@ -1,0 +1,42 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/authz
+cpu: Apple M2 Pro
+BenchmarkFactRightTag-4     	15395142	        74.73 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightTag-4     	16352170	        73.60 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightTag-4     	16346416	        73.67 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightTag-4     	16377034	        74.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightTag-4     	16306617	        74.08 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightTag-4     	16085197	        75.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	22331605	        53.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	22139353	        53.42 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	21409057	        53.45 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	21899341	        53.80 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	22751474	        53.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFactRightAllow-4   	22625126	        52.83 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7233334	       167.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7503133	       160.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7511035	       164.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7348827	       161.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7440116	       161.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCoversAll-4        	 7501333	       162.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 3055867	       393.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 3027159	       393.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 3044811	       397.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 3028705	       403.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 2908138	       401.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCapsReload-4       	 3054709	       393.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	86510908	        13.91 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	83650408	        14.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	83340080	        13.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	85628913	        13.89 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	87011691	        14.23 ns/op	       0 B/op	       0 allocs/op
+BenchmarkFits-4             	86542621	        14.05 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	16929484	        69.65 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	17248875	        69.52 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	17361110	        69.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	17346596	        70.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	17357250	        70.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReservedRoute-4    	17106982	        69.54 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/authz	43.296s

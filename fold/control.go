@@ -1,18 +1,16 @@
 package fold
 
 import (
-	"slices"
-
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/state"
 )
 
 func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
-	if !f.root(x) {
+	if !x.actor().Root {
 		return ErrRight
 	}
 	cur := f.s.Control().Anchors
-	if 3*(changed(f.anchors, cur)+b.Remove.Len()+b.Add.Len()) >= len(f.anchors) {
+	if !authz.AnchorChange(f.anchors, cur, b.Remove.Len(), b.Add.Len()) {
 		return ErrState
 	}
 	present := func(v op.ValidatorKey) bool {
@@ -53,23 +51,11 @@ func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
 	return nil
 }
 
-func changed(from, to []state.Anchor) int {
-	n := 0
-	for _, set := range [2][2][]state.Anchor{{from, to}, {to, from}} {
-		for _, a := range set[0] {
-			if !slices.ContainsFunc(set[1], func(b state.Anchor) bool { return b.Validator == a.Validator }) {
-				n++
-			}
-		}
-	}
-	return n
-}
-
 func (f *Fold) rootKeys(x *ctx, b *op.RootKeys) error {
-	if !f.root(x) {
+	if !x.actor().Root {
 		return ErrRight
 	}
-	if int(b.Threshold)*2 <= b.Keys.Len() {
+	if !authz.RootThreshold(b.Threshold, b.Keys.Len()) {
 		return ErrState
 	}
 	for c := b.Keys.Cursor(); c.Next(); {

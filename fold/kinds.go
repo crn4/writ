@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
@@ -52,14 +53,6 @@ func eraless(o *op.Op) bool {
 	return false
 }
 
-func (f *Fold) root(x *ctx) bool {
-	return x.e.Op.Author.IsRoot()
-}
-
-func (f *Fold) member(x *ctx) bool {
-	return x.subject != state.NoKey && x.era != state.NoEra
-}
-
 func (f *Fold) newKey(k op.PubKey) bool {
 	_, taken := f.s.KeyByID(k.ID())
 	return !taken
@@ -86,36 +79,31 @@ func (f *Fold) grant(x *ctx, g *op.Grant) error {
 			return ErrTaken
 		}
 	}
-	if known && subject == x.subject {
+	a := x.actor()
+	if known && a.Self(subject) {
 		return ErrRight
 	}
-	if g.Term <= x.t {
+	if !authz.GrantTerm(g, x.t) {
 		return ErrState
 	}
 	issuer := state.NoEra
-	if !f.root(x) {
-		if !f.member(x) || g.Guards.Len() > 0 {
+	if !a.Root {
+		if !a.Member() || !f.rules.Issue(a, s.Era(x.era), g) {
 			return ErrRight
 		}
-		e := s.Era(x.era)
-		caps := f.caps(x.era)
-		if _, ok := caps.Find(op.ActGrant); !ok || e.Issuer != state.NoEra || !caps.Contains(g.Caps) ||
-			g.NodeLimit > e.NodeLimit || g.DeviceLimit > e.DeviceLimit || g.FactLimit > e.FactLimit {
-			return ErrRight
-		}
-		if !f.fits(x.era, x.t, need{facts: 1}) {
+		if !f.rules.Fits(x.era, x.t, authz.Need{Facts: 1}) {
 			return ErrLimit
 		}
 		issuer = x.era
 	}
 	var guards [params.GuardsCap]state.KID
-	if g.Guards.Len() > s.Params().MaxGuards {
+	if !f.rules.GuardCount(g) {
 		return ErrRight
 	}
 	n := 0
 	for c := g.Guards.Cursor(); c.Next(); n++ {
-		k, ok := s.KeyByID(c.KeyID())
-		if !ok || s.Key(k).Role != state.RoleSubject || s.Subject(k) != k || s.Key(k).RevokedAt != 0 {
+		k, ok := f.rules.SubjectKey(c.KeyID())
+		if !ok || !authz.Guard(s.Key(k)) {
 			return ErrRef
 		}
 		guards[n] = k
@@ -138,10 +126,10 @@ func (f *Fold) extend(x *ctx, b *op.Extend) error {
 		return ErrRef
 	}
 	era := f.s.Era(e)
-	if era.Issuer != x.era || (!f.root(x) && !f.member(x)) {
+	if !authz.Extend(x.actor(), era.Issuer) {
 		return ErrRight
 	}
-	if !f.s.Alive(e, x.t) || b.Term <= era.Term {
+	if !authz.ExtendTerm(f.s.Alive(e, x.t), era.Term, b.Term) {
 		return ErrState
 	}
 	f.s.ExtendEra(e, b.Term)
@@ -153,39 +141,25 @@ func (f *Fold) revokeEra(x *ctx, b *op.RevokeEra) error {
 	if !ok {
 		return ErrRef
 	}
-	era := f.s.Era(e)
 	if !f.s.OwnAlive(e, x.t) {
 		return ErrState
 	}
-	switch {
-	case f.root(x):
-	case x.era != state.NoEra:
-		if era.Issuer != x.era {
-			return ErrRight
-		}
-	case era.Subject == x.subject:
-	default:
-		guard := false
-		for _, g := range era.Guards[:era.NGuards] {
-			guard = guard || g == x.subject
-		}
-		if !guard {
-			return ErrRight
-		}
+	if !authz.RevokeEra(x.actor(), f.s.Era(e)) {
+		return ErrRight
 	}
 	f.s.CloseEra(e, x.t)
 	return nil
 }
 
 func (f *Fold) revokeSubject(x *ctx, b *op.RevokeSubject) error {
-	k, ok := f.s.KeyByID(b.Subject)
-	if !ok || f.s.Key(k).Role != state.RoleSubject || f.s.Subject(k) != k {
+	k, ok := f.rules.SubjectKey(b.Subject)
+	if !ok {
 		return ErrRef
 	}
 	if f.s.Key(k).RevokedAt != 0 {
 		return ErrState
 	}
-	if !f.root(x) && (x.subject != k || x.era != state.NoEra) {
+	if !authz.RevokeSubject(x.actor(), k) {
 		return ErrRight
 	}
 	f.s.RevokeSubject(k, x.t)
@@ -193,7 +167,7 @@ func (f *Fold) revokeSubject(x *ctx, b *op.RevokeSubject) error {
 }
 
 func (f *Fold) rotate(x *ctx, b *op.Rotate) error {
-	if !f.member(x) {
+	if !x.actor().Member() {
 		return ErrRight
 	}
 	if !f.newKey(b.New) {
