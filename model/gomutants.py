@@ -1552,6 +1552,46 @@ SNAPSHOT_FORMAT_MUTANTS = {
 MUTANTS.update(SNAPSHOT_FORMAT_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in SNAPSHOT_FORMAT_MUTANTS})
 
+INDEX_MUTANTS = {
+    'snapAnyChainID': [('snapshot/index.go', '\tif !bytes.Equal(o.ChainID, ix.ChainIDAt(c.Height)) {', '\tif false {')],
+    'snapNoInclWindow': [('snapshot/index.go', '\tif o.NotAfter < c.Time || o.NotAfter-c.Time > ix.window {', '\tif false {')],
+    'idxNotAfterNoUpper': [('snapshot/index.go', ' || o.NotAfter-c.Time > ix.window {', ' {')],
+    'idxAnyPart': [('snapshot/index.go', '\tif control(o.Kind) != inControl {', '\tif false {')],
+    'idxAnyAuthorRole': [('snapshot/index.go', '\t\tdefault:\n\t\t\treturn ErrOpAuthor\n\t\t}\n\t}', '\t\t}\n\t}')],
+    'idxNodeAnyKind': [('snapshot/index.go', '\t\t\tif o.Kind != op.KindRetire {', '\t\t\tif false {')],
+    'idxControlByAnyone': [('snapshot/index.go', '\tif control(o.Kind) && !root {', '\tif false {')],
+    'idxByInviteAnyAuthor': [('snapshot/index.go', '\tif o.Kind == op.KindEnroll && o.Body.Enroll.ByInvite && c.Flags&FlagByInvite == 0 {', '\tif false {')],
+    'snapNoCounter': [('snapshot/index.go', '\t\tif o.Counter <= ix.counters[c.Author] {', '\t\tif false {')],
+    'idxNoRootCounter': [('snapshot/index.go', '\t\tif o.Counter <= ix.tl.rootLast {', '\t\tif false {')],
+    'snapNoDupOp': [('snapshot/index.go', '\t\tif ix.revokes[i].id == ix.revokes[i-1].id {', '\t\tif false {')],
+    'idxNoAuthorEra': [('snapshot/index.go', '\t\te, ok := ix.st.EraByRef(o.Era)\n\t\tif !ok {', '\t\te, ok := ix.st.EraByRef(o.Era)\n\t\tif !ok && false {')],
+    'idxNoCreatedKind': [('snapshot/index.go', '\tif !slices.Contains(kinds, ix.st.Fact(first).Kind) {', '\tif false {')],
+    'idxNoCreated': [('snapshot/index.go', '\tfirst, err := ix.fact(op.FactRef{Author: o.Author, Counter: o.Counter})\n\tif err != nil {\n\t\treturn err\n\t}', '\tfirst, err := ix.fact(op.FactRef{Author: o.Author, Counter: o.Counter})\n\tif err != nil {\n\t\treturn nil\n\t}')],
+    'idxNoGrantEra': [('snapshot/index.go', '\te, err := ix.era(op.EraRef{Author: o.Author, Counter: o.Counter})\n\tif err != nil {\n\t\treturn err\n\t}', '\te, err := ix.era(op.EraRef{Author: o.Author, Counter: o.Counter})\n\tif err != nil {\n\t\treturn nil\n\t}')],
+    'snapNoSubjectExists': [('snapshot/index.go', '\tif !ok || ix.st.Key(k).Role != state.RoleSubject {\n\t\treturn ErrOpRef', '\tif !ok {\n\t\treturn ErrOpRef')],
+    'idxRevokeSubjectAnyKey': [('snapshot/index.go', '\t\tif !ok || ix.st.Key(k).Role != state.RoleSubject || ix.st.Subject(k) != k {', '\t\tif !ok {')],
+    'idxRotateNoSubject': [('snapshot/index.go', '\t\tif c.Subject == state.NoKey {\n\t\t\treturn ErrOpAuthor', '\t\tif false {\n\t\t\treturn ErrOpAuthor')],
+    'snapKeyNotFreeAtIntro': [('snapshot/index.go', ' || ix.introAt[k] != NoOp {\n\t\treturn state.NoKey, ErrOpKey', ' {\n\t\treturn state.NoKey, ErrOpKey')],
+    'idxIntroAnyOwner': [('snapshot/index.go', '\tif key.Role != role || key.Owner != owner || ix.introAt[k] != NoOp {', '\t_ = key\n\tif ix.introAt[k] != NoOp {')],
+    'idxNoExtendRef': [('snapshot/index.go', '\t\te, err := ix.era(b.Extend.Era)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}', '\t\te, err := ix.era(b.Extend.Era)\n\t\tif err != nil {\n\t\t\treturn nil\n\t\t}')],
+    'idxNoRevokeEraRef': [('snapshot/index.go', '\t\te, err := ix.era(b.RevokeEra.Era)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}', '\t\te, err := ix.era(b.RevokeEra.Era)\n\t\tif err != nil {\n\t\t\treturn nil\n\t\t}')],
+    'idxNoAdoptRef': [('snapshot/index.go', '\t\te, err := ix.era(r.EraRef())\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}', '\t\te, err := ix.era(r.EraRef())\n\t\tif err != nil {\n\t\t\tcontinue\n\t\t}')],
+    'snapNoRegenSig': [('snapshot/timeline.go', '\tif err := r.VerifyRootKeys(tl.pubs, threshold); err != nil {', '\tif err := r.VerifyRootKeys(tl.pubs, threshold); false && err != nil {')],
+    'idxNoRegenCheck': [('snapshot/timeline.go', '\tif err := r.Check(uint64(tl.nextRegen), ix.chainID(), ix.lastTime); err != nil {', '\tif err := r.Check(uint64(tl.nextRegen), ix.chainID(), ix.lastTime); false && err != nil {')],
+    'idxNoRegenAnchors': [('snapshot/timeline.go', '\t}); err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))', '\t}); false && err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))')],
+    'snapNoThirdRule': [('snapshot/timeline.go', '\tif !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()) {', '\tif false {')],
+    'idxAnchorStartEveryOp': [('snapshot/timeline.go', '\tif tl.startAt != h {', '\tif true {')],
+    'idxNoRootThreshold': [('snapshot/timeline.go', '\tif !authz.RootThreshold(b.Threshold, b.Keys.Len()) {\n\t\treturn ErrTimeline', '\tif false {\n\t\treturn ErrTimeline')],
+    'idxNoEndRoot': [('snapshot/timeline.go', '\t\t!slices.Equal(keys, c.RootKeys), threshold != c.Threshold,\n', '\t\tlen(keys) < 0, int(threshold) < 0,\n')],
+    'idxNoEndAnchors': [('snapshot/timeline.go', '\t\t!slices.Equal(ix.tl.cur, c.Anchors),\n', '')],
+    'idxControlFirstInBlock': [('snapshot/index.go', '\th := ix.group[0].e.Height\n\tif err := ix.controlBefore(h, 0, false); err != nil {', '\th := ix.group[0].e.Height\n\tif err := ix.controlBefore(h+1, 0, false); err != nil {')],
+    'idxRevokesInPlace': [('snapshot/index.go', '\t\tif g.revoke {\n\t\t\tcontinue\n\t\t}', '\t\tif g.revoke && false {\n\t\t\tcontinue\n\t\t}'), ('snapshot/index.go', '\t\tif g := &ix.group[i]; g.revoke {', '\t\tif g := &ix.group[i]; g.revoke && false {')],
+    'idxPageOrderKeepsLateRevoke': [('snapshot/index.go', '\t\t\t} else if mixed {\n\t\t\t\treturn errReorder', '\t\t\t} else if mixed && false {\n\t\t\t\treturn errReorder')],
+    'idxNoGenesisRootCheck': [('snapshot/timeline.go', '\t\tif !ok || ix.st.Key(k).Role != state.RoleRoot || ix.introAt[k] != NoOp {', '\t\tif !ok && false {')],
+}
+MUTANTS.update(INDEX_MUTANTS)
+PACKAGES.update({name: "./snapshot/" for name in INDEX_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

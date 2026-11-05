@@ -164,6 +164,10 @@ func newNet(future []Signed) *Net {
 		subj: map[string]string{}, first: map[string]string{}, root: "r1", future: future}
 }
 
+func GenesisChainID() []byte {
+	return chainIDs[0]
+}
+
 func At(t int) uint64 {
 	return Start + uint64(t)*Unit
 }

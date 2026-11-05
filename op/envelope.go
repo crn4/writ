@@ -234,6 +234,34 @@ func PeekRevoke(b []byte) (bool, error) {
 	return d.Null(), nil
 }
 
+func PeekRoot(b []byte) (bool, uint64, error) {
+	d := codec.NewDecoder(b)
+	if err := d.ArrayOf(3); err != nil {
+		return false, 0, err
+	}
+	if err := d.ArrayOf(7); err != nil {
+		return false, 0, err
+	}
+	if _, err := d.Bytes(); err != nil {
+		return false, 0, err
+	}
+	var author KeyID
+	if err := decodeAuthor(&d, &author); err != nil {
+		return false, 0, err
+	}
+	if !d.Null() {
+		var era EraRef
+		if err := era.decode(&d, &unlimited); err != nil {
+			return false, 0, err
+		}
+	}
+	if d.Null() {
+		return author.IsRoot(), 0, nil
+	}
+	c, err := d.Uint32()
+	return author.IsRoot(), uint64(c), err
+}
+
 func (o *Op) Decode(b []byte, lim *Limits) error {
 	d := codec.NewDecoder(b)
 	if err := o.decode(&d, lim); err != nil {

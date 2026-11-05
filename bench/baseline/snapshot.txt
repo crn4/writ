@@ -2,35 +2,47 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/snapshot
 cpu: Apple M2 Pro
-BenchmarkPageEncode-4       	    4075	    279503 ns/op	9763.20 MB/s	     10000 ops	 2739427 B/op	       2 allocs/op
-BenchmarkPageEncode-4       	    4239	    276679 ns/op	9862.84 MB/s	     10000 ops	 2739300 B/op	       2 allocs/op
-BenchmarkPageEncode-4       	    4225	    284378 ns/op	9595.85 MB/s	     10000 ops	 2739311 B/op	       2 allocs/op
-BenchmarkPageEncode-4       	    4131	    278400 ns/op	9801.90 MB/s	     10000 ops	 2739382 B/op	       2 allocs/op
-BenchmarkPageEncode-4       	    4124	    279850 ns/op	9751.11 MB/s	     10000 ops	 2739388 B/op	       2 allocs/op
-BenchmarkPageEncode-4       	    4077	    279281 ns/op	9770.96 MB/s	     10000 ops	 2739425 B/op	       2 allocs/op
-BenchmarkPageDecode-4       	    5031	    239407 ns/op	11398.34 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkPageDecode-4       	    5037	    245383 ns/op	11120.77 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkPageDecode-4       	    5038	    240135 ns/op	11363.81 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkPageDecode-4       	    5022	    240342 ns/op	11354.00 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkPageDecode-4       	    5014	    239241 ns/op	11406.27 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkPageDecode-4       	    5048	    241118 ns/op	11317.46 MB/s	     10000 ops	       0 B/op	       0 allocs/op
-BenchmarkFileV2Encode-4     	   16767	     70212 ns/op	49310.11 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Encode-4     	   16555	     70782 ns/op	48912.45 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Encode-4     	   17605	     68380 ns/op	50630.72 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Encode-4     	   17557	     68294 ns/op	50695.02 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Encode-4     	   17439	     69002 ns/op	50174.80 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Encode-4     	   17437	     68654 ns/op	50429.16 MB/s	   47288 B/op	      16 allocs/op
-BenchmarkFileV2Decode-4     	     744	   1606102 ns/op	2155.62 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkFileV2Decode-4     	     746	   1609140 ns/op	2151.55 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkFileV2Decode-4     	     748	   1643226 ns/op	2106.92 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkFileV2Decode-4     	     739	   1604046 ns/op	2158.38 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkFileV2Decode-4     	     747	   1604569 ns/op	2157.68 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkFileV2Decode-4     	     750	   1600853 ns/op	2162.69 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
-BenchmarkManifestDecode-4   	  490422	      2514 ns/op	3900.56 MB/s	    9472 B/op	       1 allocs/op
-BenchmarkManifestDecode-4   	  480698	      2489 ns/op	3938.79 MB/s	    9472 B/op	       1 allocs/op
-BenchmarkManifestDecode-4   	  475238	      2546 ns/op	3851.86 MB/s	    9472 B/op	       1 allocs/op
-BenchmarkManifestDecode-4   	  469566	      2493 ns/op	3932.54 MB/s	    9472 B/op	       1 allocs/op
-BenchmarkManifestDecode-4   	  476983	      2485 ns/op	3945.63 MB/s	    9472 B/op	       1 allocs/op
-BenchmarkManifestDecode-4   	  489327	      2480 ns/op	3953.50 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkPageEncode-4       	    4009	    279909 ns/op	9749.06 MB/s	     10000 ops	 2739482 B/op	       2 allocs/op
+BenchmarkPageEncode-4       	    4033	    278928 ns/op	9783.32 MB/s	     10000 ops	 2739461 B/op	       2 allocs/op
+BenchmarkPageEncode-4       	    4240	    279223 ns/op	9772.99 MB/s	     10000 ops	 2739299 B/op	       2 allocs/op
+BenchmarkPageEncode-4       	    4232	    278774 ns/op	9788.74 MB/s	     10000 ops	 2739305 B/op	       2 allocs/op
+BenchmarkPageEncode-4       	    3976	    280815 ns/op	9717.61 MB/s	     10000 ops	 2739508 B/op	       2 allocs/op
+BenchmarkPageEncode-4       	    4144	    278133 ns/op	9811.28 MB/s	     10000 ops	 2739372 B/op	       2 allocs/op
+BenchmarkPageDecode-4       	    5041	    240676 ns/op	11338.25 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkPageDecode-4       	    5007	    238821 ns/op	11426.34 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkPageDecode-4       	    5060	    240088 ns/op	11366.02 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkPageDecode-4       	    5058	    239561 ns/op	11391.02 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkPageDecode-4       	    5010	    238874 ns/op	11423.78 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkPageDecode-4       	    5044	    239686 ns/op	11385.07 MB/s	     10000 ops	       0 B/op	       0 allocs/op
+BenchmarkFileV2Encode-4     	   15072	     78262 ns/op	44237.92 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Encode-4     	   16707	     70387 ns/op	49187.34 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Encode-4     	   17397	     68610 ns/op	50460.88 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Encode-4     	   17624	     70010 ns/op	49452.25 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Encode-4     	   17526	     68387 ns/op	50625.75 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Encode-4     	   17700	     68056 ns/op	50872.23 MB/s	   47288 B/op	      16 allocs/op
+BenchmarkFileV2Decode-4     	     728	   1619434 ns/op	2137.87 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkFileV2Decode-4     	     734	   1619199 ns/op	2138.18 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkFileV2Decode-4     	     729	   1619553 ns/op	2137.71 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkFileV2Decode-4     	     748	   1602812 ns/op	2160.04 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkFileV2Decode-4     	     750	   1607265 ns/op	2154.06 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkFileV2Decode-4     	     746	   1625112 ns/op	2130.40 MB/s	       279.0 parts	   35728 B/op	       9 allocs/op
+BenchmarkManifestDecode-4   	  482811	      2495 ns/op	3930.40 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkManifestDecode-4   	  473788	      2527 ns/op	3880.47 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkManifestDecode-4   	  462338	      2514 ns/op	3900.32 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkManifestDecode-4   	  459531	      2520 ns/op	3891.43 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkManifestDecode-4   	  473720	      2509 ns/op	3908.65 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkManifestDecode-4   	  478279	      2501 ns/op	3920.43 MB/s	    9472 B/op	       1 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      24	  46675793 ns/op	       163.5 B/carried	    100000 carried	       466.8 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      24	  47483118 ns/op	       163.5 B/carried	    100000 carried	       474.8 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      27	  44436443 ns/op	       163.5 B/carried	    100000 carried	       444.4 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      28	  41649957 ns/op	       163.5 B/carried	    100000 carried	       416.5 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      26	  41499038 ns/op	       163.5 B/carried	    100000 carried	       415.0 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/growth/5000x100k-4         	      28	  41166851 ns/op	       163.5 B/carried	    100000 carried	       411.7 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  41215496 ns/op	       166.4 B/carried	    100000 carried	       412.2 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  42390404 ns/op	       166.4 B/carried	    100000 carried	       423.9 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  39835088 ns/op	       166.4 B/carried	    100000 carried	       398.4 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  40289511 ns/op	       166.4 B/carried	    100000 carried	       402.9 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  39487738 ns/op	       166.4 B/carried	    100000 carried	       394.9 ns/carried	       0 B/op	       0 allocs/op
+BenchmarkPassA/churn/5000x100k-4          	      30	  39431196 ns/op	       166.4 B/carried	    100000 carried	       394.3 ns/carried	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/crn4/writ/snapshot	36.687s
+ok  	github.com/crn4/writ/snapshot	56.692s
