@@ -5,8 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash"
-
-	"github.com/hdevalence/ed25519consensus"
+	"slices"
 
 	"github.com/crn4/writ/sig"
 )
@@ -30,6 +29,7 @@ type SigCache struct {
 	h       hash.Hash
 	sum     [sha256.Size]byte
 	head    [2]byte
+	b       sig.Batch
 }
 
 func NewSigCache(v Verifier, log uint8) (*SigCache, error) {
@@ -71,37 +71,32 @@ func (c *SigCache) Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature)
 	return true
 }
 
-type batchItem struct {
-	key []byte
-	msg []byte
-	sig *sig.Signature
-}
-
-func (c *SigCache) batch(items []batchItem) {
+func (c *SigCache) batch(buf []byte, pend []pendingSig) {
 	if _, plain := c.v.(Ed25519P256); !plain {
 		return
 	}
-	c.pending = c.pending[:0]
-	var v ed25519consensus.BatchVerifier
-	for _, it := range items {
-		if _, err := sig.ParsePublicKey(sig.Ed25519, it.key); err != nil {
-			continue
-		}
-		c.digest(sig.Ed25519, it.key, it.msg, it.sig)
+	c.pending = slices.Grow(c.pending[:0], len(pend))
+	c.b.Reset()
+	c.b.Grow(len(pend))
+	for _, p := range pend {
+		key, msg := buf[p.key.off:p.key.off+p.key.n], buf[p.msg.off:p.msg.off+p.msg.n]
+		c.digest(sig.Ed25519, key, msg, p.sig)
 		if slot := c.slot(&c.sum); slot.used && slot.key == c.sum {
 			continue
 		}
-		if len(c.pending) == 0 {
-			v = ed25519consensus.NewPreallocatedBatchVerifier(len(items))
-		}
-		v.Add(it.key, it.msg, it.sig[:])
+		c.b.Add(sig.Ed25519, key, msg, p.sig)
 		c.pending = append(c.pending, c.sum)
 	}
-	if len(c.pending) < 2 || !v.Verify() {
+	if len(c.pending) < 2 {
+		c.b.Reset()
 		return
 	}
+	c.b.Verify()
 	for i := range c.pending {
-		slot := c.slot(&c.pending[i])
-		slot.key, slot.used = c.pending[i], true
+		if c.b.Valid(i) {
+			slot := c.slot(&c.pending[i])
+			slot.key, slot.used = c.pending[i], true
+		}
 	}
+	c.b.Reset()
 }

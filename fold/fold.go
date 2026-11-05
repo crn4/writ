@@ -40,7 +40,6 @@ type Fold struct {
 	buf     []byte
 	keys    []op.PubKey
 	pend    []pendingSig
-	items   []batchItem
 	anchors []state.Anchor
 }
 

@@ -71,9 +71,5 @@ func (f *Fold) prime(txs [][]byte) {
 			}
 		}
 	}
-	f.items = f.items[:0]
-	for _, p := range f.pend {
-		f.items = append(f.items, batchItem{f.buf[p.key.off : p.key.off+p.key.n], f.buf[p.msg.off : p.msg.off+p.msg.n], p.sig})
-	}
-	c.batch(f.items)
+	c.batch(f.buf, f.pend)
 }
