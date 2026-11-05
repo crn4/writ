@@ -231,6 +231,65 @@ func TestGuardRevokesThief(t *testing.T) {
 	}
 }
 
+func TestGuardNeedsNewestEraAlive(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(n *net)
+		want  error
+	}{
+		{"a guard with an alive era", func(n *net) { n.admin("B", "b", "t1", 2, 6) }, nil},
+		{"a guard with an expired older era and an alive newer era", func(n *net) {
+			n.admin("B", "b", "t1", 2, 3)
+			n.admin("B", "b2", "t1", 2, 9)
+			n.tick(3)
+		}, nil},
+		{"a guard with an expired newer era and an alive older era", func(n *net) {
+			n.admin("B", "b2", "t1", 2, 9)
+			n.admin("B", "b", "t1", 2, 3)
+			n.tick(3)
+		}, ErrRef},
+		{"a guard whose only era has expired", func(n *net) {
+			n.admin("B", "b", "t1", 2, 3)
+			n.tick(3)
+		}, ErrRef},
+		{"a guard whose only era is revoked", func(n *net) {
+			n.admin("B", "b", "t1", 2, 6)
+			n.okErr(n.revokeEra("root", "", "b"))
+		}, ErrRef},
+		{"a guard whose only era lost its issuer", func(n *net) {
+			n.admin("C", "c", "t1", 2, 6)
+			n.okErr(n.grant("C", "c", "B", "b", caps("t1", op.ActEnroll), 1, term(5)))
+			n.okErr(n.revokeEra("root", "", "c"))
+		}, ErrRef},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			n := newNet(t)
+			tc.setup(n)
+			before := n.s.Mark()
+			err := n.grant("root", "", "A", "a", caps("t1", adminActs...), 2, term(8), "B")
+			if err != tc.want {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if err != nil && n.s.Mark() != before {
+				t.Fatal("a refused grant changed the state")
+			}
+		})
+	}
+}
+
+func TestGuardOutlivesItsEra(t *testing.T) {
+	n := newNet(t)
+	n.admin("B", "b", "t1", 2, 3)
+	n.admin("A", "a", "t1", 2, 6, "B")
+	n.tick(3)
+	n.okErr(n.revokeEra("B", "", "a"))
+	e, ok := n.s.EraByRef(n.eras["a"])
+	if !ok || n.s.Era(e).ClosedAt != n.now {
+		t.Fatal("a guard whose era has expired must still revoke the era it guards")
+	}
+}
+
 func TestForgottenRenewal(t *testing.T) {
 	n := newNet(t)
 	n.admin("A", "a", "t1", 2, 3)

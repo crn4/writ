@@ -79,8 +79,8 @@ func (r *Rules) GuardCount(g *op.Grant) bool {
 	return g.Guards.Len() <= r.s.Params().MaxGuards
 }
 
-func Guard(subject state.Key) bool {
-	return subject.RevokedAt == 0
+func Guard(subject state.Key, live bool) bool {
+	return live && subject.RevokedAt == 0
 }
 
 func Extend(a Actor, issuer state.EID) bool {

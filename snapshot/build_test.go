@@ -115,7 +115,7 @@ func inviteBound(t testing.TB, st *state.State, ix *Index) {
 
 var modelCarried = map[string][]int{
 	"sNet":                   {0, 1, 2, 3, 4},
-	"sRevoked":               {0, 1, 2, 3, 4},
+	"sRevoked":               {0, 1, 2, 3, 4, 5},
 	"sRetired":               {0, 3},
 	"sAdopt":                 {0, 1, 2, 3, 4},
 	"sRotated":               {0, 1},
@@ -137,7 +137,7 @@ var modelCarried = map[string][]int{
 	"sDeadOld":               {0},
 	"sInviteTwice":           {0, 1, 2},
 	"sInviteOnce":            {0, 1, 2},
-	"sAdoptPre":              {0, 1, 2},
+	"sAdoptPre":              {0, 1, 2, 3},
 	"sAdoptLate":             {},
 	"sPool":                  {0, 1, 2, 3},
 	"sPoolRetracted":         {0, 1, 2},
@@ -159,7 +159,7 @@ var modelCarried = map[string][]int{
 	"rotateBeforeFirstGrant": {0, 4},
 	"seedNet":                {0, 1, 2, 3},
 	"seedAdopt":              {0, 1, 2},
-	"seedAdopt2":             {0, 1, 2, 4},
+	"seedAdopt2":             {0, 1, 2, 3, 4},
 	"seedFiat":               {0, 1, 2},
 	"seedFiatChain":          {0, 1, 2, 3},
 	"seedCreate":             {3},
@@ -375,7 +375,7 @@ func TestBuildRuleCases(t *testing.T) {
 		name string
 		run  func(m *miniNet) (int, []int)
 	}{
-		{"guard's latest Grant before its proof Revoke", func(m *miniNet) (int, []int) {
+		{"guard's latest Grant before its proof Revoke and its latest Grant", func(m *miniNet) (int, []int) {
 			g1 := m.grant("", -1, "G1", "g", enrollT1, 2)
 			m.do("G1", g1, op.KindRotate, func(b *op.Body) { b.Rotate = op.Rotate{New: m.keys.Get("G2").Pub} }, []string{"G2"}, false)
 			g2 := m.grant("", -1, "G2", "", enrollT1, 3)
@@ -385,7 +385,8 @@ func TestBuildRuleCases(t *testing.T) {
 			rev := m.do("G3", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
 			b := m.grant("", -1, "B1", "b", opgen.Admin("t1"), 20)
 			ad := m.do("B1", b, op.KindAdopt, func(bd *op.Body) { bd.Adopt = op.Adopt{Eras: refs(m.refs[u]), Facts: noFacts()} }, nil, false)
-			return m.tm + 6, []int{2, 3, a, u, rev, b, ad}
+			g3 := m.grant("", -1, "G3", "", enrollT1, 1)
+			return m.tm + 6, []int{2, 3, a, u, rev, b, ad, g3}
 		}},
 		{"node of a checked tag", func(m *miniNet) (int, []int) {
 			b := m.grant("", -1, "B1", "b", opgen.Admin("t1"), 30)
@@ -423,8 +424,8 @@ func TestBuildRuleCases(t *testing.T) {
 			n := m.do("i1", -1, op.KindEnroll, func(b *op.Body) {
 				b.Enroll = op.Enroll{Node: m.keys.Get("n1").Pub, WireGuard: [32]byte{1}, ByInvite: true, Name: []byte("n1"), Tags: mustPaths()}
 			}, []string{"n1"}, false)
-			m.do("", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
-			return m.tm + 1, []int{a, inv, n}
+			rev := m.do("", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
+			return m.tm + 1, []int{a, inv, n, rev}
 		}},
 		{"invite of a dead era", func(m *miniNet) (int, []int) {
 			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)

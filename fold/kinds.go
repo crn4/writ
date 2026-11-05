@@ -103,7 +103,7 @@ func (f *Fold) grant(x *ctx, g *op.Grant) error {
 	n := 0
 	for c := g.Guards.Cursor(); c.Next(); n++ {
 		k, ok := f.rules.SubjectKey(c.KeyID())
-		if !ok || !authz.Guard(s.Key(k)) {
+		if !ok || !authz.Guard(s.Key(k), s.NewestEraAlive(k, x.t)) {
 			return ErrRef
 		}
 		guards[n] = k

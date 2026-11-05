@@ -62,6 +62,8 @@ module foldv {
     c1.forall(c => c2.exists(d => d.act == c.act and c.area.subseteq(d.area)))
   // A subject exists once it has been granted an era.
   def known(s: str): bool = eras.keys().exists(x => era(x).subj == s)
+  def newestAlive(s: str): bool =
+    eras.keys().exists(x => era(x).subj == s and alive(x) and eras.keys().forall(y => era(y).subj != s or y <= x))
   def canUse(s: str, e: int): bool =
     not(revoked.contains(s)) and (if (s == ROOT) e == NOERA else (e != NOERA and isEra(e) and era(e).subj == s and alive(e)))
   def chain(e: int): Set[int] =
@@ -201,6 +203,7 @@ module foldv {
 
   action grantP(s: str, e: int, r: str, caps: Set[Cap], lim: int, term: int, g: Set[str]): bool = all {
     canUse(s, e), s != r, not(revoked.contains(r)), g.forall(x => known(x) and not(revoked.contains(x))),
+    mut("guardDeadEra") or g.forall(x => newestAlive(x)),
     s == ROOT or (era(e).issuer == NOERA and hasAct(e, "grant") and capsSub(caps, era(e).caps) and lim <= era(e).lim and g == Set()),
     finish(eras.put(nextId, { subj: r, issuer: e, author: s, caps: caps, lim: lim, term: term, closedAt: -1, guards: g }),
            facts, nextId + 1, t, revoked, "grant", false),

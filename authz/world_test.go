@@ -152,7 +152,7 @@ func (w *world) issue(a Actor, g *op.Grant) bool {
 
 func (w *world) guard(id op.KeyID) (state.KID, bool) {
 	k, ok := w.r.SubjectKey(id)
-	if !ok || !Guard(w.s.Key(k)) {
+	if !ok || !Guard(w.s.Key(k), w.s.NewestEraAlive(k, now)) {
 		return state.NoKey, false
 	}
 	return k, true

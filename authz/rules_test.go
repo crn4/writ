@@ -93,6 +93,17 @@ func TestGuards(t *testing.T) {
 	if !f.r.GuardCount(&op.Grant{Guards: full}) || f.r.GuardCount(&op.Grant{Guards: over}) {
 		t.Fatalf("guard count around %d", max)
 	}
+	f.era(eraSpec{subject: f.dave, issuer: state.NoEra})
+	erin, frank, hank := f.subject("erin"), f.subject("frank"), f.subject("hank")
+	f.subject("guy")
+	f.era(eraSpec{subject: erin, issuer: state.NoEra, term: now})
+	closed := f.era(eraSpec{subject: frank, issuer: state.NoEra})
+	f.s.CloseEra(closed, now)
+	f.era(eraSpec{subject: hank, issuer: state.NoEra})
+	f.era(eraSpec{subject: hank, issuer: state.NoEra, term: now})
+	ivy := f.subject("ivy")
+	f.era(eraSpec{subject: ivy, issuer: state.NoEra, term: now})
+	f.era(eraSpec{subject: ivy, issuer: state.NoEra})
 	f.s.Rotate(f.bob, pub("bob2"))
 	f.s.RevokeSubject(f.carol, now)
 	cases := []struct {
@@ -105,6 +116,11 @@ func TestGuards(t *testing.T) {
 		{"the first key of a rotated subject", pub("bob").ID(), f.bob, true},
 		{"a rotated key", pub("bob2").ID(), state.NoKey, false},
 		{"a revoked subject", pub("carol").ID(), state.NoKey, false},
+		{"a subject whose era has expired", pub("erin").ID(), state.NoKey, false},
+		{"a subject whose era is closed", pub("frank").ID(), state.NoKey, false},
+		{"a subject without an era", pub("guy").ID(), state.NoKey, false},
+		{"a subject whose newer era has expired and older era is alive", pub("hank").ID(), state.NoKey, false},
+		{"a subject whose older era has expired and newer era is alive", pub("ivy").ID(), ivy, true},
 		{"unknown", pub("nobody").ID(), state.NoKey, false},
 		{"the root key", pub("root").ID(), state.NoKey, false},
 	}
@@ -319,8 +335,9 @@ func TestHistory(t *testing.T) {
 		{"entitled now", Entitled(alice, f.child, f.s.Era(f.child).Issuer), false},
 		{"retire now", f.r.Retire(alice, device, other, f.s.Era(other).Issuer), false},
 		{"the adopter now", Extend(f.as(erin, other), f.s.Era(f.child).Issuer), true},
-		{"a guard before revocation", Guard(state.Key{}), true},
-		{"a guard after revocation", Guard(state.Key{RevokedAt: now}), false},
+		{"a guard before revocation", Guard(state.Key{}, true), true},
+		{"a guard after revocation", Guard(state.Key{RevokedAt: now}, true), false},
+		{"a guard without a live era", Guard(state.Key{}, false), false},
 		{"an open invite", InviteOpen(true, state.Invite{Remaining: 1, Expiry: now + 1}, now), true},
 		{"an invite used up", InviteOpen(true, state.Invite{Expiry: now + 1}, now), false},
 		{"an invite whose era is gone", InviteOpen(false, state.Invite{Remaining: 1, Expiry: now + 1}, now), false},

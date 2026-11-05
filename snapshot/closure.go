@@ -69,17 +69,37 @@ func (c *closure) checked(t uint64) {
 	w := st.Params().OrphanWindow
 	for i := range st.Eras() {
 		e := state.EID(i)
-		if st.OwnAlive(e, t) && (st.Alive(e, t) || t < addSat(st.Death(e), w)) {
+		if !st.OwnAlive(e, t) {
+			continue
+		}
+		if st.Alive(e, t) {
 			c.era(e)
+		} else if t < addSat(st.Death(e), w) {
+			c.era(e)
+			c.orphan(st.Era(e).Issuer)
 		}
 	}
 	for i := range st.Facts() {
 		f := state.FID(i)
 		fact := st.Fact(f)
-		if fact.GoneAt == 0 && (st.Alive(fact.Basis, t) || fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w)) {
+		if fact.GoneAt != 0 {
+			continue
+		}
+		if st.Alive(fact.Basis, t) {
 			c.fact(f)
+		} else if fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w) {
+			c.fact(f)
+			c.orphan(fact.Basis)
 		}
 	}
+}
+
+func (c *closure) orphan(x state.EID) {
+	if x == state.NoEra {
+		return
+	}
+	c.needEra(x)
+	c.needEra(c.st.Era(x).Issuer)
 }
 
 func (c *closure) run() {
@@ -113,7 +133,11 @@ func (c *closure) fact(f state.FID) {
 }
 
 func (c *closure) visitEra(e state.EID) {
-	c.era(c.st.Era(e).Issuer)
+	era := c.st.Era(e)
+	c.era(era.Issuer)
+	for _, g := range era.Guards[:era.NGuards] {
+		c.guard(g, NoOp)
+	}
 	for _, ev := range c.ix.EraEvents(e) {
 		switch ev.Kind {
 		case EvCreate:

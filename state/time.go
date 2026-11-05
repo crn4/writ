@@ -41,6 +41,11 @@ func (s *State) Alive(e EID, t uint64) bool {
 	return t < s.Death(e)
 }
 
+func (s *State) NewestEraAlive(subject KID, t uint64) bool {
+	e := EID(s.slot(slotSubjectEraHead, uint32(subject)))
+	return e != NoEra && s.Alive(e, t)
+}
+
 func (s *State) window() uint64 {
 	return s.control.Params.OrphanWindow
 }

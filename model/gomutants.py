@@ -1606,8 +1606,8 @@ BUILD_MUTANTS = {
     'snapBuildNoAttachClosure': [('snapshot/closure.go', '\t\tc.fact(c.st.Attached(f).Node)\n', '')],
     'snapBuildNoInviteClosure': [('snapshot/closure.go', '\t\t\t\tc.fact(inv)\n', '')],
     'snapBuildNoAuthorClosure': [('snapshot/closure.go', '\tif c.carried.set(p) {\n\t\tc.author(p)\n\t}', '\tc.carried.set(p)')],
-    'snapBuildNoOrphans': [('snapshot/closure.go', '(st.Alive(e, t) || t < addSat(st.Death(e), w))', 'st.Alive(e, t)')],
-    'snapBuildOrphanFacts': [('snapshot/closure.go', ' || fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w)', '')],
+    'snapBuildNoOrphans': [('snapshot/closure.go', '\t\t} else if t < addSat(st.Death(e), w) {', '\t\t} else if false {')],
+    'snapBuildOrphanFacts': [('snapshot/closure.go', '\t\t} else if fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w) {', '\t\t} else if false {')],
     'snapBuildInviteWindow': [('snapshot/closure.go', 'fact.Kind != state.FactInvite && t < addSat', 't < addSat')],
     'snapBuildRevokesInPlace': [('snapshot/build.go', 'if b.ix.Op(pos).Kind.IsRevoke() != (pass == 0) {', 'if pass == 1 && pos >= 0 {')],
     'snapBuildNoControl': [('snapshot/build.go', '\t\t\tb.c.Ops = append(b.c.Ops, Entry{Height: e.Height, Time: e.Time, Tx: bytes.Clone(e.Tx)})\n', '')],
@@ -1616,6 +1616,9 @@ BUILD_MUTANTS = {
     'snapBuildIndexAfterError': [('snapshot/build.go', 'func (b *Builder) indexEntry(e Entry) bool {\n\tif b.err != nil {', 'func (b *Builder) indexEntry(e Entry) bool {\n\tif false {')],
     'snapBuildPageAfterError': [('snapshot/build.go', 'func (b *Builder) pageEntry(e Entry) bool {\n\tif b.err != nil {', 'func (b *Builder) pageEntry(e Entry) bool {\n\tif false {')],
     'snapIndexTxNoPages': [('snapshot/index.go', '\tif int(o.Part) >= len(ix.pages) {\n\t\treturn nil\n\t}\n', '')],
+    'snapBuildNoOrphanProofs': [('snapshot/closure.go', '\tc.needEra(x)\n\tc.needEra(c.st.Era(x).Issuer)\n', '')],
+    'snapBuildNoOrphanIssuerProofs': [('snapshot/closure.go', '\tc.needEra(x)\n\tc.needEra(c.st.Era(x).Issuer)\n', '\tc.needEra(x)\n')],
+    'snapBuildNoGuardEras': [('snapshot/closure.go', '\t\tc.guard(g, NoOp)\n', '\t\t_ = g\n')],
     'snapBuildSourceLength': [('snapshot/build.go', '\tif err == nil && b.seq != len(b.bySeq) {', '\tif false {')],
 }
 MUTANTS.update(BUILD_MUTANTS)
@@ -1674,6 +1677,11 @@ SIG_MUTANTS = {
 }
 MUTANTS.update(SIG_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in SIG_MUTANTS})
+
+GUARD_MUTANTS = {
+    'guardDeadEra': [('fold/kinds.go', '!authz.Guard(s.Key(k), s.NewestEraAlive(k, x.t))', '!authz.Guard(s.Key(k), true)')],
+}
+MUTANTS.update(GUARD_MUTANTS)
 
 def stale():
     out = []

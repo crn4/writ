@@ -58,6 +58,8 @@ module fold {
     c1.forall(c => c2.exists(d => d.act == c.act and c.area.subseteq(d.area)))
   // A subject exists once it has been granted an era.
   def known(s: str): bool = eras.keys().exists(x => era(x).subj == s)
+  def newestAlive(s: str): bool =
+    eras.keys().exists(x => era(x).subj == s and alive(x) and eras.keys().forall(y => era(y).subj != s or y <= x))
   def canUse(s: str, e: int): bool =
     not(revoked.contains(s)) and (if (s == ROOT) e == NOERA else (e != NOERA and isEra(e) and era(e).subj == s and alive(e)))
   def chain(e: int): Set[int] =
@@ -196,6 +198,7 @@ module fold {
 
   action grantP(s: str, e: int, r: str, caps: Set[Cap], lim: int, term: int, g: Set[str]): bool = all {
     canUse(s, e), s != r, not(revoked.contains(r)), g.forall(x => known(x) and not(revoked.contains(x))),
+    mut("guardDeadEra") or g.forall(x => newestAlive(x)),
     s == ROOT or (era(e).issuer == NOERA and hasAct(e, "grant") and capsSub(caps, era(e).caps) and lim <= era(e).lim and g == Set()),
     finish(eras.put(nextId, { subj: r, issuer: e, author: s, caps: caps, lim: lim, term: term, closedAt: -1, guards: g }),
            facts, nextId + 1, t, revoked, "grant", false),
@@ -543,6 +546,31 @@ module fold {
     .then(revokeSubjP(ROOT, "A"))
     .then(adoptFactP("B", 0, 2)).then(adoptFactP("B", 0, 3))
 
+  // A guard whose only era has expired, then a guard whose only era has been revoked.
+  run sGuardExpiredPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 3, Set()))   // era 0, term 3
+    .then(tick).then(tick).then(tick)
+  run sGuardRevokedPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 6, Set()))   // era 0
+    .then(revokeEraP(ROOT, NOERA, 0))
+
+  // A guard whose newer era has expired while an older era is still alive.
+  run sGuardNewestExpiredPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 6, Set()))   // era 0
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 3, Set()))   // era 1, term 3
+    .then(tick).then(tick).then(tick)
+
+  // The guard's era expires after it is named; the guard still revokes.
+  run sGuardOutlived =
+    init
+    .then(grantP(ROOT, NOERA, "B", adminCaps("t1"), 2, 3, Set()))   // era 0, term 3
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B"))) // era 1, guard B
+    .then(tick).then(tick).then(tick)
+    .then(revokeEraP("B", NOERA, 1))
+
   // Forgotten renewal: eras expired, new Grant to the same subjects and Adopt.
   run sForgotten =
     init
@@ -632,6 +660,12 @@ module clean {
   run ownerRetireTest = sOwnerRetirePrefix.then(retireP("U", NOERA, 4)).expect(allInv and fact(4).gone)
   run handoverTest = sHandover.expect(allInv and flows == Set((2, 4), (4, 2)))
   run guardTest = sGuard.expect(allInv and flows == Set() and nodeActive(2) and not(nodeActive(4)))
+  run guardExpiredTest = sGuardExpiredPrefix.then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")).fail())
+  run guardRevokedTest = sGuardRevokedPrefix.then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")).fail())
+  run guardNewestExpiredTest = sGuardNewestExpiredPrefix
+    .expect(alive(0) and not(alive(1)))
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")).fail())
+  run guardOutlivedTest = sGuardOutlived.expect(allInv and era(1).closedAt == 3)
   run forgottenTest = sForgotten.expect(allInv and nodeActive(2) and nodeTagSet(2) == Set("U", "t1"))
   run ciTest = sCI.expect(allInv and not(nodeActive(2))).then(enrollByInviteP(1).fail())
   run forgottenAdminTest = sForgottenAdminPrefix.then(adoptEraP("A", 7, 1)).then(adoptFactP("A", 7, 4)).then(adoptFactP("A", 7, 5))
@@ -709,6 +743,13 @@ module mInviteRevives {
 module mOwnerRetireAnyEra {
   import fold(MUTANTS = Set("ownerRetireAnyEra")).*
   run caughtTest = sOwnerRetirePrefix.then(retireP("U", 3, 4))
+}
+
+module mGuardDeadEra {
+  import fold(MUTANTS = Set("guardDeadEra")).*
+  run caughtTest = sGuardExpiredPrefix.then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")))
+  run caughtRevokedTest = sGuardRevokedPrefix.then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")))
+  run caughtNewestExpiredTest = sGuardNewestExpiredPrefix.then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 2, 6, Set("B")))
 }
 
 module mRetireKeepsFacts {
