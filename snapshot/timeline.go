@@ -10,6 +10,7 @@ import (
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/state"
 )
@@ -18,6 +19,7 @@ var (
 	ErrGenesisDoc = errors.New("snapshot: genesis document does not parse or names keys outside the state")
 	ErrTimeline   = errors.New("snapshot: control timeline is invalid")
 	ErrControlEnd = errors.New("snapshot: control timeline does not end at the state's control")
+	ErrParamsDoc  = errors.New("snapshot: state parameters differ from the genesis document")
 )
 
 type origin struct {
@@ -27,6 +29,7 @@ type origin struct {
 	roots     []op.PubKey
 	threshold uint8
 	anchors   []op.Anchor
+	params    params.Params
 }
 
 type rootVersion struct {
@@ -56,6 +59,7 @@ type timeline struct {
 	startAt    uint64
 	nextRegen  int
 	rootLast   uint64
+	appVersion uint64
 	pubs       []op.PubKey
 	raw        []byte
 	ids        []regen.Anchor
@@ -96,7 +100,7 @@ func (o *origin) load(doc []byte, hash [32]byte) error {
 	if len(o.chainID) == 0 || len(o.chainID) > op.MaxChainID || len(o.roots) == 0 || !authz.RootThreshold(g.Threshold, len(o.roots)) || len(o.anchors) == 0 {
 		return ErrGenesisDoc
 	}
-	o.threshold, o.hash, o.ok = g.Threshold, hash, true
+	o.threshold, o.params, o.hash, o.ok = g.Threshold, g.Params, hash, true
 	return nil
 }
 
@@ -104,8 +108,11 @@ func (ix *Index) startTimeline() error {
 	tl := &ix.tl
 	tl.roots, tl.rootKeys, tl.anchorVers, tl.anchorKeys = tl.roots[:0], tl.rootKeys[:0], tl.anchorVers[:0], tl.anchorKeys[:0]
 	tl.chains, tl.cur, tl.start = tl.chains[:0], tl.cur[:0], tl.start[:0]
-	tl.startAt, tl.nextRegen, tl.rootLast = 0, 0, 0
+	tl.startAt, tl.nextRegen, tl.rootLast, tl.appVersion = 0, 0, 0, 0
 	o := &ix.origin
+	if ix.st.Params() != o.params {
+		return ErrParamsDoc
+	}
 	for _, p := range o.roots {
 		k, ok := ix.st.KeyByID(p.ID())
 		if !ok || ix.st.Key(k).Role != state.RoleRoot || ix.introAt[k] != NoOp {
@@ -197,6 +204,7 @@ func (ix *Index) regenesis(e *RegenEntry) error {
 	}
 	ix.pushAnchors(pos)
 	tl.chains = append(tl.chains, chainVersion{height: e.Height, chainID: r.ChainID})
+	tl.appVersion = r.AppVersion
 	return nil
 }
 
@@ -283,6 +291,7 @@ func (ix *Index) finishTimeline() error {
 	switch {
 	case ix.tl.nextRegen != len(ix.control.Regenesis),
 		uint64(len(ix.control.Regenesis)) != c.Regenesis,
+		ix.tl.appVersion != c.AppVersion,
 		!bytes.Equal(ix.chainID(), c.ChainID),
 		!slices.Equal(keys, c.RootKeys), threshold != c.Threshold,
 		!slices.Equal(ix.tl.cur, c.Anchors),

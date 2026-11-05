@@ -1621,6 +1621,33 @@ BUILD_MUTANTS = {
 MUTANTS.update(BUILD_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in BUILD_MUTANTS})
 
+VERIFY_MUTANTS = {
+    'snapNoAppHash': [('snapshot/verify.go', '\tif t.HasAppHash && m.AppHash != t.AppHash {', '\tif false {')],
+    'snapVerifyNoManifestHash': [('snapshot/verify.go', '\t\tif ManifestHash(v.buf) != t.ManifestHash {', '\t\tif false {')],
+    'snapVerifyNoTrustChainID': [('snapshot/verify.go', '\tif string(m.ChainID) != string(t.ChainID) {', '\tif false {')],
+    'snapVerifyNotBound': [('snapshot/verify.go', 'Bound: t.HasAppHash,', 'Bound: true,')],
+    'snapVerifyNoHeaderTime': [('snapshot/verify.go', '\tif m.Height != t.Height || m.Time != t.Time {', '\tif m.Height != t.Height {')],
+    'snapVerifyNoHeaderHeight': [('snapshot/verify.go', '\tif m.Height != t.Height || m.Time != t.Time {', '\tif m.Time != t.Time {')],
+    'snapVerifyNoOrigin': [('snapshot/verify.go', '\tif v.file.Control.GenesisHash != t.OriginGenesis {', '\tif false {')],
+    'snapVerifyNoHeadChainID': [('snapshot/verify.go', '\tif string(m.ChainID) != string(st.ChainID()) {', '\tif false {')],
+    'snapNoControlSig': [('snapshot/verify.go', '\tsigs, err := v.controlSigs(st)\n', '\tsigs, err := 0, error(nil)\n')],
+    'snapRootKeysNow': [('snapshot/verify.go', '\tkeys, threshold := v.ix.RootAt(pos)\n', '\tkeys, threshold := v.ix.RootAt(uint32(v.ix.Len()))\n')],
+    'snapVerifyControlSigCount': [('snapshot/verify.go', '\tif len(roots) != int(threshold) {', '\tif len(roots) < 0 && threshold > 0 {')],
+    'snapVerifyNoRootSig': [('snapshot/verify.go', '\t\tif !verifySig(k.Alg, k.Raw(), v.msg, r.Sig) {', '\t\tif !verifySig(k.Alg, k.Raw(), v.msg, r.Sig) && false {')],
+    'snapVerifyNoControlCosig': [('snapshot/verify.go', '\t\tif !verifySig(v.pubs[i].Alg, v.pubs[i].Bytes, v.msg, s) {', '\t\tif !verifySig(v.pubs[i].Alg, v.pubs[i].Bytes, v.msg, s) && false {')],
+    'snapNoAnchorsPrev': [('snapshot/verify.go', '\tif !v.anchorsPrev(st, m) {', '\tif false {')],
+    'snapVerifyAnchorsPrevAtH': [('snapshot/verify.go', 'return ops[i].Height >= m.Height })', 'return ops[i].Height > m.Height })')],
+    'snapVerifyAnchorsPrevAnyKey': [('snapshot/verify.go', '\t\t\treturn st.Key(a.Freshness).ID == id', '\t\t\treturn true')],
+    'snapVerifyAnchorsPrevCount': [('snapshot/verify.go', '\tif m.AnchorsPrev.Len() != len(set) {\n\t\treturn false\n\t}\n', '')],
+    'snapNoGenesisParams': [('snapshot/timeline.go', '\tif ix.st.Params() != o.params {', '\tif false {')],
+    'snapNoAppVersion': [('snapshot/timeline.go', '\t\tix.tl.appVersion != c.AppVersion,\n', '')],
+    'snapInclAnyCounter': [('snapshot/verify.go', '\tif i == len(ps) || ix.ops[ps[i]].Counter != counter {', '\tif i == len(ps) {')],
+    'snapInclRevokes': [('snapshot/verify.go', '\tcase o.Kind.IsRevoke():\n\t\treturn 0, false\n', '')],
+    'snapInclRootAsKey': [('snapshot/verify.go', '\t\treturn in.keys, true', '\t\treturn int(o.Author) % (in.keys + 1), true')],
+}
+MUTANTS.update(VERIFY_MUTANTS)
+PACKAGES.update({name: "./snapshot/" for name in VERIFY_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

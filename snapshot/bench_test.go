@@ -176,3 +176,34 @@ func BenchmarkBuild(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkVerify(b *testing.B) {
+	for _, g := range []struct {
+		name string
+		mode opgen.Mode
+	}{{"growth/5000x100k", opgen.Growth}, {"churn/5000x100k", opgen.Churn}} {
+		b.Run(g.name, func(b *testing.B) {
+			p := DefaultParams()
+			s := honestSnap(b, loadBuildInput(b, g.mode, 5000, 100_000), &p)
+			v, err := NewVerifier(&p)
+			if err != nil {
+				b.Fatal(err)
+			}
+			r, err := v.Verify(s.b, &s.trust)
+			if err != nil {
+				b.Fatal(err)
+			}
+			rep := r.Report
+			b.SetBytes(int64(len(s.b)))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if _, err := v.Verify(s.b, &s.trust); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(rep.Ops), "carried")
+			b.ReportMetric(float64(rep.Records), "records")
+		})
+	}
+}

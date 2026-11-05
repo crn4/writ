@@ -56,5 +56,17 @@ BenchmarkBuild/churn/5000x100k-4          	      13	  90303612 ns/op	     16988 
 BenchmarkBuild/churn/5000x100k-4          	      13	  88125718 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
 BenchmarkBuild/churn/5000x100k-4          	      13	  88902872 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
 BenchmarkBuild/churn/5000x100k-4          	      13	  87704715 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 108957812 ns/op	 102.25 MB/s	     13326 carried	    175136 records	187047704 B/op	    2436 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 104882046 ns/op	 106.22 MB/s	     13326 carried	    175136 records	187047708 B/op	    2436 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 107518308 ns/op	 103.62 MB/s	     13326 carried	    175136 records	187047707 B/op	    2436 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 107496679 ns/op	 103.64 MB/s	     13326 carried	    175136 records	187047710 B/op	    2436 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 107698596 ns/op	 103.45 MB/s	     13326 carried	    175136 records	187047705 B/op	    2436 allocs/op
+BenchmarkVerify/growth/5000x100k-4        	      10	 105250562 ns/op	 105.85 MB/s	     13326 carried	    175136 records	187047708 B/op	    2436 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  94703295 ns/op	 119.77 MB/s	     16988 carried	    145098 records	171119125 B/op	    2483 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  93793958 ns/op	 120.94 MB/s	     16988 carried	    145098 records	171119126 B/op	    2483 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  93193142 ns/op	 121.71 MB/s	     16988 carried	    145098 records	171112970 B/op	    2483 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  94681535 ns/op	 119.80 MB/s	     16988 carried	    145098 records	171122202 B/op	    2484 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  95311045 ns/op	 119.01 MB/s	     16988 carried	    145098 records	171122202 B/op	    2484 allocs/op
+BenchmarkVerify/churn/5000x100k-4         	      12	  93389969 ns/op	 121.46 MB/s	     16988 carried	    145098 records	171116048 B/op	    2483 allocs/op
 PASS
 ok  	github.com/crn4/writ/snapshot	71.697s
