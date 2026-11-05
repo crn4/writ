@@ -19,10 +19,11 @@ import (
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/snapshot"
 )
 
-func (a *App) initRegenesis(rs *regen.Genesis, chainID string, initialHeight int64, t uint64) error {
+func (a *App) initRegenesis(rs *regenfile.Genesis, chainID string, initialHeight int64, t uint64) error {
 	r, s, _, err := rs.Open()
 	if err != nil {
 		return err
@@ -41,7 +42,7 @@ func (a *App) initRegenesis(rs *regen.Genesis, chainID string, initialHeight int
 	return nil
 }
 
-func ExportState(home string) (*regen.Export, error) {
+func ExportState(home string) (*regenfile.Export, error) {
 	nc, err := LoadNodeConfig(home)
 	if err != nil {
 		return nil, err
@@ -73,12 +74,12 @@ func ExportState(home string) (*regen.Export, error) {
 	}
 	top := bs.Height()
 	if top < app.height || top < 1 || bs.Base() > app.height+1 {
-		return nil, regen.ErrExport
+		return nil, regenfile.ErrExport
 	}
 	for h := app.height + 1; h <= top; h++ {
 		b := bs.LoadBlock(h)
 		if b == nil || !bytes.Equal(b.Header.AppHash, app.hash[:]) {
-			return nil, regen.ErrExport
+			return nil, regenfile.ErrExport
 		}
 		if _, err := app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: b.Txs.ToSliceOfBytes(), Time: b.Header.Time, Height: h}); err != nil {
 			return nil, err
@@ -86,20 +87,20 @@ func ExportState(home string) (*regen.Export, error) {
 	}
 	meta := bs.LoadBlockMeta(top)
 	if meta == nil || len(meta.BlockID.Hash) != 32 || app.time == 0 {
-		return nil, regen.ErrExport
+		return nil, regenfile.ErrExport
 	}
-	e := &regen.Export{}
+	e := &regenfile.Export{}
 	copy(e.HeaderHash[:], meta.BlockID.Hash)
 	var tk snapshot.Taker
 	e.File = tk.File(app.s, uint64(top), app.time, nc.App.ChunkLog, nc.App.ChunkBytes)
 	return e, nil
 }
 
-func RegenesisDoc(r *regen.Record, e *regen.Export) (*types.GenesisDoc, error) {
+func RegenesisDoc(r *regen.Record, e *regenfile.Export) (*types.GenesisDoc, error) {
 	if e.File.Height != r.Height || e.File.AppHash != r.AppHash || e.HeaderHash != r.HeaderHash {
-		return nil, regen.ErrGenesis
+		return nil, regenfile.ErrGenesis
 	}
-	state, err := json.Marshal(regen.Genesis{Record: r.Append(nil), State: e.File.Append(nil)})
+	state, err := json.Marshal(regenfile.Genesis{Record: r.Append(nil), State: e.File.Append(nil)})
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func RegenesisDoc(r *regen.Record, e *regen.Export) (*types.GenesisDoc, error) {
 
 var ErrRegenesisHome = errors.New("anchor: a home does not fit the Regenesis record")
 
-func (tn *Testnet) Regenesis(r *regen.Record, e *regen.Export) error {
+func (tn *Testnet) Regenesis(r *regen.Record, e *regenfile.Export) error {
 	anchors, _, err := tn.Keys()
 	if err != nil {
 		return err

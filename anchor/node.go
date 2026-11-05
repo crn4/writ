@@ -25,7 +25,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
-	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 )
 
 const NodeFile = "node.json"
@@ -310,7 +310,7 @@ func isAnchor(app *App, pv *privval.FilePV, cfg *cmtcfg.Config) bool {
 	if err != nil {
 		return true
 	}
-	if rg, ok := regen.ParseGenesis(doc.AppState); ok {
+	if rg, ok := regenfile.ParseGenesis(doc.AppState); ok {
 		_, st, _, err := rg.Open()
 		if err != nil {
 			return true

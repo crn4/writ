@@ -23,7 +23,7 @@ import (
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
-	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 )
 
 const (
@@ -359,7 +359,7 @@ func (e *Env) chainInit(args []string) error {
 	if err != nil {
 		return err
 	}
-	if rg, ok := regen.ParseGenesis(appState); ok {
+	if rg, ok := regenfile.ParseGenesis(appState); ok {
 		r, s, _, err := rg.Open()
 		if err != nil {
 			return err

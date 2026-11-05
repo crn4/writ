@@ -14,6 +14,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
@@ -113,7 +114,7 @@ func (e *Env) regenDraft(args []string) error {
 	if err != nil {
 		return err
 	}
-	x, err := regen.DecodeExport(b)
+	x, err := regenfile.DecodeExport(b)
 	if err != nil {
 		return err
 	}

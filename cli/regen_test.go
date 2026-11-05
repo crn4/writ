@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 )
@@ -23,7 +24,7 @@ func TestRegenDraftAndSign(t *testing.T) {
 	s.block("dev block")
 	l := s.ledger()
 	var tk snapshot.Taker
-	x := regen.Export{HeaderHash: [32]byte{1}, File: tk.File(l.State(), l.Height(), l.Time(), 10, 15<<20)}
+	x := regenfile.Export{HeaderHash: [32]byte{1}, File: tk.File(l.State(), l.Height(), l.Time(), 10, 15<<20)}
 	dir := t.TempDir()
 	exportFile, record := filepath.Join(dir, "export"), filepath.Join(dir, "record")
 	if err := os.WriteFile(exportFile, x.Append(nil), 0o600); err != nil {
@@ -157,7 +158,7 @@ func TestChainInitFromRegenesis(t *testing.T) {
 	}
 	var tk snapshot.Taker
 	f := tk.File(l.State(), 0, genesisTime, 10, 15<<20)
-	appState, err := json.Marshal(regen.Genesis{Record: signed.Append(nil), State: f.Append(nil)})
+	appState, err := json.Marshal(regenfile.Genesis{Record: signed.Append(nil), State: f.Append(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/snapshot"
 )
 
@@ -34,7 +35,7 @@ func TestInitChainFromRegenesis(t *testing.T) {
 	if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 		t.Fatal(err)
 	}
-	appState, err := json.Marshal(regen.Genesis{Record: r.Append(nil), State: f.Append(nil)})
+	appState, err := json.Marshal(regenfile.Genesis{Record: r.Append(nil), State: f.Append(nil)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -168,3 +168,176 @@ func FuzzDecode(f *testing.F) {
 		}
 	})
 }
+
+func TestVerifyRootKeys(t *testing.T) {
+	n := newNet(t, 3, 2)
+	stranger := key(t, "stranger")
+	keys := []op.PubKey{pub(&n.roots[0]), pub(&n.roots[1]), pub(&n.roots[2])}
+	twice := []op.PubKey{keys[0], keys[0], keys[1]}
+	sign := func(t *testing.T, r *Record, by []*sig.PrivateKey, at []uint8) {
+		for i, k := range by {
+			if err := r.Sign(k, at[i], rand.Reader); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name      string
+		keys      []op.PubKey
+		threshold uint8
+		by        []*sig.PrivateKey
+		at        []uint8
+		dup       bool
+		want      error
+	}{
+		{"a valid set", keys, 2, []*sig.PrivateKey{&n.roots[0], &n.roots[2]}, []uint8{0, 2}, false, nil},
+		{"all keys", keys, 3, []*sig.PrivateKey{&n.roots[0], &n.roots[1], &n.roots[2]}, []uint8{0, 1, 2}, false, nil},
+		{"below threshold", keys, 2, []*sig.PrivateKey{&n.roots[1]}, []uint8{1}, false, ErrSignature},
+		{"wrong key", keys, 2, []*sig.PrivateKey{&n.roots[0], &stranger}, []uint8{0, 1}, false, ErrSignature},
+		{"a key at another index", keys, 2, []*sig.PrivateKey{&n.roots[0], &n.roots[2]}, []uint8{0, 1}, false, ErrSignature},
+		{"an index outside the set", keys, 2, []*sig.PrivateKey{&n.roots[0], &n.roots[1]}, []uint8{0, 7}, false, ErrSignature},
+		{"one key listed twice", twice, 2, []*sig.PrivateKey{&n.roots[0], &n.roots[0]}, []uint8{0, 1}, false, ErrSignature},
+		{"one key listed twice with another", twice, 2, []*sig.PrivateKey{&n.roots[0], &n.roots[1]}, []uint8{1, 2}, false, nil},
+		{"one signer twice", keys, 2, []*sig.PrivateKey{&n.roots[0]}, []uint8{0}, true, ErrSignature},
+		{"zero threshold", keys, 0, nil, nil, false, ErrSignature},
+		{"no keys", nil, 1, []*sig.PrivateKey{&n.roots[0]}, []uint8{0}, false, ErrSignature},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := n.record(t, n.anchors[0])
+			sign(t, r, c.by, c.at)
+			if c.dup {
+				r.RootSigs = append(r.RootSigs, r.RootSigs[0])
+			}
+			if err := r.VerifyRootKeys(c.keys, c.threshold); !errors.Is(err, c.want) {
+				t.Fatalf("got %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestVerifyRootKeysAsState(t *testing.T) {
+	n := newNet(t, 3, 2)
+	roots, threshold := n.s.Root()
+	keys := make([]op.PubKey, len(roots))
+	for i, k := range roots {
+		key := n.s.Key(k)
+		keys[i] = op.PubKey{Alg: key.Alg, Bytes: append([]byte(nil), key.Raw()...)}
+	}
+	for _, signers := range [][]uint8{{}, {0}, {1}, {0, 1}, {0, 2}, {1, 2}, {0, 1, 2}} {
+		r := n.record(t, n.anchors[0])
+		for _, i := range signers {
+			if err := r.Sign(&n.roots[i], i, rand.Reader); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if a, b := r.VerifyRoot(n.s), r.VerifyRootKeys(keys, threshold); a != b {
+			t.Fatalf("signers %v: state %v, keys %v", signers, a, b)
+		}
+	}
+}
+
+func TestAnchorsValid(t *testing.T) {
+	n := newNet(t, 3, 2)
+	nk, stranger := key(t, "new anchor"), key(t, "stranger")
+	current := make([]Anchor, len(n.anchors))
+	for i, a := range n.anchors {
+		current[i] = Anchor{Validator: a.Validator, Freshness: a.Freshness.ID()}
+	}
+	known := func(ids ...op.KeyID) func(op.KeyID) bool {
+		return func(id op.KeyID) bool {
+			for _, k := range ids {
+				if k == id {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	all := known(current[0].Freshness, current[1].Freshness, current[2].Freshness, current[3].Freshness, pub(&n.roots[0]).ID())
+	for _, c := range []struct {
+		name    string
+		anchors []op.Anchor
+		current []Anchor
+		known   func(op.KeyID) bool
+		want    error
+	}{
+		{"kept and new", []op.Anchor{n.anchors[0], {Validator: op.ValidatorKey{9}, Freshness: pub(&nk)}}, current, all, nil},
+		{"none", nil, current, all, ErrAnchors},
+		{"a known key not an anchor", []op.Anchor{{Validator: op.ValidatorKey{8}, Freshness: pub(&n.roots[0])}}, current, all, ErrAnchors},
+		{"an anchor key on another validator", []op.Anchor{{Validator: op.ValidatorKey{8}, Freshness: n.anchors[0].Freshness}}, current, all, ErrAnchors},
+		{"one validator twice", []op.Anchor{n.anchors[0], {Validator: n.anchors[0].Validator, Freshness: pub(&stranger)}}, current, all, ErrAnchors},
+		{"one key twice", []op.Anchor{{Validator: op.ValidatorKey{8}, Freshness: pub(&nk)}, {Validator: op.ValidatorKey{9}, Freshness: pub(&nk)}}, current, all, ErrAnchors},
+		{"an anchor of a passed set", []op.Anchor{n.anchors[0]}, current[1:], all, ErrAnchors},
+		{"unknown keys need no anchor", []op.Anchor{{Validator: op.ValidatorKey{8}, Freshness: n.anchors[0].Freshness}}, nil, known(), nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := n.record(t, c.anchors...)
+			if err := r.AnchorsValid(c.current, c.known); !errors.Is(err, c.want) {
+				t.Fatalf("got %v, want %v", err, c.want)
+			}
+		})
+	}
+}
+
+func TestCheck(t *testing.T) {
+	long := make([]byte, op.MaxChainID+1)
+	for _, c := range []struct {
+		name        string
+		number      uint64
+		chainID     []byte
+		genesisTime uint64
+		want        error
+	}{
+		{"the next record", 3, []byte("writ-new"), 100, nil},
+		{"genesis at the time of H", 3, []byte("writ-new"), 50, nil},
+		{"the longest chain id", 3, long[:op.MaxChainID], 100, nil},
+		{"the same number", 2, []byte("writ-new"), 100, ErrNumber},
+		{"a skipped number", 4, []byte("writ-new"), 100, ErrNumber},
+		{"an empty chain id", 3, nil, 100, ErrChainID},
+		{"a chain id too long", 3, long, 100, ErrChainID},
+		{"an unchanged chain id", 3, []byte("writ-old"), 100, ErrChainID},
+		{"genesis before H", 3, []byte("writ-new"), 49, ErrTime},
+		{"the number before the chain id", 4, []byte("writ-old"), 49, ErrNumber},
+		{"the chain id before the time", 3, nil, 49, ErrChainID},
+	} {
+		r := &Record{Number: c.number, ChainID: c.chainID, GenesisTime: c.genesisTime}
+		if err := r.Check(2, []byte("writ-old"), 50); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestVerifyOrder(t *testing.T) {
+	n := newNet(t, 3, 2)
+	for _, c := range []struct {
+		name string
+		edit func(r *Record)
+		want error
+	}{
+		{"number before app hash", func(r *Record) { r.Number, r.AppHash[0] = 2, r.AppHash[0]^1 }, ErrNumber},
+		{"app hash before chain id", func(r *Record) { r.ChainID, r.AppHash[0] = nil, r.AppHash[0]^1 }, ErrAppHash},
+		{"app hash before time", func(r *Record) { r.GenesisTime, r.AppHash[0] = 0, r.AppHash[0]^1 }, ErrAppHash},
+	} {
+		r := n.record(t, n.anchors[0])
+		c.edit(r)
+		if err := r.Verify(n.s, n.timeH); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestAnchorsKnownBeforeH(t *testing.T) {
+	n := newNet(t, 3, 2)
+	nk := key(t, "new anchor")
+	fresh := pub(&nk)
+	r := n.record(t, n.anchors[0], op.Anchor{Validator: op.ValidatorKey{9}, Freshness: fresh})
+	current := []Anchor{{Validator: n.anchors[0].Validator, Freshness: n.anchors[0].Freshness.ID()}}
+	atH := func(id op.KeyID) bool { return id == current[0].Freshness }
+	if err := r.AnchorsValid(current, atH); err != nil {
+		t.Fatalf("a fresh key unknown at H_r: %v", err)
+	}
+	later := func(id op.KeyID) bool { return atH(id) || id == fresh.ID() }
+	if err := r.AnchorsValid(current, later); !errors.Is(err, ErrAnchors) {
+		t.Fatalf("a key introduced after H_r counted as known: %v", err)
+	}
+}

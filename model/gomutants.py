@@ -331,7 +331,7 @@ MUTANTS = {
     "collectNoHeaderCheck": [("fresh/wire.go", "\t\tif err != nil || h.Height != r.Height {", "\t\tif err != nil && false {")],
     "anchorWithoutKey": [("anchor/node.go", "\tif !answers && isAnchor(app, pv, cfg) {", "\tif !answers && false {")],
     "regenAnySignatures": [("regen/regen.go", "\tif valid < int(threshold) {\n\t\treturn ErrSignature", "\tif valid < int(threshold)-int(threshold) {\n\t\treturn ErrSignature")],
-    "regenAnyNumber": [("regen/regen.go", "\tif r.Number != c.Regenesis+1 {", "\tif r.Number == 0 {")],
+    "regenAnyNumber": [("regen/regen.go", "\tif r.Number != prevNumber+1 {", "\tif r.Number == 0 {")],
     "regenAnyAppHash": [("regen/regen.go", "\tif r.AppHash != s.AppHash() {\n\t\treturn ErrAppHash", "\tif false {\n\t\treturn ErrAppHash")],
     "regenEarlyGenesis": [("regen/regen.go", "\tif r.GenesisTime < timeH {", "\tif r.GenesisTime+1000 < timeH {")],
     "regenAnyFreshness": [("regen/regen.go", "\t\tif !same {\n\t\t\treturn ErrAnchors", "\t\tif !same && false {\n\t\t\treturn ErrAnchors")],
@@ -393,6 +393,12 @@ PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAutho
                                          "showNoAnchors", "shortKeyNames", "retirePoolAnyFact", "retirePoolAnyKey")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
+MUTANTS.update({
+    "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
+    "regenRootSameKeyTwice": [("regen/regen.go", "if c == index || a == alg && string(b) == string(raw) {", "if c == index || false && a == alg && string(b) == string(raw) {")],
+    "regenRootKeysNoThreshold": [("regen/regen.go", "\tif threshold == 0 {\n\t\treturn ErrSignature\n\t}\n", "")],
+})
+PACKAGES.update({"regenRootSameKeyTwice": "./regen/", "regenRootCountsTwice": "./regen/", "regenRootKeysNoThreshold": "./regen/"})
 PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
@@ -535,7 +541,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
+              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):

@@ -26,6 +26,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/sig"
 )
 
@@ -300,7 +301,7 @@ func TestRegenesis(t *testing.T) {
 	c.Kill(0)
 	c.Kill(1)
 	dir := t.TempDir()
-	var exports []*regen.Export
+	var exports []*regenfile.Export
 	for i := range 2 {
 		e, err := anchor.ExportState(c.TN.Home(i))
 		if err != nil {

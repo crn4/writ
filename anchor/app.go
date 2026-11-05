@@ -15,7 +15,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/state"
 )
 
@@ -130,7 +130,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	if a.chain != nil {
 		return nil, ErrStarted
 	}
-	if rs, ok := regen.ParseGenesis(req.AppStateBytes); ok {
+	if rs, ok := regenfile.ParseGenesis(req.AppStateBytes); ok {
 		t, err := seconds(req.Time)
 		if err != nil {
 			return nil, ErrTime

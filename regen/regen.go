@@ -1,16 +1,12 @@
 package regen
 
 import (
-	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
-	"io"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
-	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
 )
 
@@ -150,17 +146,15 @@ func (r *Record) Sign(k *sig.PrivateKey, index uint8, rand interface{ Read([]byt
 
 func (r *Record) Verify(s *state.State, timeH uint64) error {
 	c := s.Control()
-	if r.Number != c.Regenesis+1 {
-		return ErrNumber
+	err := r.Check(c.Regenesis, c.ChainID, timeH)
+	if errors.Is(err, ErrNumber) {
+		return err
 	}
 	if r.AppHash != s.AppHash() {
 		return ErrAppHash
 	}
-	if len(r.ChainID) == 0 || len(r.ChainID) > op.MaxChainID || string(r.ChainID) == string(c.ChainID) {
-		return ErrChainID
-	}
-	if r.GenesisTime < timeH {
-		return ErrTime
+	if err != nil {
+		return err
 	}
 	if err := r.anchorsValid(s); err != nil {
 		return err
@@ -168,20 +162,51 @@ func (r *Record) Verify(s *state.State, timeH uint64) error {
 	return r.VerifyRoot(s)
 }
 
+func (r *Record) Check(prevNumber uint64, prevChainID []byte, timeH uint64) error {
+	if r.Number != prevNumber+1 {
+		return ErrNumber
+	}
+	if len(r.ChainID) == 0 || len(r.ChainID) > op.MaxChainID || string(r.ChainID) == string(prevChainID) {
+		return ErrChainID
+	}
+	if r.GenesisTime < timeH {
+		return ErrTime
+	}
+	return nil
+}
+
 func (r *Record) VerifyRoot(s *state.State) error {
 	roots, threshold := s.Root()
+	return r.verifyRoot(len(roots), threshold, func(i int) (sig.Alg, []byte) {
+		k := s.Key(roots[i])
+		return k.Alg, k.Raw()
+	})
+}
+
+func (r *Record) VerifyRootKeys(keys []op.PubKey, threshold uint8) error {
+	if threshold == 0 {
+		return ErrSignature
+	}
+	return r.verifyRoot(len(keys), threshold, func(i int) (sig.Alg, []byte) {
+		return keys[i].Alg, keys[i].Bytes
+	})
+}
+
+func (r *Record) verifyRoot(n int, threshold uint8, key func(int) (sig.Alg, []byte)) error {
 	msg := r.Message()
+	var counted [256]uint8
 	valid := 0
 	for _, rs := range r.RootSigs {
-		if int(rs.Index) >= len(roots) {
+		if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {
 			continue
 		}
-		k := s.Key(roots[rs.Index])
-		pub, err := sig.ParsePublicKey(k.Alg, k.Raw())
+		alg, raw := key(int(rs.Index))
+		pub, err := sig.ParsePublicKey(alg, raw)
 		if err != nil {
 			continue
 		}
 		if pub.Verify(msg, &rs.Sig) {
+			counted[valid] = rs.Index
 			valid++
 		}
 	}
@@ -191,11 +216,38 @@ func (r *Record) VerifyRoot(s *state.State) error {
 	return nil
 }
 
+func seen(counted []uint8, index uint8, key func(int) (sig.Alg, []byte)) bool {
+	alg, raw := key(int(index))
+	for _, c := range counted {
+		a, b := key(int(c))
+		if c == index || a == alg && string(b) == string(raw) {
+			return true
+		}
+	}
+	return false
+}
+
+type Anchor struct {
+	Validator op.ValidatorKey
+	Freshness op.KeyID
+}
+
 func (r *Record) anchorsValid(s *state.State) error {
+	current := s.Control().Anchors
+	ids := make([]Anchor, len(current))
+	for i, a := range current {
+		ids[i] = Anchor{Validator: a.Validator, Freshness: s.Key(a.Freshness).ID}
+	}
+	return r.AnchorsValid(ids, func(id op.KeyID) bool {
+		_, known := s.KeyByID(id)
+		return known
+	})
+}
+
+func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool) error {
 	if r.Anchors.Len() == 0 {
 		return ErrAnchors
 	}
-	current := s.Control().Anchors
 	var keys []op.KeyID
 	var validators []op.ValidatorKey
 	for c := r.Anchors.Cursor(); c.Next(); {
@@ -212,13 +264,12 @@ func (r *Record) anchorsValid(s *state.State) error {
 			}
 		}
 		keys, validators = append(keys, id), append(validators, a.Validator)
-		kid, known := s.KeyByID(id)
-		if !known {
+		if !known(id) {
 			continue
 		}
 		same := false
 		for _, o := range current {
-			same = same || (o.Freshness == kid && o.Validator == a.Validator)
+			same = same || (o.Freshness == id && o.Validator == a.Validator)
 		}
 		if !same {
 			return ErrAnchors
@@ -234,85 +285,4 @@ func (r *Record) Apply(s *state.State) [sha256.Size]byte {
 	}
 	s.Regenesis(r.ChainID, r.AppVersion, anchors)
 	return s.Commit()
-}
-
-const exportVersion = 1
-
-var ErrExport = errors.New("regen: malformed export")
-
-type Export struct {
-	HeaderHash [32]byte
-	File       snapshot.File
-}
-
-func (e *Export) Append(dst []byte) []byte {
-	dst = codec.AppendUint(codec.AppendArray(dst, 3), exportVersion)
-	dst = codec.AppendBytes(dst, e.HeaderHash[:])
-	return codec.AppendBytes(dst, e.File.Append(nil))
-}
-
-func DecodeExport(b []byte) (*Export, error) {
-	d := codec.NewDecoder(b)
-	e := &Export{}
-	if d.ArrayOf(3) != nil {
-		return nil, ErrExport
-	}
-	if v, err := d.Uint(); err != nil || v != exportVersion {
-		return nil, ErrExport
-	}
-	if d.FixedBytes(e.HeaderHash[:]) != nil {
-		return nil, ErrExport
-	}
-	raw, err := d.Bytes()
-	if err != nil || d.Done() != nil {
-		return nil, ErrExport
-	}
-	if e.File, err = snapshot.DecodeFile(raw); err != nil {
-		return nil, err
-	}
-	return e, nil
-}
-
-var ErrGenesis = errors.New("regen: the genesis state does not match its record")
-
-type Genesis struct {
-	Record []byte `json:"regenesis"`
-	State  []byte `json:"state"`
-}
-
-func ParseGenesis(b []byte) (*Genesis, bool) {
-	var rs Genesis
-	d := json.NewDecoder(bytes.NewReader(b))
-	d.DisallowUnknownFields()
-	if d.Decode(&rs) != nil || len(rs.Record) == 0 || len(rs.State) == 0 {
-		return nil, false
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil, false
-	}
-	return &rs, true
-}
-
-func (rs *Genesis) Open() (*Record, *state.State, uint64, error) {
-	f, err := snapshot.DecodeFile(rs.State)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	s, err := f.State()
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	lim := s.Params().Limits
-	r, err := Decode(rs.Record, &lim)
-	if err != nil {
-		return nil, nil, 0, err
-	}
-	if f.AppHash != r.AppHash || f.Height != r.Height {
-		return nil, nil, 0, ErrGenesis
-	}
-	if err := r.Verify(s, f.Time); err != nil {
-		return nil, nil, 0, err
-	}
-	r.Apply(s)
-	return r, s, f.Time, nil
 }

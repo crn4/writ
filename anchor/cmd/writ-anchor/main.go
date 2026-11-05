@@ -14,6 +14,7 @@ import (
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 )
 
 const usage = `writ-anchor run HOME
@@ -176,7 +177,7 @@ func regenesis(args []string) error {
 	if err != nil {
 		return err
 	}
-	e, err := regen.DecodeExport(eb)
+	e, err := regenfile.DecodeExport(eb)
 	if err != nil {
 		return err
 	}

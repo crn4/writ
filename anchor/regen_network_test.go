@@ -16,6 +16,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/snapshot"
 )
 
@@ -60,7 +61,7 @@ func TestRegenesisHomes(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(2)
 	var tk snapshot.Taker
-	e := &regen.Export{HeaderHash: [32]byte{3}, File: tk.File(w.app.s, uint64(w.app.height), w.app.time, 2, 1<<20)}
+	e := &regenfile.Export{HeaderHash: [32]byte{3}, File: tk.File(w.app.s, uint64(w.app.height), w.app.time, 2, 1<<20)}
 	tn := Testnet{Dir: t.TempDir(), Anchors: 2, Host: "127.0.0.1", BasePort: 40000}
 	keys, _, err := tn.Keys()
 	if err != nil {
