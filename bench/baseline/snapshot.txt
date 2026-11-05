@@ -56,17 +56,29 @@ BenchmarkBuild/churn/5000x100k-4          	      13	  90303612 ns/op	     16988 
 BenchmarkBuild/churn/5000x100k-4          	      13	  88125718 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
 BenchmarkBuild/churn/5000x100k-4          	      13	  88902872 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
 BenchmarkBuild/churn/5000x100k-4          	      13	  87704715 ns/op	     16988 carried	    100000 ops	  11342978 snapshot-B	33000937 B/op	    2846 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 108957812 ns/op	 102.25 MB/s	     13326 carried	    175136 records	187047704 B/op	    2436 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 104882046 ns/op	 106.22 MB/s	     13326 carried	    175136 records	187047708 B/op	    2436 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 107518308 ns/op	 103.62 MB/s	     13326 carried	    175136 records	187047707 B/op	    2436 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 107496679 ns/op	 103.64 MB/s	     13326 carried	    175136 records	187047710 B/op	    2436 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 107698596 ns/op	 103.45 MB/s	     13326 carried	    175136 records	187047705 B/op	    2436 allocs/op
-BenchmarkVerify/growth/5000x100k-4        	      10	 105250562 ns/op	 105.85 MB/s	     13326 carried	    175136 records	187047708 B/op	    2436 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  94703295 ns/op	 119.77 MB/s	     16988 carried	    145098 records	171119125 B/op	    2483 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  93793958 ns/op	 120.94 MB/s	     16988 carried	    145098 records	171119126 B/op	    2483 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  93193142 ns/op	 121.71 MB/s	     16988 carried	    145098 records	171112970 B/op	    2483 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  94681535 ns/op	 119.80 MB/s	     16988 carried	    145098 records	171122202 B/op	    2484 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  95311045 ns/op	 119.01 MB/s	     16988 carried	    145098 records	171122202 B/op	    2484 allocs/op
-BenchmarkVerify/churn/5000x100k-4         	      12	  93389969 ns/op	 121.46 MB/s	     16988 carried	    145098 records	171116048 B/op	    2483 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       1	1001414208 ns/op	  11.13 MB/s	     13326 carried	       112.0 logic-ms	    175136 records	       889.4 sig-ms	     25829 sigs	279471896 B/op	   44615 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       2	 997660625 ns/op	  11.17 MB/s	     13326 carried	       109.4 logic-ms	    175136 records	       888.3 sig-ms	     25829 sigs	279471904 B/op	   44615 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       2	1000971250 ns/op	  11.13 MB/s	     13326 carried	       109.9 logic-ms	    175136 records	       891.1 sig-ms	     25829 sigs	279471968 B/op	   44616 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       1	1005268208 ns/op	  11.08 MB/s	     13326 carried	       107.9 logic-ms	    175136 records	       897.4 sig-ms	     25829 sigs	279471912 B/op	   44615 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       2	 992534479 ns/op	  11.22 MB/s	     13326 carried	       106.1 logic-ms	    175136 records	       886.4 sig-ms	     25829 sigs	279471896 B/op	   44615 allocs/op
+BenchmarkVerify/growth/5000x100k/1-4         	       2	 998433625 ns/op	  11.16 MB/s	     13326 carried	       107.5 logic-ms	    175136 records	       890.9 sig-ms	     25829 sigs	279471960 B/op	   44615 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 340157847 ns/op	  32.75 MB/s	     13326 carried	       106.5 logic-ms	    175136 records	       233.7 sig-ms	     25829 sigs	279471973 B/op	   44618 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 340755889 ns/op	  32.70 MB/s	     13326 carried	       107.6 logic-ms	    175136 records	       233.2 sig-ms	     25829 sigs	279471973 B/op	   44618 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 341006320 ns/op	  32.67 MB/s	     13326 carried	       106.6 logic-ms	    175136 records	       234.4 sig-ms	     25829 sigs	279471973 B/op	   44618 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 340975736 ns/op	  32.67 MB/s	     13326 carried	       107.6 logic-ms	    175136 records	       233.3 sig-ms	     25829 sigs	279471984 B/op	   44618 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 356212361 ns/op	  31.28 MB/s	     13326 carried	       110.0 logic-ms	    175136 records	       246.2 sig-ms	     25829 sigs	279471978 B/op	   44618 allocs/op
+BenchmarkVerify/growth/5000x100k/4-4         	       3	 338191500 ns/op	  32.94 MB/s	     13326 carried	       106.6 logic-ms	    175136 records	       231.6 sig-ms	     25829 sigs	279471984 B/op	   44618 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1255709000 ns/op	   9.06 MB/s	     17169 carried	       101.7 logic-ms	    145098 records	      1154 sig-ms	     32447 sigs	285890392 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1245103625 ns/op	   9.14 MB/s	     17169 carried	        98.18 logic-ms	    145098 records	      1147 sig-ms	     32447 sigs	285890392 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1240801708 ns/op	   9.17 MB/s	     17169 carried	        97.46 logic-ms	    145098 records	      1143 sig-ms	     32447 sigs	285853464 B/op	   74841 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1251958583 ns/op	   9.09 MB/s	     17169 carried	        99.77 logic-ms	    145098 records	      1152 sig-ms	     32447 sigs	285890392 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1240430166 ns/op	   9.17 MB/s	     17169 carried	        97.09 logic-ms	    145098 records	      1143 sig-ms	     32447 sigs	285890392 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/1-4          	       1	1240470208 ns/op	   9.17 MB/s	     17169 carried	        98.62 logic-ms	    145098 records	      1142 sig-ms	     32447 sigs	285890392 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 396427125 ns/op	  28.69 MB/s	     17169 carried	        97.45 logic-ms	    145098 records	       299.0 sig-ms	     32447 sigs	285890464 B/op	   74848 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 395364750 ns/op	  28.77 MB/s	     17169 carried	        95.16 logic-ms	    145098 records	       300.2 sig-ms	     32447 sigs	285890464 B/op	   74848 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 412136597 ns/op	  27.60 MB/s	     17169 carried	       100.4 logic-ms	    145098 records	       311.8 sig-ms	     32447 sigs	285865888 B/op	   74845 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 398394208 ns/op	  28.55 MB/s	     17169 carried	        97.79 logic-ms	    145098 records	       300.6 sig-ms	     32447 sigs	285878154 B/op	   74846 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 397392195 ns/op	  28.62 MB/s	     17169 carried	        96.39 logic-ms	    145098 records	       301.0 sig-ms	     32447 sigs	285890469 B/op	   74848 allocs/op
+BenchmarkVerify/churn/5000x100k/4-4          	       3	 398305806 ns/op	  28.56 MB/s	     17169 carried	        96.47 logic-ms	    145098 records	       301.8 sig-ms	     32447 sigs	285878154 B/op	   74846 allocs/op
 PASS
 ok  	github.com/crn4/writ/snapshot	71.697s

@@ -1648,6 +1648,33 @@ VERIFY_MUTANTS = {
 MUTANTS.update(VERIFY_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in VERIFY_MUTANTS})
 
+SIG_MUTANTS = {
+    'snapNoSig': [('snapshot/sigs.go', '\tif bad := ps.verify(); bad >= 0 {', '\tif bad := -1; bad >= 0 {')],
+    'snapNoCosig': [('snapshot/sigs.go', '\tif want > 0 {\n\t\tps.add(pos, key.Alg, key.Bytes, at, n, sigs[0])', '\tif want > 0 && false {\n\t\tps.add(pos, key.Alg, key.Bytes, at, n, sigs[0])')],
+    'snapNoTransferCosig': [('snapshot/sigs.go', '\t\tps.add(pos, k.Alg, k.Raw(), at, n, sigs[1])', '\t\t_ = k')],
+    'snapNoTransferAlive': [('snapshot/sigs.go', '\t\tif !ps.holderAlive(st, c, old, true) {', '\t\tif false {')],
+    'snapTransferStrict': [('snapshot/sigs.go', '\treturn c.Time < r || self && c.Time == r', '\treturn c.Time < r || self && false')],
+    'snapRootAnyKey': [('snapshot/sigs.go', '\t\tkeys, threshold := ps.v.ix.RootAt(pos)', '\t\tkeys, threshold := ps.v.ix.RootAt(uint32(ps.v.ix.Len()))')],
+    'snapPageRootCount': [('snapshot/sigs.go', '\t\tif len(roots) != int(threshold) {\n\t\t\treturn ErrOpSigner', '\t\tif len(roots) < 0 && threshold > 0 {\n\t\t\treturn ErrOpSigner')],
+    'snapPageRootIndex': [('snapshot/sigs.go', '\t\t\tif int(r.Index) >= len(keys) {', '\t\t\tif false {')],
+    'snapNoRotateChain': [('snapshot/sigs.go', '\t\treturn ok && cur == c.Author && ps.subjectAlive(st, pos, c, c.Subject)', '\t\treturn ok && cur != state.NoKey && ps.subjectAlive(st, pos, c, c.Subject)')],
+    'snapKeyBeforeGrant': [('snapshot/sigs.go', '\t\treturn ok && cur == c.Author && ps.subjectAlive(st, pos, c, c.Subject)', '\t\treturn (!ok || cur == c.Author) && ps.subjectAlive(st, pos, c, c.Subject)')],
+    'snapNoSubjectRevokeOp': [('snapshot/sigs.go', '\t\tif ev.Kind == EvRevoke {\n\t\t\treturn false', '\t\tif false {\n\t\t\treturn false')],
+    'snapNoRevokedAt': [('snapshot/sigs.go', '\treturn r == 0 || c.Time < r || c.Time == r && c.Kind.IsRevoke()', '\treturn r >= 0')],
+    'snapRevokedAtAnyKind': [('snapshot/sigs.go', '|| c.Time == r && c.Kind.IsRevoke()', '|| c.Time == r')],
+    'snapRevokedAtNoRevoke': [('snapshot/sigs.go', '|| c.Time == r && c.Kind.IsRevoke()', '')],
+    'snapNoHolderOp': [('snapshot/sigs.go', '\tif ps.removed[f] != NoOp {\n\t\treturn false', '\tif false {\n\t\treturn false')],
+    'snapNoNodeRemoval': [('snapshot/sigs.go', '\treturn c.Time < r || self && c.Time == r', '\treturn r > 0 || self')],
+    'snapGranteeAnyKey': [('snapshot/sigs.go', '\tif cur, ok := ps.v.ix.KeyAt(subject, pos); ok && cur != k {', '\tif cur, ok := ps.v.ix.KeyAt(subject, pos); ok && cur == state.NoKey {')],
+    'snapGranteeRevoked': [('snapshot/sigs.go', '\treturn ps.subjectAlive(st, pos, c, subject)\n}', '\treturn subject != state.NoKey\n}')],
+    'snapBatchNoFallback': [('snapshot/sigs.go', '\t\tif wk.batch.Verify() {\n\t\t\tcontinue', '\t\tif wk.batch.Verify() || true {\n\t\t\tcontinue')],
+    'snapBatchFirstFound': [('snapshot/sigs.go', '\t\tif b := ps.workers[i].bad; b >= 0 && (bad < 0 || b < bad) {', '\t\tif b := ps.workers[i].bad; b >= 0 && bad < 0 {')],
+    'snapBatchFirstAnyBad': [('snapshot/sigs.go', '\t\tif b := ps.workers[i].bad; b >= 0 && (bad < 0 || b < bad) {', '\t\tif b := ps.workers[i].bad; bad < 0 || b < bad {')],
+    'snapBatchFirstInBatch': [('snapshot/sigs.go', '\t\t\t\tif wk.bad < 0 || lo+j < wk.bad {', '\t\t\t\tif true {')],
+}
+MUTANTS.update(SIG_MUTANTS)
+PACKAGES.update({name: "./snapshot/" for name in SIG_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

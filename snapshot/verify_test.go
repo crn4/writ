@@ -534,7 +534,7 @@ func typed(err error) bool {
 	for _, e := range []error{ErrFile, ErrVersion, ErrManifest, ErrLimit, ErrParts, ErrPartHash, ErrControl, ErrGenesis,
 		ErrSequence, ErrPage, ErrMeta, ErrChunk, ErrOrder, ErrState, ErrGenesisDoc, ErrTimeline, ErrControlEnd, ErrParamsDoc,
 		ErrOpDecode, ErrOpChain, ErrOpNotAfter, ErrOpKind, ErrOpAuthor, ErrOpCounter, ErrOpDuplicate, ErrOpRef, ErrOpKey,
-		ErrManifestHash, ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev} {
+		ErrManifestHash, ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev, ErrOpSigner, ErrOpSignature} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -690,6 +690,11 @@ func FuzzVerify(f *testing.F) {
 		f.Add(uint8(i), uint16(0), uint32(0), byte(0), false)
 		f.Add(uint8(i), uint16(1), uint32(7), byte(1), true)
 		f.Add(uint8(i), uint16(len(bases[i].file.Parts)-1), uint32(300), byte(0x80), true)
+		f.Add(uint8(i), uint16(5), uint32(11), byte(0xc1), true)
+	}
+	entries := make([][]Entry, len(bases))
+	for i, s := range bases {
+		entries[i] = s.entries(f, &p)
 	}
 	v, err := NewVerifier(&p)
 	if err != nil {
@@ -702,6 +707,19 @@ func FuzzVerify(f *testing.F) {
 		}
 		var b []byte
 		tr := s.trust
+		if es := entries[int(which)%len(bases)]; reseal && x&0xc0 == 0xc0 && len(es) > 0 {
+			k := int(at) % len(es)
+			b, tr = s.withOps(t, &p, func(es []Entry) []Entry {
+				tx := slices.Clone(es[k].Tx)
+				tx[len(tx)-1-int(part)%sig.SignatureSize] ^= x
+				es[k].Tx = tx
+				return es
+			})
+			if _, err := v.Verify(b, &tr); !errors.Is(err, ErrOpSignature) {
+				t.Fatalf("a flipped signature byte of operation %d: %v", k, err)
+			}
+			return
+		}
 		if reseal {
 			g := s.file
 			g.Parts = slices.Clone(g.Parts)

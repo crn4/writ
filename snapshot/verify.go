@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -43,6 +44,9 @@ type Report struct {
 	ControlOps  int
 	Regenesis   int
 	ControlSigs int
+	PageSigs    int
+	SigTime     time.Duration
+	Time        time.Duration
 }
 
 type Result struct {
@@ -70,6 +74,7 @@ type Verifier struct {
 	msg  []byte
 	pubs []op.PubKey
 	buf  []byte
+	sigs pageSigs
 }
 
 func NewVerifier(p *Params) (*Verifier, error) {
@@ -88,6 +93,7 @@ func Verify(b []byte, t *Trust, p *Params) (*Result, error) {
 }
 
 func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
+	begin := time.Now()
 	v.res = Result{}
 	f, err := DecodeFileV2(b, &v.p)
 	if err != nil {
@@ -112,6 +118,12 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	start := time.Now()
+	pageSigs, err := v.pageSigs(st)
+	if err != nil {
+		return nil, err
+	}
+	sigTime := time.Since(start)
 	if !v.anchorsPrev(st, m) {
 		return nil, ErrAnchorsPrev
 	}
@@ -119,7 +131,7 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	c := &v.file.Control
 	v.res = Result{State: st, Index: &v.ix, Manifest: m, Control: c, AnchorsPrev: m.AnchorsPrev, Bound: t.HasAppHash, incl: &v.incl,
 		Report: Report{Bytes: len(b), Records: st.Keys() + st.Eras() + st.Facts(), Ops: v.ix.Len(), ControlOps: len(c.Ops),
-			Regenesis: len(c.Regenesis), ControlSigs: sigs}}
+			Regenesis: len(c.Regenesis), ControlSigs: sigs, PageSigs: pageSigs, SigTime: sigTime, Time: time.Since(begin)}}
 	return &v.res, nil
 }
 

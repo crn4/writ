@@ -1,8 +1,10 @@
 package snapshot
 
 import (
+	"fmt"
 	"os"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/crn4/writ/internal/opgen"
@@ -178,32 +180,55 @@ func BenchmarkBuild(b *testing.B) {
 }
 
 func BenchmarkVerify(b *testing.B) {
-	for _, g := range []struct {
-		name string
-		mode opgen.Mode
-	}{{"growth/5000x100k", opgen.Growth}, {"churn/5000x100k", opgen.Churn}} {
-		b.Run(g.name, func(b *testing.B) {
-			p := DefaultParams()
-			s := honestSnap(b, loadBuildInput(b, g.mode, 5000, 100_000), &p)
-			v, err := NewVerifier(&p)
-			if err != nil {
-				b.Fatal(err)
-			}
-			r, err := v.Verify(s.b, &s.trust)
-			if err != nil {
-				b.Fatal(err)
-			}
-			rep := r.Report
-			b.SetBytes(int64(len(s.b)))
-			b.ReportAllocs()
-			b.ResetTimer()
-			for b.Loop() {
+	type grid struct {
+		name  string
+		mode  opgen.Mode
+		nodes int
+		ops   int
+		heavy bool
+	}
+	for _, g := range []grid{
+		{"growth/5000x100k", opgen.Growth, 5000, 100_000, false},
+		{"churn/5000x100k", opgen.Churn, 5000, 100_000, false},
+		{"growth/50000x200k", opgen.Growth, 50_000, 200_000, true},
+		{"churn/50000x1m", opgen.Churn, 50_000, 1_000_000, true},
+	} {
+		for _, threads := range []int{1, 4} {
+			b.Run(fmt.Sprintf("%s/%d", g.name, threads), func(b *testing.B) {
+				if g.heavy && os.Getenv("WRIT_BENCH_HEAVY") != "1" {
+					b.Skip("a 50000-node grid runs with WRIT_BENCH_HEAVY=1")
+				}
+				p := DefaultParams()
+				p.VerifyThreads = threads
+				s := honestSnap(b, loadBuildInput(b, g.mode, g.nodes, g.ops), &p)
+				v, err := NewVerifier(&p)
+				if err != nil {
+					b.Fatal(err)
+				}
 				if _, err := v.Verify(s.b, &s.trust); err != nil {
 					b.Fatal(err)
 				}
-			}
-			b.ReportMetric(float64(rep.Ops), "carried")
-			b.ReportMetric(float64(rep.Records), "records")
-		})
+				var sigTime, total time.Duration
+				var rep Report
+				b.SetBytes(int64(len(s.b)))
+				b.ReportAllocs()
+				b.ResetTimer()
+				for b.Loop() {
+					r, err := v.Verify(s.b, &s.trust)
+					if err != nil {
+						b.Fatal(err)
+					}
+					rep = r.Report
+					sigTime += rep.SigTime
+					total += rep.Time
+				}
+				n := float64(b.N)
+				b.ReportMetric(sigTime.Seconds()*1000/n, "sig-ms")
+				b.ReportMetric((total-sigTime).Seconds()*1000/n, "logic-ms")
+				b.ReportMetric(float64(rep.PageSigs+rep.ControlSigs), "sigs")
+				b.ReportMetric(float64(rep.Ops), "carried")
+				b.ReportMetric(float64(rep.Records), "records")
+			})
+		}
 	}
 }
