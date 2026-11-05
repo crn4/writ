@@ -236,10 +236,12 @@ module snapshot {
   // carried set itself, to a fixpoint, starting from the records verifiable by the fields at T.
   pure def mergeOps(a: List[COp], b: List[COp]): List[COp] = b.select(p => a.select(q => q._1 == p._1).length() == 0).foldl(a, (l, p) => ins(l, p))
   // `extra`: ops already in the snapshot (forced by the adversary) whose Adopts need proofs too.
-  def carryFor(st: State, ap: List[COp], es: Set[int], fs: Set[int], extra: List[COp]): List[COp] = {
+  // `orph`: the eras of the current basis chains of the records that are orphans in the window at T; their Revokes are
+  // carried before any Adopt relies on them, so that a later snapshot can be built from this one plus new blocks.
+  def carryFor(st: State, ap: List[COp], es: Set[int], fs: Set[int], extra: List[COp], orph: Set[int]): List[COp] = {
     val core = mergeOps(extra, ap.select(p => (p._1.k == "grant" and es.contains(p._1.id)) or ((p._1.k == "extend" or p._1.k == "adoptEra") and es.contains(p._1.x))
       or (CREATEF.contains(p._1.k) and fs.contains(p._1.id)) or (p._1.k == "adoptFact" and fs.contains(p._1.x)) or CONTROL.contains(p._1.k)))
-    val need = proofEras(core)
+    val need = proofEras(core).union(if (mut("noOrphanProofs")) Set() else orph)
     val needS = need.map(e => grantSubj(core, e, core.length()))
     val subs = es.map(x => er(st, x).subj).union(core.foldl(Set(), (z, q) => z.union(Set(q._1.by))))
     ap.select(p => (p._1.k == "grant" and es.contains(p._1.id)) or ((p._1.k == "extend" or p._1.k == "adoptEra") and es.contains(p._1.x))
@@ -254,9 +256,23 @@ module snapshot {
   // Add to sn the applied ops (ap) that the closure of sn's verifiable records needs, to a fixpoint.
   def topUp(sn: Snap, ap: List[COp]): Snap = {
     val idx = { ...sn, ops: mergeOps(sn.ops, ap) }
+    val orph = orphanEras(sn.st, sn.T)
     val fin = 0.to(MAXOPS).fold((verEras(idx), verFacts(idx)),
-      (c, _) => proofStep({ ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, c._1, c._2, sn.ops)) }, c._1, c._2))
-    { ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, fin._1, fin._2, sn.ops)) }
+      (c, _) => proofStep({ ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, c._1, c._2, sn.ops, orph)) }, c._1, c._2))
+    { ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, fin._1, fin._2, sn.ops, orph)) }
+  }
+  // The eras of the current basis chains (basis or issuer, and its issuer) of the records that are orphans in the window.
+  pure def orphanEras(st: State, T: int): Set[int] = {
+    val oe = st.eras.keys().filter(x => ownAliveAt(st, x, T) and not(aliveAt(st, x, T)) and T < death(st, x) + ORPH).map(x => er(st, x).issuer)
+    val ofc = st.facts.keys().filter(i => fc(st, i).gone < 0 and fc(st, i).kind != "invite" and not(aliveAt(st, fc(st, i).basis, T))
+      and T < death(st, fc(st, i).basis) + ORPH).map(i => fc(st, i).basis)
+    oe.union(ofc).union(oe.union(ofc).map(x => er(st, x).issuer)).filter(x => isEra(st, x))
+  }
+  // Incremental building: the honest set at T2 is built from the honest set at T1 plus the ops applied in [T1, T2).
+  def incremental(T1: int, T2: int): bool = {
+    val r2 = forkRun(2^MAXOPS - 1, 0, T2)
+    val input = mergeOps(build(2^MAXOPS - 1, 0, T1).ops, r2._2.select(p => p._2 >= T1))
+    topUp({ st: r2._1, T: T2, ops: List() }, input).ops == build(2^MAXOPS - 1, 0, T2).ops
   }
   // Eras whose death an Adopt in ops relies on: the previous basis at the Adopt and its issuer then.
   pure def proofEras(ops: List[COp]): Set[int] =
@@ -878,6 +894,8 @@ module snapshot {
   // The invariants that do not restate the client's checks (invSigned does: it is S1 with every hook off).
   val invIndep: bool = invFork and invLimitsNow and invUnique and invHonestQuorum and invMember and invMemberTTL
   val inv: bool = invSigned and invIndep and invLive
+  // Anchors keep two snapshots: every honest set is buildable from any earlier honest set plus the blocks since.
+  val invIncremental: bool = 0.to(t).forall(T1 => incremental(T1, t))
   // Diagnostic for blind runs of a mutant: violated only when the accepted snapshot fails the clean client's checks AND
   // an independent invariant fails, i.e. the mutant's own weakening gave a right beyond a fork.
   val invBlind: bool = invSigned or (invIndep and invLive)
@@ -1040,6 +1058,13 @@ module snapshot {
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
     .then(hon("A", { ...P0, k: "invite", era: 0, d: 4 }))
     .then(hon("A", { ...P0, k: "enrollInv", x: 1, nk: "n1" }))
+  // Root grants A, A grants U, root revokes A's era (U's era an orphan); later root grants B and B adopts U's era.
+  run sIncr = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
+    .then(hon("A", pGrant(0, "U", ENR, 1, 9)))
+    .then(hon(ROOT, pX("revokeEra", NOERA, 0)))
+    .then(hon(ROOT, pGrant(NOERA, "B", admin("t1"), 2, 10)))
+    .then(hon("B", pX("adoptEra", 3, 1)))
   // sAdopt without the Adopt.
   run sAdoptPre = init
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
@@ -1271,6 +1296,10 @@ module cleank {
   run inviteTwiceRunsTest = sInviteTwice.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3)
   run inviteOnceHonestTest = sInviteOnce.then(deliverAll(true, NOF, NOF)).expect(acc.on and fc(acc.sn.st, 1).uses == 0 and isFact(acc.sn.st, 2) and inv)
   run inviteRemainingTest = sInviteOnce.then(deliverAll(true, fg("uses", 1, 0, ""), NOF)).fail()
+  // The snapshot at 3 (U's era an orphan, no Adopt yet) carries Revoke of A's era; the one at 5 builds from it.
+  run incrementalTest = sIncr.expect(t == 5 and er(honest, 1).issuer == 3 and incremental(3, 5) and invIncremental
+    and build(ALL, 0, 3).ops.select(q => q._1.k == "revokeEra").length() == 1)
+  run incrementalHonestTest = sIncr.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
   run replayTest = sNet.then(deliverAll(true, fg("force", 4, 1, ""), NOF)).fail()
   run forgedOneAnchorTest = sNet.then(deliverAll(false, fg("term", 1, 0, ""), NOF)).fail()
   // Every scenario behind a .fail() test runs, so those tests fail at the client, not in the history.
@@ -1527,4 +1556,9 @@ module mNoInviteUses {
   run caughtTest = sInviteTwice.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
   run indepTest = sInviteTwice.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(invFork))
   run remainingAcceptedTest = sInviteOnce.then(deliverAll(true, fg("uses", 1, 0, ""), NOF)).expect(acc.on)
+}
+module mNoOrphanProofs {
+  import snapshot(MUTANTS = Set("noOrphanProofs")).*
+  run caughtTest = sIncr.expect(not(incremental(3, 5)) and not(invIncremental))
+  run stillLiveTest = sIncr.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
 }
