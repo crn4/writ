@@ -183,6 +183,9 @@ func (ix *Index) Tx(i uint32) []byte {
 	if o.Part == ControlPart {
 		return ix.control.Ops[o.Off].Tx
 	}
+	if int(o.Part) >= len(ix.pages) {
+		return nil
+	}
 	return ix.pages[o.Part][o.Off : o.Off+o.Len]
 }
 
@@ -201,16 +204,11 @@ func (ix *Index) Build(st *state.State, f *FileV2, p *Params) error {
 }
 
 func (ix *Index) build(st *state.State, f *FileV2, p *Params, grouped bool) error {
-	if err := ix.reset(st, f); err != nil {
-		return err
-	}
-	if err := ix.startTimeline(); err != nil {
+	if err := ix.begin(st, &f.Control, f.Pages(), f.Manifest.Bounds()); err != nil {
 		return err
 	}
 	var r PageReader
 	r.Reset(p, ix.bounds)
-	ix.next = 0
-	ix.group = ix.group[:0]
 	height, mixed := uint64(0), false
 	for pi, page := range ix.pages {
 		if err := r.Open(page); err != nil {
@@ -246,10 +244,44 @@ func (ix *Index) build(st *state.State, f *FileV2, p *Params, grouped bool) erro
 			return r.Err()
 		}
 	}
-	if len(ix.group) > 0 {
+	return ix.end()
+}
+
+func (ix *Index) begin(st *state.State, c *Control, pages [][]byte, b Bounds) error {
+	if err := ix.reset(st, c, pages, b); err != nil {
+		return err
+	}
+	if err := ix.startTimeline(); err != nil {
+		return err
+	}
+	ix.next = 0
+	ix.group = ix.group[:0]
+	return nil
+}
+
+func (ix *Index) feed(e Entry, part, off uint32) error {
+	if len(ix.group) > 0 && ix.group[0].e.Height != e.Height {
 		if err := ix.flushGroup(); err != nil {
 			return err
 		}
+	}
+	if err := ix.controlBefore(e.Height, 0, false); err != nil {
+		return err
+	}
+	ix.push(e, part, off)
+	return nil
+}
+
+func (ix *Index) flushHeight() error {
+	if len(ix.group) == 0 {
+		return nil
+	}
+	return ix.flushGroup()
+}
+
+func (ix *Index) end() error {
+	if err := ix.flushHeight(); err != nil {
+		return err
 	}
 	if err := ix.controlBefore(ix.bounds.Height+1, 0, false); err != nil {
 		return err
@@ -264,14 +296,14 @@ func (ix *Index) build(st *state.State, f *FileV2, p *Params, grouped bool) erro
 			return &OpError{Op: later, Height: ix.ops[later].Height, Err: ErrOpDuplicate}
 		}
 	}
-	ix.eras.build(st.Eras())
-	ix.facts.build(st.Facts())
-	ix.subjects.build(st.Keys())
+	ix.eras.build(ix.st.Eras())
+	ix.facts.build(ix.st.Facts())
+	ix.subjects.build(ix.st.Keys())
 	return nil
 }
 
-func (ix *Index) reset(st *state.State, f *FileV2) error {
-	ix.st, ix.control, ix.pages, ix.bounds = st, &f.Control, f.Pages(), f.Manifest.Bounds()
+func (ix *Index) reset(st *state.State, c *Control, pages [][]byte, b Bounds) error {
+	ix.st, ix.control, ix.pages, ix.bounds = st, c, pages, b
 	prm := st.Params()
 	ix.lim, ix.window = prm.Limits, prm.NotAfterWindow
 	ix.ops, ix.refs, ix.revokes = ix.ops[:0], ix.refs[:0], ix.revokes[:0]
@@ -290,7 +322,7 @@ func (ix *Index) reset(st *state.State, f *FileV2) error {
 	clear(ix.counters)
 	ix.seq = sequence{bounds: ix.bounds}
 	ix.lastTime = 0
-	return ix.origin.load(f.Control.Genesis, f.Control.GenesisHash)
+	return ix.origin.load(c.Genesis, c.GenesisHash)
 }
 
 func (ix *Index) fail(pos uint32, h uint64, err error) error {

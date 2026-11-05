@@ -1592,6 +1592,35 @@ INDEX_MUTANTS = {
 MUTANTS.update(INDEX_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in INDEX_MUTANTS})
 
+BUILD_MUTANTS = {
+    'snapBuildNoRevokeAuthor': [('snapshot/closure.go', '\t}\n\tc.author(p)\n\to := c.ix.Op(p)', '\t}\n\to := c.ix.Op(p)')],
+    'snapBuildNoRotate': [('snapshot/closure.go', 'if ev.Kind == EvRotate && ev.Op > g && c.carried.set(ev.Op) {', 'if false && ev.Kind == EvRotate && ev.Op > g && c.carried.set(ev.Op) {')],
+    'snapBuildRotateBeforeGrant': [('snapshot/closure.go', 'ev.Op > g && c.carried.set(ev.Op) {', 'ev.Op != g && c.carried.set(ev.Op) {')],
+    'snapBuildFirstVisitedGrant': [('snapshot/closure.go', '\tif g >= old {\n\t\treturn\n\t}', '\tif old != NoOp {\n\t\treturn\n\t}')],
+    'snapBuildNoRotateEra': [('snapshot/closure.go', 'c.carried.set(ev.Op) {\n\t\t\tc.author(ev.Op)\n', 'c.carried.set(ev.Op) {\n')],
+    'snapBuildNoPrevRevokes': [('snapshot/closure.go', '\t\tcase EvRevoke:\n\t\t\tc.revoke(ev.Op)\n\t\tcase EvCreate:', '\t\tcase EvCreate:')],
+    'snapBuildNoSubjectRevokes': [('snapshot/closure.go', '\t\tcase EvCreate:\n\t\t\tc.subjectRevokes(state.KID(ev.Aux))\n', '')],
+    'snapBuildNoPrevIssuer': [('snapshot/closure.go', '\tc.needEra(prev)\n\tissuer, _, _ := c.ix.IssuerAt(prev, p)\n\tc.needEra(issuer)\n', '\tc.needEra(prev)\n')],
+    'snapBuildNoGuardGrant': [('snapshot/closure.go', '\t\tc.guard(o.Subject, p)\n', '')],
+    'snapBuildGuardFirstGrant': [('snapshot/closure.go', '\t\tif ev.Kind == EvCreate {\n\t\t\te = state.EID(ev.Ref)', '\t\tif ev.Kind == EvCreate && e == state.NoEra {\n\t\t\te = state.EID(ev.Ref)')],
+    'snapBuildNoAttachClosure': [('snapshot/closure.go', '\t\tc.fact(c.st.Attached(f).Node)\n', '')],
+    'snapBuildNoInviteClosure': [('snapshot/closure.go', '\t\t\t\tc.fact(inv)\n', '')],
+    'snapBuildNoAuthorClosure': [('snapshot/closure.go', '\tif c.carried.set(p) {\n\t\tc.author(p)\n\t}', '\tc.carried.set(p)')],
+    'snapBuildNoOrphans': [('snapshot/closure.go', '(st.Alive(e, t) || t < addSat(st.Death(e), w))', 'st.Alive(e, t)')],
+    'snapBuildOrphanFacts': [('snapshot/closure.go', ' || fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w)', '')],
+    'snapBuildInviteWindow': [('snapshot/closure.go', 'fact.Kind != state.FactInvite && t < addSat', 't < addSat')],
+    'snapBuildRevokesInPlace': [('snapshot/build.go', 'if b.ix.Op(pos).Kind.IsRevoke() != (pass == 0) {', 'if pass == 1 && pos >= 0 {')],
+    'snapBuildNoControl': [('snapshot/build.go', '\t\t\tb.c.Ops = append(b.c.Ops, Entry{Height: e.Height, Time: e.Time, Tx: bytes.Clone(e.Tx)})\n', '')],
+    'snapBuildSourceUnchecked': [('snapshot/build.go', 'o.Height != e.Height || o.Time != e.Time || int(o.Len) != len(e.Tx) {', 'o == nil {')],
+    'snapBuildNoTxHash': [('snapshot/build.go', '\tif maphash.Bytes(b.seed, e.Tx) != b.sums[b.seq] {', '\tif false {')],
+    'snapBuildIndexAfterError': [('snapshot/build.go', 'func (b *Builder) indexEntry(e Entry) bool {\n\tif b.err != nil {', 'func (b *Builder) indexEntry(e Entry) bool {\n\tif false {')],
+    'snapBuildPageAfterError': [('snapshot/build.go', 'func (b *Builder) pageEntry(e Entry) bool {\n\tif b.err != nil {', 'func (b *Builder) pageEntry(e Entry) bool {\n\tif false {')],
+    'snapIndexTxNoPages': [('snapshot/index.go', '\tif int(o.Part) >= len(ix.pages) {\n\t\treturn nil\n\t}\n', '')],
+    'snapBuildSourceLength': [('snapshot/build.go', '\tif err == nil && b.seq != len(b.bySeq) {', '\tif false {')],
+}
+MUTANTS.update(BUILD_MUTANTS)
+PACKAGES.update({name: "./snapshot/" for name in BUILD_MUTANTS})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

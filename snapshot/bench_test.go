@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"os"
 	"testing"
 	"unsafe"
 
@@ -132,6 +133,46 @@ func BenchmarkPassA(b *testing.B) {
 			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N)/ops, "ns/carried")
 			b.ReportMetric(float64(ix.footprint())/ops, "B/carried")
 			b.ReportMetric(ops, "carried")
+		})
+	}
+}
+
+func BenchmarkBuild(b *testing.B) {
+	type grid struct {
+		name  string
+		mode  opgen.Mode
+		nodes int
+		ops   int
+		heavy bool
+	}
+	for _, g := range []grid{
+		{"growth/5000x100k", opgen.Growth, 5000, 100_000, false},
+		{"churn/5000x100k", opgen.Churn, 5000, 100_000, false},
+		{"growth/50000x200k", opgen.Growth, 50_000, 200_000, true},
+		{"churn/50000x1m", opgen.Churn, 50_000, 1_000_000, true},
+	} {
+		b.Run(g.name, func(b *testing.B) {
+			if g.heavy && os.Getenv("WRIT_BENCH_HEAVY") != "1" {
+				b.Skip("a 50000-node grid runs with WRIT_BENCH_HEAVY=1")
+			}
+			p := DefaultParams()
+			in := loadBuildInput(b, g.mode, g.nodes, g.ops)
+			var bl Builder
+			f, err := bl.Build(in, &p)
+			if err != nil {
+				b.Fatal(err)
+			}
+			size := len(f.Append(nil))
+			b.ReportAllocs()
+			b.ResetTimer()
+			for b.Loop() {
+				if f, err = bl.Build(in, &p); err != nil {
+					b.Fatal(err)
+				}
+			}
+			b.ReportMetric(float64(int(f.Manifest.OpsCount)+len(f.Control.Ops)), "carried")
+			b.ReportMetric(float64(g.ops), "ops")
+			b.ReportMetric(float64(size), "snapshot-B")
 		})
 	}
 }
