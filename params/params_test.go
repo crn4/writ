@@ -26,7 +26,6 @@ func TestDecodeRejectsInvalid(t *testing.T) {
 		{"no orphan window", func(p *Params) { p.OrphanWindow = 0 }},
 		{"no list", func(p *Params) { p.Limits.MaxList = 0 }},
 		{"no daily operations", func(p *Params) { p.DailyOps = 0 }},
-		{"more guards than an era holds", func(p *Params) { p.MaxGuards = GuardsCap + 1 }},
 		{"no network name", func(p *Params) { p.NetworkName = Label{} }},
 	} {
 		p := Default()

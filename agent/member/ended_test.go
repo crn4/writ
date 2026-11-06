@@ -106,7 +106,7 @@ func newWorld(t *testing.T) *world {
 	caps := must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActPool, Area: area}))
 	w.send("root", op.KindGrant, []string{"A"}, func(b *op.Body) {
 		b.Grant = op.Grant{Subject: w.pub("A"), Label: []byte("a"), Caps: caps, NodeLimit: 8, DeviceLimit: 8, FactLimit: 50,
-			Term: epoch + 30*params.Day, Guards: must(op.NewSubjects())}
+			Term: epoch + 30*params.Day}
 	})
 	w.send("A", op.KindEnroll, []string{"srv"}, func(b *op.Body) {
 		b.Enroll = op.Enroll{Node: w.pub("srv"), WireGuard: [32]byte{9}, Owner: op.Owner{Area: path("t1")}, Name: []byte("srv"),

@@ -17,7 +17,7 @@ func decodeUint64(d *codec.Decoder, v *uint64) error {
 }
 
 func (g *Grant) decode(d *codec.Decoder, lim *Limits) error {
-	if err := d.ArrayOf(8); err != nil {
+	if err := d.ArrayOf(7); err != nil {
 		return err
 	}
 	if err := g.Subject.decode(d, lim); err != nil {
@@ -44,10 +44,7 @@ func (g *Grant) decode(d *codec.Decoder, lim *Limits) error {
 	if err := decodeUint32(d, &g.FactLimit); err != nil {
 		return err
 	}
-	if err := decodeUint64(d, &g.Term); err != nil {
-		return err
-	}
-	return g.Guards.decode(d, lim, elemKeyID, set)
+	return decodeUint64(d, &g.Term)
 }
 
 func oneCapPerAction(caps Caps) error {
@@ -63,7 +60,7 @@ func oneCapPerAction(caps Caps) error {
 }
 
 func (g Grant) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 8)
+	dst = codec.AppendArray(dst, 7)
 	dst = g.Subject.Append(dst)
 	if g.Label == nil {
 		dst = codec.AppendNull(dst)
@@ -74,8 +71,7 @@ func (g Grant) Append(dst []byte) []byte {
 	dst = codec.AppendUint(dst, uint64(g.NodeLimit))
 	dst = codec.AppendUint(dst, uint64(g.DeviceLimit))
 	dst = codec.AppendUint(dst, uint64(g.FactLimit))
-	dst = codec.AppendUint(dst, g.Term)
-	return g.Guards.Append(dst)
+	return codec.AppendUint(dst, g.Term)
 }
 
 func (e *Extend) decode(d *codec.Decoder, lim *Limits) error {
@@ -116,17 +112,6 @@ func (r RevokeSubject) Append(dst []byte) []byte {
 	return r.Subject.Append(codec.AppendArray(dst, 1))
 }
 
-func (r *Rotate) decode(d *codec.Decoder, lim *Limits) error {
-	if err := d.ArrayOf(1); err != nil {
-		return err
-	}
-	return r.New.decode(d, lim)
-}
-
-func (r Rotate) Append(dst []byte) []byte {
-	return r.New.Append(codec.AppendArray(dst, 1))
-}
-
 func (r *Replace) decode(d *codec.Decoder, lim *Limits) error {
 	if err := d.ArrayOf(2); err != nil {
 		return err
@@ -155,11 +140,8 @@ func (e *Enroll) decode(d *codec.Decoder, lim *Limits) error {
 	if err := d.FixedBytes(e.WireGuard[:]); err != nil {
 		return err
 	}
-	e.ByInvite = d.Null()
-	if !e.ByInvite {
-		if err := e.Owner.decode(d, lim); err != nil {
-			return err
-		}
+	if err := e.Owner.decode(d, lim); err != nil {
+		return err
 	}
 	var err error
 	if e.Name, err = d.Label(); err != nil {
@@ -171,20 +153,12 @@ func (e *Enroll) decode(d *codec.Decoder, lim *Limits) error {
 			return err
 		}
 	}
-	if d.Null() != e.ByInvite {
-		return ErrValue
-	}
-	if !e.ByInvite {
-		if err := e.Tags.decode(d, lim, elemPath, set); err != nil {
-			return err
-		}
+	if err := e.Tags.decode(d, lim, elemPath, set); err != nil {
+		return err
 	}
 	e.HasReplace = !d.Null()
 	if !e.HasReplace {
 		return nil
-	}
-	if e.ByInvite {
-		return ErrValue
 	}
 	return e.Replace.decode(d, lim)
 }
@@ -193,70 +167,18 @@ func (e Enroll) Append(dst []byte) []byte {
 	dst = codec.AppendArray(dst, 7)
 	dst = e.Node.Append(dst)
 	dst = codec.AppendBytes(dst, e.WireGuard[:])
-	if e.ByInvite {
-		dst = codec.AppendNull(dst)
-	} else {
-		dst = e.Owner.Append(dst)
-	}
+	dst = e.Owner.Append(dst)
 	dst = codec.AppendLabel(dst, e.Name)
 	if e.HasIPv4 {
 		dst = codec.AppendBytes(dst, e.IPv4[:])
 	} else {
 		dst = codec.AppendNull(dst)
 	}
-	if e.ByInvite {
-		dst = codec.AppendNull(dst)
-	} else {
-		dst = e.Tags.Append(dst)
-	}
+	dst = e.Tags.Append(dst)
 	if !e.HasReplace {
 		return codec.AppendNull(dst)
 	}
 	return e.Replace.Append(dst)
-}
-
-func (v *Invite) decode(d *codec.Decoder, lim *Limits) error {
-	if err := d.ArrayOf(6); err != nil {
-		return err
-	}
-	if err := v.Key.decode(d, lim); err != nil {
-		return err
-	}
-	if err := v.Tags.decode(d, lim, elemPath, set); err != nil {
-		return err
-	}
-	if err := v.Owner.decode(d, lim); err != nil {
-		return err
-	}
-	if err := decodeUint32(d, &v.Enrollments); err != nil {
-		return err
-	}
-	if err := decodeUint64(d, &v.Expiry); err != nil {
-		return err
-	}
-	if d.Null() {
-		return nil
-	}
-	if err := decodeUint64(d, &v.NodeLifetime); err != nil {
-		return err
-	}
-	if v.NodeLifetime == 0 {
-		return ErrValue
-	}
-	return nil
-}
-
-func (v Invite) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 6)
-	dst = v.Key.Append(dst)
-	dst = v.Tags.Append(dst)
-	dst = v.Owner.Append(dst)
-	dst = codec.AppendUint(dst, uint64(v.Enrollments))
-	dst = codec.AppendUint(dst, v.Expiry)
-	if v.NodeLifetime == 0 {
-		return codec.AppendNull(dst)
-	}
-	return codec.AppendUint(dst, v.NodeLifetime)
 }
 
 func (v *Pool) decode(d *codec.Decoder, lim *Limits) error {

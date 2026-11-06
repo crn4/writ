@@ -309,13 +309,20 @@ const (
 	ActGrant     Action = 1
 	ActEnroll    Action = 2
 	ActEnrollOwn Action = 3
-	ActInvite    Action = 4
 	ActRule      Action = 5
 	ActRoute     Action = 6
 	ActRouteOwn  Action = 7
 	ActPool      Action = 8
 	ActLast             = ActPool
 )
+
+func (a Action) Valid() bool {
+	switch a {
+	case ActGrant, ActEnroll, ActEnrollOwn, ActRule, ActRoute, ActRouteOwn, ActPool:
+		return true
+	}
+	return false
+}
 
 type Cap struct {
 	Action Action
@@ -330,7 +337,7 @@ func (c *Cap) decode(d *codec.Decoder, lim *Limits) error {
 	if err != nil {
 		return err
 	}
-	if act < uint64(ActGrant) || act > uint64(ActLast) {
+	if act > uint64(ActLast) || !Action(act).Valid() {
 		return ErrValue
 	}
 	c.Action = Action(act)

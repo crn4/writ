@@ -34,10 +34,9 @@ func (s *fuzzSource) Uint64() uint64 {
 }
 
 type history struct {
-	closed  []bool
-	deadInv []bool
-	flows   map[flowKey]bool
-	access  *access.Builder
+	closed []bool
+	flows  map[flowKey]bool
+	access *access.Builder
 }
 
 func FuzzSequence(f *testing.F) {
@@ -263,7 +262,7 @@ func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 	}
 	for _, err := range []error{
 		agreesWithModel(s, now), invIrreversible(s, now, h), invRevokedNoEras(s, now), invRevokedSigners(s, now), invPersonal(s, now),
-		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invInviteGone(s, now, h), invControl(s, n.start),
+		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invControl(s, n.start),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -308,8 +307,7 @@ func alive(s *state.State, e state.EID, t uint64) bool {
 
 func nodeInForce(s *state.State, f state.FID, t uint64) bool {
 	fact := s.Fact(f)
-	end := s.Node(f).LifetimeEnd
-	return fact.GoneAt == 0 && alive(s, fact.Basis, t) && (end == 0 || t < end)
+	return fact.GoneAt == 0 && alive(s, fact.Basis, t)
 }
 
 func holderInForce(s *state.State, f state.FID, t uint64) bool {
@@ -467,27 +465,21 @@ func authorized(s *state.State, f state.FID) bool {
 		return false
 	}
 	c := eraCaps(s, fact.Basis)
-	enroll := op.ActEnroll
-	if fact.ViaInvite {
-		enroll = op.ActInvite
-	}
 	switch fact.Kind {
 	case state.FactNode:
 		if n := s.Node(f); n.Personal {
 			return n.Subject == fact.Author && has(c, op.ActEnrollOwn)
 		}
-		return covers(c, enroll, s.NodeArea(f))
-	case state.FactInvite:
-		return covers(c, op.ActInvite, append(paths(s.InviteTags(f)), s.InviteOwner(f))...)
+		return covers(c, op.ActEnroll, s.NodeArea(f))
 	case state.FactPool:
-		return !fact.ViaInvite && covers(c, op.ActPool, s.PoolArea(f))
+		return covers(c, op.ActPool, s.PoolArea(f))
 	}
 	b := s.FactAsOp(f)
 	switch fact.Kind {
 	case state.FactTag, state.FactRoute:
 		node := s.Attached(f).Node
 		if s.Fact(node).Kind == state.FactPool {
-			return fact.Kind == state.FactTag && !fact.ViaInvite && covers(c, op.ActPool, s.PoolArea(node), b.Tag)
+			return fact.Kind == state.FactTag && covers(c, op.ActPool, s.PoolArea(node), b.Tag)
 		}
 		if n := s.Node(node); n.Personal {
 			if fact.Kind == state.FactRoute {
@@ -498,12 +490,12 @@ func authorized(s *state.State, f state.FID) bool {
 		if fact.Kind == state.FactRoute {
 			return covers(c, op.ActRoute, s.NodeArea(node))
 		}
-		return covers(c, enroll, s.NodeArea(node), b.Tag)
+		return covers(c, op.ActEnroll, s.NodeArea(node), b.Tag)
 	}
 	routes := b.Prefixes.Len() > 0
 	if b.Destination.Kind == op.UserTag {
 		k, ok := s.KeyByID(b.Destination.Subject)
-		return ok && s.Subject(k) == fact.Author && has(c, op.ActEnrollOwn) && (!routes || has(c, op.ActRouteOwn))
+		return ok && k == fact.Author && has(c, op.ActEnrollOwn) && (!routes || has(c, op.ActRouteOwn))
 	}
 	return covers(c, op.ActRule, b.Destination.Path) && (!routes || covers(c, op.ActRoute, b.Destination.Path))
 }
@@ -590,23 +582,6 @@ func invRetired(s *state.State) error {
 		if s.Fact(s.Attached(f).Node).GoneAt != 0 && s.Fact(f).GoneAt == 0 {
 			return fmt.Errorf("fact %d outlived its retired node", i)
 		}
-	}
-	return nil
-}
-
-func invInviteGone(s *state.State, t uint64, h *history) error {
-	for len(h.deadInv) < s.Facts() {
-		h.deadInv = append(h.deadInv, false)
-	}
-	for i := range s.Facts() {
-		f := state.FID(i)
-		if s.Fact(f).Kind != state.FactInvite {
-			continue
-		}
-		if h.deadInv[i] && inForce(s, f, t) {
-			return fmt.Errorf("invite %d is in force again after its chain died", i)
-		}
-		h.deadInv[i] = h.deadInv[i] || !alive(s, s.Fact(f).Basis, t)
 	}
 	return nil
 }

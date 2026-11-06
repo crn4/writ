@@ -104,6 +104,6 @@ func TestLoadLarge(t *testing.T) {
 	t.Logf("%s: %d ops in %v (%.0f ops/s), %d bytes of txs, live nodes %d of %d, records %d, dead %.3f, sigs %d Ed25519 %d P-256",
 		grid, st.Ops, took, float64(st.Ops)/took.Seconds(), bytes, st.LiveNodes, st.Nodes, st.Records, float64(st.Dead)/float64(st.Records), st.Ed25519, st.P256)
 	t.Logf("adopt facts by decile %v, adopt eras by decile %v", st.AdoptFacts, st.AdoptEras)
-	t.Logf("dead eras %d of %d; dead facts by kind (node, tag, allow, route, invite, pool) %v of %v", st.ErasDead, st.Eras, st.FactsDead, st.Facts)
+	t.Logf("dead eras %d of %d; dead facts by kind code (0 node, 1 tag, 2 allow, 3 route, 5 pool) %v of %v", st.ErasDead, st.Eras, st.FactsDead, st.Facts)
 	t.Logf("ops by kind %v", st.Kinds)
 }

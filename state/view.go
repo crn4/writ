@@ -26,15 +26,6 @@ func (s *State) HolderKey(f FID) KID {
 	return s.nodes[s.facts[f].Ext].Key
 }
 
-func (s *State) InviteOwner(f FID) op.Path {
-	return s.path(s.invites[s.facts[f].Ext].Owner)
-}
-
-func (s *State) InviteTags(f FID) op.Paths {
-	p, _ := op.ParsePaths(s.Bytes(s.invites[s.facts[f].Ext].Tags))
-	return p
-}
-
 func (s *State) tag(t *TagEnd) op.Tag {
 	if t.User {
 		return op.Tag{Kind: op.UserTag, Subject: s.keys[t.Subject].ID}

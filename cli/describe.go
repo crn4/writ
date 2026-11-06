@@ -130,24 +130,18 @@ func (e *Env) describe(d *draft.Draft) string {
 		line("subject %s", subject)
 		line("caps %s", e.capsOf(g.Caps))
 		line("limits nodes %d, devices %d, facts %d; term %s", g.NodeLimit, g.DeviceLimit, g.FactLimit, stamp(g.Term))
-		line("guards %s", e.list(g.Guards.Len(), func(c *op.Cursor) string { return e.nameOf(c.KeyID()) }, g.Guards.List))
 	case op.KindExtend:
 		line("era %s to term %s", e.refString(body.Extend.Era.Author, body.Extend.Era.Counter), stamp(body.Extend.Term))
 	case op.KindRevokeEra:
 		line("era %s", e.refString(body.RevokeEra.Era.Author, body.RevokeEra.Era.Counter))
 	case op.KindRevokeSubject:
 		line("subject %s", e.nameOf(body.RevokeSubject.Subject))
-	case op.KindRotate:
-		line("new key %s", e.nameOf(body.Rotate.New.ID()))
 	case op.KindEnroll:
 		en := &body.Enroll
 		line("node %s named %s, WireGuard %x", e.nameOf(en.Node.ID()), string(en.Name), en.WireGuard[:])
-		switch {
-		case en.ByInvite:
-			line("by invite")
-		case en.Owner.Personal:
+		if en.Owner.Personal {
 			line("personal device of %s", e.nameOf(en.Owner.Subject))
-		default:
+		} else {
 			line("area %s", pathOf(en.Owner.Area))
 		}
 		if en.Tags.Len() > 0 {
@@ -159,10 +153,6 @@ func (e *Env) describe(d *draft.Draft) string {
 		if en.HasReplace {
 			line("replaces %s, transfer of the name and address %v", e.factRefOf(en.Replace.Node), en.Replace.Transfer)
 		}
-	case op.KindInvite:
-		v := &body.Invite
-		line("invite key %s for area %s, tags %s", e.nameOf(v.Key.ID()), pathOf(v.Owner), e.pathsOf(v.Tags))
-		line("%d enrollments until %s, node lifetime %ds", v.Enrollments, stamp(v.Expiry), v.NodeLifetime)
 	case op.KindPool:
 		v := &body.Pool
 		line("pool key %s for area %s, tags %s", e.nameOf(v.Key.ID()), pathOf(v.Owner), e.pathsOf(v.Tags))

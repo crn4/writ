@@ -55,7 +55,7 @@ func Entitled(a Actor, basis, issuer state.EID) bool {
 
 func (r *Rules) SubjectKey(id op.KeyID) (state.KID, bool) {
 	k, ok := r.s.KeyByID(id)
-	if !ok || r.s.Key(k).Role != state.RoleSubject || r.s.Subject(k) != k {
+	if !ok || r.s.Key(k).Role != state.RoleSubject {
 		return state.NoKey, false
 	}
 	return k, true
@@ -66,21 +66,13 @@ func GrantTerm(g *op.Grant, t uint64) bool {
 }
 
 func (r *Rules) Issue(a Actor, mine state.Era, g *op.Grant) bool {
-	if !a.Member() || g.Guards.Len() > 0 {
+	if !a.Member() {
 		return false
 	}
 	caps, _ := op.ParseCaps(r.s.Bytes(mine.Caps))
 	_, ok := caps.Find(op.ActGrant)
 	return ok && mine.Issuer == state.NoEra && caps.Contains(g.Caps) &&
 		g.NodeLimit <= mine.NodeLimit && g.DeviceLimit <= mine.DeviceLimit && g.FactLimit <= mine.FactLimit
-}
-
-func (r *Rules) GuardCount(g *op.Grant) bool {
-	return g.Guards.Len() <= r.s.Params().MaxGuards
-}
-
-func Guard(subject state.Key, live bool) bool {
-	return live && subject.RevokedAt == 0
 }
 
 func Extend(a Actor, issuer state.EID) bool {
@@ -98,11 +90,7 @@ func RevokeEra(a Actor, era state.Era) bool {
 		return era.Issuer == a.Era
 	case era.Subject == a.Subject:
 	default:
-		guard := false
-		for _, g := range era.Guards[:era.NGuards] {
-			guard = guard || g == a.Subject
-		}
-		return guard
+		return false
 	}
 	return true
 }

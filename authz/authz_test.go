@@ -234,30 +234,6 @@ func TestAnchorChange(t *testing.T) {
 	}
 }
 
-func TestInviteTerms(t *testing.T) {
-	w := newWorld(t)
-	p := w.s.Params()
-	cases := []struct {
-		name string
-		b    op.Invite
-		want bool
-	}{
-		{"usual", op.Invite{Enrollments: 1, Expiry: now + day}, true},
-		{"no enrollments", op.Invite{Expiry: now + day}, false},
-		{"expired", op.Invite{Enrollments: 1, Expiry: now}, false},
-		{"in the past", op.Invite{Enrollments: 1, Expiry: now - 1}, false},
-		{"longest expiry", op.Invite{Enrollments: 1, Expiry: now + p.InviteMaxExpiry}, true},
-		{"too long", op.Invite{Enrollments: 1, Expiry: now + p.InviteMaxExpiry + 1}, false},
-		{"longest node lifetime", op.Invite{Enrollments: 1, Expiry: now + day, NodeLifetime: p.NodeLifetimeMax}, true},
-		{"node lifetime too long", op.Invite{Enrollments: 1, Expiry: now + day, NodeLifetime: p.NodeLifetimeMax + 1}, false},
-	}
-	for _, tc := range cases {
-		if got := w.r.InviteTerms(&tc.b, now); got != tc.want {
-			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
 func TestGrantTerm(t *testing.T) {
 	for _, tc := range []struct {
 		term uint64

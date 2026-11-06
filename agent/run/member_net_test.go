@@ -187,7 +187,7 @@ func TestPoolMemberMode(t *testing.T) {
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
 		Caps:      must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActPool, Area: area})),
-		NodeLimit: 4, DeviceLimit: 4, FactLimit: 20, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+		NodeLimit: 4, DeviceLimit: 4, FactLimit: 20, Term: c.Time + 30*params.Day}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
 	srv := newNode(t, c, gen)

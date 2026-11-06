@@ -9,7 +9,6 @@ const (
 	EvExtend
 	EvAdopt
 	EvRevoke
-	EvRotate
 )
 
 type Event struct {
@@ -170,54 +169,29 @@ func (ix *Index) Created(f state.FID) (uint32, bool) {
 	return NoOp, false
 }
 
-func (ix *Index) InviteOf(f state.FID) (state.FID, bool) {
-	for _, ev := range ix.FactEvents(f) {
-		if ev.Kind == EvCreate && state.FID(ev.Aux) != state.NoFact {
-			return state.FID(ev.Aux), true
-		}
-	}
-	return state.NoFact, false
-}
-
-func (ix *Index) inviteOrigin(inv state.FID) (state.EID, state.KID, bool) {
-	at, ok := ix.Created(inv)
-	if !ok {
-		return state.NoEra, state.NoKey, false
-	}
-	o := &ix.ops[at]
-	return o.Era, o.Subject, true
-}
-
 func (ix *Index) BasisAt(f state.FID, p uint32) (state.EID, state.KID, bool) {
 	basis, author, ok := state.NoEra, state.NoKey, false
 	for _, ev := range ix.FactEvents(f) {
 		if ev.Op >= p {
 			break
 		}
-		switch {
-		case ev.Kind == EvCreate && state.FID(ev.Aux) != state.NoFact:
-			basis, author, ok = ix.inviteOrigin(state.FID(ev.Aux))
-		case ev.Kind == EvCreate || ev.Kind == EvAdopt:
+		if ev.Kind == EvCreate || ev.Kind == EvAdopt {
 			basis, author, ok = state.EID(ev.Ref), ix.ops[ev.Op].Subject, true
 		}
 	}
 	return basis, author, ok
 }
 
-func (ix *Index) KeyAt(s state.KID, p uint32) (state.KID, bool) {
-	key, ok := state.NoKey, false
+func (ix *Index) GrantedBefore(s state.KID, p uint32) bool {
 	for _, ev := range ix.SubjectEvents(s) {
 		if ev.Op >= p {
 			break
 		}
-		switch {
-		case ev.Kind == EvCreate && !ok:
-			key, ok = state.KID(ev.Aux), true
-		case ev.Kind == EvRotate && ok:
-			key = state.KID(ev.Aux)
+		if ev.Kind == EvCreate {
+			return true
 		}
 	}
-	return key, ok
+	return false
 }
 
 func (ix *Index) Introduced(k state.KID) uint32 {

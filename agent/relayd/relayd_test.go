@@ -67,7 +67,7 @@ func newWorld(t testing.TB) *world {
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: pub(&w.admin), Label: []byte("admin"),
 		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 8, DeviceLimit: 8,
-		FactLimit: 20, Term: w.now + 30*params.Day, Guards: must(op.NewSubjects())}
+		FactLimit: 20, Term: w.now + 30*params.Day}
 	txs := [][]byte{w.sign(&grant, true)}
 	for i, n := range []struct {
 		name string

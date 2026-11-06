@@ -418,12 +418,12 @@ func (e *Env) show() error {
 	}
 	for k := range state.KID(s.Keys()) {
 		key := s.Key(k)
-		if key.Role == state.RoleSubject && s.Subject(k) == k {
+		if key.Role == state.RoleSubject {
 			status := "active"
 			if key.RevokedAt != 0 {
 				status = "revoked at " + stamp(key.RevokedAt)
 			}
-			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(s.Key(s.Current(k)).ID), status)
+			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(key.ID), status)
 		}
 	}
 	for x := range state.EID(s.Eras()) {
@@ -556,7 +556,7 @@ func pathString(raw []byte) string {
 
 func opName(k op.Kind) string {
 	names := [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.KindRevokeEra: "revoke-era",
-		op.KindRevokeSubject: "revoke-subject", op.KindRotate: "rotate", op.KindEnroll: "enroll", op.KindInvite: "invite",
+		op.KindRevokeSubject: "revoke-subject", op.KindEnroll: "enroll",
 		op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
 		op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool"}
 	if int(k) < len(names) && names[k] != "" {

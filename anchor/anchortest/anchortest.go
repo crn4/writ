@@ -241,10 +241,9 @@ func (c *Cluster) Grant(subject *sig.PrivateKey, counter uint64) []byte {
 	p, _ := op.NewPath("t1")
 	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
 	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
-	guards, _ := op.NewSubjects()
 	o := op.Op{Counter: counter, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: Pub(subject), Label: []byte(fmt.Sprintf("admin%d", counter)), Caps: caps, NodeLimit: 2,
-		DeviceLimit: 2, FactLimit: 20, Term: c.Time + 30*params.Day, Guards: guards}
+		DeviceLimit: 2, FactLimit: 20, Term: c.Time + 30*params.Day}
 	return c.Sign(&o, true, subject)
 }
 

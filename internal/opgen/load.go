@@ -69,7 +69,6 @@ type LoadStats struct {
 type loadSubject struct {
 	name    string
 	key     *Key
-	version int
 	counter uint64
 }
 
@@ -190,7 +189,7 @@ var growthMix = mix(map[op.Kind]int{op.KindGrant: 1, op.KindEnroll: 45, op.KindP
 const kindAdoptEra = op.KindPool + 1
 
 var churnMix = mix(map[op.Kind]int{kindAdoptEra: 1, op.KindEnroll: 35, op.KindRetire: 10, op.KindAssert: 18, op.KindRetract: 18, op.KindGrant: 4,
-	op.KindRevokeEra: 3, op.KindAdopt: 4, op.KindRotate: 3, op.KindPool: 2, op.KindExtend: 2})
+	op.KindRevokeEra: 3, op.KindAdopt: 4, op.KindPool: 2, op.KindExtend: 2})
 
 func mix(m map[op.Kind]int) []op.Kind {
 	var out []op.Kind
@@ -273,8 +272,6 @@ func (g *loader) next(k op.Kind) {
 		ok = g.adopt()
 	case kindAdoptEra:
 		ok = g.adoptEras() || g.adopt()
-	case op.KindRotate:
-		ok = g.rotate()
 	case op.KindExtend:
 		ok = g.extend()
 	}
@@ -332,7 +329,7 @@ func (g *loader) grantAdmin(group int) {
 	o := g.base(nil, -1)
 	o.Kind = op.KindGrant
 	o.Body.Grant = op.Grant{Subject: k.Pub, Label: []byte(fmt.Sprintf("admin%d", group)), Caps: groupCaps(area, true),
-		NodeLimit: bigLimit, DeviceLimit: bigLimit, FactLimit: bigLimit, Term: g.now + 400*params.Day, Guards: must(op.NewSubjects())}
+		NodeLimit: bigLimit, DeviceLimit: bigLimit, FactLimit: bigLimit, Term: g.now + 400*params.Day}
 	g.emit(o, -1, k)
 	g.eras = append(g.eras, loadEra{ref: op.EraRef{Counter: g.rootCtr}, subj: subj, group: group, admin: true})
 	g.admins = append(g.admins, len(g.eras)-1)
@@ -345,7 +342,7 @@ func groupArea(group int) string {
 func groupCaps(area string, admin bool) op.Caps {
 	cs := []Cap{{"enroll", area}, {"own", area}, {"pool", area}, {"rule", area}}
 	if admin {
-		cs = append(cs, Cap{"grant", area}, Cap{"invite", area})
+		cs = append(cs, Cap{"grant", area})
 	}
 	return Caps(cs)
 }
@@ -363,7 +360,7 @@ func (g *loader) grantMember() bool {
 	o := g.base(g.subjects[a.subj].key, admin)
 	o.Kind = op.KindGrant
 	o.Body.Grant = op.Grant{Subject: k.Pub, Label: []byte(g.subjects[subj].name), Caps: groupCaps(groupArea(a.group), false),
-		NodeLimit: bigLimit / 2, DeviceLimit: bigLimit / 2, FactLimit: bigLimit / 2, Term: term, Guards: must(op.NewSubjects())}
+		NodeLimit: bigLimit / 2, DeviceLimit: bigLimit / 2, FactLimit: bigLimit / 2, Term: term}
 	g.emit(o, a.subj, k)
 	g.eras = append(g.eras, loadEra{ref: op.EraRef{Author: g.subjects[a.subj].key.ID, Counter: g.subjects[a.subj].counter}, subj: subj,
 		group: a.group, gone: true})
@@ -771,7 +768,7 @@ func (g *loader) startSuccession() {
 	o := g.base(nil, -1)
 	o.Kind = op.KindGrant
 	o.Body.Grant = op.Grant{Subject: k.Pub, Caps: groupCaps(groupArea(group), true), NodeLimit: bigLimit, DeviceLimit: bigLimit,
-		FactLimit: bigLimit, Term: g.now + 400*params.Day, Guards: must(op.NewSubjects())}
+		FactLimit: bigLimit, Term: g.now + 400*params.Day}
 	g.emit(o, -1, k)
 	g.eras = append(g.eras, loadEra{ref: op.EraRef{Counter: g.rootCtr}, subj: subj, group: group, admin: true})
 	g.succ = append(g.succ, succession{group: group, old: old, new: len(g.eras) - 1})
@@ -815,20 +812,6 @@ func (g *loader) succeed() {
 		}
 	}
 	g.succ = g.succ[:0]
-}
-
-func (g *loader) rotate() bool {
-	e := g.actor(-1)
-	era := &g.eras[e]
-	sub := &g.subjects[era.subj]
-	sub.version++
-	k, _ := g.key("rot")
-	o := g.base(sub.key, e)
-	o.Kind = op.KindRotate
-	o.Body.Rotate = op.Rotate{New: k.Pub}
-	g.emit(o, era.subj, k)
-	sub.key, sub.counter = k, 0
-	return true
 }
 
 func (g *loader) extend() bool {

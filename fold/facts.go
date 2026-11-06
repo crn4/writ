@@ -27,45 +27,26 @@ func (f *Fold) enroll(x *ctx, b *op.Enroll) error {
 		return ErrState
 	}
 	spec := state.NodeSpec{Key: b.Node, KeyID: nodeID, WireGuard: b.WireGuard, WireGuardID: wgID, Name: b.Name, HasIPv4: b.HasIPv4, IPv4: b.IPv4}
-	base := state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter}
-	var tags op.Paths
-	if b.ByInvite {
-		if x.author == state.NoKey || s.Key(x.author).Role != state.RoleInvite {
-			return ErrAuthor
-		}
-		inv := state.FID(s.Key(x.author).Owner)
-		v := s.Invite(inv)
-		if !authz.InviteOpen(s.FactLive(inv, x.t), v, x.t) {
-			return ErrState
-		}
-		spec.Area, tags = s.InviteOwner(inv), s.InviteTags(inv)
-		if v.NodeLifetime != 0 {
-			spec.LifetimeEnd = x.t + v.NodeLifetime
-		}
-		base.Basis, base.Author, base.ViaInvite = s.Fact(inv).Basis, s.Fact(inv).Author, true
-		s.UseInvite(inv)
-	} else {
-		if !x.actor().Member() {
+	if !x.actor().Member() {
+		return ErrRight
+	}
+	base := state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter, Basis: x.era, Author: x.subject}
+	tags := b.Tags
+	if b.Owner.Personal {
+		owner, ok := s.KeyByID(b.Owner.Subject)
+		if !ok || !f.rules.EnrollOwn(x.actor(), owner, tags) {
 			return ErrRight
 		}
-		tags = b.Tags
-		base.Basis, base.Author = x.era, x.subject
-		if b.Owner.Personal {
-			owner, ok := s.KeyByID(b.Owner.Subject)
-			if !ok || !f.rules.EnrollOwn(x.actor(), owner, tags) {
-				return ErrRight
-			}
-			spec.Personal, spec.Subject = true, owner
-		} else {
-			if !f.rules.EnrollArea(x.actor(), b.Owner.Area, tags) {
-				return ErrRight
-			}
-			spec.Area = b.Owner.Area
+		spec.Personal, spec.Subject = true, owner
+	} else {
+		if !f.rules.EnrollArea(x.actor(), b.Owner.Area, tags) {
+			return ErrRight
 		}
+		spec.Area = b.Owner.Area
 	}
 	x.cosigner(b.Node.Alg, b.Node.Bytes)
 	passed := state.NoFact
-	if !b.ByInvite && b.HasReplace {
+	if b.HasReplace {
 		old, err := f.replace(x, &b.Replace, &spec)
 		if err != nil {
 			return err
@@ -119,25 +100,6 @@ func (f *Fold) replace(x *ctx, r *op.Replace, spec *state.NodeSpec) (state.FID, 
 	}
 	s.Retire(old, x.t)
 	return old, nil
-}
-
-func (f *Fold) invite(x *ctx, b *op.Invite) error {
-	if !f.rules.Invite(x.actor(), b) {
-		return ErrRight
-	}
-	if !f.newKey(b.Key) {
-		return ErrTaken
-	}
-	if !f.rules.InviteTerms(b, x.t) {
-		return ErrState
-	}
-	if !f.rules.Fits(x.era, x.t, authz.Need{Facts: 1}) {
-		return ErrLimit
-	}
-	id := f.s.AddInvite(state.Fact{RefAuthor: x.author, RefCounter: x.e.Op.Counter, Basis: x.era, Author: x.subject}, b, b.NodeLifetime)
-	f.s.RegisterFacts(x.author, x.e.Op.Counter, id, 1)
-	x.cosigner(b.Key.Alg, b.Key.Bytes)
-	return nil
 }
 
 func (f *Fold) pool(x *ctx, b *op.Pool) error {
@@ -258,7 +220,7 @@ func (f *Fold) adopt(x *ctx, b *op.Adopt) error {
 				return ErrLimit
 			}
 		}
-		s.AdoptEra(e, x.era, x.subject, x.t)
+		s.AdoptEra(e, x.era, x.subject)
 	}
 	if b.Facts.Len() > 0 && a.Root {
 		return ErrRight

@@ -124,9 +124,6 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 func (b *Builder) node(s *state.State, tb *Table, f state.FID) {
 	tb.inForce[f] = true
 	node := s.Node(f)
-	if node.LifetimeEnd != 0 {
-		tb.until = min(tb.until, node.LifetimeEnd)
-	}
 	if node.Personal {
 		if key, ok := userKey(node.Subject); ok {
 			b.pairs = append(b.pairs, member(key, f))
@@ -258,7 +255,7 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 	for _, node := range tb.members[g.lo:g.hi] {
 		r := Rule{Allow: f, Dst: node, src: src, ports: ports}
 		if n := s.Node(node); n.Personal {
-			if author == state.NoKey || s.Subject(author) != n.Subject {
+			if author != n.Subject {
 				continue
 			}
 			r.src = b.nodeOnly[src]

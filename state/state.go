@@ -40,7 +40,6 @@ type State struct {
 	nodes    []Node
 	attached []Attached
 	allows   []Allow
-	invites  []Invite
 	pools    []Pool
 	arena    []byte
 
@@ -80,7 +79,6 @@ func (s *State) Fact(f FID) Fact               { return s.facts[f] }
 func (s *State) Node(f FID) Node               { return s.nodes[s.facts[f].Ext] }
 func (s *State) Attached(f FID) Attached       { return s.attached[s.facts[f].Ext] }
 func (s *State) Allow(f FID) Allow             { return s.allows[s.facts[f].Ext] }
-func (s *State) Invite(f FID) Invite           { return s.invites[s.facts[f].Ext] }
 func (s *State) Pool(f FID) Pool               { return s.pools[s.facts[f].Ext] }
 func (s *State) Bytes(sp span) []byte          { return s.arena[sp.off : sp.off+sp.n : sp.off+sp.n] }
 func (s *State) slot(sl slot, i uint32) uint32 { return s.slots[sl][i] }

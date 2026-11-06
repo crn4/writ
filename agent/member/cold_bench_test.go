@@ -164,7 +164,7 @@ func (cb *coldBuilder) unit(i int, out [][]byte) [][]byte {
 	caps := coldMust(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: ar}, op.Cap{Action: op.ActRule, Area: ar}, op.Cap{Action: op.ActPool, Area: ar}))
 	tx, _ := cb.op("root", "", op.KindGrant, []string{admin}, func(b *op.Body) {
 		b.Grant = op.Grant{Subject: cb.pub(admin), Label: []byte(admin), Caps: caps, NodeLimit: 128, DeviceLimit: 128, FactLimit: 256,
-			Term: coldStart + 300*params.Day, Guards: coldMust(op.NewSubjects())}
+			Term: coldStart + 300*params.Day}
 	})
 	cb.eras[era] = op.EraRef{Counter: cb.counters["root"]}
 	out = append(out, tx)

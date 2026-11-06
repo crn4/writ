@@ -3,7 +3,6 @@ package fold
 import (
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
 )
 
@@ -21,12 +20,8 @@ func (f *Fold) kind(x *ctx) error {
 		return f.revokeEra(x, &o.Body.RevokeEra)
 	case op.KindRevokeSubject:
 		return f.revokeSubject(x, &o.Body.RevokeSubject)
-	case op.KindRotate:
-		return f.rotate(x, &o.Body.Rotate)
 	case op.KindEnroll:
 		return f.enroll(x, &o.Body.Enroll)
-	case op.KindInvite:
-		return f.invite(x, &o.Body.Invite)
 	case op.KindPool:
 		return f.pool(x, &o.Body.Pool)
 	case op.KindAssert:
@@ -65,11 +60,11 @@ func (f *Fold) grant(x *ctx, g *op.Grant) error {
 	switch {
 	case known:
 		k := s.Key(existing)
-		if k.Role != state.RoleSubject || s.Current(s.Subject(existing)) != existing || g.Label != nil {
+		if k.Role != state.RoleSubject || g.Label != nil {
 			return ErrState
 		}
-		subject = s.Subject(existing)
-		if s.Key(subject).RevokedAt != 0 {
+		subject = existing
+		if k.RevokedAt != 0 {
 			return ErrState
 		}
 	case g.Label == nil:
@@ -96,25 +91,12 @@ func (f *Fold) grant(x *ctx, g *op.Grant) error {
 		}
 		issuer = x.era
 	}
-	var guards [params.GuardsCap]state.KID
-	if !f.rules.GuardCount(g) {
-		return ErrRight
-	}
-	n := 0
-	for c := g.Guards.Cursor(); c.Next(); n++ {
-		k, ok := f.rules.SubjectKey(c.KeyID())
-		if !ok || !authz.Guard(s.Key(k), s.NewestEraAlive(k, x.t)) {
-			return ErrRef
-		}
-		guards[n] = k
-	}
 	if !known {
 		subject = s.AddSubject(g.Subject, g.Label)
 	}
 	s.AddEra(state.Era{
 		RefAuthor: x.author, RefCounter: x.e.Op.Counter, Subject: subject, Issuer: issuer, Author: x.subject,
 		NodeLimit: g.NodeLimit, DeviceLimit: g.DeviceLimit, FactLimit: g.FactLimit, Term: g.Term,
-		Guards: guards, NGuards: uint8(n),
 	}, g.Caps.Bytes())
 	x.cosigner(g.Subject.Alg, g.Subject.Bytes)
 	return nil
@@ -163,17 +145,5 @@ func (f *Fold) revokeSubject(x *ctx, b *op.RevokeSubject) error {
 		return ErrRight
 	}
 	f.s.RevokeSubject(k, x.t)
-	return nil
-}
-
-func (f *Fold) rotate(x *ctx, b *op.Rotate) error {
-	if !x.actor().Member() {
-		return ErrRight
-	}
-	if !f.newKey(b.New) {
-		return ErrTaken
-	}
-	f.s.Rotate(x.subject, b.New)
-	x.cosigner(b.New.Alg, b.New.Bytes)
 	return nil
 }

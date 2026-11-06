@@ -471,7 +471,7 @@ func newStand(t *testing.T, prepare func(gw, cli *standNode)) *stand {
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
 		Caps:      must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area}, op.Cap{Action: op.ActRoute, Area: area}, op.Cap{Action: op.ActPool, Area: area})),
-		NodeLimit: 16, DeviceLimit: 16, FactLimit: 40, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+		NodeLimit: 16, DeviceLimit: 16, FactLimit: 40, Term: c.Time + 30*params.Day}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
 	os.Chmod(filepath.Dir(gen), 0o755)

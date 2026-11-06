@@ -157,10 +157,6 @@ func (o *Op) AppendIntroduced(dst []PubKey) []PubKey {
 	switch o.Kind {
 	case KindGrant:
 		dst = append(dst, b.Grant.Subject)
-	case KindRotate:
-		dst = append(dst, b.Rotate.New)
-	case KindInvite:
-		dst = append(dst, b.Invite.Key)
 	case KindPool:
 		dst = append(dst, b.Pool.Key)
 	case KindEnroll:
@@ -185,10 +181,6 @@ func (o *Op) AppendSigners(dst []KeyID, replaced KeyID) []KeyID {
 	switch o.Kind {
 	case KindGrant:
 		dst = append(dst, b.Grant.Subject.ID())
-	case KindRotate:
-		dst = append(dst, b.Rotate.New.ID())
-	case KindInvite:
-		dst = append(dst, b.Invite.Key.ID())
 	case KindPool:
 		dst = append(dst, b.Pool.Key.ID())
 	case KindEnroll:

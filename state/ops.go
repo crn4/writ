@@ -20,19 +20,10 @@ func wireGuardKey(b *[op.WireGuardKeySize]byte, id op.KeyID, node FID) Key {
 	return k
 }
 
-func (s *State) Subject(k KID) KID {
-	return KID(s.keys[k].Owner)
-}
-
-func (s *State) Current(subject KID) KID {
-	return KID(s.slot(slotSubjectCurrent, uint32(subject)))
-}
-
 func (s *State) AddSubject(pub op.PubKey, label []byte) KID {
 	key := newKey(pub, RoleSubject, uint32(len(s.keys)))
 	key.Label = s.store(label)
 	k := s.addKey(key)
-	s.setSlot(slotSubjectCurrent, uint32(k), uint32(k))
 	s.mapSet(mapSubjectLabels, uint64(s.labelID(label)), uint32(k))
 	return k
 }
@@ -46,27 +37,12 @@ func (s *State) SubjectByLabel(label []byte, t uint64) (KID, bool) {
 	return k, ok && s.labelTaken(k, t)
 }
 
-func (s *State) Rotate(subject KID, pub op.PubKey) KID {
-	old := s.Current(subject)
-	s.editKey(old).Dead = true
-	k := s.addKey(newKey(pub, RoleSubject, uint32(subject)))
-	s.setSlot(slotSubjectCurrent, uint32(subject), uint32(k))
-	return k
-}
-
-func (s *State) counterHolder(author KID) KID {
-	if s.keys[author].Role == RoleSubject {
-		return s.Subject(author)
-	}
-	return author
-}
-
 func (s *State) DayCount(author KID, t uint64) uint32 {
-	h := &s.keys[s.counterHolder(author)]
-	if uint64(h.Day) != t/86400 {
+	k := &s.keys[author]
+	if uint64(k.Day) != t/86400 {
 		return 0
 	}
-	return h.DayCount
+	return k.DayCount
 }
 
 func (s *State) LastCounter(author KID) uint64 {
@@ -81,13 +57,12 @@ func (s *State) Touch(author KID, counter, t uint64, daily bool) {
 		s.editControl().RootCounter = counter
 		return
 	}
-	s.editKey(author).Counter = counter
-	if !daily {
-		return
-	}
 	n := s.DayCount(author, t) + 1
-	h := s.editKey(s.counterHolder(author))
-	h.Day, h.DayCount = uint32(t/86400), n
+	k := s.editKey(author)
+	k.Counter = counter
+	if daily {
+		k.Day, k.DayCount = uint32(t/86400), n
+	}
 }
 
 func (s *State) AddEra(e Era, caps []byte) EID {
@@ -115,10 +90,8 @@ func (s *State) CloseEra(e EID, t uint64) {
 }
 
 func (s *State) RevokeSubject(subject KID, t uint64) {
-	s.editKey(subject).RevokedAt = t
-	if cur := s.Current(subject); !s.keys[cur].Dead {
-		s.editKey(cur).Dead = true
-	}
+	key := s.editKey(subject)
+	key.RevokedAt, key.Dead = t, true
 	for e := EID(s.slot(slotSubjectEraHead, uint32(subject))); e != NoEra; e = EID(s.slot(slotEraNextOfSubject, uint32(e))) {
 		if s.eras[e].ClosedAt == 0 {
 			s.CloseEra(e, t)
@@ -126,7 +99,7 @@ func (s *State) RevokeSubject(subject KID, t uint64) {
 	}
 }
 
-func (s *State) AdoptEra(x, issuer EID, author KID, t uint64) {
+func (s *State) AdoptEra(x, issuer EID, author KID) {
 	if old := s.eras[x].Issuer; old != NoEra {
 		s.unlink(slotEraChildHead, slotEraNextSibling, uint32(old), uint32(x))
 	}
@@ -134,18 +107,6 @@ func (s *State) AdoptEra(x, issuer EID, author KID, t uint64) {
 	era.Issuer, era.Author = issuer, author
 	if issuer != NoEra {
 		s.push(slotEraChildHead, slotEraNextSibling, uint32(issuer), uint32(x))
-	}
-	s.retractInvites(x, t)
-	for c := EID(s.slot(slotEraChildHead, uint32(x))); c != NoEra; c = EID(s.slot(slotEraNextSibling, uint32(c))) {
-		s.retractInvites(c, t)
-	}
-}
-
-func (s *State) retractInvites(e EID, t uint64) {
-	for f := FID(s.slot(slotEraInviteHead, uint32(e))); f != NoFact; f = FID(s.slot(slotFactNextInvite, uint32(f))) {
-		if s.facts[f].GoneAt == 0 {
-			s.Retract(f, t)
-		}
 	}
 }
 
@@ -160,7 +121,6 @@ type NodeSpec struct {
 	Name        []byte
 	HasIPv4     bool
 	IPv4        [4]byte
-	LifetimeEnd uint64
 }
 
 func nameKey(personal bool, scope uint32, label uint32) uint64 {
@@ -172,7 +132,7 @@ func nameKey(personal bool, scope uint32, label uint32) uint64 {
 
 func (s *State) AddNode(f Fact, spec *NodeSpec) FID {
 	fid := FID(len(s.facts))
-	n := Node{Personal: spec.Personal, Subject: spec.Subject, HasIPv4: spec.HasIPv4, IPv4: spec.IPv4, LifetimeEnd: spec.LifetimeEnd}
+	n := Node{Personal: spec.Personal, Subject: spec.Subject, HasIPv4: spec.HasIPv4, IPv4: spec.IPv4}
 	if spec.KeyID.IsRoot() || spec.WireGuardID.IsRoot() {
 		panic("state: node key ids are required")
 	}
@@ -191,9 +151,6 @@ func (s *State) AddNode(f Fact, spec *NodeSpec) FID {
 	s.mapSet(mapNames, nameKey(spec.Personal, scope, s.labelID(spec.Name)), uint32(fid))
 	if spec.HasIPv4 {
 		s.mapSet(mapIPv4, uint64(ipv4Key(spec.IPv4)), uint32(fid))
-	}
-	if spec.LifetimeEnd != 0 {
-		s.scheduleExpiry(fid)
 	}
 	return fid
 }
@@ -259,32 +216,12 @@ func (s *State) AddAllow(f Fact, a *op.Fact, srcSubject, dstSubject KID) FID {
 	return id
 }
 
-func (s *State) AddInvite(f Fact, v *op.Invite, nodeLifetime uint64) FID {
-	fid := FID(len(s.facts))
-	key := s.addKey(newKey(v.Key, RoleInvite, uint32(fid)))
-	s.addInvite(f, Invite{
-		Key:          key,
-		Tags:         s.store(v.Tags.Bytes()),
-		Owner:        s.store(v.Owner.Bytes()),
-		Remaining:    v.Enrollments,
-		Expiry:       v.Expiry,
-		NodeLifetime: nodeLifetime,
-	})
-	s.countFact(fid, 1)
-	s.push(slotEraInviteHead, slotFactNextInvite, uint32(f.Basis), uint32(fid))
-	return fid
-}
-
 func (s *State) AddPool(f Fact, p *op.Pool) FID {
 	fid := FID(len(s.facts))
 	key := s.addKey(newKey(p.Key, RolePool, uint32(fid)))
 	s.addPool(f, Pool{Key: key, Area: s.store(p.Owner.Bytes()), MemberLimit: p.MemberLimit})
 	s.countFact(fid, 1)
 	return fid
-}
-
-func (s *State) UseInvite(f FID) {
-	s.editInvite(f).Remaining--
 }
 
 func (s *State) RegisterFacts(author KID, counter uint64, first FID, n uint32) {
@@ -305,7 +242,7 @@ func (s *State) Retire(f FID, t uint64) {
 func (s *State) AdoptFact(f FID, basis EID, author KID) {
 	s.countFact(f, -1)
 	fact := s.editFact(f)
-	fact.Basis, fact.Author, fact.ViaInvite = basis, author, false
+	fact.Basis, fact.Author = basis, author
 	s.countFact(f, 1)
 }
 

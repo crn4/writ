@@ -9,10 +9,10 @@ import (
 
 type holders struct {
 	*fixture
-	area, labNode, device, bobDevice, pool, gone, tag, inv state.FID
-	frank, gina                                            state.KID
-	frankEra, ginaEra                                      state.EID
-	frankDevice, gonePool                                  state.FID
+	area, labNode, device, bobDevice, pool, gone, tag state.FID
+	frank, gina                                       state.KID
+	frankEra, ginaEra                                 state.EID
+	frankDevice, gonePool                             state.FID
 }
 
 func newHolders(t testing.TB) *holders {
@@ -25,11 +25,10 @@ func newHolders(t testing.TB) *holders {
 	h.pool = f.pool(f.alice, f.top, f.corp, 2)
 	h.gone = f.node(f.alice, f.top, state.NoKey, f.dev)
 	h.tag = f.tag(f.alice, f.top, h.area, path(t, "corp", "dev", "web"))
-	h.inv = f.invite(f.alice, f.top, &op.Invite{Key: pub("invite"), Owner: f.corp, Enrollments: 1, Expiry: now + day})
 	h.frank, h.gina = f.subject("frank"), f.subject("gina")
 	h.frankEra = f.era(eraSpec{subject: h.frank, issuer: state.NoEra, limit: 5, caps: capsOf(t,
 		capOf(t, op.ActEnroll, true, "corp"), capOf(t, op.ActEnrollOwn, true, "corp"))})
-	h.ginaEra = f.era(eraSpec{subject: h.gina, issuer: state.NoEra, limit: 5, caps: capsOf(t, capOf(t, op.ActInvite, true, "corp"))})
+	h.ginaEra = f.era(eraSpec{subject: h.gina, issuer: state.NoEra, limit: 5, caps: capsOf(t, capOf(t, op.ActPool, true, "corp"))})
 	h.frankDevice = f.node(f.alice, f.top, h.frank, op.Path{})
 	h.gonePool = f.pool(f.alice, f.top, f.corp, 1)
 	f.s.Retire(h.gone, now)
@@ -124,7 +123,6 @@ func TestAdoptFact(t *testing.T) {
 		{"a pool without the right", bob, h.pool, NoRight, Need{Nodes: 2, Facts: 1}},
 		{"a tag", alice, h.tag, OK, Need{Facts: 1}},
 		{"a tag outside", carol, h.tag, NoRight, Need{Facts: 1}},
-		{"an invite", alice, h.inv, BadState, Need{Facts: 1}},
 	}
 	for _, tc := range cases {
 		if got := h.r.AdoptFact(tc.a, tc.id); got != tc.want {
@@ -212,12 +210,8 @@ func TestEnrollRights(t *testing.T) {
 		{"area node by the issued era", h.r.EnrollArea(bob, h.dev, paths(t, y)), true},
 		{"area node with a tag outside", h.r.EnrollArea(bob, h.dev, paths(t, x)), false},
 		{"area node outside", h.r.EnrollArea(alice, h.lab, op.Paths{}), false},
-		{"area node by the invite right", h.r.EnrollArea(h.as(h.gina, h.ginaEra), h.dev, op.Paths{}), false},
-		{"invite by the invite right", h.r.Invite(h.as(h.gina, h.ginaEra), &op.Invite{Owner: h.dev}), true},
-		{"invite", h.r.Invite(alice, &op.Invite{Owner: h.dev, Tags: paths(t, x)}), true},
-		{"invite outside", h.r.Invite(alice, &op.Invite{Owner: h.lab}), false},
-		{"invite without the right", h.r.Invite(bob, &op.Invite{Owner: h.dev}), false},
-		{"invite without an era", h.r.Invite(Actor{Subject: h.alice, Era: state.NoEra}, &op.Invite{Owner: h.dev}), false},
+		{"area node by the pool right", h.r.EnrollArea(h.as(h.gina, h.ginaEra), h.dev, op.Paths{}), false},
+		{"pool by the pool right", h.r.Pool(h.as(h.gina, h.ginaEra), &op.Pool{Owner: h.dev}), true},
 		{"pool", h.r.Pool(alice, &op.Pool{Owner: h.dev, Tags: paths(t, x)}), true},
 		{"pool with a tag outside", h.r.Pool(alice, &op.Pool{Owner: h.dev, Tags: paths(t, h.lab)}), false},
 		{"pool without the right", h.r.Pool(bob, &op.Pool{Owner: h.dev}), false},
@@ -234,33 +228,8 @@ func TestEnrollRights(t *testing.T) {
 	}
 }
 
-func TestInviteOpen(t *testing.T) {
-	h := newHolders(t)
-	if !h.inviteOpen(h.inv, now) || h.inviteOpen(h.inv, now+day) {
-		t.Fatal("open before its expiry only")
-	}
-	h.s.UseInvite(h.inv)
-	if h.inviteOpen(h.inv, now) {
-		t.Fatal("open after its last enrollment")
-	}
-	two := h.invite(h.alice, h.top, &op.Invite{Key: pub("invite2"), Owner: h.corp, Enrollments: 2, Expiry: now + day})
-	h.s.UseInvite(two)
-	if !h.inviteOpen(two, now) {
-		t.Fatal("closed with one enrollment left")
-	}
-	h.s.Retract(two, now)
-	if h.inviteOpen(two, now) {
-		t.Fatal("open after it was retracted")
-	}
-	three := h.invite(h.alice, h.top, &op.Invite{Key: pub("invite3"), Owner: h.corp, Enrollments: 1, Expiry: term + day})
-	if h.inviteOpen(three, term) {
-		t.Fatal("open after its era ended")
-	}
-}
-
 func TestSubjectOf(t *testing.T) {
 	h := newHolders(t)
-	h.s.Rotate(h.bob, pub("bob2"))
 	cases := []struct {
 		name string
 		tag  op.Tag
@@ -268,8 +237,7 @@ func TestSubjectOf(t *testing.T) {
 	}{
 		{"a path", op.Tag{Kind: op.PathTag, Path: h.dev}, state.NoKey},
 		{"a subject", op.Tag{Kind: op.UserTag, Subject: pub("alice").ID()}, h.alice},
-		{"the first key of a rotated subject", op.Tag{Kind: op.UserTag, Subject: pub("bob").ID()}, h.bob},
-		{"a rotated key", op.Tag{Kind: op.UserTag, Subject: pub("bob2").ID()}, state.NoKey},
+		{"another subject", op.Tag{Kind: op.UserTag, Subject: pub("bob").ID()}, h.bob},
 		{"a node key", op.Tag{Kind: op.UserTag, Subject: h.s.Key(h.s.Node(h.area).Key).ID}, state.NoKey},
 		{"unknown", op.Tag{Kind: op.UserTag, Subject: pub("nobody").ID()}, state.NoKey},
 	}

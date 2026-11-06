@@ -17,7 +17,7 @@ import (
 
 const genesisTime = 1_800_000_000
 
-const adminCaps = "grant:t1/*,enroll:t1/*,invite:t1/*,rule:t1/*,route:t1/*,enroll-own:t1/*,route-own"
+const adminCaps = "grant:t1/*,enroll:t1/*,rule:t1/*,route:t1/*,enroll-own:t1/*,route-own"
 
 type shell struct {
 	t   *testing.T
@@ -86,13 +86,10 @@ func (s *shell) wgKey() string {
 	return fmt.Sprintf("%064x", s.wg)
 }
 
-func (s *shell) grant(author, era, subject, caps string, limit int, term string, guards ...string) string {
+func (s *shell) grant(author, era, subject, caps string, limit int, term string) string {
 	cmd := fmt.Sprintf("grant -as %s -subject %s -label %s -caps %s -limit %d -term %s", author, subject, subject, caps, limit, term)
 	if era != "" {
 		cmd += " -era " + era
-	}
-	if len(guards) > 0 {
-		cmd += " -guards " + strings.Join(guards, ",")
 	}
 	signer := author
 	if author == "root" {
@@ -167,16 +164,17 @@ func TestHandover(t *testing.T) {
 	}
 }
 
-func TestGuard(t *testing.T) {
+func TestTheft(t *testing.T) {
 	s := newShell(t, "a", "b", "honest", "thief")
 	s.grant("root", "", "b", adminCaps, 2, "6d")
-	s.grant("root", "", "a", adminCaps, 2, "6d", "b")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
 	s.block("dev block")
 	s.enroll("a", "root:2", "honest", "t1", "t1")
 	s.enroll("a", "root:2", "thief", "t1", "t1")
 	s.op("allow -as a -era root:2 -from t1 -to t1 -ports tcp:22", "a")
 	s.block("dev block")
-	s.op("revoke-era -as b -target root:2", "b")
+	s.op("revoke-era -as root -target root:2", "root-key")
+	s.block("dev block")
 	s.op("revoke-subject -as root -subject a", "root-key")
 	s.block("dev block")
 	s.op("adopt -as b -era root:1 -facts a:1.0,a:1.1", "b")
@@ -211,28 +209,6 @@ func TestForgottenRenewal(t *testing.T) {
 	s.block("dev block")
 	if l := s.ledger(); !s.inForce(l, "u:1.0") || !s.inForce(l, "u:1.1") {
 		t.Fatal("the adopted phone and its tag must be in force")
-	}
-}
-
-func TestInviteForCI(t *testing.T) {
-	s := newShell(t, "a", "ci", "c1", "c2")
-	s.grant("root", "", "a", adminCaps, 2, "6d")
-	s.block("dev block")
-	s.op("invite -as a -era root:1 -key ci -owner t1 -tags t1 -uses 2", "a", "ci")
-	s.block("dev block")
-	s.op("enroll-invite -invite ci -node c1 -wg "+s.wgKey()+" -name c1", "ci", "c1")
-	s.block("dev block")
-	if l := s.ledger(); !s.inForce(l, "ci:1.0") {
-		t.Fatal("the CI node must be in force")
-	}
-	s.op("revoke-era -as root -target root:1", "root-key")
-	s.block("dev block")
-	if l := s.ledger(); s.inForce(l, "ci:1.0") {
-		t.Fatal("the CI node must end with the era")
-	}
-	s.op("enroll-invite -invite ci -node c2 -wg "+s.wgKey()+" -name c2", "ci", "c2")
-	if out := s.run("dev block"); !strings.Contains(out, "rejected") {
-		t.Fatalf("the invite must be dead:\n%s", out)
 	}
 }
 

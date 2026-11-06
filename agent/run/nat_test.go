@@ -198,7 +198,7 @@ func TestNAT(t *testing.T) {
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
 		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 16, DeviceLimit: 16,
-		FactLimit: 40, Term: c.Time + 30*params.Day, Guards: must(op.NewSubjects())}
+		FactLimit: 40, Term: c.Time + 30*params.Day}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	allow, _ := ad.draft(op.KindAssert, func(b *op.Body) {
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", "srv")},

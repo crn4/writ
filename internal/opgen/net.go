@@ -26,8 +26,8 @@ var ErrUnsupported = errors.New("opgen: an operation kind the generator does not
 var (
 	areas     = map[string]bool{"t1": true, "t2": true}
 	firstKey  = map[string]string{"A": "A1", "B": "B1", "U": "U1"}
-	nextKey   = map[string]string{"A1": "A2", "B1": "B2", "U1": "U2", "r1": "r2"}
-	thiefKeys = map[string]bool{"A1": true, "r1": true, "T1": true, "n3": true, "i3": true}
+	nextKey   = map[string]string{"r1": "r2"}
+	thiefKeys = map[string]bool{"A1": true, "r1": true, "T1": true, "n3": true}
 	chainIDs  = [][]byte{[]byte("writ-opgen"), []byte("writ-opgen-2"), []byte("writ-opgen-3")}
 )
 
@@ -37,7 +37,7 @@ type Cap struct {
 }
 
 func Admin(area string) []Cap {
-	return []Cap{{"grant", area}, {"enroll", area}, {"invite", area}, {"pool", area}, {"rule", area}, {"own", area}}
+	return []Cap{{"grant", area}, {"enroll", area}, {"pool", area}, {"rule", area}, {"own", area}}
 }
 
 func Without(cs []Cap, drop Cap) []Cap {
@@ -200,11 +200,8 @@ func (n *Net) Chain() int {
 
 func (n *Net) Hon(by string, p P) Signed {
 	key := n.subj[by]
-	switch {
-	case by == Root:
+	if by == Root {
 		key = n.root
-	case p.K == "enrollInv":
-		key = n.factKey(p.X)
 	}
 	co := ""
 	switch p.K {
@@ -213,14 +210,10 @@ func (n *Net) Hon(by string, p P) Signed {
 		if co == "" {
 			co = firstKey[p.Subj]
 		}
-	case "rotate":
-		co = nextKey[n.subj[by]]
 	case "rootKeys":
 		co = nextKey[n.root]
-	case "enroll", "pool", "enrollInv":
+	case "enroll", "pool":
 		co = p.NK
-	case "invite":
-		co = "i1"
 	}
 	return n.sign(n.mop(by, p, key, co, n.ch), []string{key, co})
 }
@@ -230,8 +223,6 @@ func (n *Net) Thief(by string, ch int, co string, p P) Signed {
 	switch {
 	case by == Root:
 		key = "r1"
-	case p.K == "enrollInv":
-		key = n.factKey(p.X)
 	case by == "A":
 		key = "A1"
 	}
@@ -256,13 +247,6 @@ func (n *Net) Seed(ops []SOp) {
 func (n *Net) mop(by string, p P, key, co string, ch int) SOp {
 	return SOp{K: p.K, By: by, Era: p.Era, Key: key, Co: co, X: p.X, Subj: p.Subj, Caps: p.Caps, Lim: p.Lim, Term: n.T + p.D,
 		Area: p.Area, Dst: p.Dst, At: n.T, Ch: ch}
-}
-
-func (n *Net) factKey(x int) string {
-	if x >= 0 && x < len(n.Ops) && n.Ops[x].Applied() {
-		return n.Ops[x].Co
-	}
-	return ""
 }
 
 func (n *Net) ref(x int) (op.KeyID, uint64) {
@@ -298,20 +282,6 @@ func (n *Net) tag(x string) op.Tag {
 		return op.Tag{Kind: op.PathTag, Path: Path(x)}
 	}
 	return op.Tag{Kind: op.UserTag, Subject: n.identity(x)}
-}
-
-func (n *Net) aliveEra(by string, t uint64) (op.EraRef, bool) {
-	k, ok := n.S.KeyByID(n.identity(by))
-	if !ok {
-		return op.EraRef{}, false
-	}
-	for e := range n.S.Eras() {
-		era := n.S.Era(state.EID(e))
-		if era.Subject == k && n.S.Alive(state.EID(e), t) {
-			return EraRefOf(n.S, state.EID(e)), true
-		}
-	}
-	return op.EraRef{}, false
 }
 
 func EraRefOf(s *state.State, e state.EID) op.EraRef {
@@ -366,7 +336,7 @@ func (n *Net) build(m SOp) (op.Op, error) {
 			label = []byte(strings.ToLower(m.Subj))
 		}
 		b.Grant = op.Grant{Subject: sub, Label: label, Caps: Caps(m.Caps), NodeLimit: m.Lim, DeviceLimit: m.Lim, FactLimit: factLimit,
-			Term: At(m.Term), Guards: must(op.NewSubjects())}
+			Term: At(m.Term)}
 	case "extend":
 		o.Kind = op.KindExtend
 		b.Extend = op.Extend{Era: n.eraRef(m.X), Term: At(m.Term)}
@@ -376,29 +346,17 @@ func (n *Net) build(m SOp) (op.Op, error) {
 	case "revokeSubj":
 		o.Kind = op.KindRevokeSubject
 		b.RevokeSubject = op.RevokeSubject{Subject: n.identity(m.Subj)}
-	case "rotate":
-		o.Kind = op.KindRotate
-		b.Rotate = op.Rotate{New: n.Keys.Get(m.Co).Pub}
-		if !o.HasEra {
-			o.Era, o.HasEra = n.aliveEra(m.By, At(m.At))
-		}
-	case "enroll", "enrollInv":
+	case "enroll":
 		o.Kind = op.KindEnroll
 		b.Enroll = op.Enroll{Node: n.Keys.Get(m.Co).Pub, WireGuard: wireGuard(m.Co), Name: name(m.Co), Tags: noPaths}
-		switch {
-		case m.K == "enrollInv":
-			b.Enroll.ByInvite = true
-		case m.Subj != "":
+		if m.Subj != "" {
 			b.Enroll.Owner = op.Owner{Personal: true, Subject: n.identity(m.Subj)}
-		default:
+		} else {
 			b.Enroll.Owner = op.Owner{Area: Path(m.Area)}
 		}
 	case "pool":
 		o.Kind = op.KindPool
 		b.Pool = op.Pool{Key: n.Keys.Get(m.Co).Pub, Tags: noPaths, Owner: Path(m.Area), MemberLimit: 1}
-	case "invite":
-		o.Kind = op.KindInvite
-		b.Invite = op.Invite{Key: n.Keys.Get(m.Co).Pub, Tags: noPaths, Owner: Path(m.Area), Enrollments: 1, Expiry: At(m.Term)}
 	case "allow":
 		o.Kind = op.KindAssert
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: n.tag(m.Area), Destination: n.tag(m.Dst),
@@ -508,8 +466,6 @@ func (n *Net) track(m SOp) {
 		if n.subj[m.Subj] == "" {
 			n.subj[m.Subj], n.first[m.Subj] = m.Co, m.Co
 		}
-	case "rotate":
-		n.subj[m.By] = m.Co
 	case "rootKeys":
 		n.root = m.Co
 	case "regen":

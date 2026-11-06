@@ -49,7 +49,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-const adminCaps = "grant:t1/*,enroll:t1/*,invite:t1/*,rule:t1/*,route:t1/*,enroll-own:t1/*,route-own"
+const adminCaps = "grant:t1/*,enroll:t1/*,rule:t1/*,route:t1/*,enroll-own:t1/*,route-own"
 
 var queued = regexp.MustCompile(`queued (\S+)`)
 
@@ -168,7 +168,7 @@ func TestOperatorScenarioOnChain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	o := newOperator(t, "root-key", "a", "b", "n1", "c", "d", "honest", "thief", "ci", "ci1", "ci2", "e", "u", "phone")
+	o := newOperator(t, "root-key", "a", "b", "n1", "c", "d", "honest", "thief", "ci1", "e", "u", "phone")
 	c := anchortest.NewRooted(t, anchorBin, 4, o.rootKey())
 	c.WaitHeight(0, 2)
 	o.run("chain init -genesis " + genesisFile(c.TN.Home(0)) + " -rpc " + urls(&c.TN, 1, 2, 3))
@@ -194,13 +194,12 @@ func TestOperatorScenarioOnChain(t *testing.T) {
 		t.Fatalf("the adopted node must stay in force:\n%s", out)
 	}
 	o.op("grant -as root -subject d -label d -caps "+adminCaps+" -limit 2 -term 6d", "root-key", "d")
-	o.op("grant -as root -subject c -label c -caps "+adminCaps+" -limit 2 -term 6d -guards d", "root-key", "c")
+	o.op("grant -as root -subject c -label c -caps "+adminCaps+" -limit 2 -term 6d", "root-key", "c")
 	o.submit("root:3", "root:4")
 	o.op(fmt.Sprintf("enroll -as c -era root:4 -node honest -wg %s -name honest -area t1 -tags t1", o.wgKey()), "c", "honest")
 	o.op(fmt.Sprintf("enroll -as c -era root:4 -node thief -wg %s -name thief -area t1 -tags t1", o.wgKey()), "c", "thief")
 	o.op("allow -as c -era root:4 -from t1 -to t1 -ports tcp:22", "c")
 	o.submit("c:1", "c:2", "c:3")
-	o.op("revoke-era -as d -target root:4", "d")
 	o.op("revoke-subject -as root -subject c", "root-key")
 	o.run("chain submit")
 	if q := o.run("queue"); strings.Contains(q, "revoke") {
@@ -211,13 +210,11 @@ func TestOperatorScenarioOnChain(t *testing.T) {
 	out = o.run("chain show")
 	if !strings.Contains(out, "node c:1.0 honest in force") || strings.Contains(out, "node c:2.0 thief in force") ||
 		strings.Contains(out, "allow c:3.0 in force") {
-		t.Fatalf("guard scenario:\n%s", out)
+		t.Fatalf("theft scenario:\n%s", out)
 	}
-	o.op("invite -as b -era root:2 -key ci -owner t1 -tags t1 -uses 2", "b", "ci")
+	o.op(fmt.Sprintf("enroll -as b -era root:2 -node ci1 -wg %s -name ci1 -area t1 -tags t1", o.wgKey()), "b", "ci1")
 	o.submit("b:2")
-	o.op(fmt.Sprintf("enroll-invite -invite ci -node ci1 -wg %s -name ci1", o.wgKey()), "ci", "ci1")
-	o.submit("ci:1")
-	if out := o.run("chain show"); !strings.Contains(out, "node ci:1.0 ci1 in force") {
+	if out := o.run("chain show"); !strings.Contains(out, "node b:2.0 ci1 in force") {
 		t.Fatalf("CI node:\n%s", out)
 	}
 	o.op("grant -as root -subject e -label e -caps "+adminCaps+" -limit 2 -term 25s", "root-key", "e")

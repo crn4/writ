@@ -7,25 +7,27 @@ import (
 type Kind uint8
 
 const (
-	KindGrant Kind = iota + 1
-	KindExtend
-	KindRevokeEra
-	KindRevokeSubject
-	KindRotate
-	KindEnroll
-	KindInvite
-	KindAssert
-	KindRetract
-	KindRetire
-	KindAdopt
-	KindAnchorSet
-	KindRootKeys
-	KindPool
-	kindEnd
+	KindGrant         Kind = 1
+	KindExtend        Kind = 2
+	KindRevokeEra     Kind = 3
+	KindRevokeSubject Kind = 4
+	KindEnroll        Kind = 6
+	KindAssert        Kind = 8
+	KindRetract       Kind = 9
+	KindRetire        Kind = 10
+	KindAdopt         Kind = 11
+	KindAnchorSet     Kind = 12
+	KindRootKeys      Kind = 13
+	KindPool          Kind = 14
 )
 
 func (k Kind) Valid() bool {
-	return k >= KindGrant && k < kindEnd
+	switch k {
+	case KindGrant, KindExtend, KindRevokeEra, KindRevokeSubject, KindEnroll, KindAssert,
+		KindRetract, KindRetire, KindAdopt, KindAnchorSet, KindRootKeys, KindPool:
+		return true
+	}
+	return false
 }
 
 func (k Kind) IsRevoke() bool {
@@ -40,7 +42,6 @@ type Grant struct {
 	DeviceLimit uint32
 	FactLimit   uint32
 	Term        uint64
-	Guards      Subjects
 }
 
 type Extend struct {
@@ -56,10 +57,6 @@ type RevokeSubject struct {
 	Subject KeyID
 }
 
-type Rotate struct {
-	New PubKey
-}
-
 type Replace struct {
 	Node     FactRef
 	Transfer bool
@@ -68,7 +65,6 @@ type Replace struct {
 type Enroll struct {
 	Node       PubKey
 	WireGuard  [WireGuardKeySize]byte
-	ByInvite   bool
 	Owner      Owner
 	Name       []byte
 	HasIPv4    bool
@@ -76,15 +72,6 @@ type Enroll struct {
 	Tags       Paths
 	HasReplace bool
 	Replace    Replace
-}
-
-type Invite struct {
-	Key          PubKey
-	Tags         Paths
-	Owner        Path
-	Enrollments  uint32
-	Expiry       uint64
-	NodeLifetime uint64
 }
 
 type Pool struct {
@@ -151,9 +138,7 @@ type Body struct {
 	Extend        Extend
 	RevokeEra     RevokeEra
 	RevokeSubject RevokeSubject
-	Rotate        Rotate
 	Enroll        Enroll
-	Invite        Invite
 	Assert        Assert
 	Retract       Retract
 	Retire        Retire
@@ -177,15 +162,9 @@ func (b *Body) decode(d *codec.Decoder, lim *Limits, k Kind) error {
 	case KindRevokeSubject:
 		b.RevokeSubject = RevokeSubject{}
 		return b.RevokeSubject.decode(d, lim)
-	case KindRotate:
-		b.Rotate = Rotate{}
-		return b.Rotate.decode(d, lim)
 	case KindEnroll:
 		b.Enroll = Enroll{}
 		return b.Enroll.decode(d, lim)
-	case KindInvite:
-		b.Invite = Invite{}
-		return b.Invite.decode(d, lim)
 	case KindAssert:
 		b.Assert = Assert{}
 		return b.Assert.decode(d, lim)
@@ -221,12 +200,8 @@ func (b *Body) append(dst []byte, k Kind) []byte {
 		return b.RevokeEra.Append(dst)
 	case KindRevokeSubject:
 		return b.RevokeSubject.Append(dst)
-	case KindRotate:
-		return b.Rotate.Append(dst)
 	case KindEnroll:
 		return b.Enroll.Append(dst)
-	case KindInvite:
-		return b.Invite.Append(dst)
 	case KindAssert:
 		return b.Assert.Append(dst)
 	case KindRetract:
@@ -247,7 +222,7 @@ func (b *Body) append(dst []byte, k Kind) []byte {
 
 func (b *Body) cosigners(k Kind) int {
 	switch k {
-	case KindGrant, KindRotate, KindInvite, KindPool:
+	case KindGrant, KindPool:
 		return 1
 	case KindEnroll:
 		if b.Enroll.HasReplace && b.Enroll.Replace.Transfer {

@@ -19,12 +19,11 @@ var (
 	modelActs     = []struct {
 		name string
 		act  op.Action
-	}{{"grant", op.ActGrant}, {"enroll", op.ActEnroll}, {"invite", op.ActInvite}, {"rule", op.ActRule}, {"route", op.ActRoute}, {"enrollOwn", op.ActEnrollOwn}, {"routeOwn", op.ActRouteOwn}, {"pool", op.ActPool}}
+	}{{"grant", op.ActGrant}, {"enroll", op.ActEnroll}, {"rule", op.ActRule}, {"route", op.ActRoute}, {"enrollOwn", op.ActEnrollOwn}, {"routeOwn", op.ActRouteOwn}, {"pool", op.ActPool}}
 )
 
 const (
 	modelMaxT      = 8
-	modelUses      = 2
 	rejectsPerKind = 3
 	maxChain       = 52
 )
@@ -316,15 +315,15 @@ func (d *diff) orphanFact() *modelFact {
 }
 
 func (d *diff) seed(fixed ...int) {
-	d.doGrant("root", nil, "B", adminModelCaps("t1"), 2, 6, false)
-	d.doGrant("root", nil, "A", adminModelCaps("t1"), 2, 6, true)
+	d.doGrant("root", nil, "B", adminModelCaps("t1"), 2, 6)
+	d.doGrant("root", nil, "A", adminModelCaps("t1"), 2, 6)
 	var member []modelCap
-	for _, c := range []modelCap{{act: 1, area: "t1"}, {act: 2, area: "t1"}, {act: 3, area: "t1"}, {act: 5, area: "t1"}, {act: 6}} {
+	for _, c := range []modelCap{{act: 1, area: "t1"}, {act: 2, area: "t1"}, {act: 4, area: "t1"}, {act: 5}, {act: 6, area: "t1"}} {
 		if slices.Contains(fixed, c.act) || d.pick(2) == 0 {
 			member = append(member, c)
 		}
 	}
-	d.doGrant("A", &d.eras[1], "U", member, 2, 3+d.pick(4), false)
+	d.doGrant("A", &d.eras[1], "U", member, 2, 3+d.pick(4))
 }
 
 func (d *diff) orphanPrelude(variant int) {
@@ -335,7 +334,7 @@ func (d *diff) orphanPrelude(variant int) {
 	}
 	if variant == 0 {
 		if p := d.personalNode(); p != nil {
-			d.doGrant("B", &d.eras[0], "U", []modelCap{{act: 5, area: "t1"}}, 1, 5, false)
+			d.doGrant("B", &d.eras[0], "U", []modelCap{{act: 4, area: "t1"}}, 1, 5)
 			d.retireAs("U", &d.eras[len(d.eras)-1], p)
 		}
 	}
@@ -355,12 +354,12 @@ func (d *diff) orphanPrelude(variant int) {
 }
 
 func (d *diff) flowPrelude() {
-	d.doGrant("root", nil, "A", adminModelCaps("t1"), 2, 6+d.pick(3), false)
-	d.doGrant("root", nil, "B", adminModelCaps("t2"), 2, 6+d.pick(3), false)
+	d.doGrant("root", nil, "A", adminModelCaps("t1"), 2, 6+d.pick(3))
+	d.doGrant("root", nil, "B", adminModelCaps("t2"), 2, 6+d.pick(3))
 	if len(d.eras) != 2 {
 		return
 	}
-	d.doGrant("A", &d.eras[0], "U", []modelCap{{act: 5, area: "t1"}, {act: 6}}, 1, 5, false)
+	d.doGrant("A", &d.eras[0], "U", []modelCap{{act: 4, area: "t1"}, {act: 5}}, 1, 5)
 	if len(d.eras) != 3 {
 		return
 	}
@@ -392,19 +391,19 @@ func (d *diff) prelude(r int) {
 			d.flowPrelude()
 		}
 	case 1:
-		d.seed(2)
+		d.seed()
 		d.enrollAs("U", &d.eras[2], "", "t1", "")
 	case 2:
-		d.seed(1, 5)
+		d.seed(1, 4)
 		d.orphanPrelude(r / 4 % 4)
 	case 3:
-		d.seed(1, 2)
-		d.invitePrelude()
+		d.seed(1, 6)
+		d.poolPrelude()
 	}
 }
 
-func (d *diff) invitePrelude() {
-	d.inviteAs("U", &d.eras[2], "t1", "t1")
+func (d *diff) poolPrelude() {
+	d.poolAs("U", &d.eras[2], "t1", "t1")
 	d.enrollAs("U", &d.eras[2], "", "t1", "")
 	if d.pick(2) == 0 {
 		d.record("revokeEraP(ROOT, NOERA, 1)", d.n.revokeEra("root", "", "e1"))
@@ -477,9 +476,7 @@ var diffSteps = []struct {
 	{2, (*diff).revokeEra, true},
 	{1, (*diff).revokeSubject, true},
 	{4, (*diff).enroll, false},
-	{2, (*diff).invite, false},
 	{2, (*diff).pool, false},
-	{2, (*diff).enrollByInvite, false},
 	{2, (*diff).assertTag, false},
 	{2, (*diff).assertAllow, false},
 	{3, (*diff).assertRoute, false},
@@ -520,10 +517,8 @@ func (d *diff) grant() {
 	lim := 1 + d.pick(2)
 	term := d.term()
 	var cs []modelCap
-	guard := false
 	if s == "root" {
 		cs = adminModelCaps(modelAreas[d.pick(2)])
-		guard = d.pick(3) == 0
 	} else if e != nil {
 		for _, c := range e.caps {
 			if d.pick(2) == 0 {
@@ -538,22 +533,12 @@ func (d *diff) grant() {
 				slices.SortFunc(cs, func(a, b modelCap) int { return a.act - b.act })
 			}
 		}
-		guard = d.pick(8) == 0
 	}
-	d.doGrant(s, e, r, cs, lim, term, guard)
+	d.doGrant(s, e, r, cs, lim, term)
 }
 
-func (d *diff) doGrant(s string, e *modelEra, r string, cs []modelCap, lim, term int, guard bool) {
-	g := "Set()"
-	var guards []string
-	if guard {
-		g, guards = `Set("B")`, []string{"B"}
-	}
-	q := fmt.Sprintf("grantP(%s, %s, %q, %s, %d, %d, %s)", modelName(s), eraArg(e), r, capsLiteral(cs), lim, term, g)
-	ids := make([]op.KeyID, len(guards))
-	for i, gname := range guards {
-		ids[i] = d.n.id(gname)
-	}
+func (d *diff) doGrant(s string, e *modelEra, r string, cs []modelCap, lim, term int) {
+	q := fmt.Sprintf("grantP(%s, %s, %q, %s, %d, %d)", modelName(s), eraArg(e), r, capsLiteral(cs), lim, term)
 	var label []byte
 	if _, known := d.n.s.KeyByID(d.n.id(r)); !known {
 		label = []byte(strings.ToLower(r))
@@ -564,7 +549,7 @@ func (d *diff) doGrant(s string, e *modelEra, r string, cs []modelCap, lim, term
 	}
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindGrant, sign: []string{r}, body: func(b *op.Body) {
 		b.Grant = op.Grant{Subject: d.n.pub(r), Label: label, Caps: goCaps(cs), NodeLimit: uint32(lim), DeviceLimit: devices, FactLimit: facts,
-			Term: start + uint64(term)*day, Guards: must(op.NewSubjects(ids...))}
+			Term: start + uint64(term)*day}
 	}})
 	if err == nil {
 		a, cnt := d.n.lastRef(s)
@@ -660,40 +645,6 @@ func (d *diff) enrollAs(s string, e *modelEra, own, area, tag string) {
 	d.record(q, err)
 }
 
-func (d *diff) invite() {
-	s := d.actor()
-	e := d.authorEra(s)
-	if e == nil && s != "root" {
-		return
-	}
-	area := modelAreas[d.pick(2)]
-	tag := ""
-	if d.pick(2) == 0 {
-		tag = modelAreas[d.pick(2)]
-	}
-	d.inviteAs(s, e, area, tag)
-}
-
-func (d *diff) inviteAs(s string, e *modelEra, area, tag string) {
-	d.seq++
-	key := fmt.Sprintf("inv%d", d.seq)
-	q := fmt.Sprintf("inviteP(%s, %s, %q, %q, %d)", modelName(s), eraArg(e), area, tag, modelUses)
-	var tags []op.Path
-	if tag != "" {
-		tags = []op.Path{path(tag)}
-	}
-	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindInvite, sign: []string{key}, body: func(b *op.Body) {
-		b.Invite = op.Invite{Key: d.n.pub(key), Tags: must(op.NewPaths(tags...)), Owner: path(area), Enrollments: modelUses, Expiry: d.n.now + 2*day}
-	}})
-	if err == nil {
-		a, cnt := d.n.lastRef(s)
-		d.n.facts[key] = op.FactRef{Author: a, Counter: cnt}
-		d.facts = append(d.facts, modelFact{id: d.next, kind: "invite", name: key, tag: tag})
-		d.next++
-	}
-	d.record(q, err)
-}
-
 func (d *diff) pool() {
 	s := d.actor()
 	e := d.authorEra(s)
@@ -729,27 +680,6 @@ func (d *diff) poolAs(s string, e *modelEra, area, tag string) {
 		if tag != "" {
 			d.n.facts[key+"#"+tag] = op.FactRef{Author: a, Counter: cnt, Index: 1}
 			d.facts = append(d.facts, modelFact{id: d.next + 1, kind: "tag", name: key + "#" + tag})
-		}
-		d.next += 2
-	}
-	d.record(q, err)
-}
-
-func (d *diff) enrollByInvite() {
-	inv := d.anyFact("invite")
-	if inv == nil {
-		return
-	}
-	d.seq++
-	name := fmt.Sprintf("c%d", d.seq)
-	q := fmt.Sprintf("enrollByInviteP(%d)", inv.id)
-	err := d.n.enrollByInvite(inv.name, name)
-	if err == nil {
-		d.facts = append(d.facts, modelFact{id: d.next, kind: "node", name: name})
-		if inv.tag != "" {
-			a, cnt := d.n.lastRef(inv.name)
-			d.n.facts[name+"#"+inv.tag] = op.FactRef{Author: a, Counter: cnt, Index: 1}
-			d.facts = append(d.facts, modelFact{id: d.next + 1, kind: "tag", name: name + "#" + inv.tag})
 		}
 		d.next += 2
 	}
@@ -884,7 +814,7 @@ func (d *diff) routeAs(s string, e *modelEra, node *modelFact) {
 func (d *diff) retract() {
 	s := d.actor()
 	e := d.authorEra(s)
-	f := d.anyFact("tag", "allow", "invite", "route")
+	f := d.anyFact("tag", "allow", "route")
 	if f == nil {
 		return
 	}
@@ -981,7 +911,7 @@ func (n *net) subjectKID(name string) state.KID {
 	if !ok {
 		return state.NoKey
 	}
-	return n.s.Subject(k)
+	return k
 }
 
 const diffHeader = `module diff {

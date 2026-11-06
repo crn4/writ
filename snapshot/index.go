@@ -42,10 +42,7 @@ func (e *OpError) Unwrap() error {
 	return e.Err
 }
 
-const (
-	FlagByInvite uint8 = 1 << iota
-	FlagRoot
-)
+const FlagRoot uint8 = 1
 
 type Carried struct {
 	Height  uint64
@@ -381,12 +378,7 @@ func (ix *Index) envelope(pos uint32, c *Carried, o *op.Op, inControl bool) erro
 		c.Author = k
 		switch ix.st.Key(k).Role {
 		case state.RoleSubject:
-			c.Subject = ix.st.Subject(k)
-		case state.RoleInvite:
-			if o.Kind != op.KindEnroll || !o.Body.Enroll.ByInvite {
-				return ErrOpAuthor
-			}
-			c.Flags |= FlagByInvite
+			c.Subject = k
 		case state.RoleNode, state.RolePool:
 			if o.Kind != op.KindRetire {
 				return ErrOpAuthor
@@ -396,9 +388,6 @@ func (ix *Index) envelope(pos uint32, c *Carried, o *op.Op, inControl bool) erro
 		}
 	}
 	if control(o.Kind) && !root {
-		return ErrOpAuthor
-	}
-	if o.Kind == op.KindEnroll && o.Body.Enroll.ByInvite && c.Flags&FlagByInvite == 0 {
 		return ErrOpAuthor
 	}
 	if o.Kind.IsRevoke() {
@@ -474,9 +463,9 @@ func (ix *Index) created(c *Carried, o *op.Op, kinds ...state.FactKind) error {
 	return nil
 }
 
-func (ix *Index) createFacts(pos uint32, c *Carried, invite state.FID) {
+func (ix *Index) createFacts(pos uint32, c *Carried) {
 	for f := c.First; f < c.First+c.N; f++ {
-		ix.facts.add(f, Event{Op: pos, Kind: EvCreate, Ref: uint32(c.Era), Aux: uint32(invite)})
+		ix.facts.add(f, Event{Op: pos, Kind: EvCreate, Ref: uint32(c.Era)})
 	}
 }
 
@@ -501,31 +490,13 @@ func (ix *Index) body(pos uint32, c *Carried, o *op.Op) error {
 		ix.eras.add(uint32(e), Event{Op: pos, Kind: EvRevoke})
 	case op.KindRevokeSubject:
 		k, ok := ix.st.KeyByID(b.RevokeSubject.Subject)
-		if !ok || ix.st.Key(k).Role != state.RoleSubject || ix.st.Subject(k) != k {
+		if !ok || ix.st.Key(k).Role != state.RoleSubject {
 			return ErrOpRef
 		}
 		c.Target = uint32(k)
 		ix.subjects.add(uint32(k), Event{Op: pos, Kind: EvRevoke})
-	case op.KindRotate:
-		if c.Subject == state.NoKey {
-			return ErrOpAuthor
-		}
-		k, err := ix.introduce(b.Rotate.New.ID(), state.RoleSubject, uint32(c.Subject), pos)
-		if err != nil {
-			return err
-		}
-		c.Target = uint32(k)
-		ix.subjects.add(uint32(c.Subject), Event{Op: pos, Kind: EvRotate, Aux: uint32(k)})
 	case op.KindEnroll:
 		return ix.enroll(pos, c, o)
-	case op.KindInvite:
-		if err := ix.created(c, o, state.FactInvite); err != nil {
-			return err
-		}
-		if _, err := ix.introduce(b.Invite.Key.ID(), state.RoleInvite, c.First, pos); err != nil {
-			return err
-		}
-		ix.createFacts(pos, c, state.NoFact)
 	case op.KindPool:
 		if err := ix.created(c, o, state.FactPool); err != nil {
 			return err
@@ -533,12 +504,12 @@ func (ix *Index) body(pos uint32, c *Carried, o *op.Op) error {
 		if _, err := ix.introduce(b.Pool.Key.ID(), state.RolePool, c.First, pos); err != nil {
 			return err
 		}
-		ix.createFacts(pos, c, state.NoFact)
+		ix.createFacts(pos, c)
 	case op.KindAssert:
 		if err := ix.created(c, o, state.FactTag, state.FactAllow, state.FactRoute); err != nil {
 			return err
 		}
-		ix.createFacts(pos, c, state.NoFact)
+		ix.createFacts(pos, c)
 	case op.KindRetract:
 		for r := b.Retract.Facts.Cursor(); r.Next(); {
 			f, err := ix.fact(r.FactRef())
@@ -577,15 +548,14 @@ func (ix *Index) grant(pos uint32, c *Carried, o *op.Op) error {
 	if !ok || ix.st.Key(k).Role != state.RoleSubject {
 		return ErrOpRef
 	}
-	subject := ix.st.Subject(k)
 	if g.Label != nil {
 		if _, err := ix.introduce(id, state.RoleSubject, uint32(k), pos); err != nil {
 			return err
 		}
 	}
-	c.First, c.N, c.Target = uint32(e), 1, uint32(subject)
-	ix.eras.add(uint32(e), Event{Op: pos, Kind: EvCreate, Ref: uint32(c.Era), Aux: uint32(subject), Value: g.Term})
-	ix.subjects.add(uint32(subject), Event{Op: pos, Kind: EvCreate, Ref: uint32(e), Aux: uint32(k)})
+	c.First, c.N, c.Target = uint32(e), 1, uint32(k)
+	ix.eras.add(uint32(e), Event{Op: pos, Kind: EvCreate, Ref: uint32(c.Era), Aux: uint32(k), Value: g.Term})
+	ix.subjects.add(uint32(k), Event{Op: pos, Kind: EvCreate, Ref: uint32(e)})
 	return nil
 }
 
@@ -600,17 +570,14 @@ func (ix *Index) enroll(pos uint32, c *Carried, o *op.Op) error {
 	if _, err := ix.introduce(op.WireGuardID(&b.WireGuard), state.RoleWireGuard, c.First, pos); err != nil {
 		return err
 	}
-	invite := state.NoFact
-	if b.ByInvite {
-		invite = state.FID(ix.st.Key(c.Author).Owner)
-	} else if b.HasReplace {
+	if b.HasReplace {
 		f, err := ix.fact(b.Replace.Node)
 		if err != nil {
 			return err
 		}
 		c.Target = uint32(f)
 	}
-	ix.createFacts(pos, c, invite)
+	ix.createFacts(pos, c)
 	return nil
 }
 

@@ -348,7 +348,7 @@ func TestAgents(t *testing.T) {
 		op.Cap{Action: op.ActRule, Area: must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))}))
 	grant := op.Op{Counter: 1, Kind: op.KindGrant}
 	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"), Caps: caps, NodeLimit: 3, DeviceLimit: 3,
-		FactLimit: 20, Term: c.Time + 30*86400, Guards: must(op.NewSubjects())}
+		FactLimit: 20, Term: c.Time + 30*86400}
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 
 	ends := static{}

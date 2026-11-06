@@ -20,9 +20,9 @@ func newFixture(t testing.TB) *fixture {
 	f.alice, f.bob, f.carol, f.dave = w.subject("alice"), w.subject("bob"), w.subject("carol"), w.subject("dave")
 	all := capsOf(t,
 		capOf(t, op.ActGrant, true, "corp"), capOf(t, op.ActEnroll, true, "corp"), capOf(t, op.ActEnrollOwn, true, "corp"),
-		capOf(t, op.ActInvite, true, "corp"), capOf(t, op.ActRule, true, "corp"), capOf(t, op.ActRoute, true, "corp"),
+		capOf(t, op.ActRule, true, "corp"), capOf(t, op.ActRoute, true, "corp"),
 		op.Cap{Action: op.ActRouteOwn}, capOf(t, op.ActPool, true, "corp"))
-	f.top = w.era(eraSpec{subject: f.alice, issuer: state.NoEra, caps: all, limit: 10, guards: []state.KID{f.dave}})
+	f.top = w.era(eraSpec{subject: f.alice, issuer: state.NoEra, caps: all, limit: 10})
 	f.child = w.era(eraSpec{subject: f.bob, issuer: f.top, caps: capsOf(t, capOf(t, op.ActEnroll, true, "corp", "dev")), limit: 3})
 	f.narrow = w.era(eraSpec{subject: f.carol, issuer: state.NoEra, caps: capsOf(t, capOf(t, op.ActEnroll, true, "lab")), limit: 2})
 	return f
@@ -56,7 +56,6 @@ func TestActor(t *testing.T) {
 
 func TestIssue(t *testing.T) {
 	f := newFixture(t)
-	guard, _ := op.NewSubjects(pub("dave").ID())
 	cases := []struct {
 		name string
 		a    Actor
@@ -69,7 +68,6 @@ func TestIssue(t *testing.T) {
 		{"node limit above", f.as(f.alice, f.top), op.Grant{NodeLimit: 11}, false},
 		{"device limit above", f.as(f.alice, f.top), op.Grant{DeviceLimit: 11}, false},
 		{"fact limit above", f.as(f.alice, f.top), op.Grant{FactLimit: 11}, false},
-		{"guards only by root", f.as(f.alice, f.top), op.Grant{Guards: guard}, false},
 		{"a child era cannot issue", f.as(f.bob, f.child), op.Grant{}, false},
 		{"no grant right", f.as(f.carol, f.narrow), op.Grant{}, false},
 		{"not a member", Actor{Subject: f.alice, Era: state.NoEra}, op.Grant{}, false},
@@ -81,30 +79,8 @@ func TestIssue(t *testing.T) {
 	}
 }
 
-func TestGuards(t *testing.T) {
+func TestSubjectKey(t *testing.T) {
 	f := newFixture(t)
-	max := f.s.Params().MaxGuards
-	ids := make([]op.KeyID, max+1)
-	for i := range ids {
-		ids[i] = pub(string(rune('k' + i))).ID()
-	}
-	full, _ := op.NewSubjects(ids[:max]...)
-	over, _ := op.NewSubjects(ids...)
-	if !f.r.GuardCount(&op.Grant{Guards: full}) || f.r.GuardCount(&op.Grant{Guards: over}) {
-		t.Fatalf("guard count around %d", max)
-	}
-	f.era(eraSpec{subject: f.dave, issuer: state.NoEra})
-	erin, frank, hank := f.subject("erin"), f.subject("frank"), f.subject("hank")
-	f.subject("guy")
-	f.era(eraSpec{subject: erin, issuer: state.NoEra, term: now})
-	closed := f.era(eraSpec{subject: frank, issuer: state.NoEra})
-	f.s.CloseEra(closed, now)
-	f.era(eraSpec{subject: hank, issuer: state.NoEra})
-	f.era(eraSpec{subject: hank, issuer: state.NoEra, term: now})
-	ivy := f.subject("ivy")
-	f.era(eraSpec{subject: ivy, issuer: state.NoEra, term: now})
-	f.era(eraSpec{subject: ivy, issuer: state.NoEra})
-	f.s.Rotate(f.bob, pub("bob2"))
 	f.s.RevokeSubject(f.carol, now)
 	cases := []struct {
 		name string
@@ -113,24 +89,14 @@ func TestGuards(t *testing.T) {
 		ok   bool
 	}{
 		{"a subject", pub("dave").ID(), f.dave, true},
-		{"the first key of a rotated subject", pub("bob").ID(), f.bob, true},
-		{"a rotated key", pub("bob2").ID(), state.NoKey, false},
-		{"a revoked subject", pub("carol").ID(), state.NoKey, false},
-		{"a subject whose era has expired", pub("erin").ID(), state.NoKey, false},
-		{"a subject whose era is closed", pub("frank").ID(), state.NoKey, false},
-		{"a subject without an era", pub("guy").ID(), state.NoKey, false},
-		{"a subject whose newer era has expired and older era is alive", pub("hank").ID(), state.NoKey, false},
-		{"a subject whose older era has expired and newer era is alive", pub("ivy").ID(), ivy, true},
+		{"a revoked subject", pub("carol").ID(), f.carol, true},
 		{"unknown", pub("nobody").ID(), state.NoKey, false},
 		{"the root key", pub("root").ID(), state.NoKey, false},
 	}
 	for _, tc := range cases {
-		if k, ok := f.guard(tc.id); k != tc.want || ok != tc.ok {
+		if k, ok := f.r.SubjectKey(tc.id); k != tc.want || ok != tc.ok {
 			t.Errorf("%s: got %v %v, want %v %v", tc.name, k, ok, tc.want, tc.ok)
 		}
-	}
-	if k, ok := f.r.SubjectKey(pub("carol").ID()); !ok || k != f.carol {
-		t.Errorf("a revoked subject is still a subject key: %v %v", k, ok)
 	}
 }
 
@@ -239,8 +205,7 @@ func TestRevoke(t *testing.T) {
 		{"another era of the issuer subject", f.as(f.carol, f.narrow), f.child, false},
 		{"the subject without an era", Actor{Subject: f.bob, Era: state.NoEra}, f.child, true},
 		{"the subject under its era", f.as(f.bob, f.child), f.child, false},
-		{"a guard", Actor{Subject: f.dave, Era: state.NoEra}, f.top, true},
-		{"a guard of another era", Actor{Subject: f.dave, Era: state.NoEra}, f.child, false},
+		{"another subject without an era", Actor{Subject: f.dave, Era: state.NoEra}, f.top, false},
 		{"a stranger", Actor{Subject: f.carol, Era: state.NoEra}, f.top, false},
 	}
 	for _, tc := range eras {
@@ -319,7 +284,7 @@ func TestHistory(t *testing.T) {
 		t.Fatal("the issuer loses its rights before the adoption")
 	}
 	f.s.CloseEra(f.top, now)
-	f.s.AdoptEra(f.child, other, erin, now+1)
+	f.s.AdoptEra(f.child, other, erin)
 	f.s.AdoptFact(device, other, erin)
 	cases := []struct {
 		name string
@@ -335,12 +300,6 @@ func TestHistory(t *testing.T) {
 		{"entitled now", Entitled(alice, f.child, f.s.Era(f.child).Issuer), false},
 		{"retire now", f.r.Retire(alice, device, other, f.s.Era(other).Issuer), false},
 		{"the adopter now", Extend(f.as(erin, other), f.s.Era(f.child).Issuer), true},
-		{"a guard before revocation", Guard(state.Key{}, true), true},
-		{"a guard after revocation", Guard(state.Key{RevokedAt: now}, true), false},
-		{"a guard without a live era", Guard(state.Key{}, false), false},
-		{"an open invite", InviteOpen(true, state.Invite{Remaining: 1, Expiry: now + 1}, now), true},
-		{"an invite used up", InviteOpen(true, state.Invite{Expiry: now + 1}, now), false},
-		{"an invite whose era is gone", InviteOpen(false, state.Invite{Remaining: 1, Expiry: now + 1}, now), false},
 		{"adoptable at the orphan's position", Adoptable(alice, then, true, state.Key{}), true},
 		{"not adoptable once its subject is revoked", Adoptable(alice, then, true, state.Key{RevokedAt: now}), false},
 		{"not adoptable alive", Adoptable(alice, then, false, state.Key{}), false},

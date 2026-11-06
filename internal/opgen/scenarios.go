@@ -22,18 +22,6 @@ func withK(p P, k string) P {
 	return p
 }
 
-func pInvite(era, d int) P {
-	p := PK("invite")
-	p.Era, p.D = era, d
-	return p
-}
-
-func pEnrollInv(x int, nk string) P {
-	p := PX("enrollInv", NoEra, x)
-	p.NK = nk
-	return p
-}
-
 func pRevokeSubj(s string) P {
 	p := PK("revokeSubj")
 	p.Subj = s
@@ -95,11 +83,6 @@ var Scenarios = []Scenario{
 		n.Hon(Root, PX("revokeEra", NoEra, 0))
 		n.Hon("B", PX("adoptEra", 1, 2))
 	}, 5, 5},
-	{"sRotated", func(n *Net) {
-		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 6))
-		n.Hon("A", PK("rotate"))
-		n.Thief("A", 1, "T1", PGrant(0, "U", enr, 1, 4))
-	}, 3, 2},
 	{"sRootRotated", func(n *Net) {
 		n.Hon(Root, PK("rootKeys"))
 		n.Thief(Root, 1, "T1", PGrant(NoEra, "B", Admin("t2"), 2, 4))
@@ -108,12 +91,6 @@ var Scenarios = []Scenario{
 		n.Hon(Root, PK("regen"))
 		n.Thief(Root, 1, "T1", PGrant(NoEra, "B", Admin("t2"), 2, 4))
 	}, 2, 1},
-	{"sInvite", func(n *Net) {
-		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
-		n.Thief("A", 1, "i3", pInvite(0, 2))
-		ticks(n, 2)
-		n.Thief("A", 1, "n3", pEnrollInv(1, "n1"))
-	}, 3, 2},
 	{"sPersonal", func(n *Net) {
 		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 6))
 		n.Hon("A", PGrant(0, "U", own, 2, 6))
@@ -195,17 +172,6 @@ var Scenarios = []Scenario{
 		n.Hon("A", PX("revokeEra", 0, 1))
 		ticks(n, 4)
 	}, 4, 4},
-	{"sInviteTwice", func(n *Net) {
-		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
-		n.Thief("A", 1, "i3", pInvite(0, 4))
-		n.Thief("A", 1, "n3", pEnrollInv(1, "n1"))
-		n.Thief("A", 1, "T1", pEnrollInv(1, "n1"))
-	}, 4, 3},
-	{"sInviteOnce", func(n *Net) {
-		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
-		n.Hon("A", pInvite(0, 4))
-		n.Hon("A", pEnrollInv(1, "n1"))
-	}, 3, 3},
 	{"sAdoptPre", sAdoptPre, 4, 4},
 	{"sAdoptLate", func(n *Net) {
 		sAdoptPre(n)
@@ -312,24 +278,6 @@ var Scenarios = []Scenario{
 		n.Tick()
 		n.Thief("A", 1, "", PX("adoptFact", 4, 3))
 	}, 6, 3},
-	{"sDeadKey", func(n *Net) {
-		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 9))
-		n.Thief("A", 1, "T1", PGrant(0, "U", enr, 1, 8))
-		n.Hon("A", PK("rotate"))
-		n.Thief("U", 1, "A1", PEnroll(1, "", "n1"))
-	}, 4, 3},
-	{"liveKey", func(n *Net) {
-		n.Seed(SeedAdopt)
-		n.Thief("A", 1, "r1", PK("rotate"))
-		n.Hon(Root, PK("rootKeys"))
-	}, 5, 4},
-	{"rotateBeforeFirstGrant", func(n *Net) {
-		n.Seed(SeedAdopt)
-		n.Tick()
-		n.Hon("U", PK("rotate"))
-		n.Hon("A", PGrant(0, "U", []Cap{{"pool", "t1"}, {"rule", "t1"}}, 2, 5))
-		ticks(n, 3)
-	}, 5, 5},
 	{"seedNet", func(n *Net) { n.Seed(SeedNet) }, 4, 4},
 	{"seedAdopt", func(n *Net) { n.Seed(SeedAdopt) }, 3, 3},
 	{"seedAdopt2", func(n *Net) { n.Seed(SeedAdopt2) }, 5, 5},
@@ -434,10 +382,8 @@ var (
 )
 
 var Refusals = map[string]map[int]error{
-	"sRotated":       {2: fold.ErrAuthor},
 	"sRootRotated":   {1: fold.ErrSignature},
 	"sOldChain":      {1: fold.ErrChain},
-	"sInvite":        {2: fold.ErrState},
 	"sPersonal":      {4: fold.ErrRight},
 	"sCosig":         {1: fold.ErrSignature},
 	"sWide":          {1: fold.ErrRight},
@@ -450,7 +396,6 @@ var Refusals = map[string]map[int]error{
 	"sArea":          {1: fold.ErrRight},
 	"sDupKey":        {2: fold.ErrTaken},
 	"sDupKeyGone":    {3: fold.ErrState},
-	"sInviteTwice":   {3: fold.ErrState},
 	"sAdoptLate":     {4: fold.ErrState},
 	"sFiat":          {3: fold.ErrState},
 	"sFiatChain":     {4: fold.ErrState},
@@ -462,8 +407,6 @@ var Refusals = map[string]map[int]error{
 	"sMidAdopt":      {3: fold.ErrState, 5: fold.ErrState},
 	"sInvalidCreate": {2: fold.ErrAuthor, 4: fold.ErrRef},
 	"sPrevWide":      {2: fold.ErrRight, 3: fold.ErrRef, 5: fold.ErrRef},
-	"sDeadKey":       {3: fold.ErrTaken},
-	"liveKey":        {3: fold.ErrTaken},
 	"seedFiat":       {3: fold.ErrState},
 	"seedFiatChain":  {4: fold.ErrState},
 	"seedCreate":     {2: fold.ErrAuthor, 4: fold.ErrRef},

@@ -45,12 +45,10 @@ func TestIndexRefuses(t *testing.T) {
 	revoked := opgen.Run(must1(opgen.ByName("sRevoked")))
 	rotated := opgen.Run(must1(opgen.ByName("sRootRotated")))
 	adopt := opgen.Run(must1(opgen.ByName("sAdopt")))
-	userRotated := opgen.Run(must1(opgen.ByName("sRotated")))
 	rotatedA := opgen.NewNet()
 	rotatedA.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", opgen.Admin("t1"), 2, 10))
 	rotatedA.Hon(opgen.Root, opgen.PK("rootKeys"))
 	extended := opgen.Run(must1(opgen.ByName("sExtended")))
-	invited := opgen.Run(must1(opgen.ByName("sInviteOnce")))
 	stranger := opgen.NewEd25519("stranger")
 	for _, tc := range []struct {
 		name string
@@ -91,12 +89,6 @@ func TestIndexRefuses(t *testing.T) {
 		}, ErrOpAuthor},
 		{"RootKeys by a subject", rotatedA, func(in *snapInput, n *opgen.Net) {
 			in.control[0].Tx = reenc(t, in.control[0].Tx, func(o *op.Op) { o.Author = n.Keys.Get("A1").ID })
-		}, ErrOpAuthor},
-		{"Rotate by the root", userRotated, func(in *snapInput, n *opgen.Net) {
-			in.entries[1].Tx = reenc(t, in.entries[1].Tx, func(o *op.Op) { o.Author, o.HasEra, o.Counter = op.KeyID{}, false, 2 })
-		}, ErrOpAuthor},
-		{"Enroll by invite under a subject key", invited, func(in *snapInput, n *opgen.Net) {
-			in.entries[2].Tx = reenc(t, in.entries[2].Tx, func(o *op.Op) { o.Author, o.Counter = n.Keys.Get("A1").ID, 3 })
 		}, ErrOpAuthor},
 		{"carried twice", revoked, func(in *snapInput, n *opgen.Net) {
 			in.entries = slices.Insert(in.entries, 3, in.entries[2])
@@ -157,12 +149,6 @@ func TestIndexRefuses(t *testing.T) {
 		{"Enroll introduces another node's key", revoked, func(in *snapInput, n *opgen.Net) {
 			in.entries[2].Tx = reenc(t, in.entries[2].Tx, func(o *op.Op) { o.Body.Enroll.Node = n.Keys.Get("n2").Pub })
 			in.entries = slices.Delete(in.entries, 3, 4)
-		}, ErrOpKey},
-		{"Rotate to a key outside the state", userRotated, func(in *snapInput, n *opgen.Net) {
-			in.entries[1].Tx = reenc(t, in.entries[1].Tx, func(o *op.Op) { o.Body.Rotate.New = stranger.Pub })
-		}, ErrOpKey},
-		{"Rotate to another subject's key", userRotated, func(in *snapInput, n *opgen.Net) {
-			in.entries[1].Tx = reenc(t, in.entries[1].Tx, func(o *op.Op) { o.Body.Rotate.New = n.Keys.Get("A1").Pub })
 		}, ErrOpKey},
 		{"RootKeys reintroduces the genesis key", rotated, func(in *snapInput, n *opgen.Net) {
 			in.control[0].Tx = reenc(t, in.control[0].Tx, func(o *op.Op) {

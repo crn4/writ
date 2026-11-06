@@ -101,7 +101,7 @@ func split(s string) []string {
 }
 
 var actions = map[string]op.Action{
-	"grant": op.ActGrant, "enroll": op.ActEnroll, "enroll-own": op.ActEnrollOwn, "invite": op.ActInvite,
+	"grant": op.ActGrant, "enroll": op.ActEnroll, "enroll-own": op.ActEnrollOwn,
 	"rule": op.ActRule, "route": op.ActRoute, "route-own": op.ActRouteOwn, "pool": op.ActPool,
 }
 

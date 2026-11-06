@@ -105,7 +105,6 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 	x := &f.x
 	x.e, x.t, x.author, x.subject, x.era, x.n = e, t, state.NoKey, state.NoKey, state.NoEra, 0
 	x.rootKeys, x.threshold = f.s.Root()
-	f.s.Advance(t)
 	if err := f.resolveAuthor(x); err != nil {
 		return err
 	}
@@ -132,11 +131,7 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 
 func (f *Fold) resolveAuthor(x *ctx) error {
 	o := &x.e.Op
-	byInvite := o.Kind == op.KindEnroll && o.Body.Enroll.ByInvite
 	if o.Author.IsRoot() {
-		if byInvite {
-			return ErrAuthor
-		}
 		return nil
 	}
 	k, ok := f.s.KeyByID(o.Author)
@@ -147,19 +142,9 @@ func (f *Fold) resolveAuthor(x *ctx) error {
 	key := f.s.Key(k)
 	switch key.Role {
 	case state.RoleSubject:
-		if byInvite {
-			return ErrAuthor
-		}
-		x.subject = f.s.Subject(k)
-		if f.s.Current(x.subject) != k {
-			return ErrAuthor
-		}
+		x.subject = k
 	case state.RoleNode, state.RolePool:
 		if o.Kind != op.KindRetire || o.HasEra {
-			return ErrAuthor
-		}
-	case state.RoleInvite:
-		if !byInvite || o.HasEra {
 			return ErrAuthor
 		}
 	default:

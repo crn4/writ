@@ -128,10 +128,6 @@ func (ps *pageSigs) cosigners(st *state.State, pos uint32, c *Carried, sigs []*s
 		if b.Grant.Label == nil && !ps.grantee(st, pos, c, key.ID()) {
 			return ErrOpSigner
 		}
-	case op.KindRotate:
-		key, want = b.Rotate.New, 1
-	case op.KindInvite:
-		key, want = b.Invite.Key, 1
 	case op.KindPool:
 		key, want = b.Pool.Key, 1
 	case op.KindEnroll:
@@ -168,8 +164,7 @@ func (ps *pageSigs) authorAlive(st *state.State, pos uint32, c *Carried) bool {
 	key := st.Key(c.Author)
 	switch key.Role {
 	case state.RoleSubject:
-		cur, ok := ps.v.ix.KeyAt(c.Subject, pos)
-		return ok && cur == c.Author && ps.subjectAlive(st, pos, c, c.Subject)
+		return ps.v.ix.GrantedBefore(c.Subject, pos) && ps.subjectAlive(st, pos, c, c.Subject)
 	case state.RoleNode, state.RolePool:
 		f := state.FID(key.Owner)
 		return ps.holderAlive(st, c, f, removes(c) && state.FID(c.Target) == f)
@@ -179,14 +174,7 @@ func (ps *pageSigs) authorAlive(st *state.State, pos uint32, c *Carried) bool {
 
 func (ps *pageSigs) grantee(st *state.State, pos uint32, c *Carried, id op.KeyID) bool {
 	k, ok := st.KeyByID(id)
-	if !ok {
-		return false
-	}
-	subject := st.Subject(k)
-	if cur, ok := ps.v.ix.KeyAt(subject, pos); ok && cur != k {
-		return false
-	}
-	return ps.subjectAlive(st, pos, c, subject)
+	return ok && ps.subjectAlive(st, pos, c, k)
 }
 
 func (ps *pageSigs) subjectAlive(st *state.State, pos uint32, c *Carried, subject state.KID) bool {

@@ -51,11 +51,8 @@ const (
 	opExtend
 	opRevokeEra
 	opRevokeSubject
-	opRotate
 	opEnrollDirect
-	opEnrollInvite
 	opEnrollPersonal
-	opInvite
 	opAssertTag
 	opAssertAllow
 	opAssertRoute
@@ -92,25 +89,17 @@ func sampleOps(t testing.TB) []Op {
 		ops = append(ops, o)
 	}
 	add(base(KindGrant, KeyID{}, false), func(b *Body) {
-		b.Grant = Grant{Subject: subject, Label: []byte("vlad"), Caps: caps, NodeLimit: 10, DeviceLimit: 3, FactLimit: 100, Term: 1_900_000_000,
-			Guards: must(NewSubjects(testKeyID(5), testKeyID(6)))}
+		b.Grant = Grant{Subject: subject, Label: []byte("vlad"), Caps: caps, NodeLimit: 10, DeviceLimit: 3, FactLimit: 100, Term: 1_900_000_000}
 	})
 	add(base(KindExtend, testKeyID(1), true), func(b *Body) { b.Extend = Extend{Era: era, Term: 1_950_000_000} })
 	add(base(KindRevokeEra, testKeyID(5), false), func(b *Body) { b.RevokeEra = RevokeEra{Era: era} })
 	add(base(KindRevokeSubject, KeyID{}, false), func(b *Body) { b.RevokeSubject = RevokeSubject{Subject: testKeyID(2)} })
-	add(base(KindRotate, testKeyID(2), true), func(b *Body) { b.Rotate = Rotate{New: newKey} })
 	add(base(KindEnroll, testKeyID(2), true), func(b *Body) {
 		b.Enroll = Enroll{Node: node, Owner: Owner{Area: mustPath(t, "p", "infra")}, Name: []byte("db-1"),
 			HasIPv4: true, IPv4: [4]byte{100, 64, 0, 7}, Tags: tags, HasReplace: true, Replace: Replace{Node: ref(2, 3, 0), Transfer: true}}
 	})
-	add(base(KindEnroll, testKeyID(8), false), func(b *Body) {
-		b.Enroll = Enroll{Node: node, ByInvite: true, Name: []byte("ci-4f2a")}
-	})
 	add(base(KindEnroll, testKeyID(2), true), func(b *Body) {
 		b.Enroll = Enroll{Node: node, Owner: Owner{Personal: true, Subject: testKeyID(2)}, Name: []byte("phone"), Tags: must(NewPaths())}
-	})
-	add(base(KindInvite, testKeyID(2), true), func(b *Body) {
-		b.Invite = Invite{Key: newKey, Tags: tags, Owner: mustPath(t, "p", "ci"), Enrollments: 5, Expiry: 1_800_100_000, NodeLifetime: 3600}
 	})
 	add(base(KindAssert, testKeyID(2), true), func(b *Body) {
 		b.Assert = Assert{Fact: Fact{Kind: FactTag, Node: ref(2, 3, 0), Tag: mustPath(t, "office")}}
@@ -174,8 +163,8 @@ func TestRoundTripAllKinds(t *testing.T) {
 		}
 		seen[o.Kind] = true
 	}
-	for k := KindGrant; k < kindEnd; k++ {
-		if !seen[k] {
+	for k := KindGrant; k <= KindPool; k++ {
+		if k.Valid() != seen[k] {
 			t.Errorf("kind %d not covered", k)
 		}
 	}
@@ -187,11 +176,17 @@ func TestDecodeResetsPreviousOperation(t *testing.T) {
 	if err := e.Decode(envelopeFor(&ops[opEnrollDirect]), &testLimits); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Decode(envelopeFor(&ops[opEnrollInvite]), &testLimits); err != nil {
+	if err := e.Decode(envelopeFor(&ops[opEnrollPersonal]), &testLimits); err != nil {
 		t.Fatal(err)
 	}
-	if e.Op.Body.Enroll.Tags.Len() != 0 || e.Op.Body.Enroll.Owner.Area.raw != nil || e.Op.Body.Enroll.HasReplace || e.Op.Era != (EraRef{}) {
+	if e.Op.Body.Enroll.Tags.Len() != 0 || e.Op.Body.Enroll.Owner.Area.raw != nil || e.Op.Body.Enroll.HasReplace || e.Op.Body.Enroll.HasIPv4 {
 		t.Fatal("fields from the previous operation survived a new decode")
+	}
+	if err := e.Decode(envelopeFor(&ops[opRetire]), &testLimits); err != nil {
+		t.Fatal(err)
+	}
+	if e.Op.Era != (EraRef{}) {
+		t.Fatal("the era of the previous operation survived a new decode")
 	}
 	if err := e.Decode([]byte{0x80}, &testLimits); err == nil || len(e.Sigs()) != 0 || len(e.AppendSigned(nil)) != len(signDomain) {
 		t.Fatal("a failed decode must not expose the previous signatures")
@@ -200,7 +195,7 @@ func TestDecodeResetsPreviousOperation(t *testing.T) {
 
 func TestSignAndVerify(t *testing.T) {
 	_, priv := edKey(2)
-	o := sampleOps(t)[opRotate]
+	o := sampleOps(t)[opPool]
 	msg := AppendSigned(nil, &o)
 	var s1, s2 sig.Signature
 	copy(s1[:], ed25519.Sign(priv, msg))
@@ -249,9 +244,14 @@ func TestDecodeRejects(t *testing.T) {
 		{"chain id of 51 bytes", func(t *testing.T) []byte {
 			return mutate(t, opExtend, func(o *Op) { o.ChainID = bytes.Repeat([]byte{'a'}, MaxChainID+1) })
 		}, ErrValue},
-		{"unknown kind", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = kindEnd }) }, ErrValue},
-		{"invite enroll with replace", func(t *testing.T) []byte {
-			return mutate(t, opEnrollInvite, func(o *Op) { o.Body.Enroll.HasReplace = true })
+		{"unknown kind", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = KindPool + 1 }) }, ErrValue},
+		{"kind 5", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = 5 }) }, ErrValue},
+		{"kind 7", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = 7 }) }, ErrValue},
+		{"cap action 4", func(t *testing.T) []byte {
+			return mutate(t, opGrant, func(o *Op) {
+				a := must(NewArea(AreaItem{Path: mustPath(t, "a")}))
+				o.Body.Grant.Caps = Caps{rawList(Cap{Action: 4, Area: a})}
+			})
 		}, ErrValue},
 		{"route without prefixes", func(t *testing.T) []byte {
 			return mutate(t, opAssertRoute, func(o *Op) { o.Body.Assert.Fact.Prefixes = must(NewPrefixes()) })
@@ -262,15 +262,6 @@ func TestDecodeRejects(t *testing.T) {
 		{"empty adopt", func(t *testing.T) []byte {
 			return mutate(t, opAdopt, func(o *Op) { o.Body.Adopt = Adopt{Eras: must(NewEraRefs()), Facts: must(NewFactRefs())} })
 		}, ErrEmpty},
-		{"unsorted guards", func(t *testing.T) []byte {
-			return mutate(t, opGrant, func(o *Op) {
-				a, b := testKeyID(5), testKeyID(6)
-				if bytes.Compare(a[:], b[:]) < 0 {
-					a, b = b, a
-				}
-				o.Body.Grant.Guards = Subjects{rawList(a, b)}
-			})
-		}, ErrUnordered},
 		{"two caps for one action", func(t *testing.T) []byte {
 			return mutate(t, opGrant, func(o *Op) {
 				a := must(NewArea(AreaItem{Path: mustPath(t, "a")}))
@@ -357,7 +348,7 @@ func TestValuesReject(t *testing.T) {
 		{"tcp port zero", PortRange{Proto: ProtoTCP}.Append(nil), decodeAs(elemPortRange), ErrValue},
 		{"tcp low over high", PortRange{Proto: ProtoTCP, Low: 9, High: 8}.Append(nil), decodeAs(elemPortRange), ErrValue},
 		{"icmp with port", PortRange{Proto: 1, Low: 1, High: 1}.Append(nil), decodeAs(elemPortRange), ErrValue},
-		{"root key id", KeyID{}.Append(nil), decodeAs(elemKeyID), ErrKey},
+		{"root key id", KeyID{}.Append(nil), keyIDDecode, ErrKey},
 		{"short ed25519 key", PubKey{Alg: sig.Ed25519, Bytes: make([]byte, 31)}.Append(nil), decodeAs(elemPubKey), ErrKey},
 		{"unknown alg", PubKey{Alg: 9, Bytes: make([]byte, 32)}.Append(nil), decodeAs(elemPubKey), ErrKey},
 		{"bad tag kind", append(codec.AppendUint(codec.AppendArray(nil, 2), 2), 0x80), tagDecode, ErrValue},
@@ -382,8 +373,8 @@ func TestConstructorsValidate(t *testing.T) {
 	if _, err := NewPaths(Path{}); err == nil {
 		t.Error("zero path accepted")
 	}
-	if _, err := NewSubjects(testKeyID(1), testKeyID(1)); !errors.Is(err, ErrUnordered) {
-		t.Errorf("duplicate subjects: %v", err)
+	if _, err := NewValidators(ValidatorKey{1}, ValidatorKey{1}); !errors.Is(err, ErrUnordered) {
+		t.Errorf("duplicate validators: %v", err)
 	}
 	if _, err := NewArea(); !errors.Is(err, ErrEmpty) {
 		t.Errorf("empty area: %v", err)
@@ -395,6 +386,11 @@ func TestConstructorsValidate(t *testing.T) {
 
 func decodeAs(e elem) func(*codec.Decoder) error {
 	return func(d *codec.Decoder) error { return decodeElem(d, &testLimits, e) }
+}
+
+func keyIDDecode(d *codec.Decoder) error {
+	var k KeyID
+	return k.decode(d, &testLimits)
 }
 
 func tagDecode(d *codec.Decoder) error {

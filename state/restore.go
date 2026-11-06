@@ -20,10 +20,10 @@ type Loader struct {
 }
 
 type LoaderMark struct {
-	sec                                                 Section
-	control                                             bool
-	keys, eras, facts, nodes, attached, allows, invites int
-	pools, arena                                        int
+	sec                                               Section
+	control                                           bool
+	keys, eras, facts, nodes, attached, allows, pools int
+	arena                                             int
 }
 
 func NewLoader() *Loader {
@@ -32,7 +32,7 @@ func NewLoader() *Loader {
 
 func (l *Loader) Mark() LoaderMark {
 	s := l.s
-	return LoaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.invites), len(s.pools), len(s.arena)}
+	return LoaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.pools), len(s.arena)}
 }
 
 func (l *Loader) Truncate(m LoaderMark) {
@@ -45,8 +45,8 @@ func (l *Loader) Truncate(m LoaderMark) {
 		s.control = Control{}
 	}
 	s.keys, s.eras, s.facts = s.keys[:m.keys], s.eras[:m.eras], s.facts[:m.facts]
-	s.nodes, s.attached, s.allows, s.invites = s.nodes[:m.nodes], s.attached[:m.attached], s.allows[:m.allows], s.invites[:m.invites]
-	s.pools, s.arena = s.pools[:m.pools], s.arena[:m.arena]
+	s.nodes, s.attached, s.allows, s.pools = s.nodes[:m.nodes], s.attached[:m.attached], s.allows[:m.allows], s.pools[:m.pools]
+	s.arena = s.arena[:m.arena]
 }
 
 func (l *Loader) Add(sec Section, d *codec.Decoder) error {
@@ -249,7 +249,7 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if role > uint64(RolePool) {
+	if role > uint64(RolePool) || !Role(role).Valid() {
 		return ErrRecord
 	}
 	k.Role = Role(role)
@@ -271,7 +271,7 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 	}
 	switch k.Role {
 	case RoleSubject:
-		if k.Owner > id || k.Owner < id && (s.keys[k.Owner].Role != RoleSubject || s.keys[k.Owner].Owner != k.Owner) {
+		if k.Owner != id {
 			return ErrRecord
 		}
 	case RoleRoot, RoleFreshness:
@@ -291,13 +291,13 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 	if k.Dead, err = d.Bool(); err != nil {
 		return err
 	}
-	first := k.Role == RoleSubject && k.Owner == id
+	subject := k.Role == RoleSubject
 	if !d.Null() {
 		label, err := d.Label()
 		if err != nil {
 			return err
 		}
-		if !first {
+		if !subject {
 			return ErrRecord
 		}
 		k.Label = s.store(label)
@@ -305,7 +305,7 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 	if k.RevokedAt, err = optTime(d); err != nil {
 		return err
 	}
-	if k.RevokedAt != 0 && !first {
+	if k.RevokedAt != 0 && !subject || subject && k.Dead != (k.RevokedAt != 0) {
 		return ErrRecord
 	}
 	s.keys = append(s.keys, k)
@@ -315,7 +315,7 @@ func (l *Loader) addKey(d *codec.Decoder) error {
 func (l *Loader) addEra(d *codec.Decoder) error {
 	s := l.s
 	var e Era
-	if err := d.ArrayOf(12); err != nil {
+	if err := d.ArrayOf(11); err != nil {
 		return err
 	}
 	var err error
@@ -363,19 +363,6 @@ func (l *Loader) addEra(d *codec.Decoder) error {
 	if e.ClosedAt, err = optTime(d); err != nil {
 		return err
 	}
-	n, err := d.Array()
-	if err != nil {
-		return err
-	}
-	if n > s.control.Params.MaxGuards {
-		return ErrRecord
-	}
-	e.NGuards = uint8(n)
-	for i := range n {
-		if e.Guards[i], err = l.kid(d); err != nil {
-			return err
-		}
-	}
 	s.eras = append(s.eras, e)
 	return nil
 }
@@ -384,14 +371,14 @@ func (l *Loader) addFact(d *codec.Decoder) error {
 	s := l.s
 	id := uint32(len(s.facts))
 	var f Fact
-	if err := d.ArrayOf(9); err != nil {
+	if err := d.ArrayOf(8); err != nil {
 		return err
 	}
 	kind, err := d.Uint()
 	if err != nil {
 		return err
 	}
-	if kind > uint64(FactPool) {
+	if kind > uint64(FactPool) || !FactKind(kind).Valid() {
 		return ErrRecord
 	}
 	f.Kind = FactKind(kind)
@@ -421,9 +408,6 @@ func (l *Loader) addFact(d *codec.Decoder) error {
 	if f.GoneAt, err = optTime(d); err != nil {
 		return err
 	}
-	if f.ViaInvite, err = d.Bool(); err != nil {
-		return err
-	}
 	switch f.Kind {
 	case FactNode:
 		err = l.addNode(d, &f, id)
@@ -431,8 +415,6 @@ func (l *Loader) addFact(d *codec.Decoder) error {
 		err = l.addAttached(d, &f, id)
 	case FactAllow:
 		err = l.addAllow(d, &f)
-	case FactInvite:
-		err = l.addInvite(d, &f, id)
 	default:
 		err = l.addPool(d, &f, id)
 	}
@@ -457,7 +439,7 @@ func (l *Loader) ownedKey(d *codec.Decoder, role Role, owner uint32) (KID, error
 func (l *Loader) addNode(d *codec.Decoder, f *Fact, id uint32) error {
 	s := l.s
 	var n Node
-	if err := d.ArrayOf(6); err != nil {
+	if err := d.ArrayOf(5); err != nil {
 		return err
 	}
 	var err error
@@ -499,9 +481,6 @@ func (l *Loader) addNode(d *codec.Decoder, f *Fact, id uint32) error {
 			return err
 		}
 		n.HasIPv4 = true
-	}
-	if n.LifetimeEnd, err = optTime(d); err != nil {
-		return err
 	}
 	f.Ext = uint32(len(s.nodes))
 	s.nodes = append(s.nodes, n)
@@ -599,40 +578,6 @@ func (l *Loader) addAllow(d *codec.Decoder, f *Fact) error {
 	return nil
 }
 
-func (l *Loader) addInvite(d *codec.Decoder, f *Fact, id uint32) error {
-	s := l.s
-	var v Invite
-	if err := d.ArrayOf(6); err != nil {
-		return err
-	}
-	var err error
-	if v.Key, err = l.ownedKey(d, RoleInvite, id); err != nil {
-		return err
-	}
-	tags, err := op.DecodePaths(d, l.lim())
-	if err != nil {
-		return err
-	}
-	v.Tags = s.store(tags.Bytes())
-	owner, err := op.DecodePath(d, l.lim())
-	if err != nil {
-		return err
-	}
-	v.Owner = s.store(owner.Bytes())
-	if v.Remaining, err = d.Uint32(); err != nil {
-		return err
-	}
-	if v.Expiry, err = d.Uint(); err != nil {
-		return err
-	}
-	if v.NodeLifetime, err = optTime(d); err != nil {
-		return err
-	}
-	f.Ext = uint32(len(s.invites))
-	s.invites = append(s.invites, v)
-	return nil
-}
-
 func (l *Loader) addPool(d *codec.Decoder, f *Fact, id uint32) error {
 	s := l.s
 	var p Pool
@@ -651,7 +596,7 @@ func (l *Loader) addPool(d *codec.Decoder, f *Fact, id uint32) error {
 	if p.MemberLimit, err = d.Uint32(); err != nil {
 		return err
 	}
-	if p.MemberLimit == 0 || f.ViaInvite {
+	if p.MemberLimit == 0 {
 		return ErrRecord
 	}
 	f.Ext = uint32(len(s.pools))
@@ -680,7 +625,7 @@ func (l *Loader) refsResolve() bool {
 	for k := range s.keys {
 		key := &s.keys[k]
 		switch key.Role {
-		case RoleNode, RoleWireGuard, RoleInvite, RolePool:
+		case RoleNode, RoleWireGuard, RolePool:
 			if key.Owner >= uint32(len(s.facts)) || !l.owns(FID(key.Owner), KID(k)) {
 				return false
 			}
@@ -696,8 +641,6 @@ func (l *Loader) owns(f FID, k KID) bool {
 	case FactNode:
 		n := &s.nodes[fact.Ext]
 		return n.Key == k || n.WireGuard == k
-	case FactInvite:
-		return s.invites[fact.Ext].Key == k
 	case FactPool:
 		return s.pools[fact.Ext].Key == k
 	}

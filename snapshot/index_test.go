@@ -196,17 +196,10 @@ func (s *scenarioIndex) basis(f state.FID, p uint32, want state.EID, by state.KI
 	}
 }
 
-func (s *scenarioIndex) keyAt(subject state.KID, p uint32, want state.KID) {
+func (s *scenarioIndex) granted(subject state.KID, p uint32, want bool) {
 	s.t.Helper()
-	got, ok := s.ix.KeyAt(subject, p)
-	if want == state.NoKey {
-		if ok {
-			s.t.Errorf("subject %d has a key at %d", subject, p)
-		}
-		return
-	}
-	if !ok || got != want {
-		s.t.Errorf("key of subject %d at %d: %d (%v), want %d", subject, p, got, ok, want)
+	if got := s.ix.GrantedBefore(subject, p); got != want {
+		s.t.Errorf("subject %d granted before %d: %v, want %v", subject, p, got, want)
 	}
 }
 
@@ -258,8 +251,8 @@ func TestIndexScenarios(t *testing.T) {
 			if s.ix.Introduced(s.key("r1")) != 0 || s.ix.Introduced(s.key("f1")) != 0 {
 				s.t.Error("genesis keys are not introduced at the start")
 			}
-			s.keyAt(s.key(A), s.pos(0), state.NoKey)
-			s.keyAt(s.key(A), s.pos(0)+1, s.key(A))
+			s.granted(s.key(A), s.pos(0), false)
+			s.granted(s.key(A), s.pos(0)+1, true)
 		}},
 		{"sAdopt", nil, func(s *scenarioIndex) {
 			a, b, u := s.era(0), s.era(1), s.era(2)
@@ -287,16 +280,6 @@ func TestIndexScenarios(t *testing.T) {
 				s.t.Errorf("extend op: %+v", o)
 			}
 		}},
-		{"sRotated", nil, func(s *scenarioIndex) {
-			s.keyAt(s.key(A), s.pos(1), s.key(A))
-			s.keyAt(s.key(A), s.pos(1)+1, s.key("A2"))
-			if s.ix.Introduced(s.key("A2")) != s.pos(1)+1 {
-				s.t.Error("A2 is not introduced by the Rotate")
-			}
-			if s.ix.LastCounter(s.key(A)) != 1 || s.ix.LastCounter(s.key("A2")) != 0 {
-				s.t.Error("counters")
-			}
-		}},
 		{"sRootRotated", nil, func(s *scenarioIndex) {
 			keys, th := s.ix.RootAt(0)
 			if !slices.Equal(keys, []state.KID{s.key("r1")}) || th != 1 {
@@ -305,17 +288,6 @@ func TestIndexScenarios(t *testing.T) {
 			keys, _ = s.ix.RootAt(1)
 			if !slices.Equal(keys, []state.KID{s.key("r2")}) || s.ix.Op(0).Part != ControlPart {
 				s.t.Errorf("root at 1: %v", keys)
-			}
-		}},
-		{"sInviteOnce", nil, func(s *scenarioIndex) {
-			a, inv, node := s.era(0), s.fact(1), s.fact(2)
-			s.basis(inv, s.end(), a, s.key(A))
-			s.basis(node, s.end(), a, s.key(A))
-			if got, ok := s.ix.InviteOf(node); !ok || got != inv {
-				s.t.Errorf("invite of node: %d", got)
-			}
-			if o := s.ix.Op(s.pos(2)); o.Flags&FlagByInvite == 0 || o.Author != s.key("i1") || o.Subject != state.NoKey {
-				s.t.Errorf("enroll by invite: %+v", o)
 			}
 		}},
 		{"adoptFact", func(n *opgen.Net) {
@@ -440,7 +412,7 @@ func TestIndexLoad(t *testing.T) {
 		}
 		for f := range ls.st.Facts() {
 			fact := ls.st.Fact(state.FID(f))
-			if fact.Kind == state.FactPool || fact.Kind == state.FactInvite || fact.Kind == state.FactNode || fact.Kind == state.FactTag {
+			if fact.Kind == state.FactPool || fact.Kind == state.FactNode || fact.Kind == state.FactTag {
 				got, _, ok := ix.BasisAt(state.FID(f), uint32(ix.Len()))
 				if !ok || got != fact.Basis {
 					t.Fatalf("mode %d fact %d: basis %d, state %d", mode, f, got, fact.Basis)
@@ -449,11 +421,11 @@ func TestIndexLoad(t *testing.T) {
 		}
 		for k := range ls.st.Keys() {
 			key := ls.st.Key(state.KID(k))
-			if key.Role != state.RoleSubject || ls.st.Subject(state.KID(k)) != state.KID(k) {
+			if key.Role != state.RoleSubject {
 				continue
 			}
-			if got, ok := ix.KeyAt(state.KID(k), uint32(ix.Len())); !ok || got != ls.st.Current(state.KID(k)) {
-				t.Fatalf("mode %d subject %d: key %d, state %d", mode, k, got, ls.st.Current(state.KID(k)))
+			if !ix.GrantedBefore(state.KID(k), uint32(ix.Len())) {
+				t.Fatalf("mode %d subject %d: no Grant", mode, k)
 			}
 		}
 	}
@@ -584,7 +556,7 @@ func (an *anchorNet) grant(t testing.TB, name string, tm uint64) []byte {
 	an.counter++
 	o := op.Op{ChainID: an.chainID, Counter: an.counter, NotAfter: tm + 60, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: subject.Pub, Label: []byte(name), Caps: opgen.Caps(opgen.Admin("t1")), NodeLimit: 1, DeviceLimit: 1,
-		FactLimit: 1, Term: tm + 1000, Guards: must1(op.NewSubjects())}
+		FactLimit: 1, Term: tm + 1000}
 	return signRoot(t, an.root, &o, subject)
 }
 

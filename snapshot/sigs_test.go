@@ -107,7 +107,7 @@ func kindAt(t testing.TB, es []Entry, kind op.Kind, nth int) int {
 
 type sigNet struct {
 	n      *opgen.Net
-	oldA   *opgen.Key
+	aKey   *opgen.Key
 	uEra   state.EID
 	snap   *snap
 	retire *snap
@@ -120,8 +120,7 @@ func newSigNet(t testing.TB, p *Params) *sigNet {
 	n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", opgen.Admin("t1"), 3, 10))
 	n.Hon("A", opgen.PGrant(0, "U", opgen.Admin("t1"), 1, 8))
 	n.Hon("A", opgen.PEnroll(0, "", "n1"))
-	sn.oldA = n.Keys.Get(n.SubjectKey("A"))
-	n.Hon("A", opgen.PK("rotate"))
+	sn.aKey = n.Keys.Get(n.SubjectKey("A"))
 	n.Hon("A", opgen.PX("retire", 0, 2))
 	n.Tick()
 	for i := range n.Ops {
@@ -195,11 +194,6 @@ func TestVerifySignatures(t *testing.T) {
 				return es
 			})
 		}, ErrOpDecode},
-		{"the rotated-out key after its Rotate", func() ([]byte, Trust) {
-			return base.withOps(t, &p, func(es []Entry) []Entry {
-				return append(es, Entry{Height: H, Time: TH, Tx: sn.revokeEra(sn.oldA, sn.uEra, TH)})
-			})
-		}, ErrOpSigner},
 		{"a key before the Grant that introduces it", func() ([]byte, Trust) {
 			return base.withOps(t, &p, func(es []Entry) []Entry {
 				u := sn.n.Keys.Get(sn.n.SubjectKey("U"))
@@ -211,7 +205,7 @@ func TestVerifySignatures(t *testing.T) {
 		{"a dead node key", func() ([]byte, Trust) {
 			return base.withOps(t, &p, func(es []Entry) []Entry {
 				o := op.Op{ChainID: sn.n.S.ChainID(), Author: nodeKey.ID, Counter: 1, NotAfter: TH, Kind: op.KindRetire}
-				o.Body.Retire = op.Retire{Node: op.FactRef{Author: sn.oldA.ID, Counter: 2}}
+				o.Body.Retire = op.Retire{Node: op.FactRef{Author: sn.aKey.ID, Counter: 2}}
 				return append(es, Entry{Height: H, Time: TH, Tx: signedBy(&o, nil, nodeKey)})
 			})
 		}, ErrOpSigner},
@@ -469,25 +463,9 @@ func moveBefore(t testing.TB, es []Entry, tx, before []byte) []Entry {
 	return slices.Insert(es, j, e)
 }
 
-func moveAfter(t testing.TB, es []Entry, tx, after []byte) []Entry {
-	t.Helper()
-	i := slices.IndexFunc(es, func(e Entry) bool { return slices.Equal(e.Tx, tx) })
-	j := slices.IndexFunc(es, func(e Entry) bool { return slices.Equal(e.Tx, after) })
-	if i < 0 || j < 0 {
-		t.Fatal("operation is not carried")
-	}
-	e := Entry{Height: es[j].Height, Time: es[j].Time, Tx: tx}
-	es = slices.Insert(es, j+1, e)
-	return slices.Delete(es, i, i+1)
-}
-
 func TestVerifyGrantee(t *testing.T) {
 	p := DefaultParams()
 	grantU := opgen.PGrant(opgen.NoEra, "U", opgen.Admin("t1"), 1, 8)
-	rotated := opgen.NewNet()
-	rotated.Hon(opgen.Root, grantU)
-	rotated.Hon(opgen.Root, grantU)
-	rotated.Hon("U", opgen.PK("rotate"))
 	revokeU := opgen.PX("revokeSubj", opgen.NoEra, 0)
 	revokeU.Subj = "U"
 	revoked := opgen.NewNet()
@@ -496,33 +474,20 @@ func TestVerifyGrantee(t *testing.T) {
 	regranted := opgen.NewNet()
 	regranted.Hon(opgen.Root, grantU)
 	regranted.Hon(opgen.Root, grantU)
-	for _, n := range []*opgen.Net{rotated, revoked, regranted} {
+	for _, n := range []*opgen.Net{revoked, regranted} {
 		for i := range n.Ops {
 			if !n.Ops[i].Applied() {
 				t.Fatalf("op %d refused: %v", i, n.Ops[i].Err)
 			}
 		}
 	}
-	for _, c := range []struct {
-		name  string
-		n     *opgen.Net
-		move  []byte
-		after bool
-	}{
-		{"a Grant naming the subject's rotated-out key", rotated, rotated.Ops[2].Tx, true},
-		{"a Grant to a subject revoked before it", regranted, revoked.Ops[1].Tx, false},
-	} {
-		s := honestSnap(t, netBuildInput(t, c.n), &p)
-		b, tr := s.withOps(t, &p, func(es []Entry) []Entry {
-			if c.after {
-				return moveAfter(t, es, c.n.Ops[1].Tx, c.move)
-			}
-			return moveBefore(t, es, c.move, c.n.Ops[1].Tx)
-		})
-		tr.HasAppHash, tr.HasManifestHash = false, false
-		if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpSigner) {
-			t.Errorf("%s: %v, want %v", c.name, err, ErrOpSigner)
-		}
+	s := honestSnap(t, netBuildInput(t, regranted), &p)
+	b, tr := s.withOps(t, &p, func(es []Entry) []Entry {
+		return moveBefore(t, es, revoked.Ops[1].Tx, regranted.Ops[1].Tx)
+	})
+	tr.HasAppHash, tr.HasManifestHash = false, false
+	if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpSigner) {
+		t.Errorf("a Grant to a subject revoked before it: %v, want %v", err, ErrOpSigner)
 	}
 }
 
@@ -540,7 +505,7 @@ func newNodeNet(t testing.TB) *nodeNet {
 	nn.next()
 	o := nn.op(op.KindGrant)
 	o.Body.Grant = op.Grant{Subject: nn.a.Pub, Label: []byte("a"), Caps: opgen.Caps(opgen.Admin("t1")), NodeLimit: 4, DeviceLimit: 4,
-		FactLimit: 4, Term: nn.tm + 100000, Guards: must1(op.NewSubjects())}
+		FactLimit: 4, Term: nn.tm + 100000}
 	nn.commit(nn.sign(&o, nn.quorum(), nn.a))
 	nn.era = opgen.EraRefOf(nn.st, 0)
 	return nn

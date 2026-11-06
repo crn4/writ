@@ -82,13 +82,13 @@ func newWorld(t *testing.T, chain string, cfg Config) *world {
 		op.Cap{Action: op.ActGrant, Area: area}, op.Cap{Action: op.ActEnrollOwn, Area: area}))
 	w.ok(w.send("root", "", op.KindGrant, []string{"A"}, func(b *op.Body) {
 		b.Grant = op.Grant{Subject: w.pub("A"), Label: []byte("a"), Caps: cs, NodeLimit: 20, DeviceLimit: 20, FactLimit: 200,
-			Term: start + 30*params.Day, Guards: must(op.NewSubjects())}
+			Term: start + 30*params.Day}
 	}))
 	w.eras["a"] = op.EraRef{Counter: 1}
 	own := must(op.NewCaps(op.Cap{Action: op.ActEnrollOwn, Area: area}, op.Cap{Action: op.ActRule, Area: area}))
 	w.ok(w.send("A", "a", op.KindGrant, []string{"U"}, func(b *op.Body) {
 		b.Grant = op.Grant{Subject: w.pub("U"), Label: []byte("u"), Caps: own, NodeLimit: 2, DeviceLimit: 2, FactLimit: 20,
-			Term: start + 20*params.Day, Guards: must(op.NewSubjects())}
+			Term: start + 20*params.Day}
 	}))
 	w.eras["u"] = op.EraRef{Author: w.pub("A").ID(), Counter: w.counters["A"]}
 	w.enroll("s1", "t1/srv")

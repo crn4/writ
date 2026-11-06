@@ -14,14 +14,11 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-const opUsage = `writ op grant -as NAME [-era REF] -subject NAME -label L -caps CAPS -limit N [-facts N] -term DUR [-guards NAMES]
+const opUsage = `writ op grant -as NAME [-era REF] -subject NAME -label L -caps CAPS -limit N [-facts N] -term DUR
 writ op extend -as NAME [-era REF] -target REF -term DUR
 writ op revoke-era -as NAME [-era REF] -target REF
 writ op revoke-subject -as NAME [-era REF] -subject NAME
-writ op rotate -as NAME [-era REF] -new NAME
 writ op enroll -as NAME -era REF -node NAME|ALG:HEX -wg HEX -name N (-area PATH | -personal) [-tags PATHS] [-ipv4 A] [-replace REF [-transfer]]
-writ op enroll-invite -invite NAME -node NAME|ALG:HEX -wg HEX -name N
-writ op invite -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-uses N] [-expires DUR] [-lifetime DUR]
 writ op pool -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-members N]
 writ op tag -as NAME -era REF -node REF -tag PATH
 writ op allow -as NAME -era REF -from TAG -to TAG -ports PORTS [-prefixes CIDRS]
@@ -51,13 +48,11 @@ func (e *Env) op(args []string) error {
 	}
 	kind, rest := args[0], args[1:]
 	b := &builder{e: e, fs: newFlags("op " + kind)}
-	if kind != "enroll-invite" {
-		b.as = b.fs.String("as", "", "author key name or root")
-		b.era = b.fs.String("era", "", "era of the author")
-	}
+	b.as = b.fs.String("as", "", "author key name or root")
+	b.era = b.fs.String("era", "", "era of the author")
 	build, ok := map[string]func() (func() error, error){
 		"grant": b.grant, "extend": b.extend, "revoke-era": b.revokeEra, "revoke-subject": b.revokeSubject,
-		"rotate": b.rotate, "enroll": b.enroll, "enroll-invite": b.enrollInvite, "invite": b.invite, "pool": b.pool,
+		"enroll": b.enroll, "pool": b.pool,
 		"tag": b.tag, "allow": b.allow, "route": b.route, "retract": b.retract, "retire": b.retire, "adopt": b.adopt,
 		"anchor-set": b.anchorSet, "root-keys": b.rootKeys,
 	}[kind]
@@ -95,9 +90,6 @@ func (b *builder) header() error {
 	s := b.l.State()
 	b.o.ChainID = s.ChainID()
 	b.o.NotAfter = b.now() + s.Params().NotAfterWindow
-	if b.as == nil {
-		return nil
-	}
 	if *b.as == "" {
 		return fmt.Errorf("%s: -as is required", b.fs.Name())
 	}
@@ -119,37 +111,9 @@ func (b *builder) lastCounter() uint64 {
 	return b.e.last(b.l.State(), b.o.Author)
 }
 
-func (b *builder) subject(id op.KeyID) op.KeyID {
-	s := b.l.State()
-	if k, ok := s.KeyByID(id); ok && s.Key(k).Role == state.RoleSubject {
-		return s.Key(s.Subject(k)).ID
-	}
-	return id
-}
-
-func (b *builder) subjectOf(name string) (op.KeyID, error) {
-	id, err := b.e.id(name)
-	if err != nil {
-		return id, err
-	}
-	return b.subject(id), nil
-}
-
-func (b *builder) subjects(s string) (op.Subjects, error) {
-	var ids []op.KeyID
-	for _, item := range split(s) {
-		id, err := b.subjectOf(item)
-		if err != nil {
-			return op.Subjects{}, err
-		}
-		ids = append(ids, id)
-	}
-	return op.NewSubjects(ids...)
-}
-
 func (b *builder) parseTag(s string) (op.Tag, error) {
 	if name, ok := strings.CutPrefix(s, "@"); ok {
-		id, err := b.subjectOf(name)
+		id, err := b.e.id(name)
 		return op.Tag{Kind: op.UserTag, Subject: id}, err
 	}
 	p, err := parsePath(s)
@@ -216,7 +180,6 @@ func (b *builder) grant() (func() error, error) {
 	limit := b.fs.Uint("limit", 1, "node and device limit")
 	facts := b.fs.Uint("facts", 0, "fact limit (default 10 x limit)")
 	term := b.fs.String("term", "", "term")
-	guards := b.fs.String("guards", "", "guard key names")
 	return func() error {
 		pub, err := b.e.public(*subject)
 		if err != nil {
@@ -227,10 +190,6 @@ func (b *builder) grant() (func() error, error) {
 			return err
 		}
 		t, err := parseTime(*term, b.now())
-		if err != nil {
-			return err
-		}
-		g, err := b.subjects(*guards)
 		if err != nil {
 			return err
 		}
@@ -257,7 +216,7 @@ func (b *builder) grant() (func() error, error) {
 		}
 		b.o.Kind = op.KindGrant
 		b.o.Body.Grant = op.Grant{Subject: pub, Label: lb, Caps: c, NodeLimit: lim, DeviceLimit: lim,
-			FactLimit: fl, Term: t, Guards: g}
+			FactLimit: fl, Term: t}
 		b.notice = func() { fmt.Fprintf(b.e.Out, "  era %s for %s\n", b.ref(), *subject) }
 		return nil
 	}, nil
@@ -295,23 +254,11 @@ func (b *builder) revokeEra() (func() error, error) {
 func (b *builder) revokeSubject() (func() error, error) {
 	subject := b.fs.String("subject", "", "subject key name")
 	return func() error {
-		id, err := b.subjectOf(*subject)
+		id, err := b.e.id(*subject)
 		if err != nil {
 			return err
 		}
 		b.o.Kind, b.o.Body.RevokeSubject = op.KindRevokeSubject, op.RevokeSubject{Subject: id}
-		return nil
-	}, nil
-}
-
-func (b *builder) rotate() (func() error, error) {
-	key := b.fs.String("new", "", "new key name")
-	return func() error {
-		pub, err := b.e.public(*key)
-		if err != nil {
-			return err
-		}
-		b.o.Kind, b.o.Body.Rotate = op.KindRotate, op.Rotate{New: pub}
 		return nil
 	}, nil
 }
@@ -355,7 +302,7 @@ func (b *builder) enroll() (func() error, error) {
 		en := op.Enroll{Node: pub, WireGuard: w, Name: []byte(*name), Tags: ts}
 		switch {
 		case *personal && *area == "":
-			en.Owner = op.Owner{Personal: true, Subject: b.subject(b.o.Author)}
+			en.Owner = op.Owner{Personal: true, Subject: b.o.Author}
 		case !*personal && *area != "":
 			if en.Owner.Area, err = parsePath(*area); err != nil {
 				return err
@@ -396,70 +343,6 @@ func (b *builder) factNotice(what string, tags int) {
 		fmt.Fprintf(b.e.Out, ", tags %s.1..%d", b.ref(), tags)
 	}
 	fmt.Fprintln(b.e.Out)
-}
-
-func (b *builder) enrollInvite() (func() error, error) {
-	invite := b.fs.String("invite", "", "invite key name")
-	node, wg, name := b.enrollFlags()
-	return func() error {
-		id, err := b.e.id(*invite)
-		if err != nil {
-			return err
-		}
-		pub, err := b.e.nodeKey(*node)
-		if err != nil {
-			return err
-		}
-		w, err := parseWireGuard(*wg)
-		if err != nil {
-			return err
-		}
-		b.o.Author, b.o.Kind = id, op.KindEnroll
-		b.o.Body.Enroll = op.Enroll{Node: pub, WireGuard: w, ByInvite: true, Name: []byte(*name)}
-		b.notice = func() { b.factNotice("node "+*name, 0) }
-		return nil
-	}, nil
-}
-
-func (b *builder) invite() (func() error, error) {
-	key := b.fs.String("key", "", "invite key name")
-	owner := b.fs.String("owner", "", "area of the enrolled nodes")
-	tags := b.fs.String("tags", "", "tags of the enrolled nodes")
-	uses := b.fs.Uint("uses", 1, "enrollments")
-	expires := b.fs.String("expires", "1d", "expiry")
-	lifetime := b.fs.String("lifetime", "", "node lifetime")
-	return func() error {
-		pub, err := b.e.public(*key)
-		if err != nil {
-			return err
-		}
-		ow, err := parsePath(*owner)
-		if err != nil {
-			return err
-		}
-		ts, err := parsePaths(*tags)
-		if err != nil {
-			return err
-		}
-		exp, err := parseTime(*expires, b.now())
-		if err != nil {
-			return err
-		}
-		var lt uint64
-		if *lifetime != "" {
-			if lt, err = parseDuration(*lifetime); err != nil {
-				return err
-			}
-		}
-		n, err := count32("uses", *uses)
-		if err != nil {
-			return err
-		}
-		b.o.Kind = op.KindInvite
-		b.o.Body.Invite = op.Invite{Key: pub, Tags: ts, Owner: ow, Enrollments: n, Expiry: exp, NodeLifetime: lt}
-		b.notice = func() { b.factNotice("invite", 0) }
-		return nil
-	}, nil
 }
 
 func (b *builder) pool() (func() error, error) {
@@ -696,10 +579,8 @@ func kindName(k state.FactKind) string {
 		return "allow"
 	case state.FactRoute:
 		return "route"
-	case state.FactPool:
-		return "pool"
 	}
-	return "invite"
+	return "pool"
 }
 
 func stamp(t uint64) string {

@@ -6,7 +6,6 @@ func (s *State) addKey(k Key) KID {
 	s.keyIndex[k.ID] = id
 	s.dirty.keys = append(s.dirty.keys, uint32(id))
 	s.slots[slotSubjectEraHead] = append(s.slots[slotSubjectEraHead], uint32(NoEra))
-	s.slots[slotSubjectCurrent] = append(s.slots[slotSubjectCurrent], uint32(NoKey))
 	return id
 }
 
@@ -31,7 +30,6 @@ func (s *State) eraSlots() {
 	for _, sl := range [...]slot{slotEraChildHead, slotEraNextSibling, slotEraNextOfSubject} {
 		s.slots[sl] = append(s.slots[sl], uint32(NoEra))
 	}
-	s.slots[slotEraInviteHead] = append(s.slots[slotEraInviteHead], uint32(NoFact))
 }
 
 func (s *State) editEra(e EID) *Era {
@@ -44,10 +42,9 @@ func (s *State) addFact(f Fact) FID {
 	id := FID(len(s.facts))
 	s.facts = append(s.facts, f)
 	s.dirty.facts = append(s.dirty.facts, uint32(id))
-	for _, sl := range [...]slot{slotNodeFactHead, slotFactNextOnNode, slotFactNextInvite, slotFactNextLifetime} {
+	for _, sl := range [...]slot{slotNodeFactHead, slotFactNextOnNode} {
 		s.slots[sl] = append(s.slots[sl], uint32(NoFact))
 	}
-	s.slots[slotFactUncounted] = append(s.slots[slotFactUncounted], 0)
 	return id
 }
 
@@ -69,12 +66,6 @@ func (s *State) addAllow(f Fact, a Allow) FID {
 	return s.addFact(f)
 }
 
-func (s *State) addInvite(f Fact, v Invite) FID {
-	f.Kind, f.Ext = FactInvite, uint32(len(s.invites))
-	s.invites = append(s.invites, v)
-	return s.addFact(f)
-}
-
 func (s *State) addPool(f Fact, p Pool) FID {
 	f.Kind, f.Ext = FactPool, uint32(len(s.pools))
 	s.pools = append(s.pools, p)
@@ -85,13 +76,6 @@ func (s *State) editFact(f FID) *Fact {
 	s.j.facts = append(s.j.facts, rewrite[Fact]{id: uint32(f), old: s.facts[f]})
 	s.dirty.facts = append(s.dirty.facts, uint32(f))
 	return &s.facts[f]
-}
-
-func (s *State) editInvite(f FID) *Invite {
-	x := s.facts[f].Ext
-	s.j.invites = append(s.j.invites, rewrite[Invite]{id: x, old: s.invites[x]})
-	s.dirty.facts = append(s.dirty.facts, uint32(f))
-	return &s.invites[x]
 }
 
 func (s *State) editControl() *Control {

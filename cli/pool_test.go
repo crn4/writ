@@ -16,7 +16,7 @@ func TestPoolCaps(t *testing.T) {
 	}{
 		{"pool:t1/*", "pool:t1/*"},
 		{"pool:t1|t2/*", "pool:t1|t2/*"},
-		{"invite:t1,pool:t1/*", "invite:t1,pool:t1/*"},
+		{"rule:t1,pool:t1/*", "rule:t1,pool:t1/*"},
 	} {
 		c, err := parseCaps(tc.in)
 		if err != nil {

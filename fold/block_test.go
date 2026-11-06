@@ -431,13 +431,8 @@ func TestTableFollowsDeadlines(t *testing.T) {
 	n := newNet(t)
 	n.admin("A", "a", "t1", 4, 2)
 	n.okErr(n.enroll("A", "a", "web", "t1", "t1"))
-	n.okErr(n.send(call{author: "A", era: "a", kind: op.KindInvite, sign: []string{"ci"}, body: func(b *op.Body) {
-		b.Invite = op.Invite{Key: n.pub("ci"), Tags: must(op.NewPaths(path("t1"))), Owner: path("t1"), Enrollments: 1,
-			Expiry: n.now + day, NodeLifetime: 3600}
-	}}))
-	a, cnt := n.lastRef("A")
-	n.facts["ci"] = op.FactRef{Author: a, Counter: cnt}
-	n.okErr(n.enrollByInvite("ci", "runner"))
+	n.okErr(n.grant("A", "a", "U", "u", enrT1(), 1, n.now+3600))
+	n.okErr(n.enroll("U", "u", "runner", "t1", "t1"))
 	c := NewChain(n.s, n.f.verify, n.now)
 	web, runner := n.fid("web"), n.fid("runner")
 	gen := c.Table().Generation()
@@ -515,7 +510,7 @@ func TestReplayRefusesSmallOrderKey(t *testing.T) {
 	identity := op.PubKey{Alg: sig.Ed25519, Bytes: append([]byte{1}, make([]byte, 31)...)}
 	o := op.Op{ChainID: testChain, Counter: 1, NotAfter: n.now + day, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: identity, Label: []byte("ghost"), Caps: caps("t1", adminActs...), NodeLimit: 1, DeviceLimit: 1,
-		FactLimit: 10, Term: term(6), Guards: must(op.NewSubjects())}
+		FactLimit: 10, Term: term(6)}
 	msg := op.AppendSigned(nil, &o)
 	var forged sig.Signature
 	forged[0] = 1

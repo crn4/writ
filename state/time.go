@@ -41,11 +41,6 @@ func (s *State) Alive(e EID, t uint64) bool {
 	return t < s.Death(e)
 }
 
-func (s *State) NewestEraAlive(subject KID, t uint64) bool {
-	e := EID(s.slot(slotSubjectEraHead, uint32(subject)))
-	return e != NoEra && s.Alive(e, t)
-}
-
 func (s *State) window() uint64 {
 	return s.control.Params.OrphanWindow
 }
@@ -59,9 +54,7 @@ func (s *State) FactLive(f FID, t uint64) bool {
 }
 
 func (s *State) NodeRemoval(f FID) uint64 {
-	r := min(orNever(s.facts[f].GoneAt), orNever(s.lifetimeEnd(f)))
-	r = min(r, addSat(s.Death(s.facts[f].Basis), s.window()))
-	return r
+	return min(orNever(s.facts[f].GoneAt), addSat(s.Death(s.facts[f].Basis), s.window()))
 }
 
 func (s *State) IsHolder(f FID) bool {
@@ -70,7 +63,7 @@ func (s *State) IsHolder(f FID) bool {
 }
 
 func (s *State) HolderInForce(f FID, t uint64) bool {
-	return s.IsHolder(f) && s.FactLive(f, t) && t < orNever(s.lifetimeEnd(f))
+	return s.IsHolder(f) && s.FactLive(f, t)
 }
 
 func (s *State) NodeInForce(f FID, t uint64) bool {
@@ -89,16 +82,7 @@ func (s *State) FactInForce(f FID, t uint64) bool {
 
 func (s *State) FactOrphan(f FID, t uint64) bool {
 	fact := &s.facts[f]
-	if fact.GoneAt != 0 || fact.Kind == FactInvite || s.Alive(fact.Basis, t) || t >= addSat(s.Death(fact.Basis), s.window()) {
-		return false
-	}
-	switch fact.Kind {
-	case FactNode, FactPool:
-		return t < orNever(s.lifetimeEnd(f))
-	case FactTag, FactRoute:
-		return t < orNever(s.lifetimeEnd(s.attached[fact.Ext].Node))
-	}
-	return true
+	return fact.GoneAt == 0 && !s.Alive(fact.Basis, t) && t < addSat(s.Death(fact.Basis), s.window())
 }
 
 func (s *State) KeyUsable(k KID, t uint64) bool {

@@ -102,12 +102,8 @@ func adminCaps(t *testing.T) op.Caps {
 func grantOp(t *testing.T, author op.KeyID, counter uint64, subject op.PubKey, label string) op.Op {
 	t.Helper()
 	o := op.Op{ChainID: chain, Author: author, Counter: counter, NotAfter: now + params.Day, Kind: op.KindGrant}
-	guards, err := op.NewSubjects()
-	if err != nil {
-		t.Fatal(err)
-	}
 	o.Body.Grant = op.Grant{Subject: subject, Label: []byte(label), Caps: adminCaps(t), NodeLimit: 2, DeviceLimit: 2,
-		FactLimit: 20, Term: now + 30*params.Day, Guards: guards}
+		FactLimit: 20, Term: now + 30*params.Day}
 	return o
 }
 
@@ -256,9 +252,8 @@ func FuzzDecode(f *testing.F) {
 	k, _ := sig.GenerateKey(sig.Ed25519, rand.Reader)
 	p := k.Public()
 	subject, _ := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
-	guards, _ := op.NewSubjects()
 	o := op.Op{ChainID: chain, Counter: 1, NotAfter: now, Kind: op.KindGrant}
-	o.Body.Grant = op.Grant{Subject: subject, Label: []byte("a"), Term: now, Guards: guards}
+	o.Body.Grant = op.Grant{Subject: subject, Label: []byte("a"), Term: now}
 	if d, err := New(&o, op.KeyID{}, &lim); err == nil {
 		f.Add(d.Append(nil))
 	}

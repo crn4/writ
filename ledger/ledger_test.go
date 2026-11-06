@@ -73,10 +73,9 @@ func (d *dev) grant(subject *sig.PrivateKey, counter uint64) []byte {
 	d.t.Helper()
 	a, _ := op.NewArea(op.AreaItem{Path: area(d.t), Subtree: true})
 	c, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
-	guards, _ := op.NewSubjects()
 	o := op.Op{ChainID: []byte("writ-dev"), Counter: counter, NotAfter: d.l.Time() + params.Day, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: pub(subject), Label: []byte("admin"), Caps: c, NodeLimit: 2, DeviceLimit: 2,
-		FactLimit: 20, Term: start + 30*params.Day, Guards: guards}
+		FactLimit: 20, Term: start + 30*params.Day}
 	lim := d.l.State().Params().Limits
 	dr, err := draft.New(&o, op.KeyID{}, &lim)
 	if err != nil {

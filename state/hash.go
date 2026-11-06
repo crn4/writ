@@ -84,7 +84,7 @@ func (s *State) appendKey(dst []byte, k *Key) []byte {
 }
 
 func (s *State) appendEra(dst []byte, e *Era) []byte {
-	dst = codec.AppendArray(dst, 12)
+	dst = codec.AppendArray(dst, 11)
 	dst = appendOptKID(dst, e.RefAuthor)
 	dst = codec.AppendUint(dst, e.RefCounter)
 	dst = codec.AppendUint(dst, uint64(e.Subject))
@@ -95,12 +95,7 @@ func (s *State) appendEra(dst []byte, e *Era) []byte {
 	dst = codec.AppendUint(dst, uint64(e.DeviceLimit))
 	dst = codec.AppendUint(dst, uint64(e.FactLimit))
 	dst = codec.AppendUint(dst, e.Term)
-	dst = appendOptTime(dst, e.ClosedAt)
-	dst = codec.AppendArray(dst, uint64(e.NGuards))
-	for _, g := range e.Guards[:e.NGuards] {
-		dst = codec.AppendUint(dst, uint64(g))
-	}
-	return dst
+	return appendOptTime(dst, e.ClosedAt)
 }
 
 func (s *State) appendTagEnd(dst []byte, t *TagEnd) []byte {
@@ -113,7 +108,7 @@ func (s *State) appendTagEnd(dst []byte, t *TagEnd) []byte {
 
 func (s *State) appendFact(dst []byte, id FID) []byte {
 	f := &s.facts[id]
-	dst = codec.AppendArray(dst, 9)
+	dst = codec.AppendArray(dst, 8)
 	dst = codec.AppendUint(dst, uint64(f.Kind))
 	dst = codec.AppendUint(dst, uint64(f.RefAuthor))
 	dst = codec.AppendUint(dst, f.RefCounter)
@@ -121,11 +116,10 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 	dst = codec.AppendUint(dst, uint64(f.Basis))
 	dst = codec.AppendUint(dst, uint64(f.Author))
 	dst = appendOptTime(dst, f.GoneAt)
-	dst = codec.AppendBool(dst, f.ViaInvite)
 	switch f.Kind {
 	case FactNode:
 		n := &s.nodes[f.Ext]
-		dst = codec.AppendArray(dst, 6)
+		dst = codec.AppendArray(dst, 5)
 		dst = codec.AppendUint(dst, uint64(n.Key))
 		dst = codec.AppendUint(dst, uint64(n.WireGuard))
 		dst = codec.AppendArray(dst, 2)
@@ -136,11 +130,9 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 		}
 		dst = codec.AppendLabel(dst, s.Bytes(n.Name))
 		if n.HasIPv4 {
-			dst = codec.AppendBytes(dst, n.IPv4[:])
-		} else {
-			dst = codec.AppendNull(dst)
+			return codec.AppendBytes(dst, n.IPv4[:])
 		}
-		return appendOptTime(dst, n.LifetimeEnd)
+		return codec.AppendNull(dst)
 	case FactTag:
 		a := &s.attached[f.Ext]
 		dst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))
@@ -154,22 +146,13 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 		dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(p.Key))
 		dst = append(dst, s.Bytes(p.Area)...)
 		return codec.AppendUint(dst, uint64(p.MemberLimit))
-	case FactAllow:
-		a := &s.allows[f.Ext]
-		dst = codec.AppendArray(dst, 4)
-		dst = s.appendTagEnd(dst, &a.Source)
-		dst = s.appendTagEnd(dst, &a.Destination)
-		dst = append(dst, s.Bytes(a.Ports)...)
-		return append(dst, s.Bytes(a.Prefixes)...)
 	}
-	v := &s.invites[f.Ext]
-	dst = codec.AppendArray(dst, 6)
-	dst = codec.AppendUint(dst, uint64(v.Key))
-	dst = append(dst, s.Bytes(v.Tags)...)
-	dst = append(dst, s.Bytes(v.Owner)...)
-	dst = codec.AppendUint(dst, uint64(v.Remaining))
-	dst = codec.AppendUint(dst, v.Expiry)
-	return appendOptTime(dst, v.NodeLifetime)
+	a := &s.allows[f.Ext]
+	dst = codec.AppendArray(dst, 4)
+	dst = s.appendTagEnd(dst, &a.Source)
+	dst = s.appendTagEnd(dst, &a.Destination)
+	dst = append(dst, s.Bytes(a.Ports)...)
+	return append(dst, s.Bytes(a.Prefixes)...)
 }
 
 func (s *State) AppendRecord(dst []byte, sec Section, id uint32) []byte {

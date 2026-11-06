@@ -85,87 +85,55 @@ func mustBuild(t testing.TB, in *Input, p *Params) FileV2 {
 	if err := ix.Build(in.State, &f, p); err != nil {
 		t.Fatalf("the index refuses the built snapshot: %v", err)
 	}
-	inviteBound(t, in.State, &ix)
 	return f
 }
 
-func inviteBound(t testing.TB, st *state.State, ix *Index) {
-	t.Helper()
-	uses := map[state.FID]uint32{}
-	for i := range uint32(ix.Len()) {
-		if o := ix.Op(i); o.Flags&FlagByInvite != 0 {
-			uses[state.FID(st.Key(o.Author).Owner)]++
-		}
-	}
-	lim := st.Params().Limits
-	var env op.Envelope
-	for inv, n := range uses {
-		at, ok := ix.Created(inv)
-		if !ok {
-			t.Fatalf("invite %d: its Enrolls are carried without it", inv)
-		}
-		if err := env.Decode(ix.Tx(at), &lim); err != nil {
-			t.Fatal(err)
-		}
-		if k := env.Op.Body.Invite.Enrollments; n > k || st.Invite(inv).Remaining > k-n {
-			t.Fatalf("invite %d: %d carried Enrolls, %d remaining, %d enrollments", inv, n, st.Invite(inv).Remaining, k)
-		}
-	}
-}
-
 var modelCarried = map[string][]int{
-	"sNet":                   {0, 1, 2, 3, 4},
-	"sRevoked":               {0, 1, 2, 3, 4, 5},
-	"sRetired":               {0, 3},
-	"sAdopt":                 {0, 1, 2, 3, 4},
-	"sRotated":               {0, 1},
-	"sRootRotated":           {0},
-	"sInvite":                {0, 1},
-	"sPersonal":              {0, 1, 2, 3},
-	"sExtended":              {0, 1, 2},
-	"sCosig":                 {0},
-	"sWide":                  {0},
-	"sDead":                  {},
-	"sTermNow":               {},
-	"sChain":                 {0, 1, 2, 3, 5},
-	"sDeadExtend":            {1},
-	"sExtendOther":           {0},
-	"sForeign":               {0, 1},
-	"sArea":                  {0},
-	"sDupKey":                {0, 1},
-	"sDupKeyGone":            {0},
-	"sDeadOld":               {0},
-	"sInviteTwice":           {0, 1, 2},
-	"sInviteOnce":            {0, 1, 2},
-	"sAdoptPre":              {0, 1, 2, 3},
-	"sAdoptLate":             {},
-	"sPool":                  {0, 1, 2, 3},
-	"sPoolRetracted":         {0, 1, 2},
-	"sFiat":                  {0, 1, 2},
-	"sFiatChain":             {0, 1, 2, 3},
-	"sFiat2":                 {0, 1, 2, 3},
-	"sThiefRevoke":           {0, 1, 2},
-	"sAdoptLateSubj":         {},
-	"sPrevExtended":          {0, 1, 2, 3, 4, 5},
-	"sAdoptSubj":             {0, 1, 2, 3, 4},
-	"sEarlyRevoke":           {0, 2, 3},
-	"sDoubleAdopt":           {0, 1, 2, 3},
-	"sMidAdopt":              {1, 2},
-	"sTwoAdopts":             {0, 1, 2, 3, 4, 5},
-	"sInvalidCreate":         {3},
-	"sPrevWide":              {0, 4},
-	"sDeadKey":               {0, 1, 2},
-	"liveKey":                {0, 1, 2, 4},
-	"rotateBeforeFirstGrant": {0, 4},
-	"seedNet":                {0, 1, 2, 3},
-	"seedAdopt":              {0, 1, 2},
-	"seedAdopt2":             {0, 1, 2, 3, 4},
-	"seedFiat":               {0, 1, 2},
-	"seedFiatChain":          {0, 1, 2, 3},
-	"seedCreate":             {3},
-	"seedMid":                {1, 2},
-	"seedWide":               {0, 4},
-	"seedPool":               {0, 1, 2, 3},
+	"sNet":           {0, 1, 2, 3, 4},
+	"sRevoked":       {0, 1, 2, 3, 4, 5},
+	"sRetired":       {0, 3},
+	"sAdopt":         {0, 1, 2, 3, 4},
+	"sRootRotated":   {0},
+	"sPersonal":      {0, 1, 2, 3},
+	"sExtended":      {0, 1, 2},
+	"sCosig":         {0},
+	"sWide":          {0},
+	"sDead":          {},
+	"sTermNow":       {},
+	"sChain":         {0, 1, 2, 3, 5},
+	"sDeadExtend":    {1},
+	"sExtendOther":   {0},
+	"sForeign":       {0, 1},
+	"sArea":          {0},
+	"sDupKey":        {0, 1},
+	"sDupKeyGone":    {0},
+	"sDeadOld":       {0},
+	"sAdoptPre":      {0, 1, 2, 3},
+	"sAdoptLate":     {},
+	"sPool":          {0, 1, 2, 3},
+	"sPoolRetracted": {0, 1, 2},
+	"sFiat":          {0, 1, 2},
+	"sFiatChain":     {0, 1, 2, 3},
+	"sFiat2":         {0, 1, 2, 3},
+	"sThiefRevoke":   {0, 1, 2},
+	"sAdoptLateSubj": {},
+	"sPrevExtended":  {0, 1, 2, 3, 4, 5},
+	"sAdoptSubj":     {0, 1, 2, 3, 4},
+	"sEarlyRevoke":   {0, 2, 3},
+	"sDoubleAdopt":   {0, 1, 2, 3},
+	"sMidAdopt":      {1, 2},
+	"sTwoAdopts":     {0, 1, 2, 3, 4, 5},
+	"sInvalidCreate": {3},
+	"sPrevWide":      {0, 4},
+	"seedNet":        {0, 1, 2, 3},
+	"seedAdopt":      {0, 1, 2},
+	"seedAdopt2":     {0, 1, 2, 3, 4},
+	"seedFiat":       {0, 1, 2},
+	"seedFiatChain":  {0, 1, 2, 3},
+	"seedCreate":     {3},
+	"seedMid":        {1, 2},
+	"seedWide":       {0, 4},
+	"seedPool":       {0, 1, 2, 3},
 }
 
 func TestBuildScenariosAsModel(t *testing.T) {
@@ -279,16 +247,8 @@ func (m *miniNet) do(author string, era int, kind op.Kind, body func(*op.Body), 
 	return len(m.txs) - 1
 }
 
-func (m *miniNet) grant(author string, era int, subject string, label string, caps []opgen.Cap, d int, guards ...string) int {
+func (m *miniNet) grant(author string, era int, subject string, label string, caps []opgen.Cap, d int) int {
 	m.t.Helper()
-	var ids []op.KeyID
-	for _, g := range guards {
-		ids = append(ids, m.keys.Get(g).ID)
-	}
-	gs, err := op.NewSubjects(ids...)
-	if err != nil {
-		m.t.Fatal(err)
-	}
 	term := opgen.At(m.tm + d)
 	return m.do(author, era, op.KindGrant, func(b *op.Body) {
 		var l []byte
@@ -296,7 +256,7 @@ func (m *miniNet) grant(author string, era int, subject string, label string, ca
 			l = []byte(label)
 		}
 		b.Grant = op.Grant{Subject: m.keys.Get(subject).Pub, Label: l, Caps: opgen.Caps(caps), NodeLimit: 4, DeviceLimit: 4, FactLimit: 16,
-			Term: term, Guards: gs}
+			Term: term}
 	}, []string{subject}, false)
 }
 
@@ -306,14 +266,6 @@ func (m *miniNet) enroll(author string, era int, node string) int {
 		b.Enroll = op.Enroll{Node: m.keys.Get(node).Pub, WireGuard: [32]byte{byte(len(m.txs))}, Owner: op.Owner{Area: opgen.Path("t1")},
 			Name: []byte(node), Tags: mustPaths()}
 	}, []string{node}, false)
-}
-
-func (m *miniNet) invite(author string, era int, key string) int {
-	m.t.Helper()
-	expiry := opgen.At(m.tm + 4)
-	return m.do(author, era, op.KindInvite, func(b *op.Body) {
-		b.Invite = op.Invite{Key: m.keys.Get(key).Pub, Tags: mustPaths(), Owner: opgen.Path("t1"), Enrollments: 1, Expiry: expiry}
-	}, []string{key}, false)
 }
 
 func factRefs(rs ...op.FactRef) op.FactRefs {
@@ -375,19 +327,6 @@ func TestBuildRuleCases(t *testing.T) {
 		name string
 		run  func(m *miniNet) (int, []int)
 	}{
-		{"guard's latest Grant before its proof Revoke and its latest Grant", func(m *miniNet) (int, []int) {
-			g1 := m.grant("", -1, "G1", "g", enrollT1, 2)
-			m.do("G1", g1, op.KindRotate, func(b *op.Body) { b.Rotate = op.Rotate{New: m.keys.Get("G2").Pub} }, []string{"G2"}, false)
-			g2 := m.grant("", -1, "G2", "", enrollT1, 3)
-			m.do("G2", g2, op.KindRotate, func(b *op.Body) { b.Rotate = op.Rotate{New: m.keys.Get("G3").Pub} }, []string{"G3"}, false)
-			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 20, "G1")
-			u := m.grant("A1", a, "U1", "u", enrollT1, 20)
-			rev := m.do("G3", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
-			b := m.grant("", -1, "B1", "b", opgen.Admin("t1"), 20)
-			ad := m.do("B1", b, op.KindAdopt, func(bd *op.Body) { bd.Adopt = op.Adopt{Eras: refs(m.refs[u]), Facts: noFacts()} }, nil, false)
-			g3 := m.grant("", -1, "G3", "", enrollT1, 1)
-			return m.tm + 6, []int{2, 3, a, u, rev, b, ad, g3}
-		}},
 		{"node of a checked tag", func(m *miniNet) (int, []int) {
 			b := m.grant("", -1, "B1", "b", opgen.Admin("t1"), 30)
 			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 3)
@@ -400,13 +339,6 @@ func TestBuildRuleCases(t *testing.T) {
 			}, nil, false)
 			return m.tm + 8, []int{a, n, b, tag}
 		}},
-		{"era of a carried Rotate", func(m *miniNet) (int, []int) {
-			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
-			e1 := m.grant("A1", a, "U1", "u", enrollT1, 30)
-			e2 := m.grant("A1", a, "U1", "", enrollT1, 2)
-			rot := m.do("U1", e2, op.KindRotate, func(b *op.Body) { b.Rotate = op.Rotate{New: m.keys.Get("U2").Pub} }, []string{"U2"}, false)
-			return m.tm + 8, []int{a, e1, e2, rot}
-		}},
 		{"Revoke of the former basis's issuer", func(m *miniNet) (int, []int) {
 			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
 			u := m.grant("A1", a, "U1", "u", enrollT1, 30)
@@ -417,28 +349,6 @@ func TestBuildRuleCases(t *testing.T) {
 				bd.Adopt = op.Adopt{Eras: refs(), Facts: factRefs(op.FactRef{Author: m.refs[n].Author, Counter: m.refs[n].Counter})}
 			}, nil, false)
 			return m.tm + 1, []int{a, u, n, rev, b, ad}
-		}},
-		{"invite behind an orphan node", func(m *miniNet) (int, []int) {
-			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
-			inv := m.invite("A1", a, "i1")
-			n := m.do("i1", -1, op.KindEnroll, func(b *op.Body) {
-				b.Enroll = op.Enroll{Node: m.keys.Get("n1").Pub, WireGuard: [32]byte{1}, ByInvite: true, Name: []byte("n1"), Tags: mustPaths()}
-			}, []string{"n1"}, false)
-			rev := m.do("", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
-			return m.tm + 1, []int{a, inv, n, rev}
-		}},
-		{"invite of a dead era", func(m *miniNet) (int, []int) {
-			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
-			m.invite("A1", a, "i1")
-			m.do("", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
-			return m.tm + 1, []int{}
-		}},
-		{"Rotate between two checked Grants of a subject", func(m *miniNet) (int, []int) {
-			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
-			e1 := m.grant("A1", a, "U1", "u", enrollT1, 30)
-			rot := m.do("U1", e1, op.KindRotate, func(b *op.Body) { b.Rotate = op.Rotate{New: m.keys.Get("U2").Pub} }, []string{"U2"}, false)
-			e2 := m.grant("A1", a, "U2", "", enrollT1, 30)
-			return m.tm + 1, []int{a, e1, rot, e2}
 		}},
 		{"author's era of a forced Extend", func(m *miniNet) (int, []int) {
 			c := m.grant("", -1, "C1", "c", opgen.Admin("t1"), 2)

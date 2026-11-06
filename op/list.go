@@ -30,7 +30,6 @@ const (
 	elemPath elem = iota
 	elemAreaItem
 	elemCap
-	elemKeyID
 	elemPortRange
 	elemPrefix
 	elemFactRef
@@ -48,7 +47,6 @@ type List struct {
 type (
 	Area       struct{ List }
 	Caps       struct{ List }
-	Subjects   struct{ List }
 	Paths      struct{ List }
 	PortRanges struct{ List }
 	Prefixes   struct{ List }
@@ -126,9 +124,6 @@ func decodeElem(d *codec.Decoder, lim *Limits, e elem) error {
 	case elemCap:
 		var v Cap
 		return v.decode(d, lim)
-	case elemKeyID:
-		var v KeyID
-		return v.decode(d, lim)
 	case elemPortRange:
 		var v PortRange
 		return v.decode(d, lim)
@@ -170,7 +165,6 @@ func (c *Cursor) Next() bool {
 func (c *Cursor) Path() (v Path)                 { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) AreaItem() (v AreaItem)         { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) Cap() (v Cap)                   { _ = v.decode(&c.d, &unlimited); return }
-func (c *Cursor) KeyID() (v KeyID)               { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) PortRange() (v PortRange)       { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) Prefix() (v Prefix)             { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) FactRef() (v FactRef)           { _ = v.decode(&c.d, &unlimited); return }
@@ -223,11 +217,6 @@ func NewCaps(items ...Cap) (Caps, error) {
 		err = oneCapPerAction(Caps{l})
 	}
 	return Caps{l}, err
-}
-
-func NewSubjects(items ...KeyID) (Subjects, error) {
-	l, err := build(elemKeyID, set, items)
-	return Subjects{l}, err
 }
 
 func NewPaths(items ...Path) (Paths, error) {

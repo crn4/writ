@@ -12,11 +12,6 @@ func NetworkIPv4(a [4]byte) bool {
 	return a[0] == 100 && a[1]&0xc0 == 64
 }
 
-func (r *Rules) InviteTerms(b *op.Invite, t uint64) bool {
-	p := r.s.Params()
-	return b.Enrollments != 0 && b.Expiry > t && b.Expiry-t <= p.InviteMaxExpiry && b.NodeLifetime <= p.NodeLifetimeMax
-}
-
 func within(p, r *op.Prefix) bool {
 	if p.Size != r.Size || p.Bits < r.Bits {
 		return false

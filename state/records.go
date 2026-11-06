@@ -2,7 +2,6 @@ package state
 
 import (
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 )
 
@@ -21,14 +20,17 @@ const (
 type Role uint8
 
 const (
-	RoleSubject Role = iota
-	RoleNode
-	RoleWireGuard
-	RoleInvite
-	RoleRoot
-	RoleFreshness
-	RolePool
+	RoleSubject   Role = 0
+	RoleNode      Role = 1
+	RoleWireGuard Role = 2
+	RoleRoot      Role = 4
+	RoleFreshness Role = 5
+	RolePool      Role = 6
 )
+
+func (r Role) Valid() bool {
+	return r <= RolePool && r != 3
+}
 
 type span struct {
 	off uint32
@@ -68,20 +70,21 @@ type Era struct {
 	FactLimit   uint32
 	Term        uint64
 	ClosedAt    uint64
-	Guards      [params.GuardsCap]KID
-	NGuards     uint8
 }
 
 type FactKind uint8
 
 const (
-	FactNode FactKind = iota
-	FactTag
-	FactAllow
-	FactRoute
-	FactInvite
-	FactPool
+	FactNode  FactKind = 0
+	FactTag   FactKind = 1
+	FactAllow FactKind = 2
+	FactRoute FactKind = 3
+	FactPool  FactKind = 5
 )
+
+func (k FactKind) Valid() bool {
+	return k <= FactPool && k != 4
+}
 
 type Fact struct {
 	Kind       FactKind
@@ -91,20 +94,18 @@ type Fact struct {
 	Basis      EID
 	Author     KID
 	GoneAt     uint64
-	ViaInvite  bool
 	Ext        uint32
 }
 
 type Node struct {
-	Key         KID
-	WireGuard   KID
-	Personal    bool
-	Subject     KID
-	Area        span
-	Name        span
-	HasIPv4     bool
-	IPv4        [4]byte
-	LifetimeEnd uint64
+	Key       KID
+	WireGuard KID
+	Personal  bool
+	Subject   KID
+	Area      span
+	Name      span
+	HasIPv4   bool
+	IPv4      [4]byte
 }
 
 type TagEnd struct {
@@ -130,13 +131,4 @@ type Pool struct {
 	Key         KID
 	Area        span
 	MemberLimit uint32
-}
-
-type Invite struct {
-	Key          KID
-	Tags         span
-	Owner        span
-	Remaining    uint32
-	Expiry       uint64
-	NodeLifetime uint64
 }

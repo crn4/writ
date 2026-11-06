@@ -139,10 +139,9 @@ func (c *testChain) grant() []byte {
 	p, _ := op.NewPath("t1")
 	a, _ := op.NewArea(op.AreaItem{Path: p, Subtree: true})
 	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
-	guards, _ := op.NewSubjects()
 	o := op.Op{Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: opPub(&subject), Label: fmt.Appendf(nil, "admin%d", c.counter), Caps: caps, NodeLimit: 2, DeviceLimit: 2,
-		FactLimit: 20, Term: start + 300*params.Day, Guards: guards}
+		FactLimit: 20, Term: start + 300*params.Day}
 	return c.rootOp(&o, &subject)
 }
 

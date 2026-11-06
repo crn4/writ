@@ -7,9 +7,6 @@ type Usage struct {
 }
 
 func (s *State) countFact(f FID, delta int32) {
-	if s.slot(slotFactUncounted, uint32(f)) != 0 {
-		return
-	}
 	fact := &s.facts[f]
 	b := uint32(fact.Basis)
 	s.add(slotEraFacts, b, delta)
@@ -29,53 +26,6 @@ func (s *State) retireNodeFacts(node FID, t uint64) {
 		if s.facts[f].GoneAt == 0 {
 			s.countFact(f, -1)
 			s.editFact(f).GoneAt = t
-		}
-	}
-}
-
-func (s *State) uncount(f FID) {
-	s.countFact(f, -1)
-	s.setSlot(slotFactUncounted, uint32(f), 1)
-}
-
-const (
-	lifetimeHead = iota
-	globalSlots
-)
-
-func (s *State) lifetimeEnd(f FID) uint64 {
-	if s.facts[f].Kind != FactNode {
-		return 0
-	}
-	return s.nodes[s.facts[f].Ext].LifetimeEnd
-}
-
-func (s *State) scheduleExpiry(f FID) {
-	end := s.lifetimeEnd(f)
-	prev := NoFact
-	cur := FID(s.slot(slotGlobal, lifetimeHead))
-	for cur != NoFact && s.lifetimeEnd(cur) <= end {
-		prev, cur = cur, FID(s.slot(slotFactNextLifetime, uint32(cur)))
-	}
-	s.setSlot(slotFactNextLifetime, uint32(f), uint32(cur))
-	if prev == NoFact {
-		s.setSlot(slotGlobal, lifetimeHead, uint32(f))
-	} else {
-		s.setSlot(slotFactNextLifetime, uint32(prev), uint32(f))
-	}
-}
-
-func (s *State) Advance(t uint64) {
-	for f := FID(s.slot(slotGlobal, lifetimeHead)); f != NoFact && s.lifetimeEnd(f) <= t; f = FID(s.slot(slotGlobal, lifetimeHead)) {
-		s.setSlot(slotGlobal, lifetimeHead, s.slot(slotFactNextLifetime, uint32(f)))
-		if s.facts[f].GoneAt != 0 {
-			continue
-		}
-		s.uncount(f)
-		for a := FID(s.slot(slotNodeFactHead, uint32(f))); a != NoFact; a = FID(s.slot(slotFactNextOnNode, uint32(a))) {
-			if s.facts[a].GoneAt == 0 {
-				s.uncount(a)
-			}
 		}
 	}
 }

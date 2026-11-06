@@ -87,16 +87,13 @@ type eraSpec struct {
 	caps    op.Caps
 	limit   uint32
 	term    uint64
-	guards  []state.KID
 }
 
 func (w *world) era(e eraSpec) state.EID {
 	if e.term == 0 {
 		e.term = term
 	}
-	era := state.Era{Subject: e.subject, Issuer: e.issuer, NodeLimit: e.limit, DeviceLimit: e.limit, FactLimit: e.limit, Term: e.term,
-		NGuards: uint8(len(e.guards))}
-	copy(era.Guards[:], e.guards)
+	era := state.Era{Subject: e.subject, Issuer: e.issuer, NodeLimit: e.limit, DeviceLimit: e.limit, FactLimit: e.limit, Term: e.term}
 	return w.s.AddEra(era, e.caps.Bytes())
 }
 
@@ -134,11 +131,6 @@ func (w *world) tag(author state.KID, basis state.EID, node state.FID, p op.Path
 	return w.register(f, w.s.AddTag(f, node, p))
 }
 
-func (w *world) invite(author state.KID, basis state.EID, b *op.Invite) state.FID {
-	f := w.fact(author, basis)
-	return w.register(f, w.s.AddInvite(f, b, b.NodeLifetime))
-}
-
 func (w *world) eraAt(e state.EID) state.Era {
 	if e == state.NoEra {
 		return state.Era{}
@@ -148,14 +140,6 @@ func (w *world) eraAt(e state.EID) state.Era {
 
 func (w *world) issue(a Actor, g *op.Grant) bool {
 	return w.r.Issue(a, w.eraAt(a.Era), g)
-}
-
-func (w *world) guard(id op.KeyID) (state.KID, bool) {
-	k, ok := w.r.SubjectKey(id)
-	if !ok || !Guard(w.s.Key(k), w.s.NewestEraAlive(k, now)) {
-		return state.NoKey, false
-	}
-	return k, true
 }
 
 func (w *world) entitled(a Actor, basis state.EID) bool {
@@ -209,8 +193,4 @@ func (w *world) replace(a Actor, old state.FID, spec *state.NodeSpec, t uint64) 
 		return NoRight
 	}
 	return OK
-}
-
-func (w *world) inviteOpen(inv state.FID, t uint64) bool {
-	return InviteOpen(w.s.FactLive(inv, t), w.s.Invite(inv), t)
 }

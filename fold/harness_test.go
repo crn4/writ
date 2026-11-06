@@ -55,10 +55,16 @@ func newNet(t testing.TB) *net {
 
 func newNetAnchors(t testing.TB, count int) *net {
 	t.Helper()
+	return newNetWith(t, count, func(*params.Params) {})
+}
+
+func newNetWith(t testing.TB, count int, set func(*params.Params)) *net {
+	t.Helper()
 	n := &net{t: t, now: start, privs: map[string]ed25519.PrivateKey{}, counters: map[string]uint64{},
 		eras: map[string]op.EraRef{}, facts: map[string]op.FactRef{}}
 	p := params.Default()
 	p.OrphanWindow, p.Quarantine = 2*day, 2*day
+	set(&p)
 	s, err := state.New(&state.Genesis{
 		ChainID: testChain, Params: p, RootKeys: []op.PubKey{n.pub("root")}, Threshold: 1,
 		Anchors: n.anchors(count),
@@ -248,21 +254,17 @@ func caps(area string, acts ...op.Action) op.Caps {
 	return must(op.NewCaps(cs...))
 }
 
-var adminActs = []op.Action{op.ActGrant, op.ActEnroll, op.ActEnrollOwn, op.ActInvite, op.ActRule, op.ActRoute, op.ActPool}
+var adminActs = []op.Action{op.ActGrant, op.ActEnroll, op.ActEnrollOwn, op.ActRule, op.ActRoute, op.ActPool}
 
-func (n *net) grant(author, era, subject, eraName string, c op.Caps, limit uint32, term uint64, guards ...string) error {
+func (n *net) grant(author, era, subject, eraName string, c op.Caps, limit uint32, term uint64) error {
 	n.t.Helper()
-	ids := make([]op.KeyID, len(guards))
-	for i, g := range guards {
-		ids[i] = n.id(g)
-	}
 	var label []byte
 	if _, known := n.s.KeyByID(n.id(subject)); !known {
 		label = bytes.ToLower([]byte(subject))
 	}
 	err := n.send(call{author: author, era: era, kind: op.KindGrant, sign: []string{subject}, body: func(b *op.Body) {
 		b.Grant = op.Grant{Subject: n.pub(subject), Label: label, Caps: c, NodeLimit: limit, DeviceLimit: limit,
-			FactLimit: 10 * limit, Term: term, Guards: must(op.NewSubjects(ids...))}
+			FactLimit: 10 * limit, Term: term}
 	}})
 	if err == nil {
 		a, cnt := n.lastRef(author)

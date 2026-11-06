@@ -160,7 +160,7 @@ func (n *ctlNet) grant(signers []*opgen.Key, name string) []byte {
 	subject := opgen.NewEd25519("ctl/" + name)
 	o := n.op(op.KindGrant)
 	o.Body.Grant = op.Grant{Subject: subject.Pub, Label: []byte(name), Caps: opgen.Caps(opgen.Admin("t1")), NodeLimit: 1, DeviceLimit: 1,
-		FactLimit: 1, Term: n.tm + 1000, Guards: must1(op.NewSubjects())}
+		FactLimit: 1, Term: n.tm + 1000}
 	return n.sign(&o, signers, subject)
 }
 

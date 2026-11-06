@@ -89,7 +89,7 @@ func TestScenarioStates(t *testing.T) {
 		}},
 		{"sPrevWide", func(t *testing.T, n *Net) bool { return n.SubjectKey("U") == "T1" && n.T == 7 }},
 		{"seedWide", func(t *testing.T, n *Net) bool { return n.T == 7 }},
-		{"liveKey", func(t *testing.T, n *Net) bool { return n.RootKey() == "r2" }},
+		{"sRootRotated", func(t *testing.T, n *Net) bool { return n.RootKey() == "r2" }},
 		{"sOldChain", func(t *testing.T, n *Net) bool { return n.Chain() == 2 }},
 		{"sExtended", func(t *testing.T, n *Net) bool {
 			u, ok := n.era(t, 1)
@@ -103,10 +103,6 @@ func TestScenarioStates(t *testing.T) {
 			}
 			r := e.Op.Body.RevokeEra.Era
 			return r.Author == n.Ops[2].Author && r.Counter == n.Ops[2].Counter
-		}},
-		{"sInviteOnce", func(t *testing.T, n *Net) bool {
-			f, ok := n.S.FactByRef(n.factRef(1))
-			return ok && n.S.Invite(f).Remaining == 0
 		}},
 	}
 	for _, tc := range cases {

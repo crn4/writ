@@ -5,10 +5,6 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-func InviteOpen(live bool, v state.Invite, t uint64) bool {
-	return live && t < v.Expiry && v.Remaining != 0
-}
-
 func (r *Rules) EnrollOwn(a Actor, owner state.KID, tags op.Paths) bool {
 	c := r.Caps(a.Era)
 	if owner != a.Subject || !c.Has(op.ActEnrollOwn) {
@@ -32,10 +28,6 @@ func Replace(a Actor, old state.Node, area op.Path, basis, issuer state.EID, spe
 		return false
 	}
 	return Entitled(a, basis, issuer) || old.Personal && old.Subject == a.Subject
-}
-
-func (r *Rules) Invite(a Actor, b *op.Invite) bool {
-	return a.Member() && r.Caps(a.Era).CoversAll(op.ActInvite, b.Owner, b.Tags)
 }
 
 func (r *Rules) Pool(a Actor, b *op.Pool) bool {

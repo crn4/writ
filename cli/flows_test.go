@@ -12,29 +12,6 @@ import (
 	"github.com/crn4/writ/op"
 )
 
-func TestAfterRotate(t *testing.T) {
-	s := newShell(t, "a", "u", "u2", "phone", "web")
-	s.grant("root", "", "a", adminCaps, 2, "6d")
-	s.block("dev block")
-	s.grant("a", "root:1", "u", "enroll-own:t1/*,rule:t1/*", 2, "5d")
-	s.enroll("a", "root:1", "web", "t1", "t1")
-	s.block("dev block")
-	s.op("rotate -as u -era a:1 -new u2", "u", "u2")
-	s.block("dev block")
-	s.enroll("u2", "a:1", "phone", "", "t1")
-	s.op("allow -as u2 -era a:1 -from t1 -to @u2 -ports tcp:22", "u2")
-	s.block("dev block")
-	l := s.ledger()
-	if !ssh(l, s.fact(l, "a:2.0"), s.fact(l, "u2:1.0")) {
-		t.Fatal("@u2 must name the subject after Rotate")
-	}
-	s.op("revoke-subject -as root -subject u2", "root-key")
-	s.block("dev block")
-	if l := s.ledger(); s.inForce(l, "u2:1.0") {
-		t.Fatal("revoking the subject by its new key must end its device")
-	}
-}
-
 func TestHandoverInOneBlock(t *testing.T) {
 	s := newShell(t, "a", "b", "n1")
 	s.grant("root", "", "a", adminCaps, 2, "6d")
@@ -202,17 +179,15 @@ func TestRootCeremony(t *testing.T) {
 
 func TestRecentIssueIsHighlighted(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		window  uint64
-		rotated bool
-		want    bool
+		name   string
+		window uint64
+		want   bool
 	}{
-		{"within", 7 * 86400, false, true},
-		{"before", 1800, false, false},
-		{"rotated", 7 * 86400, true, true},
+		{"within", 7 * 86400, true},
+		{"before", 1800, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s := newShell(t, "a", "a2", "b", "u")
+			s := newShell(t, "a", "b", "u")
 			cfg := s.e.Config
 			cfg.RecentIssue = c.window
 			s.e.Config = cfg
@@ -220,11 +195,6 @@ func TestRecentIssueIsHighlighted(t *testing.T) {
 			s.grant("root", "", "b", adminCaps, 2, "6d")
 			s.block("dev block")
 			issuer := "a"
-			if c.rotated {
-				s.op("rotate -as a -era root:1 -new a2", "a", "a2")
-				s.block("dev block")
-				issuer = "a2"
-			}
 			s.grant(issuer, "root:1", "u", "enroll-own:t1/*,rule:t1/*", 2, "5d")
 			s.block("dev block")
 			s.run("dev tick 1h")
@@ -278,29 +248,6 @@ func TestShowListsAnchors(t *testing.T) {
 	s.block("dev block")
 	if out := s.run("dev show"); strings.Contains(out, old) || strings.Count(out, "\nanchor ") != 3 {
 		t.Fatalf("after the anchor set:\n%s", out)
-	}
-}
-
-func TestRecentIssueByInvite(t *testing.T) {
-	s := newShell(t, "a", "b", "ci", "c1", "f1")
-	s.grant("root", "", "a", adminCaps, 2, "6d")
-	s.grant("root", "", "b", adminCaps, 2, "6d")
-	s.block("dev block")
-	s.op("invite -as a -era root:1 -key ci -owner t1 -tags t1", "a", "ci")
-	s.block("dev block")
-	s.op("enroll-invite -invite ci -node c1 -wg "+s.wgKey()+" -name c1", "ci", "c1")
-	s.block("dev block")
-	s.run("dev tick 1h")
-	s.op("revoke-subject -as root -subject a", "root-key")
-	s.block("dev block")
-	out := s.run("dev orphans")
-	_, line, _ := strings.Cut(out, "node .0 ci:1 ")
-	line, _, _ = strings.Cut(line, "\n")
-	if !strings.Contains(line, "shortly before the revocation") {
-		t.Fatalf("an invite node of the revoked subject:\n%s", out)
-	}
-	if out := s.run("op adopt -as b -era root:2 -facts ci:1.0"); !strings.Contains(out, "before its author's subject was revoked") {
-		t.Fatalf("adopt display:\n%s", out)
 	}
 }
 

@@ -13,56 +13,56 @@ How the fold keeps the state and what the AppHash covers. Rules are in `architec
 
 ## Records
 
-Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may be `null`. A subject is the kid of its first key. Paths are their CBOR bytes.
+Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may be `null`. A subject is the kid of its only key. Paths are their CBOR bytes.
 
 ```
 Control = [chainID, appVersion, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
-Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, inviteMaxExpiry, nodeLifetimeMax, maxGuards, networkPrefix(6), networkName(label)]
+Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, networkPrefix(6), networkName(label)]
 Anchor  = [validator bytes(32), freshness kid]
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
-Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?, guards [kid]]
-Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, viaInvite, body]
+Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?]
+Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, body]
 ```
 
 | Key role | Owner |
 |---|---|
-| 0 subject | subject kid (itself for the first key) |
+| 0 subject | itself |
 | 1 node, 2 WireGuard | node fid |
-| 3 invite | invite fid |
 | 4 root, 5 freshness | — (0) |
 | 6 pool | pool fid |
+
+Role 3 is not assigned and is rejected.
 
 A `null` author or issuer is the root. `Cap` is the `operations.md` Cap.
 
 | Fact kind | Body |
 |---|---|
-| 0 node | `[node kid, wireguard kid, owner, name, ipv4?, lifetimeEnd?]`, owner `[0, subject kid]` or `[1, Path]` |
+| 0 node | `[node kid, wireguard kid, owner, name, ipv4?]`, owner `[0, subject kid]` or `[1, Path]` |
 | 1 tag | `[node or pool fid, Path]` |
 | 2 Allow | `[source, destination, [PortRange], [Prefix]]`, a tag end is `[0, Path]` or `[1, subject kid]` |
 | 3 Route | `[node fid, [Prefix]]` |
-| 4 invite | `[invite kid, tags [Path], owner Path, remaining, expiry, nodeLifetime?]` |
-| 5 pool | `[pool kid, owner Path, memberLimit]`, memberLimit ≥ 1; never `viaInvite` |
+| 5 pool | `[pool kid, owner Path, memberLimit]`, memberLimit ≥ 1 |
 
-`day` is block time / 86400. The daily counter of a subject's keys lives on its first key; `label` and `revokedAt` are set on a subject's first key only. `dead` is set by Rotate, Revoke of the subject, Retire or replacement of the key's node, Retire of the key's pool and RootKeys; a key is usable when it is not dead and, for a node or pool key, its node or pool is not removed at the block time. A pool is removed like a node without a lifetime: `removal = min(goneAt, death(basis) + orphan window)`; it and its tags are in force by the node rule.
+Fact kind 4 is not assigned and is rejected.
+
+`day` is block time / 86400. `label` and `revokedAt` are set on subject keys only. `dead` is set by Revoke of the subject, Retire or replacement of the key's node, Retire of the key's pool and RootKeys; a key is usable when it is not dead and, for a node or pool key, its node or pool is not removed at the block time. A pool is removed like a node: `removal = min(goneAt, death(basis) + orphan window)`; it and its tags are in force by the node rule.
 
 ## Writes of each kind
 
-Every operation by a key also rewrites the author's `counter` and the `day`, `dayCount` of its counter holder (Revoke: none); the root's counter is in Control. New ids are assigned in the order listed.
+Every operation by a key also rewrites the author's `counter`, `day` and `dayCount` (Revoke: none); the root's counter is in Control. New ids are assigned in the order listed.
 
 | Kind | New records | Rewritten records |
 |---|---|---|
 | grant | subject key (if new), era | — |
 | extend | — | era `term` |
 | revoke-era | — | era `closedAt` |
-| revoke-subject | — | first key `revokedAt`; the current key `dead` (earlier keys already are, by Rotate); every era of the subject without `closedAt` gets it |
-| rotate | new key | old key `dead` |
-| enroll | node key, WireGuard key, node, tags in body order | invite `remaining`; on replacement: old node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
-| invite | invite key, invite | — |
+| revoke-subject | — | the subject key `revokedAt` and `dead`; every era of the subject without `closedAt` gets it |
+| enroll | node key, WireGuard key, node, tags in body order | on replacement: old node `goneAt`, its tags and Routes `goneAt`, its node key `dead` |
 | pool | pool key, pool, tags in body order | — |
 | assert | fact | — |
 | retract | — | each fact `goneAt` |
 | retire | — | node or pool `goneAt`, its tags and Routes `goneAt`, its node or pool key `dead` |
-| adopt | — | each era `issuer`, `author`; every invite whose basis chain contains the era `goneAt`; each fact `basis`, `author`, `viaInvite` = false |
+| adopt | — | each era `issuer`, `author`; each fact `basis`, `author` |
 | anchor-set | freshness keys in list order | Control |
 | root-keys | root keys in list order | Control; old root keys `dead` |
 
@@ -74,16 +74,15 @@ Within one operation the parts apply in the order of `operations.md`; any failur
 |---|---|---|
 | KeyID → kid | keys | resolving authors and keys (Go map; KeyIDs are SHA-256 outputs) |
 | key operations: `ops[kid][counter]` = first id, count | ref fields | resolving `EraRef`/`FactRef` without hashing |
-| subject → current kid, subject → eras | keys, eras | Rotate, Grant to an existing subject, guards, Revoke of a subject |
+| subject → eras | eras | Revoke of a subject |
 | path trie (label ids, parent links); caps as (trie node, subtree) | paths in records | area coverage in O(depth) |
 | children of an era | eras | limits, Adopt |
-| facts by node or pool, invites by basis era | facts | Retire, replacement, Adopt of an era |
+| facts by node or pool | facts | Retire, replacement |
 | name → node per owner, IPv4 → node | nodes | uniqueness: the node with the highest fid holds it |
 | subject label → subject | keys | uniqueness; a revoked subject holds its label until `revokedAt` + quarantine |
 | per-era counts of own nodes (a pool counts its memberLimit), devices, facts | facts | limits |
-| lifetime list sorted by (end, fid) | nodes with a lifetime | `Advance(t)` before every operation drops CI nodes with `end ≤ t` and their facts from the counts, so the counts depend only on the records and `t` |
 
-A name or IPv4 is taken while `t < removal + quarantine` for the highest-fid node holding it, where `removal = min(goneAt, lifetimeEnd, death(basis) + orphan window)`. A replacement signed by the old node may take exactly the old node's name and IPv4 at once. A former holder never comes back: death does not move later, and Adopt happens inside the orphan window while the name is still taken.
+A name or IPv4 is taken while `t < removal + quarantine` for the highest-fid node holding it, where `removal = min(goneAt, death(basis) + orphan window)`. A replacement signed by the old node may take exactly the old node's name and IPv4 at once. A former holder never comes back: death does not move later, and Adopt happens inside the orphan window while the name is still taken.
 
 A limit check for era `x` adds `x`'s own counts and the counts of its children alive at the block time; member eras issue no eras, so this is O(children of x). Live child eras count toward the fact limit.
 
@@ -92,7 +91,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 `Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole. The AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. `Apply(envelope, t)`:
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
-2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`; `Advance(t)`.
+2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`.
 3. Resolve the author: root, or a usable key; check Counter and the daily counter.
 4. Check the kind's right against the state before the operation (`architecture.md`, Rights) and apply the writes above through the mutators.
 5. Verify every signature against the key of its role, the keys the operation introduces included; root signatures against the root keys before the operation. A failure rolls the writes back, so the state is as if the operation had never been applied.
@@ -105,7 +104,7 @@ Verified signatures are cached by SHA-256 of (algorithm, key, signature, message
 
 ## Publication
 
-After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. Without operations a fact can only leave force, at the death of its basis or of its node's basis, or at the end of its node's lifetime, so the table records the earliest such time; a block that leaves the AppHash unchanged before that time republishes the same table with the new block time. A pool in force is in the groups of its tags on the source side of an Allow only: it is never a destination, never a source toward a personal device and never in force as a node, so it is never a peer, a name or a directory entry; a receiving node decides a member's flows as its pool's (`PoolLinked(pool, node)`, `Permitted(pool, node, protocol, port)`). A pool and its tags count toward that time only while the pool is a source of some rule. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
+After a block the fold builds the access table from the state at the block time — nodes in force, permitted flows with their ports, gateway prefixes — and publishes it through an atomic pointer. Without operations a fact can only leave force, at the death of its basis or of its node's basis, so the table records the earliest such time; a block that leaves the AppHash unchanged before that time republishes the same table with the new block time. A pool in force is in the groups of its tags on the source side of an Allow only: it is never a destination, never a source toward a personal device and never in force as a node, so it is never a peer, a name or a directory entry; a receiving node decides a member's flows as its pool's (`PoolLinked(pool, node)`, `Permitted(pool, node, protocol, port)`). A pool and its tags count toward that time only while the pool is a source of some rule. The table is immutable; readers (data plane, DNS) use only it and never touch the state.
 
 ## AppHash
 

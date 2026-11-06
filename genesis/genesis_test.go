@@ -128,7 +128,7 @@ func TestNetworkNameRequired(t *testing.T) {
 
 func TestMarshalWritesEveryParam(t *testing.T) {
 	p := params.Params{Limits: op.Limits{MaxList: 7, MaxPathDepth: 3}, NotAfterWindow: 11, OrphanWindow: 13, Quarantine: 17,
-		DailyOps: 19, InviteMaxExpiry: 23, NodeLifetimeMax: 29, MaxGuards: 0, NetworkPrefix: params.ULA{0xfd, 1, 2, 3, 4, 5},
+		DailyOps: 19, NetworkPrefix: params.ULA{0xfd, 1, 2, 3, 4, 5},
 		NetworkName: params.MustLabel("other")}
 	def := params.Default()
 	pv, dv := reflect.ValueOf(p), reflect.ValueOf(def)

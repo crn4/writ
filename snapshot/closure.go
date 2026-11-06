@@ -1,7 +1,6 @@
 package snapshot
 
 import (
-	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
@@ -45,7 +44,6 @@ type closure struct {
 	need     bitset
 	subjects bitset
 	carried  bitset
-	first    []uint32
 	eraQ     []state.EID
 	factQ    []state.FID
 }
@@ -57,10 +55,6 @@ func (c *closure) reset(ix *Index, st *state.State) {
 	c.facts = growBits(c.facts, st.Facts())
 	c.subjects = growBits(c.subjects, st.Keys())
 	c.carried = growBits(c.carried, ix.Len())
-	c.first = grow(c.first, st.Keys())
-	for i := range c.first {
-		c.first[i] = NoOp
-	}
 	c.eraQ, c.factQ = c.eraQ[:0], c.factQ[:0]
 }
 
@@ -87,7 +81,7 @@ func (c *closure) checked(t uint64) {
 		}
 		if st.Alive(fact.Basis, t) {
 			c.fact(f)
-		} else if fact.Kind != state.FactInvite && t < addSat(st.Death(fact.Basis), w) {
+		} else if t < addSat(st.Death(fact.Basis), w) {
 			c.fact(f)
 			c.orphan(fact.Basis)
 		}
@@ -135,15 +129,9 @@ func (c *closure) fact(f state.FID) {
 func (c *closure) visitEra(e state.EID) {
 	era := c.st.Era(e)
 	c.era(era.Issuer)
-	for _, g := range era.Guards[:era.NGuards] {
-		c.guard(g, NoOp)
-	}
 	for _, ev := range c.ix.EraEvents(e) {
 		switch ev.Kind {
-		case EvCreate:
-			c.carry(ev.Op)
-			c.firstGrant(state.KID(ev.Aux), ev.Op)
-		case EvExtend:
+		case EvCreate, EvExtend:
 			c.carry(ev.Op)
 		case EvAdopt:
 			c.carry(ev.Op)
@@ -163,11 +151,6 @@ func (c *closure) visitFact(f state.FID) {
 		switch ev.Kind {
 		case EvCreate:
 			c.carry(ev.Op)
-			if inv := state.FID(ev.Aux); inv != state.NoFact {
-				c.fact(inv)
-				origin, _, _ := c.ix.inviteOrigin(inv)
-				c.era(origin)
-			}
 		case EvAdopt:
 			c.carry(ev.Op)
 			prev, _, _ := c.ix.BasisAt(f, ev.Op)
@@ -206,7 +189,7 @@ func (c *closure) needEra(x state.EID) {
 	for _, ev := range c.ix.EraEvents(x) {
 		switch ev.Kind {
 		case EvRevoke:
-			c.revoke(ev.Op)
+			c.carry(ev.Op)
 		case EvCreate:
 			c.subjectRevokes(state.KID(ev.Aux))
 		}
@@ -219,50 +202,7 @@ func (c *closure) subjectRevokes(s state.KID) {
 	}
 	for _, ev := range c.ix.SubjectEvents(s) {
 		if ev.Kind == EvRevoke {
-			c.revoke(ev.Op)
-		}
-	}
-}
-
-func (c *closure) revoke(p uint32) {
-	if !c.carried.set(p) {
-		return
-	}
-	c.author(p)
-	o := c.ix.Op(p)
-	if o.Kind != op.KindRevokeEra || o.Flags&FlagRoot != 0 || o.Era != state.NoEra {
-		return
-	}
-	if s, ok := c.ix.GrantSubject(state.EID(o.Target), p); !ok || s != o.Subject {
-		c.guard(o.Subject, p)
-	}
-}
-
-func (c *closure) guard(s state.KID, p uint32) {
-	e := state.NoEra
-	for _, ev := range c.ix.SubjectEvents(s) {
-		if ev.Op >= p {
-			break
-		}
-		if ev.Kind == EvCreate {
-			e = state.EID(ev.Ref)
-		}
-	}
-	c.era(e)
-}
-
-func (c *closure) firstGrant(s state.KID, g uint32) {
-	old := c.first[s]
-	if g >= old {
-		return
-	}
-	c.first[s] = g
-	for _, ev := range c.ix.SubjectEvents(s) {
-		if ev.Op >= old {
-			break
-		}
-		if ev.Kind == EvRotate && ev.Op > g && c.carried.set(ev.Op) {
-			c.author(ev.Op)
+			c.carry(ev.Op)
 		}
 	}
 }

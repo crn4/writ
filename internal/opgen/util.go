@@ -13,7 +13,7 @@ func Path(labels ...string) op.Path {
 	return must(op.NewPath(labels...))
 }
 
-var acts = map[string]op.Action{"grant": op.ActGrant, "enroll": op.ActEnroll, "own": op.ActEnrollOwn, "invite": op.ActInvite,
+var acts = map[string]op.Action{"grant": op.ActGrant, "enroll": op.ActEnroll, "own": op.ActEnrollOwn,
 	"rule": op.ActRule, "route": op.ActRoute, "pool": op.ActPool}
 
 func Caps(cs []Cap) op.Caps {

@@ -28,7 +28,6 @@ func empty() *State {
 		labels:   labels{ids: make(map[labelKey]uint32)},
 		trie:     trie{children: make(map[uint64]uint32), parent: []uint32{0}, depth: []uint8{0}},
 	}
-	s.slots[slotGlobal] = []uint32{lifetimeHead: uint32(NoFact)}
 	return s
 }
 

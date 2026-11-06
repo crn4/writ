@@ -1,7 +1,6 @@
 package state
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 
@@ -14,8 +13,7 @@ func (s *State) Rebuilt() *State {
 	r := empty()
 	r.control = s.control
 	r.keys, r.eras, r.facts = slices.Clone(s.keys), slices.Clone(s.eras), slices.Clone(s.facts)
-	r.nodes, r.attached, r.allows, r.invites = slices.Clone(s.nodes), slices.Clone(s.attached), slices.Clone(s.allows), slices.Clone(s.invites)
-	r.pools = slices.Clone(s.pools)
+	r.nodes, r.attached, r.allows, r.pools = slices.Clone(s.nodes), slices.Clone(s.attached), slices.Clone(s.allows), slices.Clone(s.pools)
 	r.arena = slices.Clone(s.arena)
 	r.derive()
 	return r
@@ -23,20 +21,13 @@ func (s *State) Rebuilt() *State {
 
 func (r *State) derive() {
 	for i := range r.slots {
-		if slot(i) != slotGlobal {
-			r.slots[i] = r.slots[i][:0]
-		}
+		r.slots[i] = r.slots[i][:0]
 	}
 	for k := range r.keys {
 		key := &r.keys[k]
 		r.keyIndex[key.ID] = KID(k)
 		r.slots[slotSubjectEraHead] = append(r.slots[slotSubjectEraHead], uint32(NoEra))
-		r.slots[slotSubjectCurrent] = append(r.slots[slotSubjectCurrent], uint32(NoKey))
-		if key.Role != RoleSubject {
-			continue
-		}
-		r.slots[slotSubjectCurrent][key.Owner] = uint32(k)
-		if key.Owner == uint32(k) {
+		if key.Role == RoleSubject {
 			r.subjects[uint64(r.labelID(r.Bytes(key.Label)))] = KID(k)
 		}
 	}
@@ -46,30 +37,18 @@ func (r *State) derive() {
 	for e := range r.eras {
 		r.linkEra(EID(e))
 	}
-	var lifetimes []FID
 	for f := range r.facts {
 		r.rebuildFact(FID(f))
-		if r.facts[f].Kind == FactNode && r.nodes[r.facts[f].Ext].LifetimeEnd != 0 {
-			lifetimes = append(lifetimes, FID(f))
-		}
 	}
-	slices.SortStableFunc(lifetimes, func(a, b FID) int { return cmp.Compare(r.lifetimeEnd(a), r.lifetimeEnd(b)) })
-	next := NoFact
-	for i := len(lifetimes) - 1; i >= 0; i-- {
-		r.slots[slotFactNextLifetime][lifetimes[i]] = uint32(next)
-		next = lifetimes[i]
-	}
-	r.slots[slotGlobal][lifetimeHead] = uint32(next)
 	r.Release()
 	r.dirty.control = true
 }
 
 func (r *State) rebuildFact(f FID) {
 	fact := &r.facts[f]
-	for _, sl := range [...]slot{slotNodeFactHead, slotFactNextOnNode, slotFactNextInvite, slotFactNextLifetime} {
+	for _, sl := range [...]slot{slotNodeFactHead, slotFactNextOnNode} {
 		r.slots[sl] = append(r.slots[sl], uint32(NoFact))
 	}
-	r.slots[slotFactUncounted] = append(r.slots[slotFactUncounted], 0)
 	if f == 0 || r.facts[f-1].RefAuthor != fact.RefAuthor || r.facts[f-1].RefCounter != fact.RefCounter {
 		r.addRef(fact.RefAuthor, fact.RefCounter, uint32(f), 1)
 	} else {
@@ -93,18 +72,11 @@ func (r *State) rebuildFact(f FID) {
 		}
 	case FactTag, FactRoute:
 		r.push(slotNodeFactHead, slotFactNextOnNode, uint32(r.attached[fact.Ext].Node), uint32(f))
-	case FactInvite:
-		r.push(slotEraInviteHead, slotFactNextInvite, uint32(fact.Basis), uint32(f))
 	}
 }
 
 func (s *State) CheckDerived(t uint64) error {
 	r := s.Rebuilt()
-	m, rm := s.Mark(), r.Mark()
-	defer s.Rollback(m)
-	defer r.Rollback(rm)
-	s.Advance(t)
-	r.Advance(t)
 	for k := range s.keys {
 		if s.keys[k].ID != s.keys[k].derivedID() {
 			return ErrDerived
@@ -112,10 +84,10 @@ func (s *State) CheckDerived(t uint64) error {
 		id := s.keys[k].ID
 		a, _ := s.KeyByID(id)
 		b, _ := r.KeyByID(id)
-		if a != b || (s.keys[k].Role == RoleSubject && s.Current(s.Subject(KID(k))) != r.Current(r.Subject(KID(k)))) {
+		if a != b {
 			return ErrDerived
 		}
-		if s.keys[k].Role == RoleSubject && s.Subject(KID(k)) == KID(k) {
+		if s.keys[k].Role == RoleSubject {
 			label := s.Bytes(s.keys[k].Label)
 			a, ta := s.SubjectByLabel(label, t)
 			b, tb := r.SubjectByLabel(label, t)
@@ -172,7 +144,7 @@ func (s *State) CheckHash() error {
 
 func (s *State) fullHash() [32]byte {
 	c := &State{control: s.control, keys: s.keys, eras: s.eras, facts: s.facts, nodes: s.nodes,
-		attached: s.attached, allows: s.allows, invites: s.invites, pools: s.pools, arena: s.arena}
+		attached: s.attached, allows: s.allows, pools: s.pools, arena: s.arena}
 	c.dirty.control = true
 	return c.Commit()
 }
