@@ -44,6 +44,7 @@ writ-agent uninstall [-config FILE]`
 	memberKeys    = "member.key"
 	memberDeleg   = "delegation"
 	maxDelegFile  = 4096
+	maxDraft      = 1 << 20
 	exitError     = 1
 	exitEnded     = 3
 )
@@ -268,7 +269,7 @@ func loadOrGenerate(path string) (*keys.Keys, error) {
 }
 
 func sign(cfg *config.Config, file string, yes bool, in io.Reader, out io.Writer) error {
-	b, err := os.ReadFile(file)
+	b, info, err := readDraft(file)
 	if err != nil {
 		return err
 	}
@@ -297,23 +298,52 @@ func sign(cfg *config.Config, file string, yes bool, in io.Reader, out io.Writer
 	if err != nil || !bytes.Equal(back.Message(), d.Message()) || count(back) != count(d)+1 {
 		return errors.New("the agent answered with another draft")
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".sign-*")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(signed); err != nil {
-		tmp.Close()
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), file); err != nil {
-		os.Remove(tmp.Name())
+	if err := writeBack(file, info, signed); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "signed")
 	return nil
+}
+
+func readDraft(file string) ([]byte, os.FileInfo, error) {
+	f, err := openRegular(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := io.ReadAll(io.LimitReader(f, maxDraft+1))
+	if err == nil && len(b) > maxDraft {
+		err = fmt.Errorf("%s is longer than %d bytes", file, maxDraft)
+	}
+	return b, info, err
+}
+
+func writeBack(file string, info os.FileInfo, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(file), ".sign-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(b)
+	if err == nil {
+		if err = keepOwner(tmp, info); err != nil {
+			err = fmt.Errorf("%s: cannot keep its owner: %w", file, err)
+		}
+	}
+	if err == nil {
+		err = tmp.Chmod(info.Mode().Perm())
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), file)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+	}
+	return err
 }

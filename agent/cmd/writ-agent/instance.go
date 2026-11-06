@@ -6,18 +6,63 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/crn4/writ/agent/config"
 )
 
 var (
 	errRunning    = errors.New("another writ-agent holds the instance lock")
 	errNotApplied = errors.New("the route file is written, but no running agent took it: it applies at the next start")
 )
+
+func runDirs(cfg *config.Config) error {
+	for _, p := range []string{cfg.Routes.Lock, cfg.Routes.Pid, cfg.Routes.State, cfg.Gateway.State} {
+		if err := runDir(config.RunDir, p, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func runDir(base, path string, owner uint32) error {
+	base, d := filepath.Clean(base), filepath.Dir(path)
+	if d == base || filepath.Dir(d) != base {
+		return nil
+	}
+	if err := unix.Mkdir(d, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {
+		return err
+	}
+	var st unix.Stat_t
+	if err := unix.Lstat(d, &st); err != nil {
+		return err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != owner || st.Mode&0o022 != 0 {
+		return fmt.Errorf("%s %w", d, errOwner)
+	}
+	return nil
+}
+
+func keepOwner(f *os.File, info os.FileInfo) error {
+	want, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return errOwner
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &st); err != nil {
+		return err
+	}
+	if st.Uid == want.Uid && st.Gid == want.Gid {
+		return nil
+	}
+	return f.Chown(int(want.Uid), int(want.Gid))
+}
 
 func openLock(path string) (*os.File, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)

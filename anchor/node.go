@@ -52,6 +52,7 @@ type NodeConfig struct {
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
+	LogLevel           LogLevel       `json:"log_level"`
 	ServiceTimeoutMS   int64          `json:"service_timeout_ms"`
 	TLSLifetimeHours   int64          `json:"tls_lifetime_hours"`
 	TLSRenewHours      int64          `json:"tls_renew_hours"`
@@ -65,12 +66,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -240,6 +241,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	logger = c.logger(logger)
 	cache, err := fold.NewSigCache(fold.Ed25519P256{}, c.SigCacheLog)
 	if err != nil {
 		return nil, err

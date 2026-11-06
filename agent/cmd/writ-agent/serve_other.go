@@ -36,3 +36,5 @@ func memberChild(*config.Config, string, *delegation.Delegation) error { return 
 func route(*config.Config, []string, bool, io.Writer) error { return errors.ErrUnsupported }
 
 func uninstall(*config.Config) error { return errors.ErrUnsupported }
+
+func keepOwner(*os.File, os.FileInfo) error { return nil }

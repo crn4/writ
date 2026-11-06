@@ -177,3 +177,50 @@ func TestClientsAreCapped(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+type writes struct{ sizes []int }
+
+func (w *writes) Write(b []byte) (int, error) {
+	w.sizes = append(w.sizes, len(b))
+	return len(b), nil
+}
+
+func TestOneWritePerMessage(t *testing.T) {
+	for _, n := range []int{0, 1, 5, 4096, maxMessage} {
+		var w writes
+		if err := reply(&w, CmdStatus, make([]byte, n)); err != nil || len(w.sizes) != 1 || w.sizes[0] != 5+n {
+			t.Fatalf("payload %d: writes %v %v", n, w.sizes, err)
+		}
+	}
+}
+
+func TestEmptyCallToAServerThatAnswersAndCloses(t *testing.T) {
+	dir, err := os.MkdirTemp("", "wc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "s")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.AcceptUnix()
+			if err != nil {
+				return
+			}
+			var h [5]byte
+			io.ReadFull(c, h[:])
+			reply(c, okReply, []byte("{}"))
+			c.Close()
+		}
+	}()
+	for i := range 200 {
+		if b, err := Call(path, CmdStatus, nil, time.Second); err != nil || string(b) != "{}" {
+			t.Fatalf("call %d: %q %v", i, b, err)
+		}
+	}
+}
