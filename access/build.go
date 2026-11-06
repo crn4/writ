@@ -255,7 +255,7 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 	for _, node := range tb.members[g.lo:g.hi] {
 		r := Rule{Allow: f, Dst: node, src: src, ports: ports}
 		if n := s.Node(node); n.Personal {
-			if author != n.Subject {
+			if author != n.Subject || allowed.Len() > 0 && (!a.Source.User || a.Source.Subject != author) {
 				continue
 			}
 			r.src = b.nodeOnly[src]

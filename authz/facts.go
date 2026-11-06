@@ -71,7 +71,8 @@ func (r *Rules) FactRight(a Actor, b *op.Fact, node state.FID) Verdict {
 		return BadRef
 	}
 	if b.Destination.Kind == op.UserTag {
-		if r.SubjectOf(b.Destination) != subject || !c.Has(op.ActEnrollOwn) || b.Prefixes.Len() > 0 && !c.Has(op.ActRouteOwn) {
+		if r.SubjectOf(b.Destination) != subject || !c.Has(op.ActEnrollOwn) ||
+			b.Prefixes.Len() > 0 && (!c.Has(op.ActRouteOwn) || r.SubjectOf(b.Source) != subject) {
 			return NoRight
 		}
 		return OK

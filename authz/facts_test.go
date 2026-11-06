@@ -90,7 +90,11 @@ func TestFactRight(t *testing.T) {
 		{"allow from an unknown user", alice, op.Fact{Kind: op.FactAllow, Source: userTag("nobody"), Destination: pathTag(h.dev)}, true, BadRef},
 		{"allow from a known user", alice, op.Fact{Kind: op.FactAllow, Source: userTag("bob"), Destination: pathTag(h.dev)}, true, OK},
 		{"allow to oneself", alice, op.Fact{Kind: op.FactAllow, Source: userTag("bob"), Destination: userTag("alice")}, true, OK},
-		{"allow to oneself through a route", alice, op.Fact{Kind: op.FactAllow, Source: pathTag(h.dev), Destination: userTag("alice"), Prefixes: lan}, true, OK},
+		{"allow to oneself through a route from one's own devices", alice, op.Fact{Kind: op.FactAllow, Source: userTag("alice"), Destination: userTag("alice"), Prefixes: lan}, true, OK},
+		{"allow to oneself through a route from an area", alice, op.Fact{Kind: op.FactAllow, Source: pathTag(h.dev), Destination: userTag("alice"), Prefixes: lan}, true, NoRight},
+		{"allow to oneself through a route from another user", alice, op.Fact{Kind: op.FactAllow, Source: userTag("bob"), Destination: userTag("alice"), Prefixes: lan}, true, NoRight},
+		{"allow to oneself through a route from an unknown user", alice, op.Fact{Kind: op.FactAllow, Source: userTag("nobody"), Destination: userTag("alice"), Prefixes: lan}, true, BadRef},
+		{"allow to oneself from an area", alice, op.Fact{Kind: op.FactAllow, Source: pathTag(h.dev), Destination: userTag("alice")}, true, OK},
 		{"allow to another user", alice, op.Fact{Kind: op.FactAllow, Source: pathTag(h.dev), Destination: userTag("bob")}, true, NoRight},
 		{"allow to oneself without the right", bob, op.Fact{Kind: op.FactAllow, Source: pathTag(h.dev), Destination: userTag("bob")}, true, NoRight},
 	}

@@ -145,6 +145,9 @@ func (r reference) flows() map[flowKey]bool {
 			if n.Personal && s.Fact(al).Author != n.Subject || !r.hasTag(dst, a.Destination) {
 				continue
 			}
+			if n.Personal && allowed.Len() > 0 && (!a.Source.User || a.Source.Subject != n.Subject) {
+				continue
+			}
 			for _, src := range holders {
 				if src == dst || n.Personal && s.Fact(src).Kind == state.FactPool || !r.hasTag(src, a.Source) {
 					continue
@@ -228,6 +231,9 @@ func invFlows(s *state.State, t uint64, tb *access.Table) (map[flowKey]bool, err
 		}
 		if n := s.Node(k.dst); n.Personal && s.Fact(k.allow).Author != n.Subject {
 			return nil, fmt.Errorf("flow to personal device %d by allow of subject %d", k.dst, s.Fact(k.allow).Author)
+		}
+		if n, src := s.Node(k.dst), s.Allow(k.allow).Source; n.Personal && k.prefix.IsValid() && (!src.User || src.Subject != n.Subject) {
+			return nil, fmt.Errorf("flow behind personal device %d from a source other than its owner's devices", k.dst)
 		}
 	}
 	return got, nil
