@@ -6,10 +6,11 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
-	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 )
 
@@ -33,7 +34,8 @@ func newFakeBlocks(txs map[int64]int, top int64) *fakeBlocks {
 
 func fakeBlock(h int64, txs []types.Tx) *types.Block {
 	b := types.MakeBlock(h, txs, &types.Commit{Height: h - 1}, nil)
-	b.ChainID, b.ProposerAddress = chainID, bytes.Repeat([]byte{1}, 20)
+	b.ChainID, b.ProposerAddress, b.Time = chainID, bytes.Repeat([]byte{1}, 20), time.Unix(1_800_000_000+10*h, 0).UTC()
+	b.ValidatorsHash = bytes.Repeat([]byte{2}, 32)
 	return b
 }
 
@@ -92,31 +94,22 @@ func decodeBlocks(t *testing.T, b []byte, f *fakeBlocks) gotBlocks {
 		t.Fatal(err)
 	}
 	for range n {
-		if err := d.ArrayOf(4); err != nil {
+		var r block.Record
+		if err := block.DecodeRecord(&d, &r, unlimited()); err != nil {
 			t.Fatal(err)
 		}
-		h, _ := d.Uint()
-		hb, _ := d.Bytes()
-		cb, _ := d.Bytes()
-		var hp cmtproto.Header
-		var cp cmtproto.Commit
-		if hp.Unmarshal(hb) != nil || cp.Unmarshal(cb) != nil {
-			t.Fatal("undecodable header or commit")
+		h := r.Header.Height
+		hash, ok := r.Header.Hash()
+		if !ok || !bytes.Equal(hash[:], f.blocks[h].Hash()) {
+			t.Fatalf("header %d does not hash to the block", h)
 		}
-		hdr, err := types.HeaderFromProto(&hp)
-		if err != nil || !bytes.Equal(hdr.Hash(), f.blocks[int64(h)].Hash()) {
-			t.Fatalf("header %d does not hash to the block: %v", h, err)
-		}
-		count, _ := d.Array()
-		var txs types.Txs
-		for range count {
-			tx, _ := d.Bytes()
-			txs = append(txs, tx)
-		}
-		if !bytes.Equal(txs.Hash(), hdr.DataHash) {
+		if data := block.DataHash(r.Txs); !bytes.Equal(data[:], r.Header.Data) {
 			t.Fatalf("transactions of %d do not match the header", h)
 		}
-		g.heights, g.rounds, g.txs = append(g.heights, int64(h)), append(g.rounds, cp.Round), append(g.txs, count)
+		if r.Commit.Height != h {
+			t.Fatalf("commit of %d is for %d", h, r.Commit.Height)
+		}
+		g.heights, g.rounds, g.txs = append(g.heights, h), append(g.rounds, r.Commit.Round), append(g.txs, len(r.Txs))
 	}
 	if d.Done() != nil {
 		t.Fatal("trailing bytes")
@@ -134,21 +127,32 @@ func TestBlocksAnswer(t *testing.T) {
 		heights  []int64
 		last     uint64
 		err      error
+		withTo   bool
 	}{
-		{"all", DefaultBlocksConfig(), 1, 0, 10, []int64{2, 5, 6, 9, 10}, 10, nil},
-		{"inside", DefaultBlocksConfig(), 1, 2, 8, []int64{5, 6}, 8, nil},
-		{"none", DefaultBlocksConfig(), 1, 6, 8, nil, 8, nil},
-		{"by count", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 0, 10, []int64{2, 5}, 5, nil},
-		{"count exactly met", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 4, 8, []int64{5, 6}, 6, nil},
-		{"by bytes, at least one", BlocksConfig{MaxBlocks: 64, MaxBytes: 1}, 1, 0, 10, []int64{2}, 2, nil},
-		{"reversed", DefaultBlocksConfig(), 1, 5, 5, nil, 0, ErrRange},
-		{"ahead", DefaultBlocksConfig(), 1, 0, 11, nil, 0, ErrAhead},
-		{"below the base", DefaultBlocksConfig(), 4, 2, 10, nil, 0, ErrBelowBase},
-		{"just above the base", DefaultBlocksConfig(), 4, 3, 10, []int64{5, 6, 9, 10}, 10, nil},
+		{"all", DefaultBlocksConfig(), 1, 0, 10, []int64{2, 5, 6, 9, 10}, 10, nil, false},
+		{"inside", DefaultBlocksConfig(), 1, 2, 8, []int64{5, 6}, 8, nil, false},
+		{"none", DefaultBlocksConfig(), 1, 6, 8, nil, 8, nil, false},
+		{"by count", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 0, 10, []int64{2, 5}, 5, nil, false},
+		{"count exactly met", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 4, 8, []int64{5, 6}, 6, nil, false},
+		{"by bytes, at least one", BlocksConfig{MaxBlocks: 64, MaxBytes: 1}, 1, 0, 10, []int64{2}, 2, nil, false},
+		{"reversed", DefaultBlocksConfig(), 1, 5, 5, nil, 0, ErrRange, false},
+		{"ahead", DefaultBlocksConfig(), 1, 0, 11, nil, 0, ErrAhead, false},
+		{"below the base", DefaultBlocksConfig(), 4, 2, 10, nil, 0, ErrBelowBase, false},
+		{"just above the base", DefaultBlocksConfig(), 4, 3, 10, []int64{5, 6, 9, 10}, 10, nil, false},
+		{"with an empty to", DefaultBlocksConfig(), 1, 2, 8, []int64{5, 6, 8}, 8, nil, true},
+		{"with to in a range without transactions", DefaultBlocksConfig(), 1, 6, 7, []int64{7}, 7, nil, true},
+		{"with a busy to", DefaultBlocksConfig(), 1, 0, 6, []int64{2, 5, 6}, 6, nil, true},
+		{"with an empty top", DefaultBlocksConfig(), 1, 10, 11, nil, 0, ErrAhead, true},
+		{"with to past the count", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 0, 8, []int64{2, 5}, 5, nil, true},
+		{"with to when the count fills below it", BlocksConfig{MaxBlocks: 2, MaxBytes: 1 << 20}, 1, 4, 8, []int64{5, 6}, 6, nil, true},
+		{"with a busy to twice", DefaultBlocksConfig(), 1, 2, 5, []int64{5}, 5, nil, true},
+		{"with to at the count", BlocksConfig{MaxBlocks: 3, MaxBytes: 1 << 20}, 1, 4, 8, []int64{5, 6, 8}, 8, nil, true},
+		{"with to cut by bytes", BlocksConfig{MaxBlocks: 64, MaxBytes: 1}, 1, 4, 8, []int64{5}, 5, nil, true},
+		{"with to alone", BlocksConfig{MaxBlocks: 64, MaxBytes: 1}, 1, 6, 8, []int64{8}, 8, nil, true},
 	} {
 		f := newFakeBlocks(txs, 10)
 		f.base = c.base
-		res, err := newBlockIndex(c.cfg, f).answer(c.from, c.to)
+		res, err := newBlockIndex(c.cfg, f).answer(c.from, c.to, c.withTo)
 		if err != c.err {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -171,7 +175,7 @@ func TestBlocksAnswer(t *testing.T) {
 func TestBlocksIndexFollowsTheStore(t *testing.T) {
 	f := newFakeBlocks(map[int64]int{2: 1}, 4)
 	x := newBlockIndex(DefaultBlocksConfig(), f)
-	if _, err := x.answer(0, 4); err != nil {
+	if _, err := x.answer(0, 4, false); err != nil {
 		t.Fatal(err)
 	}
 	for h, n := range map[int64]int{5: 0, 6: 2} {
@@ -181,7 +185,7 @@ func TestBlocksIndexFollowsTheStore(t *testing.T) {
 		}
 		f.blocks[h] = fakeBlock(h, list)
 	}
-	res, err := x.answer(0, 6)
+	res, err := x.answer(0, 6, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +193,7 @@ func TestBlocksIndexFollowsTheStore(t *testing.T) {
 		t.Fatalf("new blocks: %v", g.heights)
 	}
 	f.base = 5
-	res, err = x.answer(4, 6)
+	res, err = x.answer(4, 6, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,15 +206,20 @@ func TestBlocksHTTP(t *testing.T) {
 	f := newFakeBlocks(map[int64]int{2: 1}, 3)
 	x := newBlockIndex(DefaultBlocksConfig(), f)
 	query := func(from, to uint64) []byte {
-		b := codec.AppendArray(nil, 2)
-		return codec.AppendUint(codec.AppendUint(b, from), to)
+		b := codec.AppendArray(nil, 3)
+		return codec.AppendBool(codec.AppendUint(codec.AppendUint(b, from), to), false)
 	}
+	old := codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 2), 0), 3)
+	withTo := codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 1), 3), true)
 	for _, c := range []struct {
 		name string
 		body []byte
 		code int
 	}{
 		{"ok", query(0, 3), http.StatusOK},
+		{"with to", withTo, http.StatusOK},
+		{"without the flag", old, http.StatusBadRequest},
+		{"flag not a bool", codec.AppendUint(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), 3), 1), http.StatusBadRequest},
 		{"reversed", query(3, 1), http.StatusBadRequest},
 		{"ahead", query(0, 9), http.StatusNotFound},
 		{"garbage", []byte{0x82, 0x01}, http.StatusBadRequest},
@@ -230,4 +239,9 @@ func TestBlocksHTTP(t *testing.T) {
 	if w.Code != http.StatusGone {
 		t.Fatalf("below the base: %d", w.Code)
 	}
+}
+
+func unlimited() *int {
+	n := 1 << 40
+	return &n
 }

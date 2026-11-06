@@ -77,13 +77,13 @@ func TestColdReplayTable(t *testing.T) {
 	ref := fold.NewReplica(s, fold.Ed25519P256{}, c.g.Time)
 	linked := 0
 	for _, b := range c.blocks {
-		errs := make([]error, len(b.d.Txs))
-		if _, err := ref.Replay(b.d.Txs, uint64(b.d.Header.Time.Unix()), errs); err != nil {
+		errs := make([]error, len(b.txs))
+		if _, err := ref.Replay(b.txs, uint64(b.at), errs); err != nil {
 			t.Fatal(err)
 		}
 		for i, e := range errs {
 			if e != nil {
-				t.Fatalf("block %d, operation %d: %v", b.d.Header.Height, i, e)
+				t.Fatalf("block %d, operation %d: %v", b.height, i, e)
 			}
 		}
 		ref.Table()

@@ -10,6 +10,8 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
 )
@@ -130,11 +132,19 @@ func BenchmarkStart(b *testing.B) {
 func BenchmarkVerifyCommit(b *testing.B) {
 	c := newTestChain(b, 4)
 	c.next(c.grant())
-	vals := set(c.after[0])
-	id := c.commits[1].BlockID
+	vals, _, ok := validatorSet(c.after[0])
+	if !ok {
+		b.Fatal("no set")
+	}
+	h := c.head(1)
+	cm, err := cmtblock.Commit(c.commits[1])
+	if err != nil {
+		b.Fatal(err)
+	}
+	chain := []byte(chainID)
 	b.ReportAllocs()
 	for range b.N {
-		if err := vals.VerifyCommitLight(chainID, id, 1, c.commits[1]); err != nil {
+		if _, err := block.VerifySigned(chain, h, &cm, vals); err != nil {
 			b.Fatal(err)
 		}
 	}

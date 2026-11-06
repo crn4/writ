@@ -8,6 +8,8 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -17,21 +19,33 @@ func Root(l *ledger.Ledger, sh *types.SignedHeader, now time.Time, trust, drift 
 	if sh == nil || sh.Header == nil || sh.Commit == nil {
 		return ErrSource
 	}
-	h, k := sh.Header, int64(l.Height())+1
-	chainID := string(l.State().Control().ChainID)
-	if sh.ValidateBasic(chainID) != nil {
+	h, err := cmtblock.Header(sh.Header)
+	if err != nil {
 		return ErrSource
 	}
+	c, err := cmtblock.Commit(sh.Commit)
+	if err != nil {
+		return ErrSource
+	}
+	return RootBlock(l, &h, &c, now, trust, drift)
+}
+
+func RootBlock(l *ledger.Ledger, h *block.Header, c *block.Commit, now time.Time, trust, drift time.Duration) error {
+	k := int64(l.Height()) + 1
+	chainID := l.State().Control().ChainID
 	vals, ok := validators(l, k-2)
-	if !ok || !bytes.Equal(h.ValidatorsHash, vals.Hash()) || vals.VerifyCommitLight(chainID, sh.Commit.BlockID, k, sh.Commit) != nil {
+	if !ok || h.Height != k {
+		return ErrSource
+	}
+	if _, err := block.VerifySigned(chainID, h, c, vals); err != nil {
 		return ErrSource
 	}
 	next, ok := validators(l, k-1)
-	if !ok || !bytes.Equal(h.NextValidatorsHash, next.Hash()) {
+	if !ok || !next.Names(h.NextValidators) {
 		return ErrSource
 	}
-	t := h.Time.Unix()
-	if t <= 0 || uint64(t) < l.Time() || h.Time.After(now.Add(drift)) {
+	t := h.Time.Seconds
+	if t <= 0 || uint64(t) < l.Time() || h.Time.After(timeOf(now.Add(drift))) {
 		return ErrSource
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
@@ -41,6 +55,10 @@ func Root(l *ledger.Ledger, sh *types.SignedHeader, now time.Time, trust, drift 
 		return ErrOld
 	}
 	return nil
+}
+
+func timeOf(t time.Time) block.Time {
+	return block.Time{Seconds: t.Unix(), Nanos: uint32(t.Nanosecond())}
 }
 
 func (f *Follower) Until(ctx context.Context, need int64, wait, poll time.Duration) (*types.Header, error) {
@@ -70,7 +88,11 @@ wait:
 	if top == nil {
 		return nil, waited
 	}
-	if err := f.reachAll(ctx, top.Header); err != nil {
+	h, err := Header(top.Header)
+	if err != nil {
+		return nil, err
+	}
+	if err := f.reachAll(ctx, &h); err != nil {
 		return nil, err
 	}
 	if top.Height < need {
@@ -79,7 +101,7 @@ wait:
 	return top.Header, nil
 }
 
-func (f *Follower) reachAll(ctx context.Context, top *types.Header) error {
+func (f *Follower) reachAll(ctx context.Context, top *block.Header) error {
 	failed, best := 0, f.writer().Height()
 	for int64(f.l.Height()) < top.Height {
 		ok, err := f.Reach(ctx, top)

@@ -21,6 +21,7 @@ import (
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fresh"
 )
 
@@ -256,7 +257,7 @@ func (l *Light) verify(height int64, now time.Time) (*types.LightBlock, error) {
 	return lb, err
 }
 
-func (l *Light) HeaderCheck(now func() time.Time, settle func(*types.Header) error) fresh.HeaderCheck {
+func (l *Light) HeaderCheck(now func() time.Time, settle func(*block.Header) error) fresh.HeaderCheck {
 	return func(height uint64, hash [32]byte) (fresh.Head, error) {
 		if height == 0 || height > 1<<62 {
 			return fresh.Head{}, ErrBlock
@@ -268,7 +269,11 @@ func (l *Light) HeaderCheck(now func() time.Time, settle func(*types.Header) err
 		if !bytes.Equal(lb.Hash(), hash[:]) || lb.Time.Unix() <= 0 {
 			return fresh.Head{}, ErrBlock
 		}
-		if err := settle(lb.Header); err != nil {
+		h, err := Header(lb.Header)
+		if err != nil {
+			return fresh.Head{}, err
+		}
+		if err := settle(&h); err != nil {
 			return fresh.Head{}, err
 		}
 		return fresh.Head{Height: height, Time: uint64(lb.Time.Unix())}, nil

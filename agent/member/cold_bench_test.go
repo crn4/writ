@@ -27,6 +27,8 @@ import (
 	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
@@ -53,8 +55,10 @@ const (
 var coldPacking = []int{1, 1, 1, 1, 2, 1, 3, 1, 1, 8}
 
 type coldBlock struct {
-	d   follow.Delivered
-	rec []byte
+	height int64
+	at     int64
+	txs    [][]byte
+	rec    []byte
 }
 
 type coldChainData struct {
@@ -230,19 +234,12 @@ func coldSign(b testing.TB, hdr *types.Header, vals *types.ValidatorSet, pvs []t
 	return ext.ToCommit(), id
 }
 
-func coldRecord(d *follow.Delivered) []byte {
-	hp := d.Header.ToProto()
-	header := coldMust(hp.Marshal())
-	commit := coldMust(d.Commit.ToProto().Marshal())
-	out := codec.AppendArray(nil, 4)
-	out = codec.AppendUint(out, uint64(d.Header.Height))
-	out = codec.AppendBytes(out, header)
-	out = codec.AppendBytes(out, commit)
-	out = codec.AppendArray(out, uint64(len(d.Txs)))
-	for _, tx := range d.Txs {
-		out = codec.AppendBytes(out, tx)
+func coldRecord(hdr *types.Header, commit *types.Commit, txs [][]byte) []byte {
+	list := make(types.Txs, len(txs))
+	for i := range txs {
+		list[i] = txs[i]
 	}
-	return out
+	return coldMust(cmtblock.AppendRecord(nil, hdr, commit, list))
 }
 
 func buildCold(b testing.TB, ops int) *coldChainData {
@@ -330,8 +327,7 @@ func buildCold(b testing.TB, ops int) *coldChainData {
 			}
 		}
 		app = got
-		d := follow.Delivered{Header: hdr, Commit: commit, Txs: block}
-		out.blocks = append(out.blocks, coldBlock{d: d, rec: coldRecord(&d)})
+		out.blocks = append(out.blocks, coldBlock{height: h, at: hdr.Time.Unix(), txs: block, rec: coldRecord(&hdr, commit, block)})
 	}
 	h += coldEmpty + 1
 	at = at.Add((coldEmpty + 1) * coldBlockTime)
@@ -382,7 +378,7 @@ func (s *coldSource) answer(from, to int64) []byte {
 	lo, hi := 0, len(bl)
 	for lo < hi {
 		m := (lo + hi) / 2
-		if bl[m].d.Header.Height > from {
+		if bl[m].height > from {
 			hi = m
 		} else {
 			lo = m + 1
@@ -391,13 +387,13 @@ func (s *coldSource) answer(from, to int64) []byte {
 	var body []byte
 	n, last := 0, from
 	i := lo
-	for ; i < len(bl) && bl[i].d.Header.Height <= to && n < coldPageMax; i++ {
+	for ; i < len(bl) && bl[i].height <= to && n < coldPageMax; i++ {
 		if n > 0 && len(body)+len(bl[i].rec) > coldPageBytes {
 			break
 		}
-		body, n, last = append(body, bl[i].rec...), n+1, bl[i].d.Header.Height
+		body, n, last = append(body, bl[i].rec...), n+1, bl[i].height
 	}
-	if (i == len(bl) || bl[i].d.Header.Height > to) && n < coldPageMax {
+	if (i == len(bl) || bl[i].height > to) && n < coldPageMax {
 		last = to
 	}
 	out := codec.AppendArray(make([]byte, 0, len(body)+32), 2)
@@ -543,10 +539,26 @@ func coldRun(b *testing.B, c *coldChainData, parent string) coldResult {
 }
 
 func commitCost(c *coldChainData) time.Duration {
+	keys := make([][block.KeySize]byte, c.vals.Size())
+	for i, v := range c.vals.Validators {
+		keys[i] = [block.KeySize]byte(v.PubKey.Bytes())
+	}
+	set, err := block.NewValidators(keys)
+	if err != nil {
+		panic(err)
+	}
+	h, err := cmtblock.Header(c.top.Header)
+	if err != nil {
+		panic(err)
+	}
+	cm, err := cmtblock.Commit(c.sample)
+	if err != nil {
+		panic(err)
+	}
 	const n = 200
 	t0 := time.Now()
 	for range n {
-		if err := c.vals.VerifyCommitLight(coldChain, c.sampleID, c.sampleH, c.sample); err != nil {
+		if _, err := block.VerifySigned([]byte(coldChain), &h, &cm, set); err != nil {
 			panic(err)
 		}
 	}

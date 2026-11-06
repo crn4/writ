@@ -8,9 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
-	"github.com/cometbft/cometbft/types"
-
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 )
 
@@ -31,13 +29,28 @@ func NewHTTPBlocks(url string, client *http.Client, timeout time.Duration, maxAn
 }
 
 func (b *HTTPBlocks) Blocks(ctx context.Context, from, to int64) (Page, error) {
+	return b.fetch(ctx, from, to, false)
+}
+
+func (b *HTTPBlocks) Through(ctx context.Context, from, to int64) (Page, error) {
+	p, err := b.fetch(ctx, from, to, true)
+	if err != nil {
+		return Page{}, err
+	}
+	if p.Last == to && (len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != to) {
+		return Page{}, ErrAnswer
+	}
+	return p, nil
+}
+
+func (b *HTTPBlocks) fetch(ctx context.Context, from, to int64, withTo bool) (Page, error) {
 	if from < 0 || to <= from {
 		return Page{}, ErrSource
 	}
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
 	defer cancel()
-	q := codec.AppendArray(nil, 2)
-	q = codec.AppendUint(codec.AppendUint(q, uint64(from)), uint64(to))
+	q := codec.AppendArray(nil, 3)
+	q = codec.AppendBool(codec.AppendUint(codec.AppendUint(q, uint64(from)), uint64(to)), withTo)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.url, bytes.NewReader(q))
 	if err != nil {
 		return Page{}, err
@@ -75,9 +88,10 @@ func DecodePage(b []byte) (Page, error) {
 		return Page{}, ErrAnswer
 	}
 	p := Page{Last: int64(last)}
+	budget := decodeBudget(len(b))
 	for range n {
 		var b Delivered
-		if err := decodeDelivered(&d, &b); err != nil {
+		if err := block.DecodeRecord(&d, &b, &budget); err != nil {
 			return Page{}, ErrAnswer
 		}
 		p.Blocks = append(p.Blocks, b)
@@ -88,49 +102,6 @@ func DecodePage(b []byte) (Page, error) {
 	return p, nil
 }
 
-func decodeDelivered(d *codec.Decoder, out *Delivered) error {
-	if err := d.ArrayOf(4); err != nil {
-		return err
-	}
-	height, err := d.Uint()
-	if err != nil {
-		return err
-	}
-	hb, err := d.Bytes()
-	if err != nil {
-		return err
-	}
-	cb, err := d.Bytes()
-	if err != nil {
-		return err
-	}
-	var hp cmtproto.Header
-	if err := hp.Unmarshal(hb); err != nil {
-		return err
-	}
-	if out.Header, err = types.HeaderFromProto(&hp); err != nil {
-		return err
-	}
-	var cp cmtproto.Commit
-	if err := cp.Unmarshal(cb); err != nil {
-		return err
-	}
-	if out.Commit, err = types.CommitFromProto(&cp); err != nil {
-		return err
-	}
-	if out.Header.Height < 0 || uint64(out.Header.Height) != height {
-		return ErrAnswer
-	}
-	n, err := d.Array()
-	if err != nil {
-		return err
-	}
-	for range n {
-		tx, err := d.Bytes()
-		if err != nil {
-			return err
-		}
-		out.Txs = append(out.Txs, tx)
-	}
-	return nil
+func decodeBudget(size int) int {
+	return 2*size + 64*block.RecordCost
 }

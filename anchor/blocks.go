@@ -9,6 +9,7 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/codec"
 )
 
@@ -87,7 +88,7 @@ func (x *blockIndex) extend(top int64) {
 	x.heights, x.scanned = append(x.heights, found...), upto
 }
 
-func (x *blockIndex) answer(from, to int64) ([]byte, error) {
+func (x *blockIndex) answer(from, to int64, withTo bool) ([]byte, error) {
 	if from < 0 || to <= from {
 		return nil, ErrRange
 	}
@@ -106,6 +107,9 @@ func (x *blockIndex) answer(from, to int64) ([]byte, error) {
 		picked = append(picked, x.heights[i])
 	}
 	x.mu.Unlock()
+	if withTo && len(picked) < x.cfg.MaxBlocks && (len(picked) == 0 || picked[len(picked)-1] != to) {
+		picked = append(picked, to)
+	}
 	var body []byte
 	n, last := 0, from
 	for _, h := range picked {
@@ -136,24 +140,7 @@ func (x *blockIndex) record(h, top int64) ([]byte, error) {
 	if b == nil || c == nil {
 		return nil, ErrBelowBase
 	}
-	hp := b.Header.ToProto()
-	header, err := hp.Marshal()
-	if err != nil {
-		return nil, err
-	}
-	commit, err := c.ToProto().Marshal()
-	if err != nil {
-		return nil, err
-	}
-	out := codec.AppendArray(nil, 4)
-	out = codec.AppendUint(out, uint64(h))
-	out = codec.AppendBytes(out, header)
-	out = codec.AppendBytes(out, commit)
-	out = codec.AppendArray(out, uint64(len(b.Txs)))
-	for _, tx := range b.Txs {
-		out = codec.AppendBytes(out, tx)
-	}
-	return out, nil
+	return cmtblock.AppendRecord(nil, &b.Header, c, b.Txs)
 }
 
 func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
@@ -163,12 +150,12 @@ func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	d := codec.NewDecoder(body)
-	from, to, err := blocksQuery(&d)
+	from, to, withTo, err := blocksQuery(&d)
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	res, err := x.answer(int64(from), int64(to))
+	res, err := x.answer(int64(from), int64(to), withTo)
 	switch {
 	case err == nil:
 		w.Header().Set("Content-Type", "application/cbor")
@@ -184,20 +171,24 @@ func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-func blocksQuery(d *codec.Decoder) (uint64, uint64, error) {
-	if err := d.ArrayOf(2); err != nil {
-		return 0, 0, err
+func blocksQuery(d *codec.Decoder) (uint64, uint64, bool, error) {
+	if err := d.ArrayOf(3); err != nil {
+		return 0, 0, false, err
 	}
 	from, err := d.Uint()
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
 	}
 	to, err := d.Uint()
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, false, err
+	}
+	withTo, err := d.Bool()
+	if err != nil {
+		return 0, 0, false, err
 	}
 	if from > 1<<62 || to > 1<<62 {
-		return 0, 0, ErrRange
+		return 0, 0, false, ErrRange
 	}
-	return from, to, d.Done()
+	return from, to, withTo, d.Done()
 }

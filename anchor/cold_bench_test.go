@@ -104,8 +104,8 @@ func coldStore(b *testing.B, ops int) (*store.BlockStore, int) {
 func coldFetch(b *testing.B, x *blockIndex, top int64) (int, int) {
 	pages, total := 0, 0
 	for from := int64(0); from < top; {
-		q := codec.AppendArray(nil, 2)
-		q = codec.AppendUint(codec.AppendUint(q, uint64(from)), uint64(top))
+		q := codec.AppendArray(nil, 3)
+		q = codec.AppendBool(codec.AppendUint(codec.AppendUint(q, uint64(from)), uint64(top)), false)
 		w := httptest.NewRecorder()
 		x.serve(w, httptest.NewRequest(http.MethodPost, "/blocks", bytes.NewReader(q)))
 		if w.Code != http.StatusOK {

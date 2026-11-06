@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -19,6 +20,8 @@ import (
 	lighthttp "github.com/cometbft/cometbft/light/provider/http"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -129,12 +132,12 @@ func TestNonEmptyHead(t *testing.T) {
 	c.quiet(3)
 	c.next(c.grant())
 	l := c.ledger()
-	withhold := func(p *Page) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
+	withhold := func(p *cmtPage) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
 	if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() != 1 {
 		t.Fatalf("the head's block withheld: %v at %d", err, l.Height())
 	}
 	f := c.follower(l, &source{c: c})
-	if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != 1 {
+	if err := f.Settle(c.head(c.top)); err != nil || l.Height() != 1 {
 		t.Fatalf("a head with transactions settled: %v at %d", err, l.Height())
 	}
 	if err := run(t, f); err != nil {
@@ -190,65 +193,65 @@ func TestRefusesBadBlocks(t *testing.T) {
 	for range ops[2] {
 		foreign.next()
 	}
-	below := func(p *Page) {
+	below := func(p *cmtPage) {
 		if p.Blocks[0].Header.Height == ops[2] {
 			h := ops[1]
-			p.Blocks = append([]Delivered{{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]}}, p.Blocks...)
+			p.Blocks = append([]cmtDelivered{{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]}}, p.Blocks...)
 		}
 	}
 	for _, tc := range []struct {
 		name string
 		max  int
-		edit func(*Page)
+		edit func(*cmtPage)
 	}{
-		{"transactions swapped", 0, func(p *Page) { p.Blocks[1].Txs = p.Blocks[2].Txs }},
-		{"a transaction dropped", 0, func(p *Page) { p.Blocks[1].Txs = nil }},
-		{"time moved", 0, func(p *Page) { p.Blocks[1].Header.Time = p.Blocks[1].Header.Time.Add(time.Second) }},
-		{"the commit of another block", 0, func(p *Page) { p.Blocks[1].Commit = p.Blocks[2].Commit }},
-		{"signed by another chain's anchors", 0, func(p *Page) {
+		{"transactions swapped", 0, func(p *cmtPage) { p.Blocks[1].Txs = p.Blocks[2].Txs }},
+		{"a transaction dropped", 0, func(p *cmtPage) { p.Blocks[1].Txs = nil }},
+		{"time moved", 0, func(p *cmtPage) { p.Blocks[1].Header.Time = p.Blocks[1].Header.Time.Add(time.Second) }},
+		{"the commit of another block", 0, func(p *cmtPage) { p.Blocks[1].Commit = p.Blocks[2].Commit }},
+		{"signed by another chain's anchors", 0, func(p *cmtPage) {
 			p.Blocks[2].Commit = foreign.sign(&p.Blocks[2].Header, set(foreign.after[0]))
 		}},
-		{"a header naming another anchor set", 0, func(p *Page) {
+		{"a header naming another anchor set", 0, func(p *cmtPage) {
 			b := &p.Blocks[2]
 			b.Header.ValidatorsHash = set(foreign.after[0]).Hash()
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
-		{"a header naming another next set", 0, func(p *Page) {
+		{"a header naming another next set", 0, func(p *cmtPage) {
 			b := &p.Blocks[2]
 			b.Header.NextValidatorsHash = set(foreign.after[0]).Hash()
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
-		{"another chain id", 0, func(p *Page) {
+		{"another chain id", 0, func(p *cmtPage) {
 			b := &p.Blocks[1]
 			b.Header.ChainID = "writ-other"
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
 		{"a block below the asked range", 2, below},
-		{"a block above the page", 0, func(p *Page) { p.Last = p.Blocks[1].Header.Height - 1 }},
-		{"the page beyond the head", 0, func(p *Page) { p.Last = c.top + 1 }},
-		{"an empty page short of the head", 0, func(p *Page) { p.Blocks, p.Last = nil, ops[0] }},
-		{"another head block", 0, func(p *Page) {
+		{"a block above the page", 0, func(p *cmtPage) { p.Last = p.Blocks[1].Header.Height - 1 }},
+		{"the page beyond the head", 0, func(p *cmtPage) { p.Last = c.top + 1 }},
+		{"an empty page short of the head", 0, func(p *cmtPage) { p.Blocks, p.Last = nil, ops[0] }},
+		{"another head block", 0, func(p *cmtPage) {
 			b := &p.Blocks[len(p.Blocks)-1]
 			top := &c.headers[c.top]
 			b.Header.Height, b.Header.Time, b.Header.ValidatorsHash, b.Header.NextValidatorsHash = c.top, top.Time, top.ValidatorsHash, top.NextValidatorsHash
 			b.Commit = c.sign(&b.Header, set(c.after[c.top-2]))
 		}},
-		{"time before the ledger", 0, func(p *Page) {
+		{"time before the ledger", 0, func(p *cmtPage) {
 			b := &p.Blocks[1]
 			b.Header.Time = p.Blocks[0].Header.Time
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
-		{"time before the ledger's", 0, func(p *Page) {
+		{"time before the ledger's", 0, func(p *cmtPage) {
 			b := &p.Blocks[1]
 			b.Header.Time = p.Blocks[0].Header.Time.Add(-time.Second)
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
 		}},
-		{"the first block's time before the ledger's", 0, func(p *Page) {
+		{"the first block's time before the ledger's", 0, func(p *cmtPage) {
 			b := &p.Blocks[0]
 			b.Header.Time = time.Unix(start-1, 0).UTC()
 			b.Commit = c.sign(&b.Header, set(c.after[max(b.Header.Height-2, 0)]))
 		}},
-		{"time past the head", 0, func(p *Page) {
+		{"time past the head", 0, func(p *cmtPage) {
 			b := &p.Blocks[1]
 			b.Header.Time = c.headers[c.top].Time.Add(time.Second)
 			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
@@ -270,6 +273,17 @@ func TestRefusesBadBlocks(t *testing.T) {
 			}
 			c.same(t, l)
 		})
+	}
+}
+
+func TestUnsignedStateIsNotWithholding(t *testing.T) {
+	c := busyChain(t)
+	edit := func(p *cmtPage) {
+		p.Blocks[1].Header.AppHash = bytes.Repeat([]byte{7}, 32)
+	}
+	_, err := c.follower(c.ledger(), &source{c: c, edit: edit}).Step(ctx)
+	if !errors.Is(err, ErrSource) || errors.Is(err, ErrWithheld) {
+		t.Fatalf("a header its commit does not sign, with another state: %v", err)
 	}
 }
 
@@ -295,8 +309,8 @@ func TestWithheldBlocks(t *testing.T) {
 	ops := opBlocks(c)
 	for _, at := range []int64{ops[0], ops[2], ops[len(ops)-1]} {
 		t.Run(fmt.Sprint(at), func(t *testing.T) {
-			withhold := func(p *Page) {
-				p.Blocks = slices.DeleteFunc(p.Blocks, func(d Delivered) bool { return d.Header.Height == at })
+			withhold := func(p *cmtPage) {
+				p.Blocks = slices.DeleteFunc(p.Blocks, func(d cmtDelivered) bool { return d.Header.Height == at })
 			}
 			l := c.ledger()
 			if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
@@ -332,7 +346,7 @@ func TestKeepsBlocksBeforeABadOne(t *testing.T) {
 	c := busyChain(t)
 	ops := opBlocks(c)
 	l := c.ledger()
-	bad := &source{c: c, edit: func(p *Page) {
+	bad := &source{c: c, edit: func(p *cmtPage) {
 		if len(p.Blocks) > 2 {
 			p.Blocks[2].Txs = nil
 		}
@@ -388,17 +402,17 @@ func TestSettle(t *testing.T) {
 	}
 	f := c.follower(l)
 	c.quiet(3)
-	if err := f.Settle(&c.headers[c.top]); err != nil {
+	if err := f.Settle(c.head(c.top)); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
-	if err := f.Settle(&c.headers[c.top-1]); err != nil || l.Height() != uint64(c.top) {
+	if err := f.Settle(c.head(c.top - 1)); err != nil || l.Height() != uint64(c.top) {
 		t.Fatalf("an older header: %v at %d", err, l.Height())
 	}
 	at := l.Height()
 	c.next(c.grant())
 	c.quiet(2)
-	if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != at {
+	if err := f.Settle(c.head(c.top)); err != nil || l.Height() != at {
 		t.Fatalf("a header past an operation: %v at %d", err, l.Height())
 	}
 }
@@ -411,7 +425,7 @@ func TestCatchUpPastTheTrustPeriod(t *testing.T) {
 	c.quiet(3)
 	dir := c.t.TempDir()
 	l := c.ledgerIn(dir)
-	withhold := func(p *Page) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
+	withhold := func(p *cmtPage) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
 	f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c})
 	if ok, err := f.Step(ctx); ok || !errors.Is(err, ErrWithheld) || Fatal(err) {
 		t.Fatalf("a withholding source: %v %v", ok, err)
@@ -462,8 +476,8 @@ func TestCatchUpTwoCollidingSourcesTerminate(t *testing.T) {
 	c.next(c.grant())
 	c.quiet(2)
 	l := c.ledger()
-	withholds := &source{c: c, max: 2, edit: func(p *Page) { p.Blocks, p.Last = nil, c.top }}
-	halfBad := &source{c: c, max: 2, edit: func(p *Page) {
+	withholds := &source{c: c, max: 2, edit: func(p *cmtPage) { p.Blocks, p.Last = nil, c.top }}
+	halfBad := &source{c: c, max: 2, edit: func(p *cmtPage) {
 		if len(p.Blocks) > 1 {
 			p.Blocks[1].Header.Time = c.headers[c.top].Time.Add(time.Second)
 		}
@@ -502,7 +516,7 @@ func TestCatchUpOverPages(t *testing.T) {
 		if l.Height() != 0 {
 			t.Fatalf("the live ledger moved before the head: %d", l.Height())
 		}
-		if err := f.Settle(&c.headers[c.top]); err != nil || l.Height() != 0 {
+		if err := f.Settle(c.head(c.top)); err != nil || l.Height() != 0 {
 			t.Fatalf("a freshness head during a catch-up: %v at %d", err, l.Height())
 		}
 	}
@@ -586,11 +600,11 @@ func TestCatchUpRefusesHistoryForgedWithOldKeys(t *testing.T) {
 	c.quiet(2)
 	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
 	c.quiet(2)
-	forged := func(p *Page) {
+	forged := func(p *cmtPage) {
 		h := c.headers[2]
 		txs := [][]byte{c.grant()}
 		h.DataHash = types.Txs(txsOf(txs)).Hash()
-		p.Blocks[1] = Delivered{Header: h, Commit: c.sign(&h, set(c.after[0])), Txs: txs}
+		p.Blocks[1] = cmtDelivered{Header: h, Commit: c.sign(&h, set(c.after[0])), Txs: txs}
 	}
 	l := c.ledger()
 	f := c.follower(l, &source{c: c, edit: forged}, &source{c: c})
@@ -606,46 +620,23 @@ func TestCatchUpRefusesHistoryForgedWithOldKeys(t *testing.T) {
 	c.same(t, l)
 }
 
-func encodePage(t *testing.T, p Page) []byte {
-	t.Helper()
-	out := codec.AppendArray(nil, 2)
-	out = codec.AppendUint(out, uint64(p.Last))
-	out = codec.AppendArray(out, uint64(len(p.Blocks)))
-	for _, b := range p.Blocks {
-		hp := b.Header.ToProto()
-		hb, err := hp.Marshal()
-		if err != nil {
-			t.Fatal(err)
-		}
-		cb, err := b.Commit.ToProto().Marshal()
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = codec.AppendArray(out, 4)
-		out = codec.AppendUint(out, uint64(b.Header.Height))
-		out = codec.AppendBytes(out, hb)
-		out = codec.AppendBytes(out, cb)
-		out = codec.AppendArray(out, uint64(len(b.Txs)))
-		for _, tx := range b.Txs {
-			out = codec.AppendBytes(out, tx)
-		}
-	}
-	return out
-}
-
 func TestDecodePage(t *testing.T) {
 	c := busyChain(t)
-	p, err := (&source{c: c}).Blocks(ctx, 0, c.top)
+	p := cmtPage{Last: c.top}
+	for h := int64(1); h <= c.top; h++ {
+		p.Blocks = append(p.Blocks, cmtDelivered{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]})
+	}
+	enc, err := encodePage(&p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	enc := encodePage(t, p)
 	got, err := DecodePage(enc)
 	if err != nil || got.Last != p.Last || len(got.Blocks) != len(p.Blocks) {
 		t.Fatalf("round trip: %v", err)
 	}
 	for i := range got.Blocks {
-		if got.Blocks[i].Header.Hash().String() != p.Blocks[i].Header.Hash().String() || got.Blocks[i].Commit.Round != p.Blocks[i].Commit.Round ||
+		hash, ok := got.Blocks[i].Header.Hash()
+		if !ok || !bytes.Equal(hash[:], p.Blocks[i].Header.Hash()) || got.Blocks[i].Commit.Round != p.Blocks[i].Commit.Round ||
 			!slices.EqualFunc(got.Blocks[i].Txs, p.Blocks[i].Txs, func(a, b []byte) bool { return string(a) == string(b) }) {
 			t.Fatalf("block %d differs", i)
 		}
@@ -711,11 +702,22 @@ func TestSlowAnchorFailsFast(t *testing.T) {
 
 func TestHTTPBlocks(t *testing.T) {
 	c := busyChain(t)
-	p, err := (&source{c: c}).Blocks(ctx, 0, c.top)
+	p := cmtPage{Last: c.top}
+	for h := int64(1); h <= c.top; h++ {
+		if len(c.txs[h]) > 0 {
+			p.Blocks = append(p.Blocks, cmtDelivered{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]})
+		}
+	}
+	body, err := encodePage(&p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := encodePage(t, p)
+	busy := len(p.Blocks)
+	p.Blocks = append(p.Blocks, cmtDelivered{Header: c.headers[c.top], Commit: c.commits[c.top]})
+	through, err := encodePage(&p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var status int
 	var answer []byte
 	var asked []byte
@@ -729,18 +731,32 @@ func TestHTTPBlocks(t *testing.T) {
 		w.Write(answer)
 	}))
 	defer srv.Close()
-	hb, err := NewHTTPBlocks(srv.URL, srv.Client(), time.Second, int64(len(body)))
+	hb, err := NewHTTPBlocks(srv.URL, srv.Client(), time.Second, int64(len(through)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	status, answer = http.StatusOK, body
 	got, err := hb.Blocks(ctx, 0, c.top)
-	if err != nil || got.Last != p.Last || len(got.Blocks) != len(p.Blocks) {
+	if err != nil || got.Last != p.Last || len(got.Blocks) != busy {
 		t.Fatalf("a page: %v", err)
 	}
-	want := codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 2), 0), uint64(c.top))
+	want := codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), uint64(c.top)), false)
 	if string(asked) != string(want) {
 		t.Fatalf("the query %x, want %x", asked, want)
+	}
+	if len(c.txs[c.top]) != 0 {
+		t.Fatal("the chain ends with a block with transactions")
+	}
+	if _, err := hb.Through(ctx, 0, c.top); !errors.Is(err, ErrAnswer) {
+		t.Fatalf("a page through the head without the head: %v", err)
+	}
+	want = codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), uint64(c.top)), true)
+	if string(asked) != string(want) {
+		t.Fatalf("the query %x, want %x", asked, want)
+	}
+	answer = through
+	if got, err := hb.Through(ctx, 0, c.top); err != nil || got.Blocks[len(got.Blocks)-1].Header.Height != c.top {
+		t.Fatalf("a page through the head: %v", err)
 	}
 	for _, tc := range []struct {
 		name   string
@@ -749,7 +765,7 @@ func TestHTTPBlocks(t *testing.T) {
 	}{
 		{"below the base", http.StatusGone, nil},
 		{"an error", http.StatusInternalServerError, body},
-		{"too long", http.StatusOK, append(append([]byte(nil), body...), 0)},
+		{"too long", http.StatusOK, append(append([]byte(nil), through...), 0)},
 		{"cut", http.StatusOK, body[:len(body)/2]},
 		{"garbage", http.StatusOK, []byte{0xff}},
 	} {
@@ -779,6 +795,48 @@ func TestDecodePageDoesNotTrustCounts(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if n := after.TotalAlloc - before.TotalAlloc; n > 16<<20 {
 		t.Fatalf("%d bytes allocated for a 1 MiB page with a forged count", n)
+	}
+}
+
+func TestDecodePageBoundsAllocation(t *testing.T) {
+	c := busyChain(t)
+	hdr, err := cmtblock.Header(&c.headers[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, shape := range []string{"absent votes", "empty transactions"} {
+		rec := codec.AppendArray(nil, 3)
+		rec = block.AppendHeader(rec, &hdr)
+		rec = codec.AppendArray(rec, 4)
+		rec = codec.AppendUint(codec.AppendUint(rec, 2), 0)
+		rec = block.AppendID(rec, &block.ID{})
+		const n = 1 << 20
+		if shape == "absent votes" {
+			rec = codec.AppendArray(rec, n)
+			for range n {
+				rec = append(rec, 0x81, 0x01)
+			}
+			rec = codec.AppendArray(rec, 0)
+		} else {
+			rec = codec.AppendArray(rec, 0)
+			rec = codec.AppendArray(rec, n)
+			for range n {
+				rec = append(rec, 0x40)
+			}
+		}
+		page := codec.AppendArray(nil, 2)
+		page = codec.AppendUint(page, 2)
+		page = append(codec.AppendArray(page, 1), rec...)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := DecodePage(page)
+		runtime.ReadMemStats(&after)
+		if err == nil {
+			t.Fatalf("%s: a page of %d bytes decodes", shape, len(page))
+		}
+		if a := after.TotalAlloc - before.TotalAlloc; a > uint64(8*len(page)) {
+			t.Fatalf("%s: %d bytes allocated for a page of %d", shape, a, len(page))
+		}
 	}
 }
 

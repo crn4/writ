@@ -18,6 +18,9 @@ import (
 	"github.com/cometbft/cometbft/types"
 	"github.com/cometbft/cometbft/version"
 
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
+	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
@@ -165,7 +168,55 @@ func (c *testChain) anchorSet(remove string, add ...string) []byte {
 	return c.rootOp(&o, signers...)
 }
 
-func set(anchors []state.Anchor) *types.ValidatorSet { return validatorSet(anchors) }
+func set(anchors []state.Anchor) *types.ValidatorSet {
+	vs := make([]*types.Validator, len(anchors))
+	for i := range anchors {
+		vs[i] = types.NewValidator(ed25519.PubKey(bytes.Clone(anchors[i].Validator[:])), 1)
+	}
+	return types.NewValidatorSet(vs)
+}
+
+func (c *testChain) head(h int64) *block.Header {
+	c.t.Helper()
+	out, err := cmtblock.Header(&c.headers[h])
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return &out
+}
+
+type cmtDelivered struct {
+	Header types.Header
+	Commit *types.Commit
+	Txs    [][]byte
+}
+
+type cmtPage struct {
+	Last   int64
+	Blocks []cmtDelivered
+}
+
+func encodePage(p *cmtPage) ([]byte, error) {
+	out := codec.AppendArray(nil, 2)
+	out = codec.AppendUint(out, uint64(p.Last))
+	out = codec.AppendArray(out, uint64(len(p.Blocks)))
+	for i := range p.Blocks {
+		b := &p.Blocks[i]
+		var err error
+		if out, err = cmtblock.AppendRecord(out, &b.Header, b.Commit, txsOf(b.Txs)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func onWire(p *cmtPage) (Page, error) {
+	enc, err := encodePage(p)
+	if err != nil {
+		return Page{}, err
+	}
+	return DecodePage(enc)
+}
 
 func (c *testChain) next(txs ...[]byte) {
 	c.nextAt(int64(c.ref.Time())+gap, txs...)
@@ -274,7 +325,7 @@ func (c *testChain) Latest(context.Context, time.Time) (*types.LightBlock, error
 type source struct {
 	c     *testChain
 	max   int
-	edit  func(*Page)
+	edit  func(*cmtPage)
 	err   error
 	calls int
 }
@@ -291,7 +342,7 @@ func (s *source) Blocks(_ context.Context, from, to int64) (Page, error) {
 	if limit == 0 {
 		limit = 64
 	}
-	p := Page{Last: to}
+	p := cmtPage{Last: to}
 	for h := from + 1; h <= to; h++ {
 		if len(s.c.txs[h]) == 0 {
 			continue
@@ -300,10 +351,10 @@ func (s *source) Blocks(_ context.Context, from, to int64) (Page, error) {
 			p.Last = p.Blocks[len(p.Blocks)-1].Header.Height
 			break
 		}
-		p.Blocks = append(p.Blocks, Delivered{Header: s.c.headers[h], Commit: s.c.commits[h], Txs: slices.Clone(s.c.txs[h])})
+		p.Blocks = append(p.Blocks, cmtDelivered{Header: s.c.headers[h], Commit: s.c.commits[h], Txs: slices.Clone(s.c.txs[h])})
 	}
 	if s.edit != nil {
 		s.edit(&p)
 	}
-	return p, nil
+	return onWire(&p)
 }
