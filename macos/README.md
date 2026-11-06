@@ -15,7 +15,7 @@ When the agent closes the connection without an answer because it is serving as 
 
 The menu shows the network, this Mac's name and addresses, each peer with the age of its last handshake and whether it is relayed (its addresses are copied from its submenu), the chain height, how long the node stays fresh, the last freshness round, DNS, the last error and the agent's revision. The status is read every 2 s while the menu is open and every 10 s otherwise.
 
-**Turn Off…** and **Turn On…** run `launchctl bootout system/org.writ.agent` and `launchctl bootstrap system /Library/LaunchDaemons/org.writ.agent.plist` after the system asks for an administrator's password; the app itself runs as the logged-in user and holds no privileges. Turning off lasts until the next boot, when launchd loads the daemon again.
+**Disconnect…** and **Connect…** run `launchctl bootout system/org.writ.agent` and `launchctl bootstrap system /Library/LaunchDaemons/org.writ.agent.plist` after the system asks for an administrator's password; the app itself runs as the logged-in user and holds no privileges. Disconnecting lasts until the next boot, when launchd loads the daemon again.
 
 ## Build
 

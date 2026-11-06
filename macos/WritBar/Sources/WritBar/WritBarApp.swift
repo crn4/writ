@@ -58,9 +58,9 @@ struct StatusMenu: View {
         }
         Divider()
         if agent.loaded {
-            Button("Turn Off…") { agent.turnOff() }
+            Button("Disconnect…") { agent.turnOff() }
         } else {
-            Button("Turn On…") { agent.turnOn() }
+            Button("Connect…") { agent.turnOn() }
         }
         Toggle("Open at Login", isOn: Binding(get: { agent.startsAtLogin }, set: { agent.setStartsAtLogin($0) }))
         Button("Quit") { NSApplication.shared.terminate(nil) }
