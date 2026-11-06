@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"sync"
 
 	"golang.org/x/sys/unix"
 
@@ -18,16 +19,52 @@ func Seconds() (uint64, error) {
 	return uint64(ts.Sec), nil
 }
 
+var boot struct {
+	sync.Mutex
+	id fresh.BootID
+}
+
 func Boot() (fresh.BootID, error) {
-	s, err := unix.Sysctl("kern.bootsessionuuid")
-	if err == nil {
-		return parseBoot(s)
+	boot.Lock()
+	defer boot.Unlock()
+	if boot.id != (fresh.BootID{}) {
+		return boot.id, nil
 	}
-	tv, err2 := unix.SysctlTimeval("kern.boottime")
+	id, err := readBoot(sessionUUID, bootTime)
+	if err == nil {
+		boot.id = id
+	}
+	return id, err
+}
+
+func sessionUUID() (string, error) { return unix.Sysctl("kern.bootsessionuuid") }
+
+func bootTime() (int64, int64, error) {
+	tv, err := unix.SysctlTimeval("kern.boottime")
+	if err != nil {
+		return 0, 0, err
+	}
+	return tv.Sec, int64(tv.Usec), nil
+}
+
+func readBoot(uuid func() (string, error), when func() (int64, int64, error)) (fresh.BootID, error) {
+	s, err := uuid()
+	if err == nil {
+		id, err := parseBoot(s)
+		if err != nil {
+			return id, fmt.Errorf("clock: boot id from kern.bootsessionuuid: %w", err)
+		}
+		return id, nil
+	}
+	sec, usec, err2 := when()
 	if err2 != nil {
 		return fresh.BootID{}, fmt.Errorf("clock: boot id: kern.bootsessionuuid: %v; kern.boottime: %w", err, err2)
 	}
-	return bootFromTime(tv.Sec, int64(tv.Usec))
+	id, err2 := bootFromTime(sec, usec)
+	if err2 != nil {
+		return id, fmt.Errorf("clock: boot id from kern.boottime %d.%06d: %w", sec, usec, err2)
+	}
+	return id, nil
 }
 
 func bootFromTime(sec, usec int64) (fresh.BootID, error) {
