@@ -1685,6 +1685,24 @@ SIG_MUTANTS = {
 MUTANTS.update(SIG_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in SIG_MUTANTS})
 
+DEPLOY_MUTANTS = {
+    'runDirAnyOwner': [('agent/cmd/writ-agent/instance.go', 'st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != owner || st.Mode&0o022 != 0 {', 'st.Mode&unix.S_IFMT != unix.S_IFDIR {')],
+    'runDirFollowsLinks': [('agent/cmd/writ-agent/instance.go', '\tif err := unix.Lstat(d, &st); err != nil {', '\tif err := unix.Stat(d, &st); err != nil {')],
+    'runDirNotMade': [('agent/cmd/writ-agent/instance.go', '\tif err := unix.Mkdir(d, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {', '\tif err := error(nil); err != nil {')],
+    'runDirAnyDepth': [('agent/cmd/writ-agent/instance.go', '\tif d == base || filepath.Dir(d) != base {', '\tif d == base {')],
+    'signLosesMode': [('agent/cmd/writ-agent/main.go', '\t\terr = tmp.Chmod(info.Mode().Perm())', '\t\terr = tmp.Chmod(0o600)')],
+    'signLosesGroup': [('agent/cmd/writ-agent/main.go', '\t\tif err = keepOwner(tmp, info); err != nil {', '\t\tif err = error(nil); err != nil {')],
+    'signDraftUnbounded': [('agent/cmd/writ-agent/main.go', '\tif err == nil && len(b) > maxDraft {', '\tif false {')],
+    'anchorLogUnfiltered': [('anchor/log.go', '\treturn log.NewFilter(next, opt)', '\t_ = opt\n\treturn next')],
+    'anchorLogInfoAsDebug': [('anchor/log.go', '\tcase LogInfo:\n\t\treturn log.AllowInfo(), true', '\tcase LogInfo:\n\t\treturn log.AllowDebug(), true')],
+    'controlSplitWrite': [('agent/control/control.go', '\t_, err := w.Write(append(m, b...))\n\treturn err', '\tif _, err := w.Write(m); err != nil {\n\t\treturn err\n\t}\n\t_, err := w.Write(b)\n\treturn err')],
+    'anchorLogAnyLevel': [('anchor/node.go', '\tif _, ok := c.LogLevel.option(); !ok || c.Moniker == ""', '\tif c.Moniker == ""')],
+}
+MUTANTS.update(DEPLOY_MUTANTS)
+PACKAGES.update({name: "agent/cmd/writ-agent:Test(RunDir|WriteBack|ReadDraft).*" for name in DEPLOY_MUTANTS if not name.startswith("anchor")})
+PACKAGES.update({name: "anchor:TestLogLevel.*" for name in DEPLOY_MUTANTS if name.startswith("anchor")})
+PACKAGES["controlSplitWrite"] = "agent/control:Test(OneWrite|EmptyCall).*"
+
 GUARD_MUTANTS = {
     'guardDeadEra': [('fold/kinds.go', '!authz.Guard(s.Key(k), s.NewestEraAlive(k, x.t))', '!authz.Guard(s.Key(k), true)')],
 }

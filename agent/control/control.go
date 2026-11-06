@@ -172,13 +172,10 @@ func read(r io.Reader) (byte, []byte, error) {
 }
 
 func reply(w io.Writer, kind byte, b []byte) error {
-	var h [5]byte
-	h[0] = kind
-	binary.BigEndian.PutUint32(h[1:], uint32(len(b)))
-	if _, err := w.Write(h[:]); err != nil {
-		return err
-	}
-	_, err := w.Write(b)
+	m := make([]byte, 5, 5+len(b))
+	m[0] = kind
+	binary.BigEndian.PutUint32(m[1:], uint32(len(b)))
+	_, err := w.Write(append(m, b...))
 	return err
 }
 

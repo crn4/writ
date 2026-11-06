@@ -92,6 +92,9 @@ func serve(cfg *config.Config, path string, child []string) error {
 	if err != nil {
 		return err
 	}
+	if err := runDirs(cfg); err != nil {
+		return err
+	}
 	lock, err := lockInstance(cfg.Routes.Lock, time.Duration(cfg.Routes.LockWait))
 	if err != nil {
 		return err

@@ -68,6 +68,7 @@ Unknown fields and trailing data are refused.
 | `moniker` | home directory name | node name |
 | `p2p`, `rpc`, `service` | `tcp://0.0.0.0:26656`, `tcp://127.0.0.1:26657`, `tcp://0.0.0.0:26660` | listen addresses: peer-to-peer, CometBFT RPC, the TLS service |
 | `clock_alarm_seconds` | 30 | log an alarm when block time and the anchor's clock differ by more |
+| `log_level` | `info` | the least severe log lines written: `debug`, `info` (about 9 lines a block), `error` or `none` |
 | `service_timeout_ms` | 30000 | read and write timeout of a request to the service |
 | `tls_lifetime_hours`, `tls_renew_hours` | 720, 168 | lifetime of the service certificate, at most a year; how long before its expiry it is replaced (less than the lifetime) |
 | `rpc_methods` | `status`, `block`, `header`, `commit`, `validators`, `broadcast_tx_commit`, `broadcast_evidence` | CometBFT RPC methods the service passes on |

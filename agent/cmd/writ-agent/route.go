@@ -66,6 +66,9 @@ func route(cfg *config.Config, args []string, replace bool, out io.Writer) error
 			return err
 		}
 	}
+	if err := runDirs(cfg); err != nil {
+		return err
+	}
 	dir, err := lockInstance(cfg.Routes.Lock+".route", time.Duration(cfg.Routes.LockWait))
 	if err != nil {
 		return err
@@ -185,6 +188,9 @@ func uninstall(cfg *config.Config) error {
 	}
 	g, err := run.Genesis(cfg.Genesis)
 	if err != nil {
+		return err
+	}
+	if err := runDirs(cfg); err != nil {
 		return err
 	}
 	cli, err := lockInstance(cfg.Routes.Lock+".route", time.Duration(cfg.Routes.LockWait))

@@ -4,7 +4,7 @@ A WireGuard network where authority is held by signatures, not by a server. A fe
 
 Status: architecture 2.54; the fold is checked against a Quint + TLC model, freshness, Regenesis and snapshot checking against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor network (ABCI application on CometBFT v0.38, freshness, Regenesis) is done; the agent (light client, filter, wireguard-go tunnel with privilege separation, endpoints, NAT traversal, UDP relay) runs on Linux and macOS.
 
-- `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages; `docs/regenesis.md` — the Regenesis record and procedure. `docs/agent.md` — the agent; `docs/relay.md` — the relay.
+- `docs/quickstart.md` — from nothing to one anchor, a Linux server and a Mac, with systemd and launchd units; `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages; `docs/regenesis.md` — the Regenesis record and procedure. `docs/agent.md` — the agent; `docs/relay.md` — the relay.
 - `model/` — the fold, freshness and Regenesis models and their checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).

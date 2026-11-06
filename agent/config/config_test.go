@@ -240,10 +240,19 @@ func TestGatewayOnlyOnLinux(t *testing.T) {
 
 func TestRunDirExists(t *testing.T) {
 	c := Default()
+	if info, err := os.Stat(RunDir); err != nil || !info.IsDir() {
+		t.Fatalf("the run directory of this system is missing: %v", err)
+	}
+	if defaultRun != RunDir && filepath.Dir(filepath.Clean(defaultRun)) != filepath.Clean(RunDir) {
+		t.Fatalf("%s is neither the run directory nor one level below it", defaultRun)
+	}
 	for _, p := range []string{c.Routes.Pid, c.Routes.Lock, c.Routes.State} {
-		if info, err := os.Stat(filepath.Dir(p)); err != nil || !info.IsDir() {
-			t.Fatalf("%s: the run directory of this system is missing: %v", p, err)
+		if filepath.Dir(p) != filepath.Clean(defaultRun) {
+			t.Fatalf("%s is outside %s", p, defaultRun)
 		}
+	}
+	if filepath.Dir(c.Gateway.State) != "/run/writ-agent" || runtime.GOOS == "linux" && defaultRun != "/run/writ-agent/" {
+		t.Fatalf("the runtime files of the unit are outside its RuntimeDirectory: %s %s", c.Gateway.State, c.Routes.Pid)
 	}
 }
 
