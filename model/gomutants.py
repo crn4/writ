@@ -108,7 +108,7 @@ MUTANTS = {
     "dpSelfNotInForce": [("dataplane/dataplane.go", "\tif !t.InForce(self) {\n\t\treturn nil, ErrNotInForce", "\tif false {\n\t\treturn nil, ErrNotInForce")],
     "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
     "dpIndexNoIPv4": [("dataplane/dataplane.go", "\t\tif p.HasIPv4 {\n\t\t\tc.byAddr = append(c.byAddr, entry{Mapped(p.IPv4), p.Node, i})\n\t\t}\n", "")],
-    "tunnelOutboundOpen": [("agent/tunnel/guard.go", "\t\tif !g.f.Outbound(p) {", "\t\tif false && !g.f.Outbound(p) {")],
+    "tunnelOutboundOpen": [("agent/tunnel/guard.go", "\t\tif sizes[i] > 0 && !g.f.Outbound(", "\t\tif sizes[i] > 0 && false && !g.f.Outbound(")],
     "tunnelReceivedOpen": [("agent/tunnel/guard.go", "\t\tif g.f.Received(bufs[i][offset:]) {", "\t\tif true || g.f.Received(bufs[i][offset:]) {")],
     "tunnelKeepsGone": [("agent/tunnel/tunnel.go", "\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n\t\t\ti++\n", "\t\t\ti++\n")],
     "tunnelStaleKeepsPeers": [("agent/tunnel/tunnel.go", "\tt.dev.RemoveAllPeers()\n", "")],
@@ -1121,15 +1121,12 @@ MAC_MUTANTS.update({
     'scopedNoZone': [('agent/rtsock/rtsock.go', 'Via: r.Via, Zone: r.Zone})\n\t\t\t\tbreak', 'Via: r.Via})\n\t\t\t\tbreak')],
     'scopedNeverDropped': [('agent/rtsock/rtsock.go', '\tfor i := range own {\n\t\tif !slices.ContainsFunc(want, func(r Route) bool { return same(&r, &own[i]) }) {\n\t\t\tdel = append(del, own[i])\n\t\t}\n\t}', '')],
     'scopedCountedAsTunnel': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && !r.Scoped && r.Index == index {', '\t\tif r.Ours && r.Index == index {')],
-    'reflectNothing': [('agent/tunnel/guard.go', '\t\tif o != nil && o.local(p) {', '\t\tif false && o != nil && o.local(p) {')],
-    'reflectV4Unpinned': [('agent/tunnel/guard.go', '\t\treturn o.has4 && len(p) >= 20 && [4]byte(p[16:20]) == o.v4', '\t\treturn len(p) >= 20 && [4]byte(p[16:20]) == o.v4')],
-    'reflectBySource': [('agent/tunnel/guard.go', '\t\treturn len(p) >= 40 && [16]byte(p[24:40]) == o.v6', '\t\treturn len(p) >= 40 && [16]byte(p[8:24]) == o.v6')],
     'exitOnMac': [('agent/cmd/writ-agent/routes_parent.go', '\tcase "darwin":\n\t\treturn errExitMac\n', '')],
     'oursAnyUser': [('agent/cmd/writ-agent/instance_darwin.go', ' || p.Eproc.Ucred.Uid != 0 {', ' {')],
     'procPathOffset': [('agent/cmd/writ-agent/instance_darwin.go', '\treturn string(args[4 : 4+end]), true', '\treturn string(args[:4+end]), true')],
 })
 PACKAGES.update({"scopedAlways": "agent/clientroute:Test.*", "scopedFromScoped": "agent/rtsock:Test.*", "scopedNoZone": "agent/rtsock:Test.*", "scopedNeverDropped": "agent/rtsock:Test.*",
-                 "scopedCountedAsTunnel": "agent/rtsock:Test.*", "reflectNothing": "agent/tunnel:TestGuard.*", "reflectV4Unpinned": "agent/tunnel:TestGuard.*", "reflectBySource": "agent/tunnel:TestGuard.*",
+                 "scopedCountedAsTunnel": "agent/rtsock:Test.*",
                  "exitOnMac": "agent/cmd/writ-agent:TestExit.*", "oursAnyUser": "agent/cmd/writ-agent:Test(Ours|ProcPath).*", "procPathOffset": "agent/cmd/writ-agent:Test(Ours|ProcPath).*"})
 MAC_MUTANTS.update({
     'displacedLate': [('agent/rtsock/rtsock.go', '\t\tif slices.ContainsFunc(add, func(a Route) bool { return a.Prefix == d.Prefix && a.Index == d.Index }) {', '\t\tif false {')],
@@ -1164,6 +1161,24 @@ PACKAGES.update({"startIgnoresRefused": "agent/cmd/writ-agent:TestParent.*", "ne
                  "ruleProtoDropped": "agent/rtnl:Test.*", "portlessVirtual": "agent/clientroute:Test.*", "guardNoDHCP": "agent/clientroute:Test.*", "nudgeIgnored": "agent/privsep:Test.*",
                  "kernelTimeoutUnchecked": "agent/config:Test.*", "hookedNeedsRdr": "agent/clientroute:Test.*", "settledAnyTunnel": "agent/clientroute:Test.*", "zoneStrict": "agent/rtsock:Test.*",
                  "handoverNever": "agent/rtsock:Test.*", "endpointOneWay": "agent/bound:Test.*"})
+MAC_MUTANTS.update({
+    'dnsLoopbackNotWired': [('agent/cmd/writ-agent/serve.go', '\t\tops.Loopback, port = lo.Addr(), lo.Port()\n', '\t\t_ = lo\n')],
+    'dnsLoopbackPortIgnored': [('agent/cmd/writ-agent/serve.go', 'newIntegrator(&cfg.DNS, ifname, label, port)', 'newIntegrator(&cfg.DNS, ifname, label, cfg.DNS.Port)')],
+    'staleResolverKept': [('agent/cmd/writ-agent/resolver_darwin.go', '\tif err == nil {\n\t\terr = f.Close()\n\t}\n', '')],
+})
+PACKAGES.update({"dnsLoopbackNotWired": "agent/cmd/writ-agent:TestDNSOnLoopback", "dnsLoopbackPortIgnored": "agent/cmd/writ-agent:TestDNSOnLoopback", "staleResolverKept": "agent/cmd/writ-agent:TestDNSOnLoopback"})
+MUTANTS.update({
+    'dnsLoopbackIgnored': [('agent/privsep/privsep.go', '\tif p.ops.Loopback.IsValid() {\n\t\ttargets', '\tif false {\n\t\ttargets')],
+    'dnsLoopbackAnyAddress': [('agent/privsep/privsep.go', '\tif ops.Loopback.IsValid() && (ops.Loopback.Is4In6() || !ops.Loopback.IsLoopback()) {\n\t\treturn nil, ErrOps\n\t}\n', '')],
+    'dnsLoopbackMapped': [('agent/privsep/privsep.go', '(ops.Loopback.Is4In6() || !ops.Loopback.IsLoopback())', '(!ops.Loopback.IsLoopback())')],
+    'dnsLoopbackOpenPort': [('agent/config/config.go', ' || a.Port() == 0 || a.Port() >= 1024 {', ' || a.Port() == 0 {')],
+    'dnsLoopbackNotLoopback': [('agent/config/config.go', ' || !a.Addr().IsLoopback() || a.Port() == 0', ' || a.Port() == 0')],
+    'dnsLoopbackConfigMapped': [('agent/config/config.go', ' || a.Addr().Is4In6() || !a.Addr().IsLoopback()', ' || !a.Addr().IsLoopback()')],
+    'dnsLoopbackUnchecked': [('agent/config/config.go', '\tif _, err := c.DNS.LoopbackAddr(); err != nil {\n\t\treturn err\n\t}\n', '')],
+})
+PACKAGES.update({"dnsLoopbackIgnored": "agent/privsep:TestDNSOnLoopback", "dnsLoopbackAnyAddress": "agent/privsep:TestNewParentRefuses", "dnsLoopbackMapped": "agent/privsep:TestNewParentRefuses",
+                 "dnsLoopbackOpenPort": "agent/config:TestLoadRefuses", "dnsLoopbackNotLoopback": "agent/config:TestLoadRefuses", "dnsLoopbackConfigMapped": "agent/config:TestLoadRefuses",
+                 "dnsLoopbackUnchecked": "agent/config:TestLoadRefuses"})
 MUTANTS.update(MAC_MUTANTS)
 PACKAGES.update({"epochIgnored": "agent/cmd/writ-agent:TestParent.*", "startAnyHook": "agent/cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
                  "readConfirmsChanged": "agent/run:TestBound.*", "watchEpochLate": "agent/routes:Test.*", "settledAlwaysV4": "agent/clientroute:Test.*", "dialAfterReset": "agent/bound:Test.*"})

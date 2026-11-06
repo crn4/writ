@@ -131,6 +131,7 @@ type DNS struct {
 	BusTimeout Duration `json:"bus_timeout"`
 	Bus        string   `json:"bus"`
 	Resolvers  string   `json:"resolver_dir"`
+	Loopback   string   `json:"loopback"`
 	Pause      Duration `json:"accept_pause"`
 }
 
@@ -226,7 +227,7 @@ func Default() Config {
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
 		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
-			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Pause: Duration(10 * time.Millisecond)},
+			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Loopback: "127.0.0.1:54", Pause: Duration(10 * time.Millisecond)},
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
 		Gateway: Gateway{SNAT: true, State: "/run/writ-agent/writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000},
 		Routes:  Routes{File: "/etc/writ/routes.json", Max: 256, Table: 0x7772, Priority: 5100, Pid: defaultRun + "writ-agent.pid", Lock: defaultRun + "writ-agent.lock", State: defaultRun + "writ-agent.routes", LockWait: Duration(10 * time.Second), Kernel: Duration(2 * time.Second), Settle: Duration(2 * time.Second)},
@@ -344,6 +345,9 @@ func (c *Config) Validate() error {
 	if _, err := c.ExitResolvers(); err != nil {
 		return err
 	}
+	if _, err := c.DNS.LoopbackAddr(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -371,6 +375,14 @@ func (c *Config) ExitResolvers() ([]netip.Addr, error) {
 		out = append(out, a)
 	}
 	return out, nil
+}
+
+func (d *DNS) LoopbackAddr() (netip.AddrPort, error) {
+	a, err := netip.ParseAddrPort(d.Loopback)
+	if err != nil || a.Addr().Zone() != "" || a.Addr().Is4In6() || !a.Addr().IsLoopback() || a.Port() == 0 || a.Port() >= 1024 {
+		return netip.AddrPort{}, ErrInvalid
+	}
+	return a, nil
 }
 
 func (c *Config) Reflectors() ([]netip.AddrPort, error) {

@@ -35,12 +35,13 @@ var (
 	ErrRoot    = errors.New("privsep: the child must not run as root")
 	ErrNothing = errors.New("privsep: no address left to serve DNS on")
 	ErrFiles   = errors.New("privsep: unexpected descriptors")
-	ErrOps     = errors.New("privsep: the parent needs Add, and a period for Refresh")
+	ErrOps     = errors.New("privsep: the parent needs Add, a period for Refresh and a loopback address for loopback DNS")
 )
 
 type Ops struct {
 	Add       func(ifname string, p netip.Prefix) error
 	Listen    func(a netip.Addr) (udp, tcp *os.File, err error)
+	Loopback  netip.Addr
 	Integrate func(served []netip.Addr) error
 	Refresh   func() error
 	Every     time.Duration
@@ -60,6 +61,7 @@ type Parent struct {
 	v6, v4       netip.Addr
 	done6, done4 bool
 	dns6, dns4   bool
+	dnsLoopback  bool
 	served       []netip.Addr
 	integrated   bool
 	kicked       atomic.Bool
@@ -69,6 +71,9 @@ type Parent struct {
 
 func NewParent(ifname string, prefix params.ULA, ops Ops) (*Parent, error) {
 	if ops.Add == nil || (ops.Refresh != nil || ops.Tick != nil) && ops.Every <= 0 {
+		return nil, ErrOps
+	}
+	if ops.Loopback.IsValid() && (ops.Loopback.Is4In6() || !ops.Loopback.IsLoopback()) {
 		return nil, ErrOps
 	}
 	return &Parent{ifname: ifname, prefix: prefix, ops: ops}, nil
@@ -111,13 +116,18 @@ func (p *Parent) dns() ([]*os.File, error) {
 	if p.ops.Listen == nil {
 		return nil, ErrNothing
 	}
-	var files []*os.File
-	var failed error
-	for _, f := range []struct {
+	type target struct {
 		done bool
 		addr netip.Addr
 		dns  *bool
-	}{{p.done6, p.v6, &p.dns6}, {p.done4, p.v4, &p.dns4}} {
+	}
+	targets := []target{{p.done6, p.v6, &p.dns6}, {p.done4, p.v4, &p.dns4}}
+	if p.ops.Loopback.IsValid() {
+		targets = []target{{true, p.ops.Loopback, &p.dnsLoopback}}
+	}
+	var files []*os.File
+	var failed error
+	for _, f := range targets {
 		if !f.done || *f.dns {
 			continue
 		}

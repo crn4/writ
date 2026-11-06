@@ -56,7 +56,7 @@ func guarded(t testing.TB) (*guard, *fakeTUN) {
 	c.Index()
 	f.Swap(&filter.View{Policy: policy{{2, 1, tcp, 22}: true}, Peers: c, Self: 1, Addrs: [][16]byte{addr(1)}})
 	d := &fakeTUN{}
-	return &guard{Device: d, f: f, back: make([][]byte, 1)}, d
+	return &guard{Device: d, f: f}, d
 }
 
 func TestGuard(t *testing.T) {
@@ -89,7 +89,6 @@ func TestGuardDoesNotAllocate(t *testing.T) {
 
 func BenchmarkGuard(b *testing.B) {
 	g, d := guarded(b)
-	g.own.Store(&own{v6: addr(1), v4: [4]byte{100, 64, 0, 9}, has4: true})
 	in := [][]byte{tcp6(addr(2), addr(1), 5000, 22)}
 	d.in = [][]byte{tcp6(addr(1), addr(2), 22, 5000)}
 	bufs, sizes := [][]byte{make([]byte, 1500)}, make([]int, 1)
@@ -97,42 +96,5 @@ func BenchmarkGuard(b *testing.B) {
 	for b.Loop() {
 		g.Write(in, 0)
 		g.Read(bufs, sizes, 0)
-	}
-}
-
-func TestGuardReflectsTheNodesOwnAddress(t *testing.T) {
-	g, d := guarded(t)
-	v4 := make([]byte, 40)
-	v4[0], v4[9] = 0x45, tcp
-	copy(v4[12:16], []byte{100, 64, 0, 9})
-	copy(v4[16:20], []byte{100, 64, 0, 9})
-	other4 := append([]byte(nil), v4...)
-	copy(other4[16:20], []byte{100, 64, 0, 8})
-	bufs, sizes := [][]byte{make([]byte, 1500)}, make([]int, 1)
-	for _, c := range []struct {
-		name      string
-		own       *own
-		pkt       []byte
-		reflected bool
-	}{
-		{"to its own IPv6 address", &own{v6: addr(1)}, tcp6(addr(1), addr(1), 4000, 53), true},
-		{"to its own IPv4 address", &own{v6: addr(1), v4: [4]byte{100, 64, 0, 9}, has4: true}, v4, true},
-		{"IPv4 without an own IPv4 address", &own{v6: addr(1), v4: [4]byte{100, 64, 0, 9}}, v4, false},
-		{"from a peer to its own address", &own{v6: addr(1)}, tcp6(addr(2), addr(1), 4000, 53), true},
-		{"from its own address to a peer", &own{v6: addr(1)}, tcp6(addr(1), addr(2), 53, 4000), false},
-		{"to a peer", &own{v6: addr(1), v4: [4]byte{100, 64, 0, 9}, has4: true}, other4, false},
-		{"before a plan", nil, tcp6(addr(1), addr(1), 4000, 53), false},
-	} {
-		g.own.Store(c.own)
-		d.in, d.written = [][]byte{c.pkt}, 0
-		n, _ := g.Read(bufs, sizes, 16)
-		if got := d.written == 1 && sizes[0] == 0; got != c.reflected || n != 1 {
-			t.Errorf("%s: written %d, size %d", c.name, d.written, sizes[0])
-		}
-	}
-	g.own.Store(&own{v6: addr(1)})
-	d.in = [][]byte{tcp6(addr(1), addr(1), 4000, 53)}
-	if a := testing.AllocsPerRun(100, func() { g.Read(bufs, sizes, 16) }); a != 0 {
-		t.Fatalf("%v allocations per reflected packet", a)
 	}
 }

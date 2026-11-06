@@ -80,7 +80,7 @@ type retry struct {
 
 func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints, log *device.Logger) (*Tunnel, error) {
 	flt.Swap(nil)
-	g := &guard{Device: td, f: flt, back: make([][]byte, 1)}
+	g := &guard{Device: td, f: flt}
 	dev := device.NewDevice(g, bind, log)
 	set := "private_key=" + hex.EncodeToString(cfg.PrivateKey[:]) + "\nlisten_port=" + strconv.Itoa(int(cfg.ListenPort)) + "\n"
 	if err := dev.IpcSet(set); err != nil {
@@ -149,7 +149,6 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 		addrs = append(addrs, dataplane.Mapped(c.IPv4))
 	}
 	t.view = &filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs, Forward: t.fw}
-	t.guard.own.Store(&own{v6: c.IPv6, v4: c.IPv4, has4: c.HasIPv4})
 	t.flt.Swap(t.view)
 	t.peers, t.known = c.Peers, known
 	if add.Len() == 0 {

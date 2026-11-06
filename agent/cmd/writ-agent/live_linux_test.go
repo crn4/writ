@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -112,3 +113,7 @@ func childUID(t *testing.T, pid int) uint32 {
 func checkResolver(*testing.T, bool) {}
 
 func resolverSet() bool { return true }
+
+func liveDNS() []netip.AddrPort {
+	return []netip.AddrPort{netip.AddrPortFrom(liveV6, 53), netip.AddrPortFrom(liveV4, 53)}
+}

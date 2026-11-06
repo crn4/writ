@@ -80,8 +80,9 @@ func liveChild() error {
 	if err := c.Address(netip.MustParseAddr("fd11:2233:4455:1::8")); !errors.Is(err, privsep.ErrRefused) {
 		return fmt.Errorf("the parent changed the address: %v", err)
 	}
+	served := liveDNS()
 	files, err := c.DNS()
-	if err != nil || len(files) != 4 {
+	if err != nil || len(files) != 2*len(served) {
 		return fmt.Errorf("DNS sockets %d: %v", len(files), err)
 	}
 	for i, f := range files {
@@ -100,9 +101,8 @@ func liveChild() error {
 		case *syscall.SockaddrInet4:
 			got = netip.AddrPortFrom(netip.AddrFrom4(a.Addr), uint16(a.Port))
 		}
-		want := []netip.Addr{liveV6, liveV6, liveV4, liveV4}[i]
 		wantType := []int{syscall.SOCK_DGRAM, syscall.SOCK_STREAM}[i%2]
-		if got != netip.AddrPortFrom(want, 53) || typ != wantType {
+		if got != served[i/2] || typ != wantType {
 			return fmt.Errorf("DNS socket %d on %v type %d", i, got, typ)
 		}
 		f.Close()

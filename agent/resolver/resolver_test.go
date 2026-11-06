@@ -45,6 +45,11 @@ func TestFiles(t *testing.T) {
 	if b, _ := os.ReadFile(other.Path()); string(b) != "nameserver 100.64.0.7\nport 5353\n" {
 		t.Fatalf("another port: %q", b)
 	}
+	lo, _ := NewFiles(dir, []byte("home"), 54)
+	lo.Integrate([]netip.Addr{netip.MustParseAddr("127.0.0.1")})
+	if b, _ := os.ReadFile(lo.Path()); string(b) != "nameserver 127.0.0.1\nport 54\n" {
+		t.Fatalf("loopback: %q", b)
+	}
 }
 
 func TestFilesRefuse(t *testing.T) {

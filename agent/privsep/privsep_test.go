@@ -76,7 +76,8 @@ func closeFiles(files []*os.File) {
 
 func TestNewParentRefuses(t *testing.T) {
 	r := &recorder{}
-	for _, ops := range []Ops{{}, {Add: r.add, Refresh: func() error { return nil }}} {
+	for _, ops := range []Ops{{}, {Add: r.add, Refresh: func() error { return nil }}, {Add: r.add, Loopback: netip.MustParseAddr("fd01:203:405:aaaa::1")},
+		{Add: r.add, Loopback: netip.MustParseAddr("100.64.3.4")}, {Add: r.add, Loopback: netip.MustParseAddr("::ffff:127.0.0.1")}} {
 		if _, err := NewParent("writ0", network, ops); !errors.Is(err, ErrOps) {
 			t.Errorf("%+v: %v", ops, err)
 		}
@@ -196,6 +197,33 @@ func TestDNS(t *testing.T) {
 	}
 	if !q.dns6 || q.dns4 {
 		t.Fatal("the refused family was marked as served")
+	}
+}
+
+func TestDNSOnLoopback(t *testing.T) {
+	for _, lo := range []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.53.0.1"), netip.MustParseAddr("::1")} {
+		r := &recorder{}
+		p := parent(t, Ops{Add: r.add, Listen: r.listen, Integrate: r.integrate, Loopback: lo})
+		r.refuse = errors.New("address in use")
+		if files, _, after, err := p.handle([]byte{cmdDNS}); len(files) != 0 || after != nil || !errors.Is(err, r.refuse) {
+			t.Fatalf("%v: a refused bind: %d %v", lo, len(files), err)
+		}
+		r.refuse = nil
+		files, _, after, err := p.handle([]byte{cmdDNS})
+		closeFiles(files)
+		if len(files) != 2 || err != nil || after == nil {
+			t.Fatalf("%v: %d files, %v", lo, len(files), err)
+		}
+		after()
+		p.handle(req(netip.MustParseAddr("fd01:203:405:aaaa::1")))
+		p.handle(req(netip.MustParseAddr("100.64.3.4")))
+		if files, _, _, err := p.handle([]byte{cmdDNS}); len(files) != 0 || !errors.Is(err, ErrNothing) {
+			closeFiles(files)
+			t.Fatalf("%v: served again or on the node's addresses: %d %v", lo, len(files), err)
+		}
+		if !slices.Equal(r.listened, []netip.Addr{lo}) || len(r.served) != 1 || !slices.Equal(r.served[0], []netip.Addr{lo}) {
+			t.Fatalf("%v: listened on %v, integrated %v", lo, r.listened, r.served)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/netip"
 	"os"
 	"time"
 
@@ -8,6 +9,8 @@ import (
 	"github.com/crn4/writ/agent/resolver"
 )
 
-func newIntegrator(c *config.DNS, ifname string, label []byte) (integrator, error) {
-	return resolver.NewResolved(c.Bus, ifname, label, c.Port, os.Geteuid(), time.Duration(c.BusTimeout))
+func dnsLoopback(*config.DNS) netip.AddrPort { return netip.AddrPort{} }
+
+func newIntegrator(c *config.DNS, ifname string, label []byte, port uint16) (integrator, error) {
+	return resolver.NewResolved(c.Bus, ifname, label, port, os.Geteuid(), time.Duration(c.BusTimeout))
 }

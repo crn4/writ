@@ -1,6 +1,7 @@
 package config
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -53,6 +54,15 @@ func TestLoad(t *testing.T) {
 	adv, err := c.Advertised()
 	if err != nil || len(adv) != 2 || !adv[1].Addr().Is4() {
 		t.Fatalf("advertised %v %v", adv, err)
+	}
+	for _, lo := range []string{"", "127.53.0.1:53", "[::1]:1023"} {
+		d := c.DNS
+		if lo != "" {
+			d.Loopback = lo
+		}
+		if a, err := d.LoopbackAddr(); err != nil || a.String() != cmp.Or(lo, "127.0.0.1:54") {
+			t.Fatalf("loopback DNS %q: %v %v", lo, a, err)
+		}
 	}
 }
 
@@ -166,6 +176,14 @@ func TestLoadRefuses(t *testing.T) {
 		{"no bus budget", `"tunnel": {`, `"dns": {"bus_timeout": "0s"}, "tunnel": {`},
 		{"a relative bus path", `"tunnel": {`, `"dns": {"bus": "bus"}, "tunnel": {`},
 		{"a relative resolver directory", `"tunnel": {`, `"dns": {"resolver_dir": "resolver"}, "tunnel": {`},
+		{"loopback DNS on a network address", `"tunnel": {`, `"dns": {"loopback": "192.0.2.1:54"}, "tunnel": {`},
+		{"loopback DNS on the unspecified address", `"tunnel": {`, `"dns": {"loopback": "0.0.0.0:54"}, "tunnel": {`},
+		{"loopback DNS on a mapped address", `"tunnel": {`, `"dns": {"loopback": "[::ffff:127.0.0.1]:54"}, "tunnel": {`},
+		{"loopback DNS with a zone", `"tunnel": {`, `"dns": {"loopback": "[::1%lo0]:54"}, "tunnel": {`},
+		{"loopback DNS without a port", `"tunnel": {`, `"dns": {"loopback": "127.0.0.1"}, "tunnel": {`},
+		{"loopback DNS on port 0", `"tunnel": {`, `"dns": {"loopback": "127.0.0.1:0"}, "tunnel": {`},
+		{"loopback DNS on a port any user may bind", `"tunnel": {`, `"dns": {"loopback": "127.0.0.1:1024"}, "tunnel": {`},
+		{"loopback DNS by name", `"tunnel": {`, `"dns": {"loopback": "localhost:54"}, "tunnel": {`},
 		{"no accept pause", `"tunnel": {`, `"dns": {"accept_pause": "0s"}, "tunnel": {`},
 		{"a parent wait within the bus budget", `"tunnel": {`, `"dns": {"bus_timeout": "5s"}, "tunnel": {`},
 		{"trailing data", "\n}", "\n} {}"},

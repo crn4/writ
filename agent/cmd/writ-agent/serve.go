@@ -264,8 +264,11 @@ func parentOps(cfg *config.Config, ifname string, label []byte) (privsep.Ops, in
 		return ops, nil
 	}
 	port := cfg.DNS.Port
+	if lo := dnsLoopback(&cfg.DNS); lo.IsValid() {
+		ops.Loopback, port = lo.Addr(), lo.Port()
+	}
 	ops.Listen = func(a netip.Addr) (*os.File, *os.File, error) { return netcfg.Listen(a, port) }
-	res, err := newIntegrator(&cfg.DNS, ifname, label)
+	res, err := newIntegrator(&cfg.DNS, ifname, label, port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: DNS not integrated:", err)
 		return ops, nil

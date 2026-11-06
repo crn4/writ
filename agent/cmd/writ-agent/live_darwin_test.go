@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	osexec "os/exec"
 	"strconv"
@@ -86,12 +87,14 @@ func checkResolver(t *testing.T, running bool) {
 	t.Helper()
 	b, err := os.ReadFile("/etc/resolver/writlive.internal")
 	switch {
-	case running && (err != nil || !strings.Contains(string(b), "nameserver "+liveV6.String()) || !strings.Contains(string(b), "nameserver "+liveV4.String())):
+	case running && (err != nil || string(b) != "nameserver 127.0.0.1\nport 54\n"):
 		t.Fatalf("resolver file: %q %v", b, err)
 	case !running && !errors.Is(err, os.ErrNotExist):
 		t.Fatalf("the resolver file outlived the agent: %v", err)
 	}
 }
+
+func liveDNS() []netip.AddrPort { return []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:54")} }
 
 func resolverSet() bool {
 	_, err := os.Stat("/etc/resolver/writlive.internal")
