@@ -83,6 +83,8 @@ type Cluster struct {
 	procs []*exec.Cmd
 }
 
+const defaultEmptyBlocks, defaultCommitMS = 1, 300
+
 func New(t testing.TB, bin string, n int) *Cluster {
 	t.Helper()
 	return NewOn(t, bin, n, "127.0.0.1")
@@ -95,22 +97,27 @@ func NewOn(t testing.TB, bin string, n int, host string) *Cluster {
 
 func NewAt(t testing.TB, bin string, n int, host string, base int) *Cluster {
 	t.Helper()
+	return NewPaced(t, bin, n, host, base, defaultEmptyBlocks, defaultCommitMS)
+}
+
+func NewPaced(t testing.TB, bin string, n int, host string, base int, emptyBlocks, commitMS int64) *Cluster {
+	t.Helper()
 	root := Key(t, "root")
-	c := generate(t, bin, n, host, base, Pub(&root))
+	c := generate(t, bin, n, host, base, Pub(&root), emptyBlocks, commitMS)
 	c.Root = root
 	return c
 }
 
 func NewRooted(t testing.TB, bin string, n int, root op.PubKey) *Cluster {
 	t.Helper()
-	return generate(t, bin, n, "127.0.0.1", FreeBase(t, n), root)
+	return generate(t, bin, n, "127.0.0.1", FreeBase(t, n), root, defaultEmptyBlocks, defaultCommitMS)
 }
 
-func generate(t testing.TB, bin string, n int, host string, base int, root op.PubKey) *Cluster {
+func generate(t testing.TB, bin string, n int, host string, base int, root op.PubKey, emptyBlocks, commitMS int64) *Cluster {
 	t.Helper()
 	now := uint64(time.Now().Unix())
 	g := genesis.Genesis{ChainID: ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(root)}}
-	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: 300, EmptyBlocks: 1}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: commitMS, EmptyBlocks: emptyBlocks}
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}

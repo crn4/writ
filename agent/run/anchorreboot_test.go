@@ -1,0 +1,68 @@
+package run
+
+import (
+	"context"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/anchor/anchortest"
+)
+
+func TestFreshAfterAnchorReboot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	const emptyBlocks, commitMS = 10, 1000
+	c := anchortest.NewPaced(t, anchorBin, 1, "127.0.0.1", anchortest.FreeBase(t, 1), emptyBlocks, commitMS)
+	c.WaitHeight(0, 2)
+	srv := newNode(t, c, writeGenesis(t, &c.G))
+	srv.cfg.Freshness = config.Default().Freshness
+	srv.cfg.Freshness.TTL = config.Duration(2*time.Duration(srv.cfg.Freshness.Slack) + 4*time.Second)
+	if err := srv.cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	srv.start()
+	within(t, 60*time.Second, "fresh before the reboot", func() bool { return srv.status().Fresh })
+	within(t, 90*time.Second, "a checked saved round before the reboot", func() bool { return savedRound(t, srv).Checked })
+	srv.stop()
+	c.Kill(0)
+	time.Sleep(time.Duration(srv.cfg.Freshness.Slack) + 5*time.Second)
+	s := savedRound(t, srv)
+	s.Boot[0] ^= 0xff
+	if err := os.WriteFile(filepath.Join(srv.cfg.Dir, "fresh"), s.Append(nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	c.Start(0)
+	srv.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
+	srv.start()
+	defer srv.stop()
+	rpc := c.Client(0)
+	head := func() (int64, time.Time) {
+		b, err := rpc.Block(context.Background(), nil)
+		if err != nil {
+			return 0, time.Time{}
+		}
+		return b.Block.Height, b.Block.Time
+	}
+	current := since(t, start, 40*time.Second, "the anchor's first block with a time after its start", func() bool {
+		_, at := head()
+		return !at.Before(start)
+	})
+	fresh := since(t, start, 40*time.Second, "fresh after the reboot", func() bool { return srv.status().Fresh })
+
+	h, _ := head()
+	seen := start.Add(current)
+	c.WaitHeight(0, h+1)
+	if gap := time.Since(seen); gap < emptyBlocks*time.Second-time.Second {
+		t.Fatalf("the block after the first current one came %v after it, before the empty block interval", gap)
+	}
+	if limit := emptyBlocks * time.Second; current > limit || fresh > limit {
+		t.Fatalf("a current block %v and freshness %v after the anchor's start, not within %v", current, fresh, limit)
+	}
+}

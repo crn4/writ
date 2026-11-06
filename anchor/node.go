@@ -162,6 +162,9 @@ type Node struct {
 	App   *App
 	Comet *node.Node
 	cfg   NodeConfig
+	pace  *cmtcfg.ConsensusConfig
+	idle  time.Duration
+	since time.Time
 	srv   *http.Server
 	cert  atomic.Pointer[tls.Certificate]
 	stop  chan struct{}
@@ -191,7 +194,21 @@ func (n *Node) Start() error {
 	return nil
 }
 
+func (n *Node) hurry() {
+	if n.pace.CreateEmptyBlocksInterval > 0 && !n.Comet.ConsensusReactor().WaitSync() {
+		n.idle, n.since = n.pace.CreateEmptyBlocksInterval, time.Now()
+		n.pace.CreateEmptyBlocksInterval = 0
+	}
+}
+
+func (n *Node) finalized(block time.Time) {
+	if n.idle > 0 && !block.Before(n.since) {
+		n.pace.CreateEmptyBlocksInterval, n.idle = n.idle, 0
+	}
+}
+
 func (n *Node) start() error {
+	n.hurry()
 	if n.resp == nil {
 		return n.Comet.Start()
 	}
@@ -268,9 +285,13 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		return nil, ErrFreshnessKey
 	}
 	var n *node.Node
+	var nd *Node
 	alarm := time.Duration(c.ClockAlarmSeconds) * time.Second
 	var last time.Time
-	app.alarm = func(block time.Time) {
+	app.onBlock = func(block time.Time) {
+		if nd != nil {
+			nd.finalized(block)
+		}
 		if n == nil || n.ConsensusReactor().WaitSync() || time.Since(last) < alarm {
 			return
 		}
@@ -284,7 +305,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	nd := &Node{App: app, Comet: n, cfg: c, log: logger}
+	nd = &Node{App: app, Comet: n, cfg: c, pace: cfg.Consensus, log: logger}
 	if answers {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
 			return nil, err

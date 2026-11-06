@@ -339,7 +339,7 @@ curl -s -m 5 http://203.0.113.10:3000/ || echo "not reachable from outside: good
 
 Open `http://server.infra.home.internal:3000` in a browser. `sudo writ-agent status` on the server and `sudo /usr/local/libexec/writ-agent status` on the Mac show `peers 1`. The server's address works as well as its name: `curl -s "http://[$ADDR]:3000/api/health"` with the address of step 8.
 
-After a reboot of the server, the agent puts the node's address back at once, and the node is fresh again once its anchor has committed a block with current time — about 35 seconds after boot when the anchor runs on the same host, since the anchor's first block after a restart carries the time of its last commit; until then the Mac's connections to it time out. A second reboot within half the freshness TTL of the first waits for the round that replaces the saved one, about three minutes. Restarting the agent or the anchor without a reboot interrupts nothing longer than a second.
+After a reboot of the server, the agent puts the node's address back at once, and the node is fresh again once its anchor has committed a block with current time — when the anchor runs on the same host, about two seconds after the anchor starts, which with `systemd-time-wait-sync` enabled waits for the clock to be synchronized (16 to 46 seconds after boot on a small VPS, depending on how soon the time server answers); until then the Mac's connections to it time out. A second reboot within half the freshness TTL of the first waits for the round that replaces the saved one, about three minutes. Restarting the agent or the anchor without a reboot interrupts nothing longer than a second.
 
 ## 10. Revoke
 
