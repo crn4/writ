@@ -122,7 +122,7 @@ MUTANTS = {
     "daemonDownKeepsSeen": [("agent/daemon/daemon.go", "\td.stale()\n\td.seen = false\n", "\td.stale()\n")],
     "daemonOutKeepsTunnel": [("agent/daemon/daemon.go", "\t\t\td.log.Info(\"out of the data plane\", \"err\", err)\n\t\t}\n\t\td.stale()\n", "\t\t\td.log.Info(\"out of the data plane\", \"err\", err)\n\t\t}\n")],
     "daemonFatalIgnored": [("agent/daemon/daemon.go", "\t\tif follow.Fatal(err) {", "\t\tif false && follow.Fatal(err) {")],
-    "daemonNoWatchdog": [("agent/daemon/daemon.go", "\t\t\tif d.live.Load() && !d.g.Fresh() {", "\t\t\tif false {")],
+    "daemonNoWatchdog": [("agent/daemon/daemon.go", "\tif d.live.Load() && !d.g.Fresh() {", "\tif false {")],
     "daemonDropIgnored": [("agent/daemon/daemon.go", "\tif d.drop.Swap(false) {\n\t\td.t.Stale()\n", "\tif d.drop.Swap(false) {\n")],
     "rpcClientTimeout": [("agent/follow/light/light.go", "hc := &http.Client{Transport:", "hc := &http.Client{Timeout: timeout, Transport:"), ("agent/follow/light/light.go", "\tctx, cancel := context.WithTimeout(req.Context(), t.timeout)\n", "\tctx, cancel := context.WithCancel(req.Context())\n")],
     "controlNoAuth": [("agent/control/control.go", "\tif err != nil || !s.allowed(uid) {", "\tif err != nil || false && !s.allowed(uid) {")],
@@ -564,7 +564,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
+              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -1840,6 +1840,35 @@ PACKAGES.update({name: "agent/follow:TestPinned(Root|RefusalSticks|UnsignedTrust
 PACKAGES.update({"fatalNoRoot": "agent/follow:Test(Fatal|PinnedRefusalSticks)", "lightAttackUnwrapped": "agent/follow/light:TestClassify",
                  "lightExpiredUnwrapped": "agent/follow/light:TestClassify",
                  "followImportsComet": "agent/follow:TestIOSBuildGate", "daemonImportsLight": "agent/follow:TestIOSBuildGate", "lightLatestUnclassified": "agent/follow/light:TestFollowsAnchors"})
+
+PHONE_MUTANTS = {
+    "phoneKeepsForeignLedger": [("agent/mobile/root.go", "if r, err := decodeRoot(b); err == nil && r.identity == id {", "if r, err := decodeRoot(b); err == nil {")],
+    "phoneIdentityNoWireGuard": [("agent/mobile/root.go", "\th.Write(wg[:])\n", "\t_ = wg\n")],
+    "phoneSignsAnyNode": [("agent/mobile/enrol.go", " || o.Body.Enroll.Node.ID() != k.NodePublic().ID() ||", " ||")],
+    "phoneSignsAnyWireGuard": [("agent/mobile/enrol.go", " ||\n\t\to.Body.Enroll.WireGuard != k.WireGuardPublic() {", " {")],
+    "phoneSignsAnyChain": [("agent/mobile/enrol.go", "if !bytes.Equal(o.ChainID, n.ChainID()) || ", "if len(o.ChainID) < 0 && !bytes.Equal(o.ChainID, n.ChainID()) || ")],
+    "phoneEndpointAnyPeer": [("agent/mobile/mobile.go", "if s := e.server.Load(); s != nil && *s == *key {", "if s := e.server.Load(); s != nil {")],
+    "phoneAnswerUnbounded": [("agent/mobile/settings.go", " || s.MaxAnswer > 64<<20 ||", " ||")],
+    "phoneWakeKeepsTunnel": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n", "")],
+    "phoneNoRoundRetry": [("agent/mobile/mobile.go", "return r.force.Swap(false) || retry || r.g.Due(applied)", "return r.force.Swap(false) || retry && false || r.g.Due(applied)")],
+    "phoneServerAnyPeer": [("agent/mobile/mobile.go", "\t\tif id(peers[j].Node) == server {", "\t\tif id(peers[j].Node) == server || true {")],
+    "bundleTrailingSlash": [("bundle/bundle.go", " || strings.HasSuffix(b.Anchor.URL, \"/\") ||", " ||")],
+    "phoneForgetsHead": [("agent/mobile/mobile.go", "\tif last == c.root.trust {\n", "\tif true {\n")],
+    "phoneRefusalIgnored": [("agent/mobile/mobile.go", "st == follow.Refused {\n\t\treturn false, err", "st == follow.Refused && false {\n\t\treturn false, err")],
+    "bundleAnyAddress": [("bundle/bundle.go", "err != nil || a != n.Address {", "err != nil || a != n.Address && false {")],
+    "bundleAnyName": [("bundle/bundle.go", "\tif !ValidName(b.Server.Name, b.Network) {", "\tif false {")],
+    "bundleAnyEndpoint": [("bundle/bundle.go", "err != nil || !endpoint.Valid(n.Endpoint) {", "err != nil || !endpoint.Valid(n.Endpoint) && false {")],
+    "cliBundleAnyFact": [("cli/bundle.go", "if !ok || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {", "if !ok {")],
+    "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn errNoHead", "\tif false {\n\t\treturn errNoHead")],
+}
+MUTANTS.update(PHONE_MUTANTS)
+PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:TestStartingOver", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
+                 "phoneSignsAnyNode": "agent/mobile:TestSign", "phoneSignsAnyWireGuard": "agent/mobile:TestSign", "phoneSignsAnyChain": "agent/mobile:TestSign",
+                 "phoneEndpointAnyPeer": "agent/mobile:TestEndpointOnlyForTheServer", "phoneAnswerUnbounded": "agent/mobile:TestSettings",
+                 "phoneWakeKeepsTunnel": "agent/mobile:TestPhone", "phoneNoRoundRetry": "agent/mobile:TestRoundRetry", "phoneServerAnyPeer": "agent/mobile:TestServerKeyByNode", "bundleTrailingSlash": "./bundle/", "phoneForgetsHead": "agent/mobile:TestPhone",
+                 "phoneRefusalIgnored": "agent/mobile:TestPhoneRefusesForgedHistory",
+                 "bundleAnyAddress": "./bundle/", "bundleAnyName": "./bundle/", "bundleAnyEndpoint": "./bundle/",
+                 "cliBundleAnyFact": "cli:TestChainBundle", "cliBundleNoHead": "cli:TestChainBundle"})
 
 
 def stale():

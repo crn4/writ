@@ -54,6 +54,23 @@ func Build(s *state.State, c *dataplane.Config, ttl uint32) *Table {
 	return t
 }
 
+func Name(s *state.State, f state.FID) (string, bool) {
+	if int(f) >= s.Facts() || s.Fact(f).Kind != state.FactNode {
+		return "", false
+	}
+	p := s.Params()
+	network := p.NetworkName.Bytes()
+	t := newTable(network, 0)
+	t.node(s, f, [16]byte{}, false, [4]byte{})
+	if len(t.entries) != 1 {
+		return "", false
+	}
+	labels := bytes.Split(t.key(&t.entries[0]), []byte{sep})
+	slices.Reverse(labels)
+	labels = append(labels, network, []byte(topLevel))
+	return string(bytes.Join(labels, []byte("."))), true
+}
+
 func newTable(network []byte, ttl uint32) *Table {
 	return &Table{ttl: ttl, zone: len(network) + len(topLevel) + 3}
 }

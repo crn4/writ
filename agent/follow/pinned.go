@@ -83,6 +83,8 @@ func (p *Pinned) SetLog(log *slog.Logger) {
 
 func (p *Pinned) Conflicts() uint64 { return p.ignored.Load() }
 
+func (p *Pinned) Last() Trust { return p.last }
+
 func (p *Pinned) Standing() (Standing, error) {
 	v := p.verdict.Load()
 	return v.standing, v.refusal

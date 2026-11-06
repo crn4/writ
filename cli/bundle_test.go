@@ -1,0 +1,107 @@
+package cli
+
+import (
+	"errors"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/genesis"
+)
+
+func TestChainBundle(t *testing.T) {
+	s := newShell(t, "a", "u", "srv", "phone")
+	s.grant("root", "", "a", adminCaps, 2, "6d")
+	s.block("dev block")
+	s.grant("a", "root:1", "u", "enroll-own:t1/*,rule:t1/*", 1, "3d")
+	s.enroll("a", "root:1", "srv", "t1", "t1")
+	s.block("dev block")
+	s.enroll("u", "a:1", "phone", "", "t1")
+	s.block("dev block")
+	devOut := filepath.Join(t.TempDir(), "dev.json")
+	if _, err := s.exec("chain bundle -server a:2.0 -endpoint 192.0.2.1:51820 -out " + devOut); err == nil {
+		t.Fatal("a bundle of a dev chain")
+	}
+	f := s.devToChain(t)
+	l := s.ledger()
+	g := l.Genesis()
+	anchor, err := s.e.public("anchor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := s.e.public("srv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone, err := s.e.public("phone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		name, args string
+		server     []byte
+		label      string
+		url        string
+		err        error
+		fail       string
+	}{
+		{name: "an area node", args: "-server a:2.0 -endpoint 192.0.2.1:51820", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere},
+		{name: "a personal node", args: "-server u:1.0 -endpoint [2001:db8::1]:51820 -rpc https://10.0.0.1:26658/", server: phone.Bytes, label: "phone.u.user.dev.internal",
+			url: "https://10.0.0.1:26658"},
+		{name: "not a node", args: "-server root:1.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
+		{name: "a tag", args: "-server a:2.1 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
+		{name: "no such fact", args: "-server a:9.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
+		{name: "an endpoint by name", args: "-server a:2.0 -endpoint srv.example:51820", err: ErrValue},
+		{name: "an unspecified endpoint", args: "-server a:2.0 -endpoint 0.0.0.0:51820", err: bundle.ErrInvalid},
+		{name: "a plain anchor", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc http://10.0.0.1:26658", err: chain.ErrURL},
+		{name: "no server", args: "-endpoint 192.0.2.1:51820", err: ErrUsage},
+		{name: "no endpoint", args: "-server a:2.0", err: ErrUsage},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-"))
+			printed, err := s.exec("chain bundle " + tc.args + " -out " + out)
+			if tc.err != nil || tc.fail != "" {
+				if tc.err != nil && !errors.Is(err, tc.err) || tc.fail != "" && (err == nil || !strings.Contains(err.Error(), tc.fail)) {
+					t.Fatalf("%v, want %v %q", err, tc.err, tc.fail)
+				}
+				if _, err := os.Stat(out); err == nil {
+					t.Fatal("a refused bundle was written")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%v\n%s", err, printed)
+			}
+			raw, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := bundle.Parse(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, tc.server))
+			if n.ServerName != tc.label || n.Address != want || string(n.Server.Bytes) != string(tc.server) || n.URL != tc.url || n.Name != "dev" ||
+				n.TrustHeight != l.Height()+3 || n.TrustHash != [32]byte{7} || len(n.Keys) != 1 || n.Keys[0] != genesis.KeyOf(anchor) ||
+				n.Genesis.ChainID != g.ChainID {
+				t.Fatalf("bundle %+v", n)
+			}
+			if !strings.Contains(printed, tc.label) || !strings.Contains(printed, want.String()) {
+				t.Fatalf("printed:\n%s", printed)
+			}
+			if _, err := s.exec("chain bundle " + tc.args + " -out " + out); !errors.Is(err, os.ErrExist) {
+				t.Fatalf("an existing file was replaced: %v", err)
+			}
+		})
+	}
+	f.err = ErrUnreachable
+	if _, err := s.exec("chain bundle -server a:2.0 -endpoint 192.0.2.1:51820 -out " + filepath.Join(dir, "offline")); !errors.Is(err, errNoHead) {
+		t.Fatalf("a bundle without a verified head: %v", err)
+	}
+}

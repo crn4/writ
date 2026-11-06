@@ -244,6 +244,8 @@ func (e *Env) chain(args []string) error {
 		return e.show()
 	case "regenesis":
 		return e.chainRegenesis(args[1:])
+	case "bundle":
+		return e.chainBundle(args[1:])
 	}
 	return ErrUsage
 }

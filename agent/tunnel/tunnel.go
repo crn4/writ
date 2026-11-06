@@ -419,6 +419,8 @@ func (t *Tunnel) Port() (uint16, error) {
 	return 0, ErrPort
 }
 
+func (t *Tunnel) Rebind() error { return t.dev.BindUpdate() }
+
 func (t *Tunnel) Stale() {
 	t.mu.Lock()
 	defer t.mu.Unlock()

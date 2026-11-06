@@ -170,13 +170,17 @@ func (d *Daemon[V]) watch(ctx context.Context, done chan struct{}) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if d.live.Load() && !d.g.Fresh() {
-				d.t.Stale()
-				d.live.Store(false)
-				d.drop.Store(true)
-				d.log.Info("tunnel down by the watchdog")
-			}
+			d.Lapse()
 		}
+	}
+}
+
+func (d *Daemon[V]) Lapse() {
+	if d.live.Load() && !d.g.Fresh() {
+		d.t.Stale()
+		d.live.Store(false)
+		d.drop.Store(true)
+		d.log.Info("tunnel down by the watchdog")
 	}
 }
 
