@@ -73,6 +73,6 @@ The commands follow `docs/quickstart.md`: `me` holds the era `root:2`, `ops` the
    writ chain submit
    ```
 
-6. Phone, Tunnel: "Turn on". The status turns fresh after the second freshness round, about 2.5 minutes after the first start or a reboot of the phone; then `http://server.infra.home.internal:3000` opens in Safari.
+6. Phone, Tunnel: "Turn on". The status turns fresh within a second or two of the first start or of a reboot of the phone (the first freshness round is checked against the wall clock); then `http://server.infra.home.internal:3000` opens in Safari.
 
 A new package (after "Trust expired, new package needed" or "Start over") is made with step 2 and saved on the Network screen; turn the tunnel off and on to use it.

@@ -184,7 +184,7 @@ writ queue
 writ chain submit
 ```
 
-`writ-agent sign` shows the operation and asks before the running agent adds the node's signature, then writes the file back with its owner and mode. On the server, `sudo writ-agent status` shows `fresh true`, `tunnel up true` and `dns integrated` within about three minutes (a new node's first freshness round only records the time; the next one, half the freshness TTL later, makes it fresh), and the node's address appears on `writ0`:
+`writ-agent sign` shows the operation and asks before the running agent adds the node's signature, then writes the file back with its owner and mode. On the server, `sudo writ-agent status` shows `fresh true`, `tunnel up true` and `dns integrated` within a few seconds of its first freshness round (the first round of a boot is checked against the wall clock), and the node's address appears on `writ0`:
 
 ```sh
 sudo writ-agent status
@@ -339,7 +339,7 @@ curl -s -m 5 http://203.0.113.10:3000/ || echo "not reachable from outside: good
 
 Open `http://server.infra.home.internal:3000` in a browser. `sudo writ-agent status` on the server and `sudo /usr/local/libexec/writ-agent status` on the Mac show `peers 1`. The server's address works as well as its name: `curl -s "http://[$ADDR]:3000/api/health"` with the address of step 8.
 
-After a reboot of the server, the agent puts the node's address back at once, but the node is fresh again only after two freshness rounds, about three minutes after boot (the clock that measures freshness starts anew at boot); until then the Mac's connections to it time out. Restarting the agent or the anchor without a reboot interrupts nothing longer than a second.
+After a reboot of the server, the agent puts the node's address back at once, and the node is fresh again once its anchor has committed a block with current time — about 35 seconds after boot when the anchor runs on the same host, since the anchor's first block after a restart carries the time of its last commit; until then the Mac's connections to it time out. A second reboot within half the freshness TTL of the first waits for the round that replaces the saved one, about three minutes. Restarting the agent or the anchor without a reboot interrupts nothing longer than a second.
 
 ## 10. Revoke
 
