@@ -18,7 +18,7 @@ module foldv {
 
   type Cap = { act: str, area: Set[str] }
   type Era = { subj: str, issuer: int, author: str, caps: Set[Cap], lim: int, term: int, closedAt: int }
-  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gone: bool }
+  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, gone: bool }
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
@@ -28,7 +28,7 @@ module foldv {
     Set(Set(cap("enroll", Set(a)), cap("rule", Set(a))), Set(cap("enrollOwn", Set(a)), cap("rule", Set(a))), Set(cap("route", Set(a))), Set(cap("pool", Set(a))), adminCaps(a))
   pure val SUBMENU = subMenu("t1").union(subMenu("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
-  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gone: false }
+  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, gone: false }
 
   var eras: int -> Era
   var facts: int -> Fact
@@ -100,7 +100,8 @@ module foldv {
           else if (fact(f.node).owner == "") covers(e, "enroll", Set(fact(f.node).area, f.tag))
           else (s == fact(f.node).owner and covers(e, "enrollOwn", Set(f.tag))))
       else if (f.kind == "allow")
-        (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst))) or (f.dst == s and hasAct(e, "enrollOwn"))
+        (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst)) and (not(f.gw) or covers(e, "route", Set(f.dst))))
+        or (f.dst == s and hasAct(e, "enrollOwn") and (not(f.gw) or (hasAct(e, "routeOwn") and f.src == s)))
       else if (f.kind == "route")
         (if (fact(f.node).owner == "") covers(e, "route", Set(fact(f.node).area))
          else (s == fact(f.node).owner and hasAct(e, "routeOwn")))
@@ -109,6 +110,11 @@ module foldv {
   // ---------- access ----------
   def personalOk(b: int, al: int): bool =
     fact(b).owner == "" or mut("personalAnyAuthor") or fact(al).author == fact(b).owner
+  // An Allow with prefixes (gw) reaches a node only through a Route in force on it; on a personal device, only from the
+  // owner's own devices.
+  def routed(n: int): bool = facts.keys().exists(i => fact(i).kind == "route" and fact(i).node == n and factActive(i))
+  def gwOk(n: int, al: int): bool =
+    not(fact(al).gw) or (routed(n) and (fact(n).owner == "" or mut("gwAnySource") or fact(al).src == fact(n).owner))
   def nodeUsable(n: int): bool = holderActive(n) or (mut("orphanNodeFacts") and isHolder(n) and not(fact(n).gone))
   def receives(src: int, dst: int): bool =
     (mut("poolAsPeer") or fact(dst).kind == "node") and (mut("poolToPersonal") or not(fact(src).kind == "pool" and fact(dst).owner != ""))
@@ -117,7 +123,7 @@ module foldv {
     val als = facts.keys().filter(i => fact(i).kind == "allow" and factActive(i))
     als.fold(Set(), (acc, al) => {
       val srcs = tm.keys().filter(n => tm.get(n).contains(fact(al).src))
-      val dsts = tm.keys().filter(n => tm.get(n).contains(fact(al).dst) and personalOk(n, al))
+      val dsts = tm.keys().filter(n => tm.get(n).contains(fact(al).dst) and personalOk(n, al) and gwOk(n, al))
       acc.union(tuples(srcs, dsts, Set(al)).filter(w => w._1 != w._2 and receives(w._1, w._2)))
     })
   }
@@ -151,6 +157,7 @@ module foldv {
     and facts.keys().forall(i => (factActive(i) and (fact(i).kind == "tag" or fact(i).kind == "route") and fact(fact(i).node).owner != "")
                                    implies fact(i).author == fact(fact(i).node).owner)
     and witnesses.forall(w => fact(w._2).owner != "" implies fact(w._3).author == fact(w._2).owner)
+    and witnesses.forall(w => (fact(w._3).gw and fact(w._2).owner != "") implies fact(w._3).src == fact(w._2).owner)
   // Authority: a live era is no wider than its issuer; a fact in force is permitted by its basis era.
   val invAuthority: bool =
     eras.keys().forall(x => (alive(x) and era(x).issuer != NOERA) implies
@@ -242,7 +249,8 @@ module foldv {
     canUse(s, e), f.kind.in(Set("tag", "allow", "route")),
     f.kind == "allow" or (if (f.kind == "tag") holderActive(f.node) else nodeActive(f.node)),
     authorized(e, s, f)
-      or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn")),
+      or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn"))
+      or (mut("gwOwnAnySource") and f.kind == "allow" and f.gw and f.dst == s and hasAct(e, "enrollOwn") and hasAct(e, "routeOwn")),
     finish(eras, facts.put(nextId, f), nextId + 1, t, revoked, "assert", false),
   }
   action assertTagP(s: str, e: int, n: int, tag: str): bool =
@@ -253,6 +261,11 @@ module foldv {
   }
   action assertAllowFact(s: str, e: int, src: str, dst: str): bool =
     assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst })
+  // An Allow to prefixes behind a gateway.
+  action assertGwAllowP(s: str, e: int, src: str, dst: str): bool = all {
+    src.in(AREAS) or known(src),
+    assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst, gw: true }),
+  }
   action assertRouteP(s: str, e: int, n: int): bool =
     assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n })
 
@@ -310,6 +323,7 @@ module foldv {
   pure def mkPool(b: int, by: str, id: int, area: str): Fact = { ...NOFACT, kind: "pool", basis: b, author: by, node: id, area: area }
   pure def mkTag(b: int, by: str, n: int, tag: str): Fact = { ...NOFACT, kind: "tag", basis: b, author: by, node: n, tag: tag }
   pure def mkAllow(b: int, by: str, src: str, dst: str): Fact = { ...NOFACT, kind: "allow", basis: b, author: by, src: src, dst: dst }
+  pure def mkRoute(b: int, by: str, n: int): Fact = { ...NOFACT, kind: "route", basis: b, author: by, node: n }
   pure val S_ENR_T1 = Set(cap("enroll", Set("t1")), cap("rule", Set("t1")))
   pure val S_OWN_T1 = Set(cap("enrollOwn", Set("t1")), cap("rule", Set("t1")))
   pure val SEED_OWNER: (int -> Era, int -> Fact, int) = (
@@ -341,8 +355,19 @@ module foldv {
         5 -> mkNode(1, "B", 5, "", "t1"),
         6 -> mkTag(1, "B", 5, "t1")),
     8)
+  pure val SEED_GW: (int -> Era, int -> Fact, int) = (
+    Map(0 -> mkEra("A", NOERA, ROOT, adminCaps("t1"), 3, 3),
+        1 -> mkEra("U", 0, "A", S_OWN_T1.union(Set(cap("routeOwn", Set()))), 2, 3)),
+    Map(2 -> mkNode(1, "U", 2, "U", ""),
+        3 -> mkRoute(1, "U", 2),
+        4 -> mkNode(0, "A", 4, "", "t1"),
+        5 -> mkTag(0, "A", 4, "t1"),
+        6 -> mkNode(0, "A", 6, "A", ""),
+        7 -> mkTag(0, "A", 6, "t1"),
+        8 -> mkRoute(0, "A", 6)),
+    9)
   action initS = {
-    nondet sd = oneOf(Set(SEED_OWNER, SEED_CHAIN, SEED_POOL))
+    nondet sd = oneOf(Set(SEED_OWNER, SEED_CHAIN, SEED_POOL, SEED_GW))
     all {
       eras' = sd._1, facts' = sd._2, nextId' = sd._3, t' = 0, revoked' = Set(),
       deadSelf' = Set(), prevFlows' = Set(), narrowing' = false, lastOp' = "",
@@ -396,6 +421,11 @@ module foldv {
     nondet src = oneOf(AREAS.union(SUBJS))
     nondet dst = oneOf(AREAS.union(SUBJS))
     assertAllowP(s, e, src, dst),
+    nondet s = oneOf(ACTORS)
+    nondet e = oneOf(erasOf(s))
+    nondet src = oneOf(AREAS.union(SUBJS))
+    nondet dst = oneOf(AREAS.union(SUBJS))
+    assertGwAllowP(s, e, src, dst),
     nondet s = oneOf(ACTORS)
     nondet e = oneOf(erasOf(s))
     nondet i = oneOf(factIds)

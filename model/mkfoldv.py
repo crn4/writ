@@ -8,6 +8,7 @@ SEEDS = """  // ---------- seed networks ----------
   pure def mkPool(b: int, by: str, id: int, area: str): Fact = { ...NOFACT, kind: "pool", basis: b, author: by, node: id, area: area }
   pure def mkTag(b: int, by: str, n: int, tag: str): Fact = { ...NOFACT, kind: "tag", basis: b, author: by, node: n, tag: tag }
   pure def mkAllow(b: int, by: str, src: str, dst: str): Fact = { ...NOFACT, kind: "allow", basis: b, author: by, src: src, dst: dst }
+  pure def mkRoute(b: int, by: str, n: int): Fact = { ...NOFACT, kind: "route", basis: b, author: by, node: n }
   pure val S_ENR_T1 = Set(cap("enroll", Set("t1")), cap("rule", Set("t1")))
   pure val S_OWN_T1 = Set(cap("enrollOwn", Set("t1")), cap("rule", Set("t1")))
   pure val SEED_OWNER: (int -> Era, int -> Fact, int) = (
@@ -39,8 +40,19 @@ SEEDS = """  // ---------- seed networks ----------
         5 -> mkNode(1, "B", 5, "", "t1"),
         6 -> mkTag(1, "B", 5, "t1")),
     8)
+  pure val SEED_GW: (int -> Era, int -> Fact, int) = (
+    Map(0 -> mkEra("A", NOERA, ROOT, adminCaps("t1"), 3, 3),
+        1 -> mkEra("U", 0, "A", S_OWN_T1.union(Set(cap("routeOwn", Set()))), 2, 3)),
+    Map(2 -> mkNode(1, "U", 2, "U", ""),
+        3 -> mkRoute(1, "U", 2),
+        4 -> mkNode(0, "A", 4, "", "t1"),
+        5 -> mkTag(0, "A", 4, "t1"),
+        6 -> mkNode(0, "A", 6, "A", ""),
+        7 -> mkTag(0, "A", 6, "t1"),
+        8 -> mkRoute(0, "A", 6)),
+    9)
   action initS = {
-    nondet sd = oneOf(Set(SEED_OWNER, SEED_CHAIN, SEED_POOL))
+    nondet sd = oneOf(Set(SEED_OWNER, SEED_CHAIN, SEED_POOL, SEED_GW))
     all {
       eras' = sd._1, facts' = sd._2, nextId' = sd._3, t' = 0, revoked' = Set(),
       deadSelf' = Set(), prevFlows' = Set(), narrowing' = false, lastOp' = "",
@@ -50,7 +62,7 @@ SEEDS = """  // ---------- seed networks ----------
 
 """
 
-STEP = '  def erasOf(s: str): Set[int] = if (s == ROOT) Set(NOERA) else eras.keys().filter(x => era(x).subj == s)\n  def factIds: Set[int] = facts.keys()\n\n  action stepOp = any {\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet r = oneOf(SUBJS)\n    nondet caps = oneOf(if (s == ROOT) ROOTMENU else SUBMENU)\n    nondet lim = oneOf(LIMS)\n    nondet term = oneOf(TERMS.map(d => t + d))\n    grantP(s, e, r, caps, lim, term),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    nondet term = oneOf(TERMS.map(d => t + d))\n    extendP(s, e, x, term),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    revokeEraP(s, e, x),\n    nondet s = oneOf(ACTORS)\n    nondet r = oneOf(SUBJS)\n    revokeSubjP(s, r),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet own = oneOf(Set("", s))\n    nondet area = oneOf(AREAS)\n    nondet tag = oneOf(AREAS.union(Set("")))\n    enrollP(s, e, own, area, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet area = oneOf(AREAS)\n    nondet tag = oneOf(AREAS.union(Set(\"\")))\n    enrollPoolP(s, e, area, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    nondet tag = oneOf(AREAS)\n    assertTagP(s, e, i, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet src = oneOf(AREAS.union(SUBJS))\n    nondet dst = oneOf(AREAS.union(SUBJS))\n    assertAllowP(s, e, src, dst),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    assertRouteP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet i = oneOf(factIds)\n    retractP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet i = oneOf(factIds)\n    retireP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    adoptFactP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    adoptEraP(s, e, x),\n    tick,\n  }\n'
+STEP = '  def erasOf(s: str): Set[int] = if (s == ROOT) Set(NOERA) else eras.keys().filter(x => era(x).subj == s)\n  def factIds: Set[int] = facts.keys()\n\n  action stepOp = any {\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet r = oneOf(SUBJS)\n    nondet caps = oneOf(if (s == ROOT) ROOTMENU else SUBMENU)\n    nondet lim = oneOf(LIMS)\n    nondet term = oneOf(TERMS.map(d => t + d))\n    grantP(s, e, r, caps, lim, term),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    nondet term = oneOf(TERMS.map(d => t + d))\n    extendP(s, e, x, term),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    revokeEraP(s, e, x),\n    nondet s = oneOf(ACTORS)\n    nondet r = oneOf(SUBJS)\n    revokeSubjP(s, r),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet own = oneOf(Set("", s))\n    nondet area = oneOf(AREAS)\n    nondet tag = oneOf(AREAS.union(Set("")))\n    enrollP(s, e, own, area, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet area = oneOf(AREAS)\n    nondet tag = oneOf(AREAS.union(Set(\"\")))\n    enrollPoolP(s, e, area, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    nondet tag = oneOf(AREAS)\n    assertTagP(s, e, i, tag),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet src = oneOf(AREAS.union(SUBJS))\n    nondet dst = oneOf(AREAS.union(SUBJS))\n    assertAllowP(s, e, src, dst),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet src = oneOf(AREAS.union(SUBJS))\n    nondet dst = oneOf(AREAS.union(SUBJS))\n    assertGwAllowP(s, e, src, dst),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    assertRouteP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet i = oneOf(factIds)\n    retractP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet i = oneOf(factIds)\n    retireP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s))\n    nondet i = oneOf(factIds)\n    adoptFactP(s, e, i),\n    nondet s = oneOf(ACTORS)\n    nondet e = oneOf(erasOf(s).union(Set(NOERA)))\n    nondet x = oneOf(eras.keys())\n    adoptEraP(s, e, x),\n    tick,\n  }\n'
 
 
 def build(s):

@@ -378,10 +378,9 @@ func (d *diff) flowPrelude() {
 	if p := d.personalNode(); p != nil {
 		d.routeAs("U", &d.eras[2], p)
 	}
-	if d.gateways {
-		d.allowAs("B", &d.eras[1], `"t1"`, t1, `"t2"`, t2, d.prefixes(allowedPrefixes))
-		d.allowAs("U", &d.eras[2], `"t2"`, t2, `"U"`, u, d.prefixes(allowedPrefixes))
-	}
+	d.allowAs("B", &d.eras[1], `"t1"`, t1, `"t2"`, t2, d.prefixes(allowedPrefixes))
+	d.allowAs("U", &d.eras[2], `"t2"`, t2, `"U"`, u, d.prefixes(allowedPrefixes))
+	d.allowAs("U", &d.eras[2], `"U"`, u, `"U"`, u, d.prefixes(allowedPrefixes))
 }
 
 func (d *diff) prelude(r int) {
@@ -753,14 +752,18 @@ func (d *diff) assertAllow() {
 	src, srcTag := d.tagEnd()
 	dst, dstTag := d.tagEnd()
 	prefixes := must(op.NewPrefixes())
-	if d.gateways && d.pick(3) == 0 {
+	if d.pick(3) == 0 {
 		prefixes = d.prefixes(allowedPrefixes)
 	}
 	d.allowAs(s, e, src, srcTag, dst, dstTag, prefixes)
 }
 
 func (d *diff) allowAs(s string, e *modelEra, src string, srcTag op.Tag, dst string, dstTag op.Tag, prefixes op.Prefixes) {
-	q := fmt.Sprintf("assertAllowP(%s, %s, %s, %s)", modelName(s), eraArg(e), src, dst)
+	kind := "assertAllowP"
+	if prefixes.Len() > 0 {
+		kind = "assertGwAllowP"
+	}
+	q := fmt.Sprintf("%s(%s, %s, %s, %s)", kind, modelName(s), eraArg(e), src, dst)
 	ports := d.ports()
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindAssert, body: func(b *op.Body) {
 		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: srcTag, Destination: dstTag,

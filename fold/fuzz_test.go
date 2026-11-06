@@ -495,7 +495,9 @@ func authorized(s *state.State, f state.FID) bool {
 	routes := b.Prefixes.Len() > 0
 	if b.Destination.Kind == op.UserTag {
 		k, ok := s.KeyByID(b.Destination.Subject)
-		return ok && k == fact.Author && has(c, op.ActEnrollOwn) && (!routes || has(c, op.ActRouteOwn))
+		src, known := s.KeyByID(b.Source.Subject)
+		own := b.Source.Kind == op.UserTag && known && src == k
+		return ok && k == fact.Author && has(c, op.ActEnrollOwn) && (!routes || has(c, op.ActRouteOwn) && own)
 	}
 	return covers(c, op.ActRule, b.Destination.Path) && (!routes || covers(c, op.ActRoute, b.Destination.Path))
 }

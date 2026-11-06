@@ -18,14 +18,14 @@ module fold {
 
   type Cap = { act: str, area: Set[str] }
   type Era = { subj: str, issuer: int, author: str, caps: Set[Cap], lim: int, term: int, closedAt: int }
-  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gone: bool }
+  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, gone: bool }
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
     Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("pool", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)), cap("routeOwn", Set()))
   pure val ROOTMENU = Set(adminCaps("t1"), adminCaps("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
-  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gone: false }
+  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, gone: false }
 
   var eras: int -> Era
   var facts: int -> Fact
@@ -96,7 +96,8 @@ module fold {
           else if (fact(f.node).owner == "") covers(e, "enroll", Set(fact(f.node).area, f.tag))
           else (s == fact(f.node).owner and covers(e, "enrollOwn", Set(f.tag))))
       else if (f.kind == "allow")
-        (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst))) or (f.dst == s and hasAct(e, "enrollOwn"))
+        (f.dst.in(AREAS) and covers(e, "rule", Set(f.dst)) and (not(f.gw) or covers(e, "route", Set(f.dst))))
+        or (f.dst == s and hasAct(e, "enrollOwn") and (not(f.gw) or (hasAct(e, "routeOwn") and f.src == s)))
       else if (f.kind == "route")
         (if (fact(f.node).owner == "") covers(e, "route", Set(fact(f.node).area))
          else (s == fact(f.node).owner and hasAct(e, "routeOwn")))
@@ -105,6 +106,11 @@ module fold {
   // ---------- access ----------
   def personalOk(b: int, al: int): bool =
     fact(b).owner == "" or mut("personalAnyAuthor") or fact(al).author == fact(b).owner
+  // An Allow with prefixes (gw) reaches a node only through a Route in force on it; on a personal device, only from the
+  // owner's own devices.
+  def routed(n: int): bool = facts.keys().exists(i => fact(i).kind == "route" and fact(i).node == n and factActive(i))
+  def gwOk(n: int, al: int): bool =
+    not(fact(al).gw) or (routed(n) and (fact(n).owner == "" or mut("gwAnySource") or fact(al).src == fact(n).owner))
   def nodeUsable(n: int): bool = holderActive(n) or (mut("orphanNodeFacts") and isHolder(n) and not(fact(n).gone))
   def receives(src: int, dst: int): bool =
     (mut("poolAsPeer") or fact(dst).kind == "node") and (mut("poolToPersonal") or not(fact(src).kind == "pool" and fact(dst).owner != ""))
@@ -113,7 +119,7 @@ module fold {
     val als = facts.keys().filter(i => fact(i).kind == "allow" and factActive(i))
     als.fold(Set(), (acc, al) => {
       val srcs = tm.keys().filter(n => tm.get(n).contains(fact(al).src))
-      val dsts = tm.keys().filter(n => tm.get(n).contains(fact(al).dst) and personalOk(n, al))
+      val dsts = tm.keys().filter(n => tm.get(n).contains(fact(al).dst) and personalOk(n, al) and gwOk(n, al))
       acc.union(tuples(srcs, dsts, Set(al)).filter(w => w._1 != w._2 and receives(w._1, w._2)))
     })
   }
@@ -147,6 +153,7 @@ module fold {
     and facts.keys().forall(i => (factActive(i) and (fact(i).kind == "tag" or fact(i).kind == "route") and fact(fact(i).node).owner != "")
                                    implies fact(i).author == fact(fact(i).node).owner)
     and witnesses.forall(w => fact(w._2).owner != "" implies fact(w._3).author == fact(w._2).owner)
+    and witnesses.forall(w => (fact(w._3).gw and fact(w._2).owner != "") implies fact(w._3).src == fact(w._2).owner)
   // Authority: a live era is no wider than its issuer; a fact in force is permitted by its basis era.
   val invAuthority: bool =
     eras.keys().forall(x => (alive(x) and era(x).issuer != NOERA) implies
@@ -237,7 +244,8 @@ module fold {
     canUse(s, e), f.kind.in(Set("tag", "allow", "route")),
     f.kind == "allow" or (if (f.kind == "tag") holderActive(f.node) else nodeActive(f.node)),
     authorized(e, s, f)
-      or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn")),
+      or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn"))
+      or (mut("gwOwnAnySource") and f.kind == "allow" and f.gw and f.dst == s and hasAct(e, "enrollOwn") and hasAct(e, "routeOwn")),
     finish(eras, facts.put(nextId, f), nextId + 1, t, revoked, "assert", false),
   }
   action assertTagP(s: str, e: int, n: int, tag: str): bool =
@@ -248,6 +256,11 @@ module fold {
   }
   action assertAllowFact(s: str, e: int, src: str, dst: str): bool =
     assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst })
+  // An Allow to prefixes behind a gateway.
+  action assertGwAllowP(s: str, e: int, src: str, dst: str): bool = all {
+    src.in(AREAS) or known(src),
+    assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst, gw: true }),
+  }
   action assertRouteP(s: str, e: int, n: int): bool =
     assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n })
 
@@ -325,6 +338,7 @@ module fold {
       enrollPoolP(s, e, area, tag),
       assertTagP(s, e, i, if (tag == "") "t1" else tag),
       assertAllowP(s, e, src, dst),
+      assertGwAllowP(s, e, src, dst),
       assertRouteP(s, e, i),
       retractP(s, e, i),
       retireP(s, e, i),
@@ -463,6 +477,24 @@ module fold {
     .then(enrollP("U", 2, "", "t1", ""))                              // node 5
     .then(revokeEraP(ROOT, NOERA, 0))
 
+  // A member with route-own: an Allow to prefixes behind its personal device from someone else's nodes.
+  run sGwPersonalPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 3, 6))            // era 0
+    .then(grantP("A", 0, "U", OWN_T1.union(Set(cap("routeOwn", Set()))), 2, 5)) // era 1
+    .then(enrollP("U", 1, "U", "t1", ""))                             // personal 2
+    .then(assertRouteP("U", 1, 2))                                    // route 4
+    .then(enrollP("A", 0, "", "t1", "t1"))                            // node 5, tag 6
+
+  // An admin's personal device carries an area tag: an Allow to prefixes behind it names the tag, not the owner.
+  run sGwTagPrefix =
+    init
+    .then(grantP(ROOT, NOERA, "A", adminCaps("t1"), 3, 6))            // era 0
+    .then(enrollP("A", 0, "A", "t1", "t1"))                           // personal 1, tag 2
+    .then(assertRouteP("A", 0, 1))                                    // route 3
+    .then(enrollP("A", 0, "", "t1", "t1"))                            // node 4, tag 5
+    .then(assertGwAllowP("A", 0, "t1", "t1"))                         // allow 6
+
   // ---------- operator scenarios ----------
   // Planned admin handover: Revoke then Adopt, flows are preserved.
   run sHandover =
@@ -553,6 +585,23 @@ module clean {
   run retirePoolTest = sPool.then(retireP("A", 0, 3)).expect(allInv and flows == Set() and fact(4).gone)
   run poolPersonalTest = sPoolPersonal.expect(allInv and flows == Set())
   run poolAllowLaterTest = sPoolPersonal.then(assertAllowP("U", 1, "t1", "U")).expect(allInv and flows == Set())
+  run gwPersonalTest = sGwPersonalPrefix.then(assertGwAllowP("U", 1, "t1", "U").fail())
+  run gwPersonalOtherUserTest = sGwPersonalPrefix.then(assertGwAllowP("U", 1, "A", "U").fail())
+  run gwPersonalOwnTest = sGwPersonalPrefix
+    .then(enrollP("U", 1, "U", "t1", ""))                             // personal 7
+    .then(assertGwAllowP("U", 1, "U", "U"))                           // allow 9
+    .expect(allInv and flows == Set((7, 2)))
+  run gwPersonalNodeOnlyTest = sGwPersonalPrefix.then(assertAllowP("U", 1, "t1", "U")).expect(allInv and flows == Set((5, 2)))
+  run gwTagTest = sGwTagPrefix.expect(allInv and flows == Set())
+  run gwTagOwnTest = sGwTagPrefix
+    .then(enrollP("A", 0, "A", "t1", ""))                             // personal 7
+    .then(assertGwAllowP("A", 0, "A", "t1"))                          // allow 9
+    .expect(allInv and flows == Set((7, 1)))
+  run gwNoRouteTest = sGwPersonalPrefix
+    .then(enrollP("U", 1, "U", "t1", ""))                             // personal 7
+    .then(assertGwAllowP("U", 1, "U", "U"))                           // allow 9
+    .then(retractP("U", 1, 4))
+    .expect(allInv and flows == Set())
   run selfAdoptEraTest = sPuppet.then(grantP(ROOT, NOERA, "U", adminCaps("t1"), 2, 6)).then(adoptEraP("U", 8, 1).fail())
 }
 
@@ -602,6 +651,15 @@ module mRetireKeepsFacts {
 module mAdoptEraNoLimit {
   import fold(MUTANTS = Set("adoptEraNoLimit")).*
   run caughtTest = sAdoptEraLimitPrefix.then(adoptEraP("B", 1, 2)).expect(not(allInv))
+}
+
+module mGwAnySource {
+  import fold(MUTANTS = Set("gwAnySource")).*
+  run caughtTest = sGwTagPrefix.expect(not(allInv))
+}
+module mGwOwnAnySource {
+  import fold(MUTANTS = Set("gwOwnAnySource")).*
+  run caughtTest = sGwPersonalPrefix.then(assertGwAllowP("U", 1, "t1", "U")).expect(not(allInv))
 }
 
 module mPoolNoRight {
