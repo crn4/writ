@@ -669,6 +669,50 @@ func TestLightRecoversWhenAnchorsReturn(t *testing.T) {
 	}
 }
 
+func TestBenchedAnchorRevived(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 4)
+	c.WaitHeight(0, 4)
+	var rpcs []string
+	for i := range 4 {
+		rpcs = append(rpcs, c.URL(i))
+	}
+	headers, err := New(Config{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: time.Minute,
+		WitnessWait: 300 * time.Millisecond, Slow: 1900 * time.Millisecond, WitnessTimeout: 2 * time.Second, Bench: 4 * time.Second, BenchMax: 5 * time.Minute,
+		Dir: t.TempDir(), RPC: rpcs, TLS: c.TLS()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer headers.Close()
+	if _, err := headers.Latest(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	const down = 3
+	c.Kill(down)
+	aside := func() time.Duration {
+		return time.Duration(headers.pool.st[down].until.Load() - headers.pool.now())
+	}
+	for end := time.Now().Add(30 * time.Second); time.Now().Before(end) && aside() < 12*time.Second; time.Sleep(300 * time.Millisecond) {
+		headers.Latest(ctx, time.Now())
+	}
+	if aside() < 12*time.Second {
+		t.Fatalf("the stopped anchor is set aside for only %v more", aside())
+	}
+	c.Start(down)
+	back := time.Now()
+	for headers.pool.out(down) {
+		if time.Since(back) > 10*time.Second {
+			t.Fatalf("not taken back %v after it returned, %v still aside", time.Since(back), aside())
+		}
+		headers.Latest(ctx, time.Now())
+		time.Sleep(300 * time.Millisecond)
+	}
+	t.Logf("taken back in %v", time.Since(back))
+}
+
 const forkSigners = 2
 
 func resign(t *testing.T, commit *types.Commit, signers []crypto.PrivKey) {

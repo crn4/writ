@@ -660,7 +660,7 @@ PACKAGES.update({name: 'agent/follow/light:Test(Target|Bench|Guarded|Heads).*' f
 PACKAGES.update({name: 'agent/follow/light:TestFollowsPastAHoldingAnchor' for name in ("followUnguarded", "followNoHeadsError")})
 PACKAGES.update({name: "agent/follow/light:Test(Revive|Heads|Bench|Guarded).*" for name in ("reviveNone", "reviveAnyHead", "reviveAnyRound", "reviveNoRate", "reviveResetsSpan", "headsSkipsBenched", "missedWhileOut", "missedStale", "okKeepsRevived")})
 PACKAGES.update({"rpcNoAnchor": "./cli/:TestParseRPC"})
-PACKAGES.update({"latestNoRevive": "agent/follow/light:TestLightRecoversWhenAnchorsReturn"})
+PACKAGES.update({"latestNoRevive": "agent/follow/light:Test(LightRecoversWhenAnchorsReturn|BenchedAnchorRevived)"})
 PACKAGES.update({"configNoAnchor": "agent/config:Test.*", "lightNoAnchor": "agent/follow/light:TestLightConfigAnchors", "lightNoSelfWitness": "agent/follow/light:TestProviders",
                  "retainByDefault": "anchor:TestSnapshotsKeptAndRetained"})
 PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
@@ -1791,15 +1791,20 @@ PINNED_MUTANTS = {
     "pinnedBehindAnyTime": [("agent/follow/pinned.go", " || uint64(t) > l.Time() {", " {")],
     "pinnedBehindRefused": [("agent/follow/pinned.go", "\t\ttop, err = p.behind(ctx, &to)", "\t\terr = ErrBlock")],
     "pinnedEquivocationCounted": [("agent/follow/pinned.go", "\tif to.Height == p.last.Height {\n\t\treturn fresh.Head{}, p.refuse(ErrConflict)\n\t}\n", "")],
+    "pinnedConflictsUncounted": [("agent/follow/pinned.go", "\t\tp.ignored.Add(1)\n", "")],
+    "pinnedReopenForgetsRoot": [("agent/follow/pinned.go", "\tif int64(l.Height()) == root.Height {\n\t\tp.last, p.lastTime = root, l.Time()\n\t}\n", "")],
+    "followImportsComet": [("agent/follow/follow.go", "\t\"github.com/crn4/writ/block\"\n\t\"github.com/crn4/writ/ledger\"\n", "\t_ \"github.com/cometbft/cometbft/types\"\n\t\"github.com/crn4/writ/block\"\n\t\"github.com/crn4/writ/ledger\"\n")],
+    "daemonImportsLight": [("agent/daemon/daemon.go", "\t\"github.com/crn4/writ/agent/follow\"\n", "\t\"github.com/crn4/writ/agent/follow\"\n\t_ \"github.com/crn4/writ/agent/follow/light\"\n")],
     "fatalNoRoot": [("agent/follow/follow.go", " ||\n\t\terrors.Is(err, ErrRoot) || errors.Is(err, ErrOld)", " ||\n\t\terrors.Is(err, ErrOld)")],
     "lightAttackUnwrapped": [("agent/follow/light/light.go", "\tcase errors.Is(err, cmtlight.ErrLightClientAttack):\n\t\treturn fmt.Errorf(\"%w: %w\", follow.ErrConflict, err)\n", "")],
     "lightExpiredUnwrapped": [("agent/follow/light/light.go", "\tcase errors.As(err, &expired):\n\t\treturn fmt.Errorf(\"%w: %w\", follow.ErrExpired, err)\n", "\tcase errors.As(err, &expired) && false:\n\t\treturn fmt.Errorf(\"%w: %w\", follow.ErrExpired, err)\n")],
     "lightLatestUnclassified": [("agent/follow/light/light.go", "\t\treturn nil, classify(err)\n\t}\n\th, err := Header(lb.Header)", "\t\treturn nil, err\n\t}\n\th, err := Header(lb.Header)")],
 }
 MUTANTS.update(PINNED_MUTANTS)
-PACKAGES.update({name: "agent/follow:TestPinned(Root|RefusalSticks|UnsignedTrustedBlock|LedgerPastTheTrustedBlock|Ages|Heads|HeadMustBeSigned|Withheld|Config|RootConflictFromOneSource)" for name in PINNED_MUTANTS if name.startswith("pinned")})
+PACKAGES.update({name: "agent/follow:TestPinned(Root|RefusalSticks|UnsignedTrustedBlock|LedgerPastTheTrustedBlock|Ages|Heads|HeadMustBeSigned|Withheld|Config|RootConflictFromOneSource|ReopenAtABlockWithTransactions)" for name in PINNED_MUTANTS if name.startswith("pinned")})
 PACKAGES.update({"fatalNoRoot": "agent/follow:Test(Fatal|PinnedRefusalSticks)", "lightAttackUnwrapped": "agent/follow/light:TestClassify",
-                 "lightExpiredUnwrapped": "agent/follow/light:TestClassify", "lightLatestUnclassified": "agent/follow/light:TestFollowsAnchors"})
+                 "lightExpiredUnwrapped": "agent/follow/light:TestClassify",
+                 "followImportsComet": "agent/follow:TestIOSBuildGate", "daemonImportsLight": "agent/follow:TestIOSBuildGate", "lightLatestUnclassified": "agent/follow/light:TestFollowsAnchors"})
 
 
 def stale():

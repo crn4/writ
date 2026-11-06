@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync/atomic"
 	"time"
@@ -52,14 +53,19 @@ type Pinned struct {
 	reached  *block.Header
 	last     Trust
 	lastTime uint64
+	log      *slog.Logger
+	ignored  atomic.Uint64
 }
 
 func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.Time, trust time.Duration) (*Pinned, error) {
 	if l == nil || root.Height < 1 || root.Height > 1<<62 || len(sources) == 0 || now == nil || trust <= 0 {
 		return nil, ErrConfig
 	}
-	p := &Pinned{f: New(l, nil, nil, now, trust), sources: sources, next: first(len(sources)), root: root}
+	p := &Pinned{f: New(l, nil, nil, now, trust), sources: sources, next: first(len(sources)), root: root, log: slog.New(slog.DiscardHandler)}
 	p.verdict.Store(&verdict{})
+	if int64(l.Height()) == root.Height {
+		p.last, p.lastTime = root, l.Time()
+	}
 	if int64(l.Height()) >= root.Height {
 		p.verdict.Store(&verdict{standing: Trusted})
 		p.aged()
@@ -68,6 +74,14 @@ func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.
 }
 
 func (p *Pinned) Ledger() *ledger.Ledger { return p.f.l }
+
+func (p *Pinned) SetLog(log *slog.Logger) {
+	if log != nil {
+		p.log = log
+	}
+}
+
+func (p *Pinned) Conflicts() uint64 { return p.ignored.Load() }
 
 func (p *Pinned) Standing() (Standing, error) {
 	v := p.verdict.Load()
@@ -229,6 +243,9 @@ func (p *Pinned) climb(ctx context.Context) (*block.Header, error) {
 			return nil, fmt.Errorf("%w: %w", ErrPending, err)
 		}
 		p.conflict[p.next] = true
+		p.ignored.Add(1)
+		p.log.Warn("a source gave another block at the trusted height, signed by the replayed anchor set",
+			"height", p.root.Height, "source", p.next)
 		p.drop()
 		p.next = (p.next + 1) % len(p.sources)
 	}

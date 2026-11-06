@@ -3,7 +3,9 @@ package follow
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -451,10 +453,15 @@ func TestPinnedRootConflictFromOneSource(t *testing.T) {
 	honest := &source{c: c}
 	l := c.ledger()
 	p := c.pinned(t, l, root, c.now, liar, honest)
+	var logged bytes.Buffer
+	p.SetLog(slog.New(slog.NewTextHandler(&logged, nil)))
 	if _, err := c.fresh(t, p, c.top); err != nil {
 		t.Fatalf("a signed conflict from one source and the trusted block from another: %v", err)
 	}
 	standing(t, p, Trusted, nil)
+	if p.Conflicts() != 1 || !strings.Contains(logged.String(), "another block at the trusted height") {
+		t.Fatalf("the ignored conflict: %d, log %q", p.Conflicts(), logged.String())
+	}
 	if len(liar.asked) == 0 || len(honest.asked) == 0 {
 		t.Fatalf("asked %v and %v", liar.asked, honest.asked)
 	}
@@ -469,9 +476,53 @@ func TestPinnedRootConflictFromOneSource(t *testing.T) {
 	untouched(t, l)
 
 	p = c.pinned(t, l, root, c.now, liar, liar)
-	if _, err := c.fresh(t, p, c.top); !errors.Is(err, ErrRoot) {
-		t.Fatalf("a signed conflict from every source: %v", err)
+	if _, err := c.fresh(t, p, c.top); !errors.Is(err, ErrRoot) || p.Conflicts() != 2 {
+		t.Fatalf("a signed conflict from every source: %v after %d", err, p.Conflicts())
 	}
 	standing(t, p, Refused, ErrRoot)
 	untouched(t, l)
+}
+
+func TestPinnedReopenAtABlockWithTransactions(t *testing.T) {
+	c := busyChain(t)
+	at := int64(20)
+	if len(c.txs[at]) == 0 {
+		t.Fatal("the chain changed")
+	}
+	dir := t.TempDir()
+	l := c.ledgerIn(dir)
+	if _, err := c.fresh(t, c.pinned(t, l, c.trust(13), c.now, &source{c: c}), at); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Open(dir, fold.Ed25519P256{})
+	if err != nil || l.Height() != uint64(at) {
+		t.Fatalf("reopened at %d: %v", l.Height(), err)
+	}
+	s := &source{c: c}
+	p := c.pinned(t, l, c.trust(at), c.at(at), s)
+	if h, err := c.fresh(t, p, at); err != nil || h.Height != uint64(at) || h.Time != uint64(c.headers[at].Time.Unix()) || s.calls != 0 {
+		t.Fatalf("the honest answer at the trusted head after a reopen: %+v %v after %d calls", h, err, s.calls)
+	}
+	other := c.headers[at]
+	other.LastResultsHash = bytes.Repeat([]byte{5}, 32)
+	commit := c.sign(&other, set(c.after[at-2]))
+	s.edit = func(p *cmtPage) {
+		for i := range p.Blocks {
+			if d := &p.Blocks[i]; d.Header.Height == at {
+				d.Header, d.Commit = other, commit
+			}
+		}
+	}
+	bh, err := cmtblock.Header(&other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := bh.Hash()
+	if _, err := p.Head(ctx, uint64(at), hash); !errors.Is(err, ErrBlock) || Fatal(err) || s.calls != 0 {
+		t.Fatalf("a signed conflicting block at a height with transactions: %v after %d calls", err, s.calls)
+	}
+	standing(t, p, Trusted, nil)
+	if h, err := c.fresh(t, p, at); err != nil || h.Height != uint64(at) || s.calls != 0 {
+		t.Fatalf("the honest answer after the conflicting one: %+v %v after %d calls", h, err, s.calls)
+	}
 }
