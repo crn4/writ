@@ -369,8 +369,9 @@ type coldSource struct {
 	decode time.Duration
 }
 
-func (s *coldSource) Latest(context.Context, time.Time) (*types.LightBlock, error) {
-	return &s.c.top, nil
+func (s *coldSource) Latest(context.Context, time.Time) (*block.Header, error) {
+	h, err := cmtblock.Header(s.c.top.Header)
+	return &h, err
 }
 
 func (s *coldSource) answer(from, to int64) []byte {

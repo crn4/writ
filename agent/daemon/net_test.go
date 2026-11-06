@@ -18,6 +18,7 @@ import (
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/reflex"
@@ -131,7 +132,7 @@ func (a *agent) start() {
 		}
 		sources = append(sources, s)
 	}
-	headers, err := follow.NewLight(follow.LightConfig{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
+	headers, err := light.New(light.Config{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
 		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
 		Dir: filepath.Join(a.dir, "light"), RPC: rpcs, TLS: c.TLS()})
 	if err != nil {

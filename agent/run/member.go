@@ -13,7 +13,7 @@ import (
 	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
-	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/agent/reach"
@@ -33,7 +33,7 @@ var (
 
 type Member struct {
 	plane
-	light  *follow.Light
+	light  *light.Light
 	fresh  func() bool
 	tun    *tunnel.Tunnel
 	bind   *reflex.Bind

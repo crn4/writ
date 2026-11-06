@@ -1,4 +1,4 @@
-package follow
+package light
 
 import (
 	"context"
@@ -34,7 +34,7 @@ type pool struct {
 	round   int64
 }
 
-func newPool(cfg *LightConfig) *pool {
+func newPool(cfg *Config) *pool {
 	return &pool{wait: cfg.WitnessWait, slow: cfg.Slow, timeout: cfg.WitnessTimeout, bench: cfg.Bench, max: cfg.BenchMax, start: time.Now(),
 		st: make([]anchorState, len(cfg.RPC))}
 }

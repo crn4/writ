@@ -16,6 +16,7 @@ import (
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
@@ -43,7 +44,7 @@ type Chain struct {
 	Genesis  *genesis.Genesis
 	ChainID  []byte
 	Ledger   *ledger.Ledger
-	Light    *follow.Light
+	Light    *light.Light
 	Gate     *gate.Gate
 	Follower Stepper
 	Now      func() time.Time
@@ -124,7 +125,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
-	if c.Light, err = follow.NewLight(follow.LightConfig{ChainID: g.ChainID, TrustHeight: lc.TrustHeight, TrustHash: hash,
+	if c.Light, err = light.New(light.Config{ChainID: g.ChainID, TrustHeight: lc.TrustHeight, TrustHash: hash,
 		TrustPeriod: time.Duration(lc.TrustPeriod), ClockDrift: time.Duration(lc.ClockDrift), BlockLag: time.Duration(lc.BlockLag),
 		Timeout: time.Duration(lc.Timeout), MaxAnswer: lc.MaxAnswer, Stall: time.Duration(lc.Stall),
 		WitnessWait: time.Duration(lc.WitnessWait), Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench), BenchMax: time.Duration(lc.BenchMax), Dir: filepath.Join(p.Dir, "light"), RPC: rpcs, TLS: tc, Dial: p.Dial}); err != nil {
