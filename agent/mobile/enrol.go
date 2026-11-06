@@ -59,6 +59,7 @@ type Info struct {
 	DNS         string `json:"dns_server"`
 	Domain      string `json:"match_domain"`
 	Address     string `json:"address,omitempty"`
+	Relay       string `json:"relay,omitempty"`
 	MTU         int    `json:"mtu"`
 }
 
@@ -73,6 +74,9 @@ func Inspect(rawBundle, rawKeys []byte) (Info, error) {
 	info := Info{Network: n.Name, ChainID: n.Genesis.ChainID, Anchor: n.URL, TrustHeight: n.TrustHeight, TrustHash: hex.EncodeToString(n.TrustHash[:]),
 		Server: n.Address.String(), ServerName: n.ServerName, Endpoint: n.Endpoint.String(), Prefix: netip.PrefixFrom(netip.AddrFrom16(base), 8*len(prefix)).String(),
 		DNS: n.Address.String(), Domain: n.Name + ".internal", MTU: DefaultSettings().MTU}
+	if n.Relay.IsValid() {
+		info.Relay = n.Relay.String()
+	}
 	if len(rawKeys) > 0 {
 		k, err := keys.Parse(rawKeys)
 		if err != nil {

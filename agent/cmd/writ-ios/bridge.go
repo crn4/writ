@@ -108,6 +108,15 @@ func pathChanged() {
 	}
 }
 
+func reload() error {
+	mu.Lock()
+	defer mu.Unlock()
+	if core == nil {
+		return nil
+	}
+	return core.Reload()
+}
+
 func status() ([]byte, error) {
 	mu.Lock()
 	c := core

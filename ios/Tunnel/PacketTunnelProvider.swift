@@ -3,25 +3,48 @@ import Network
 import NetworkExtension
 import os
 
+struct Routing: Equatable {
+    let ipv4: String?
+    let prefixes: [String]
+}
+
 final class PacketTunnelProvider: NEPacketTunnelProvider {
     private let monitor = NWPathMonitor()
     private var lastPath: [String]?
     private var watch: Task<Void, Never>?
     private var ending = false
+    private var info: PackageInfo?
+    @MainActor private var applied: Routing?
+    @MainActor private var applying: Task<Void, Never>?
 
     override func startTunnel(options: [String: NSObject]?) async throws {
         let dir = try Store.directory()
         guard let package = try Store.loadPackage() else { throw CoreError("no network package") }
         guard let keys = try Store.loadKeys() else { throw CoreError("no keys") }
         let info = try Core.inspect(package, keys: keys)
-        try await setTunnelNetworkSettings(Self.settings(info))
-        try Core.start(dir: dir, package: package, keys: keys)
+        self.info = info
+        do {
+            try Core.start(dir: dir, package: package, keys: keys)
+        } catch {
+            try await setTunnelNetworkSettings(Self.settings(info, nil))
+            try Core.start(dir: dir, package: package, keys: keys)
+        }
+        let routing = Self.routing()
+        do {
+            try await setTunnelNetworkSettings(Self.settings(info, routing))
+        } catch {
+            Core.stop()
+            throw error
+        }
+        await MainActor.run { applied = routing }
         monitor.pathUpdateHandler = { [weak self] path in self?.pathUpdated(path) }
         monitor.start(queue: DispatchQueue(label: "de.klementev.writ.path"))
         watch = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                let pending = await self?.pendingAddress() ?? false
+                try? await Task.sleep(for: .seconds(pending ? 5 : 30))
                 self?.cancelIfStopped()
+                await self?.reapply()
             }
         }
     }
@@ -45,9 +68,41 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         Core.wake()
     }
 
+    @MainActor private func pendingAddress() -> Bool {
+        guard let applied else { return false }
+        return applied.ipv4 == nil && !applied.prefixes.isEmpty
+    }
+
+    @MainActor private func reapply() async {
+        let previous = applying
+        let next = Task { [weak self] in
+            await previous?.value
+            guard let self, !self.ending, let info = self.info else { return }
+            let routing = Self.routing()
+            guard routing != self.applied, let settings = try? Self.settings(info, routing) else { return }
+            do {
+                try await self.setTunnelNetworkSettings(settings)
+                self.applied = routing
+            } catch {
+                self.applied = nil
+            }
+        }
+        applying = next
+        await next.value
+    }
+
+    static func routing() -> Routing {
+        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data) else { return Routing(ipv4: nil, prefixes: []) }
+        return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix))
+    }
+
     override func handleAppMessage(_ messageData: Data) async -> Data? {
         if messageData == Data("round".utf8) {
             Core.wake()
+        }
+        if messageData == Data("routes".utf8) {
+            try? Core.reload()
+            await reapply()
         }
         defer { cancelIfStopped() }
         guard let status = try? Core.status(),
@@ -65,7 +120,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    static func settings(_ info: PackageInfo) throws -> NEPacketTunnelNetworkSettings {
+    static func settings(_ info: PackageInfo, _ routing: Routing?) throws -> NEPacketTunnelNetworkSettings {
         guard let address = info.address else { throw CoreError("the package gives no address for these keys") }
         let prefix = info.prefix.split(separator: "/")
         guard prefix.count == 2, let length = Int(prefix[1]) else { throw CoreError("bad network prefix \(info.prefix)") }
@@ -73,12 +128,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv6 = NEIPv6Settings(addresses: [address], networkPrefixLengths: [128])
         ipv6.includedRoutes = [NEIPv6Route(destinationAddress: String(prefix[0]), networkPrefixLength: NSNumber(value: length))]
         settings.ipv6Settings = ipv6
+        if let routing, let address = routing.ipv4 ?? (routing.prefixes.isEmpty ? nil : unassigned) {
+            let ipv4 = NEIPv4Settings(addresses: [address], subnetMasks: ["255.255.255.255"])
+            ipv4.includedRoutes = try routing.prefixes.map(route)
+            settings.ipv4Settings = ipv4
+        }
         let dns = NEDNSSettings(servers: [info.dnsServer])
         dns.matchDomains = [info.matchDomain]
         dns.matchDomainsNoSearch = true
         settings.dnsSettings = dns
         settings.mtu = NSNumber(value: info.mtu)
         return settings
+    }
+
+    static let unassigned = "192.0.0.8"
+
+    static func route(_ prefix: String) throws -> NEIPv4Route {
+        let parts = prefix.split(separator: "/")
+        guard parts.count == 2, let bits = UInt32(parts[1]), bits >= 1, bits <= 32 else { throw CoreError("bad route \(prefix)") }
+        let mask = UInt32.max << (32 - bits)
+        let text = [24, 16, 8, 0].map { String((mask >> UInt32($0)) & 255) }.joined(separator: ".")
+        return NEIPv4Route(destinationAddress: String(parts[0]), subnetMask: text)
     }
 
     static func host(_ endpoint: String) throws -> String {

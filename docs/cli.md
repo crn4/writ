@@ -80,13 +80,13 @@ writ queue | queue drop DRAFT [-later]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
 writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
 writ chain regenesis -record FILE -rpc URLS
-writ chain bundle -server REF -endpoint IP:PORT [-rpc URL] -out FILE
+writ chain bundle -server REF -endpoint IP:PORT [-rpc URL] [-relay IP:PORT] -out FILE
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 ```
 
 `writ pool delegate KEY` signs a delegation (format in `docs/operations.md`) with the local pool key KEY for one pool member: `-member` is the pool member's key as `ALG:HEX` and `-wg` its WireGuard public key in base64 or hex, both as `writ-agent member init` prints them on the machine of the job, where the private keys stay. The command works only in a home that follows a chain: it follows it to the verified head, refuses if the chain's time differs from the clock by more than `max_lag_seconds`, refuses unless KEY is the key of a pool in force and the member key is not a key of the state, and names that head (height and hash) as the trusted header the pool member starts from. NotAfter is the head's time plus `-for` (default 2h, at most 24h); `-label` is at most 64 bytes of printable ASCII and is shown to the nodes. The encoded delegation is printed in base64 on the last line, or written to `-out` as raw bytes. Whoever holds the pool key can admit pool members with the pool's rights until the pool is retired: keep it in a signing service for the jobs, not in the jobs' secrets.
 
-`writ chain bundle -server REF -endpoint IP:PORT [-rpc URL] -out FILE` writes the network package a phone starts from (`docs/agent.md`, "Phone"). It first brings the home to the verified head, as every command that reads the state, and refuses when no head was verified (the anchors are unreachable). `-server` is the Enroll of the node the phone reaches (`NAME:COUNTER[.INDEX]`); it must be a node in force that holds its name. `-endpoint` is that node's WireGuard address as an IP and a port (no host names: the phone does not resolve them and asks no anchor for addresses). `-rpc` is the anchor's TLS service, by default the first of `chain.json` (a trailing slash is dropped; a package with one is refused). The file is JSON, written only if it does not exist:
+`writ chain bundle -server REF -endpoint IP:PORT [-rpc URL] [-relay IP:PORT] -out FILE` writes the network package a phone starts from (`docs/agent.md`, "Phone"). It first brings the home to the verified head, as every command that reads the state, and refuses when no head was verified (the anchors are unreachable). `-server` is the Enroll of the node the phone reaches (`NAME:COUNTER[.INDEX]`); it must be a node in force that holds its name. `-endpoint` is that node's WireGuard address as an IP and a port (no host names: the phone does not resolve them and asks no anchor for addresses). `-rpc` is the anchor's TLS service, by default the first of `chain.json` (a trailing slash is dropped; a package with one is refused). `-relay` is the anchor's relay (`docs/relay.md`) as an IP and a port; the phone reaches gateways through it (without it the phone reaches only the server). The file is JSON, written only if it does not exist:
 
 | Field | Meaning |
 | --- | --- |
@@ -100,8 +100,9 @@ writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-versio
 | `server.endpoint` | `-endpoint` |
 | `server.address` | the server's address in the network, derived from its key |
 | `server.name` | the server's name, `NAME.AREA….NETWORK.internal` (personal nodes: `NAME.LABEL.user.NETWORK.internal`) |
+| `relay` | `-relay`, only when given |
 
-A package is accepted (by the command before writing and by the phone) only when every field parses, the genesis gives a state and has the package's network name, the address is the one the server's key gives in that network, the endpoint is a usable unicast address with a port, and the name lies in the network's zone; unknown fields, a second JSON value and files over 1 MiB are refused. Nothing in the package is trusted beyond what the phone checks itself: the genesis and the trusted block root its replay (a wrong one leaves it pending or refused), the anchor keys only open TLS, and the server's key, address and name select the server, whose WireGuard key and rights come from the phone's own state.
+A package is accepted (by the command before writing and by the phone) only when every field parses, the genesis gives a state and has the package's network name, the address is the one the server's key gives in that network, the endpoint and the relay are usable unicast addresses with a port, and the name lies in the network's zone; unknown fields, a second JSON value and files over 1 MiB are refused. Nothing in the package is trusted beyond what the phone checks itself: the genesis and the trusted block root its replay (a wrong one leaves it pending or refused), the anchor keys only open TLS, and the server's key, address and name select the server, whose WireGuard key and rights come from the phone's own state.
 
 Regenesis: see `docs/regenesis.md`.
 

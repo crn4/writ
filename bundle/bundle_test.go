@@ -60,8 +60,13 @@ func TestParse(t *testing.T) {
 	}
 	if n.Name != "writ" || n.TrustHeight != 42 || hex.EncodeToString(n.TrustHash[:]) != good.TrustHash || n.Endpoint.String() != "192.0.2.7:51820" ||
 		n.Address.String() != good.Server.Address || n.ServerName != good.Server.Name || n.URL != good.Anchor.URL || string(n.ChainID()) != "writ-test" ||
-		!bytes.Equal(n.Server.Bytes, pub(t, "server").Bytes) || len(n.Keys) != 1 {
+		!bytes.Equal(n.Server.Bytes, pub(t, "server").Bytes) || len(n.Keys) != 1 || n.Relay.IsValid() || bytes.Contains(raw, []byte(`"relay"`)) {
 		t.Fatalf("parsed %+v", n)
+	}
+	relayed := valid(t)
+	relayed.Relay = "192.0.2.8:26662"
+	if n, err := Parse(must(Marshal(relayed))); err != nil || n.Relay.String() != "192.0.2.8:26662" {
+		t.Fatalf("a package with a relay: %+v %v", n, err)
 	}
 	other := pub(t, "other")
 	for _, tc := range []struct {
@@ -101,6 +106,10 @@ func TestParse(t *testing.T) {
 		{"a server name with an empty label", func(b *Bundle) { b.Server.Name = "server..writ.internal" }},
 		{"a server name with an upper case label", func(b *Bundle) { b.Server.Name = "Server.writ.internal" }},
 		{"a server name with a long label", func(b *Bundle) { b.Server.Name = strings.Repeat("a", 64) + ".writ.internal" }},
+		{"a relay by name", func(b *Bundle) { b.Relay = "relay.example:26662" }},
+		{"a relay without a port", func(b *Bundle) { b.Relay = "192.0.2.8:0" }},
+		{"an unspecified relay", func(b *Bundle) { b.Relay = "0.0.0.0:26662" }},
+		{"a multicast relay", func(b *Bundle) { b.Relay = "224.0.0.1:26662" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := valid(t)
@@ -125,4 +134,11 @@ func TestParse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

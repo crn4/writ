@@ -132,6 +132,12 @@ func TestSettings(t *testing.T) {
 		{"no log", `{"log_lines": 0}`, false},
 		{"a negative memory limit", `{"memory_limit": -1}`, false},
 		{"no header check", `{"header_check_timeout": "0s"}`, false},
+		{"no relay registration", `{"relay_register": "0s"}`, false},
+		{"no relay timeout", `{"relay_timeout": "0s"}`, false},
+		{"registrations too often", `{"relay_register": "500ms", "relay_timeout": "100ms"}`, false},
+		{"a relay timeout as long as the registration interval", `{"relay_register": "5s", "relay_timeout": "5s"}`, false},
+		{"no routes", `{"routes_max": 0}`, false},
+		{"too many routes", `{"routes_max": 257}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {

@@ -56,6 +56,17 @@ final class TunnelControl: ObservableObject {
         }
     }
 
+    func choose(_ routes: [ChosenRoute]) async {
+        error = nil
+        do {
+            try Store.saveRoutes(routes)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        await poll("routes")
+    }
+
     func poll(_ message: String = "status") async {
         let previous = state
         state = manager?.connection.status ?? .invalid
@@ -93,7 +104,10 @@ struct TunnelScreen: View {
                         Button("Turn on") { Task { await control.start() } }
                     }
                 }
-                if let status = control.status { StatusSection(status: status) }
+                if let status = control.status {
+                    RoutesSection(status: status) { routes in Task { await control.choose(routes) } }
+                    StatusSection(status: status)
+                }
                 if let error = control.error { Text(error).foregroundStyle(.red) }
             }
             .navigationTitle("Tunnel")
@@ -119,6 +133,44 @@ struct TunnelScreen: View {
     }
 }
 
+struct RoutesSection: View {
+    let status: CoreStatus
+    let choose: ([ChosenRoute]) -> Void
+
+    private var chosen: [ChosenRoute] { (status.routes ?? []).map { ChosenRoute(gateway: $0.gateway, prefix: $0.prefix) } }
+
+    private var rows: [RouteEntry] {
+        let chosenRows = status.routes ?? []
+        let offered = (status.candidates ?? []).filter { c in !chosenRows.contains { $0.gateway == c.gateway && $0.prefix == c.prefix } }
+        return chosenRows + offered
+    }
+
+    var body: some View {
+        if !rows.isEmpty || status.routesError != nil {
+            Section("Networks behind your devices") {
+                ForEach(rows, id: \.self) { row in
+                    let pair = ChosenRoute(gateway: row.gateway, prefix: row.prefix)
+                    Toggle(isOn: Binding(get: { chosen.contains(pair) }, set: { on in
+                        choose(on ? chosen + [pair] : chosen.filter { $0 != pair })
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.prefix).font(.system(.body, design: .monospaced))
+                            Text("\(row.name ?? String(row.gateway.prefix(16))): \(row.state)").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if !chosen.isEmpty, status.ipv4 == nil {
+                    Text("This phone has no IPv4 address in the network yet: the chosen networks go into the tunnel and are dropped there until it has one (enrol it with an IPv4 address).").foregroundStyle(.red)
+                }
+                if !chosen.isEmpty, status.relay == nil {
+                    Text("The network package names no relay: make a new one with -relay.").foregroundStyle(.red)
+                }
+                if let routesError = status.routesError { Text(routesError).foregroundStyle(.red) }
+            }
+        }
+    }
+}
+
 struct StatusSection: View {
     let status: CoreStatus
 
@@ -129,6 +181,8 @@ struct StatusSection: View {
             Field(title: "height", value: "\(status.height), trusted \(status.trustedHeight)")
             Field(title: "standing", value: status.standing)
             if let address = status.address { Field(title: "this phone", value: address) }
+            if let ipv4 = status.ipv4 { Field(title: "this phone, IPv4", value: ipv4) }
+            if let relay = status.relay { Field(title: "relay", value: "\(relay), \(status.relayRegistered == true ? "registered" : "not registered")") }
             if status.conflicts > 0 { Field(title: "conflicting roots", value: "\(status.conflicts)") }
             Field(title: "memory", value: Self.memory(status))
         }

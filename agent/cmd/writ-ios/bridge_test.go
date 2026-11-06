@@ -116,8 +116,20 @@ func TestBridge(t *testing.T) {
 		t.Fatalf("status %s %v", raw, err)
 	}
 	<-done
+	if err := reload(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, mobile.RoutesFile), []byte(`{"routes": [{"gateway": "01", "prefix": "10.0.0.0/8"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reload(); err == nil {
+		t.Fatal("reloaded a broken route file")
+	}
 	stop()
 	stop()
+	if err := reload(); err != nil {
+		t.Fatal(err)
+	}
 	wake()
 	pathChanged()
 	if raw, err := status(); err != nil || json.Unmarshal(raw, &st) != nil || st.Running {
@@ -202,7 +214,7 @@ func TestIOSArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"WritFree", "WritKeys", "WritPublic", "WritInspect", "WritDescribe", "WritSign", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritStatus"} {
+	for _, f := range []string{"WritFree", "WritKeys", "WritPublic", "WritInspect", "WritDescribe", "WritSign", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus"} {
 		if !strings.Contains(string(h), f+"(") {
 			t.Errorf("the header has no %s", f)
 		}
@@ -242,6 +254,6 @@ func TestIOSArchive(t *testing.T) {
 const (
 	maxLinked = 12 << 20
 	linkStub  = `#include "writ.h"
-int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritStop(); return 0; }
+int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritReload(&o, &n); WritStop(); return 0; }
 `
 )

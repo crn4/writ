@@ -32,6 +32,9 @@ type Settings struct {
 	MemoryLimit int64            `json:"memory_limit"`
 	Procs       int              `json:"procs"`
 	LogLines    int              `json:"log_lines"`
+	RelayEvery  config.Duration  `json:"relay_register"`
+	RelayWait   config.Duration  `json:"relay_timeout"`
+	RoutesMax   int              `json:"routes_max"`
 }
 
 func DefaultSettings() Settings {
@@ -40,7 +43,7 @@ func DefaultSettings() Settings {
 	f.Capacity, f.PerPeer = 1<<12, 1<<10
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
-		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64}
+		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16}
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -68,7 +71,7 @@ func (s *Settings) fresh() fresh.Params {
 }
 
 func (s *Settings) Validate() error {
-	positive := []config.Duration{s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.Blocks, s.Check, s.Retry, s.RoundRetry,
+	positive := []config.Duration{s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {
@@ -76,7 +79,7 @@ func (s *Settings) Validate() error {
 		}
 	}
 	if s.fresh().Validate() != nil || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
-		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 ||
+		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
 		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 {
 		return ErrSettings
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
+	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
@@ -25,6 +26,7 @@ func (e *Env) chainBundle(args []string) error {
 	server := fs.String("server", "", "the server node: its Enroll, NAME:COUNTER[.INDEX]")
 	at := fs.String("endpoint", "", "the server's WireGuard address, IP:PORT")
 	rpc := fs.String("rpc", "", "the anchor's TLS service (default: the first of chain.json)")
+	via := fs.String("relay", "", "the anchor's relay, IP:PORT (optional)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -49,6 +51,13 @@ func (e *Env) chainBundle(args []string) error {
 	ep, err := netip.ParseAddrPort(*at)
 	if err != nil {
 		return fmt.Errorf("endpoint %q: want IP:PORT: %w", *at, ErrValue)
+	}
+	if *via != "" {
+		r, err := netip.ParseAddrPort(*via)
+		if err != nil || !endpoint.Valid(r) {
+			return fmt.Errorf("relay %q: want a unicast IP:PORT: %w", *via, ErrValue)
+		}
+		*via = r.String()
 	}
 	ref, err := e.factRef(*server)
 	if err != nil {
@@ -87,7 +96,7 @@ func (e *Env) chainBundle(args []string) error {
 	addr := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, node.Bytes))
 	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchor: bundle.Anchor{URL: url, Keys: keys},
 		TrustHeight: head.Height, TrustHash: hex.EncodeToString(head.Hash[:]),
-		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}}
+		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}, Relay: *via}
 	raw, err := bundle.Marshal(&b)
 	if err != nil {
 		return fmt.Errorf("chain bundle: %w", err)
@@ -95,8 +104,12 @@ func (e *Env) chainBundle(args []string) error {
 	if err := writeExclusive(*out, raw); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "network %s, chain %s, anchor %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\nin %s\n",
-		b.Network, g.ChainID, url, head.Height, head.Hash, name, addr, ep, *out)
+	fmt.Fprintf(e.Out, "network %s, chain %s, anchor %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
+		b.Network, g.ChainID, url, head.Height, head.Hash, name, addr, ep)
+	if b.Relay != "" {
+		fmt.Fprintf(e.Out, "relay %s\n", b.Relay)
+	}
+	fmt.Fprintf(e.Out, "in %s\n", *out)
 	return nil
 }
 

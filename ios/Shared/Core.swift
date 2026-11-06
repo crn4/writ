@@ -24,7 +24,15 @@ struct PackageInfo: Decodable {
     let dnsServer: String
     let matchDomain: String
     let address: String?
+    let relay: String?
     let mtu: Int
+}
+
+struct RouteEntry: Decodable, Hashable {
+    let gateway: String
+    let name: String?
+    let prefix: String
+    let state: String
 }
 
 struct CoreStatus: Decodable {
@@ -39,6 +47,12 @@ struct CoreStatus: Decodable {
     let refusal: String?
     let conflicts: UInt64
     let address: String?
+    let ipv4: String?
+    let relay: String?
+    let relayRegistered: Bool?
+    let routes: [RouteEntry]?
+    let candidates: [RouteEntry]?
+    let routesError: String?
     let heapBytes: UInt64
     let goMemoryBytes: UInt64
     let goroutines: UInt64
@@ -79,6 +93,10 @@ enum Core {
                 bytes(package) { p, pn in bytes(keys) { WritStart(UnsafeMutablePointer(mutating: d), p, pn, $0, $1, -1, out, n) } }
             }
         }
+    }
+
+    static func reload() throws {
+        _ = try call { WritReload($0, $1) }
     }
 
     static func stop() { WritStop() }

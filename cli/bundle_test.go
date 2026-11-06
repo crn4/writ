@@ -48,12 +48,17 @@ func TestChainBundle(t *testing.T) {
 		server     []byte
 		label      string
 		url        string
+		relay      string
 		err        error
 		fail       string
 	}{
 		{name: "an area node", args: "-server a:2.0 -endpoint 192.0.2.1:51820", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere},
 		{name: "a personal node", args: "-server u:1.0 -endpoint [2001:db8::1]:51820 -rpc https://10.0.0.1:26658/", server: phone.Bytes, label: "phone.u.user.dev.internal",
 			url: "https://10.0.0.1:26658"},
+		{name: "with a relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 192.0.2.1:26662", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere,
+			relay: "192.0.2.1:26662"},
+		{name: "a relay by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay relay.example:26662", err: ErrValue},
+		{name: "an unspecified relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 0.0.0.0:26662", err: ErrValue},
 		{name: "not a node", args: "-server root:1.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "a tag", args: "-server a:2.1 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "no such fact", args: "-server a:9.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
@@ -89,7 +94,7 @@ func TestChainBundle(t *testing.T) {
 			want := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, tc.server))
 			if n.ServerName != tc.label || n.Address != want || string(n.Server.Bytes) != string(tc.server) || n.URL != tc.url || n.Name != "dev" ||
 				n.TrustHeight != l.Height()+3 || n.TrustHash != [32]byte{7} || len(n.Keys) != 1 || n.Keys[0] != genesis.KeyOf(anchor) ||
-				n.Genesis.ChainID != g.ChainID {
+				n.Genesis.ChainID != g.ChainID || tc.relay == "" && n.Relay.IsValid() || tc.relay != "" && n.Relay.String() != tc.relay {
 				t.Fatalf("bundle %+v", n)
 			}
 			if !strings.Contains(printed, tc.label) || !strings.Contains(printed, want.String()) {

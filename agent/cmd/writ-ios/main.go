@@ -120,6 +120,11 @@ func WritWake() { wake() }
 //export WritPathChanged
 func WritPathChanged() { pathChanged() }
 
+//export WritReload
+func WritReload(out **C.uint8_t, outLen *C.size_t) C.int32_t {
+	return reply(out, outLen, nil, reload())
+}
+
 //export WritStatus
 func WritStatus(out **C.uint8_t, outLen *C.size_t) C.int32_t {
 	b, err := status()

@@ -150,6 +150,7 @@ struct PackageFields: View {
         Field(title: "server endpoint", value: info.endpoint)
         Field(title: "network prefix", value: info.prefix)
         if let address = info.address { Field(title: "this phone", value: address) }
+        if let relay = info.relay { Field(title: "relay", value: relay) }
     }
 }
 

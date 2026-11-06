@@ -47,6 +47,7 @@ type Bundle struct {
 	TrustHeight uint64          `json:"trust_height"`
 	TrustHash   string          `json:"trust_hash"`
 	Server      Server          `json:"server"`
+	Relay       string          `json:"relay,omitempty"`
 }
 
 type Network struct {
@@ -60,6 +61,7 @@ type Network struct {
 	Endpoint    netip.AddrPort
 	Address     netip.Addr
 	ServerName  string
+	Relay       netip.AddrPort
 }
 
 func Marshal(b *Bundle) ([]byte, error) {
@@ -126,6 +128,11 @@ func (b *Bundle) check() (*Network, error) {
 	}
 	if !ValidName(b.Server.Name, b.Network) {
 		return nil, ErrInvalid
+	}
+	if b.Relay != "" {
+		if n.Relay, err = netip.ParseAddrPort(b.Relay); err != nil || !endpoint.Valid(n.Relay) {
+			return nil, ErrInvalid
+		}
 	}
 	return n, nil
 }

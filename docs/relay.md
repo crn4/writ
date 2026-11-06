@@ -34,3 +34,7 @@ Unknown fields and trailing data are refused. `dir`, `genesis`, `anchors`, `ligh
 | `relay.max_packet` | 1500 | largest WireGuard packet forwarded, 148 (a handshake initiation) to 65535 |
 | `relay.node_packets_per_second`, `relay.node_bytes_per_second` | 4000, 4194304 | limits per node; the byte limit at least `relay.max_packet` |
 | `relay.hellos_per_second`, `relay.registrations_per_second` | 2000, 500 | hellos and accepted-for-checking registrations per second over all senders |
+
+## Service
+
+`agent/packaging/linux/writ-relay.service` runs `/usr/local/bin/writ-relay run -config /etc/writ/relay.json` under a dynamic user with no capabilities (the default port is above 1024), its state in `/var/lib/writ-relay` (`StateDirectory`, so `dir` is that path), a read-only file system otherwise and a system call filter. `relay.json` and the genesis it names must be readable by any user (they hold no secret; the HMAC secret is drawn at every start and lives only in memory). On the anchor's host `anchors` can be the anchor's own entry from the agent's config, and the trusted block a recent one of the anchor (CometBFT's `/block` on its local RPC). Open `relay.listen` for UDP in the host firewall and in any provider firewall in front of it, and give agents the address as `relay` in their `anchors` entry and phones as `-relay` of `writ chain bundle`.

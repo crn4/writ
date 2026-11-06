@@ -1,6 +1,15 @@
 import Foundation
 import Security
 
+struct ChosenRoute: Codable, Hashable {
+    let gateway: String
+    let prefix: String
+}
+
+struct RouteFile: Codable {
+    let routes: [ChosenRoute]
+}
+
 enum Store {
     static let group = "group.de.klementev.writ"
     private static let service = "de.klementev.writ"
@@ -31,6 +40,11 @@ enum Store {
 
     static func savePackage(_ package: Data) throws {
         try package.write(to: packageFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func saveRoutes(_ routes: [ChosenRoute]) throws {
+        let data = try JSONEncoder().encode(RouteFile(routes: routes))
+        try data.write(to: directory().appendingPathComponent("routes.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private static func query() -> [CFString: Any] {

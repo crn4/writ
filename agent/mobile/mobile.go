@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
@@ -31,6 +32,8 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/relay"
+	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
@@ -55,32 +58,41 @@ func (system) Boot() (fresh.BootID, error) { return clock.Boot() }
 type OpenTUN func(mtu int) (tun.Device, error)
 
 type Core struct {
-	net     *bundle.Network
-	node    op.PubKey
-	wg      [32]byte
-	ctx     context.Context
-	dir     string
-	set     Settings
-	log     *slog.Logger
-	logs    *ring
-	l       *ledger.Ledger
-	pinned  *follow.Pinned
-	gate    *gate.Gate
-	tun     *tunnel.Tunnel
-	d       *daemon.Daemon[daemon.Plan]
-	ends    *endpoints
-	http    *http.Transport
-	pins    []fresh.Anchor
-	anchors atomic.Pointer[[]fresh.Anchor]
-	root    root
-	head    atomic.Pointer[follow.Trust]
-	force   atomic.Bool
-	stopped atomic.Bool
-	life    sync.RWMutex
-	failure atomic.Pointer[string]
-	cancel  context.CancelFunc
-	done    chan struct{}
-	stop    sync.Once
+	net        *bundle.Network
+	node       op.PubKey
+	signer     *sig.PrivateKey
+	applied    *sync.Mutex
+	wg         [32]byte
+	ctx        context.Context
+	dir        string
+	set        Settings
+	log        *slog.Logger
+	logs       *ring
+	l          *ledger.Ledger
+	pinned     *follow.Pinned
+	gate       *gate.Gate
+	tun        *tunnel.Tunnel
+	bind       *reflex.Bind
+	d          *daemon.Daemon[daemon.Plan]
+	ends       *endpoints
+	choice     *choices
+	view       atomic.Pointer[view]
+	ipv4       atomic.Pointer[netip.Addr]
+	kick       chan struct{}
+	registered atomic.Bool
+	looped     chan struct{}
+	http       *http.Transport
+	pins       []fresh.Anchor
+	anchors    atomic.Pointer[[]fresh.Anchor]
+	root       root
+	head       atomic.Pointer[follow.Trust]
+	force      atomic.Bool
+	stopped    atomic.Bool
+	life       sync.RWMutex
+	failure    atomic.Pointer[string]
+	cancel     context.CancelFunc
+	done       chan struct{}
+	stop       sync.Once
 }
 
 func Start(dir string, rawBundle, rawKeys []byte, open OpenTUN) (*Core, error) {
@@ -109,7 +121,12 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if set.Procs > 0 {
 		runtime.GOMAXPROCS(set.Procs)
 	}
-	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: newRing(set.LogLines), done: make(chan struct{})}
+	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: newRing(set.LogLines), done: make(chan struct{}),
+		kick: make(chan struct{}, 1), looped: make(chan struct{}), applied: &sync.Mutex{}}
+	if n.Relay.IsValid() {
+		node := k.Node
+		c.signer = &node
+	}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	defer func() {
 		if err != nil {
@@ -140,10 +157,20 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if err = c.publish(); err != nil {
 		return nil, err
 	}
+	c.ipv4.Store(ownIPv4(c.l.State(), c.node.ID()))
+	c.choice = newChoices(filepath.Join(dir, RoutesFile), n.Genesis.Params.NetworkPrefix, set.RoutesMax)
+	if err := c.choice.load(); err != nil {
+		c.log.Warn("the chosen routes are not used", "err", err)
+	}
 	if err = c.assemble(open, bind, clk, k); err != nil {
 		return nil, err
 	}
 	go c.run(c.ctx)
+	if n.Relay.IsValid() {
+		go c.relays(c.ctx)
+	} else {
+		close(c.looped)
+	}
 	return c, nil
 }
 
@@ -198,16 +225,18 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	c.ends = &endpoints{at: c.net.Endpoint.String()}
 	wg := device.NewLogger(device.LogLevelError, "wireguard: ")
 	wg.Errorf = func(format string, args ...any) { c.log.Warn(fmt.Sprintf(format, args...)) }
-	if c.tun, err = tunnel.New(td, bind, tunnel.Config{PrivateKey: k.WireGuard, Retry: time.Duration(s.Retry)}, flt, c.ends, wg); err != nil {
+	c.bind = reflex.NewBind(bind, packetSize(s.MTU))
+	if c.tun, err = tunnel.New(td, c.bind, tunnel.Config{PrivateKey: k.WireGuard, Retry: time.Duration(s.Retry)}, flt, c.ends, wg); err != nil {
 		td.Close()
 		return err
 	}
-	src, err := daemon.NewLedger(c.l, c.node.ID(), uint32(time.Duration(s.DNSTTL)/time.Second), noChoice{})
+	src, err := daemon.NewLedger(c.l, c.node.ID(), uint32(time.Duration(s.DNSTTL)/time.Second), c.choice)
 	if err != nil {
 		c.tun.Close()
 		return err
 	}
-	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends}}
+	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.net.Relay, bind: c.bind, choice: c.choice,
+		view: &c.view, ipv4: &c.ipv4, kick: c.poke, mu: c.applied}}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		src, stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}, inst, flt, c.log); err != nil {
@@ -234,6 +263,7 @@ func (c *Core) Stop() {
 		c.stopped.Store(true)
 		c.cancel()
 		<-c.done
+		<-c.looped
 		c.tun.Close()
 		c.http.CloseIdleConnections()
 	})
@@ -248,6 +278,7 @@ func (c *Core) Wake() {
 	c.d.Lapse()
 	c.force.Store(true)
 	c.d.Wake()
+	c.poke()
 }
 
 func (c *Core) PathChanged() {
@@ -262,6 +293,18 @@ func (c *Core) PathChanged() {
 	c.http.CloseIdleConnections()
 	c.force.Store(true)
 	c.d.Wake()
+	c.poke()
+}
+
+func (c *Core) Reload() error {
+	c.life.RLock()
+	defer c.life.RUnlock()
+	if c.stopped.Load() {
+		return ErrStopped
+	}
+	err := c.choice.load()
+	c.d.Wake()
+	return err
 }
 
 func (c *Core) tlsKeys() ([]fresh.Anchor, error) { return *c.anchors.Load(), nil }
@@ -338,20 +381,37 @@ func (s stepper) Step(context.Context) (bool, error) {
 	return false, nil
 }
 
-type noChoice struct{}
-
-func (noChoice) Choice() ([]dataplane.Choice, uint64) { return nil, 0 }
+type gatewayPeer struct {
+	wg     [32]byte
+	node   op.KeyID
+	target string
+}
 
 type endpoints struct {
-	server atomic.Pointer[[32]byte]
-	at     string
+	server   atomic.Pointer[[32]byte]
+	at       string
+	gateways atomic.Pointer[[]gatewayPeer]
 }
 
 func (e *endpoints) Endpoint(key *[32]byte) (string, bool) {
 	if s := e.server.Load(); s != nil && *s == *key {
 		return e.at, true
 	}
+	if g := e.gateways.Load(); g != nil {
+		for i := range *g {
+			if (*g)[i].wg == *key {
+				return (*g)[i].target, true
+			}
+		}
+	}
 	return "", false
+}
+
+func (e *endpoints) relayed() []gatewayPeer {
+	if g := e.gateways.Load(); g != nil {
+		return *g
+	}
+	return nil
 }
 
 type installer struct {
@@ -359,13 +419,69 @@ type installer struct {
 	l      *ledger.Ledger
 	server op.KeyID
 	ends   *endpoints
+	via    netip.AddrPort
+	bind   *reflex.Bind
+	choice *choices
+	view   *atomic.Pointer[view]
+	ipv4   *atomic.Pointer[netip.Addr]
+	kick   func()
+	mu     *sync.Mutex
 }
 
 func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
-	s := i.l.State()
-	i.ends.server.Store(serverKey(c.Peers, func(f state.FID) op.KeyID { return s.Key(s.Node(f).Key).ID }, i.server))
-	return i.t.Apply(c, p)
+	s, tbl := i.l.State(), i.l.Chain().Table()
+	id := func(f state.FID) op.KeyID { return s.Key(s.Node(f).Key).ID }
+	srv := serverKey(c.Peers, id, i.server)
+	i.ends.server.Store(srv)
+	gws := gatewayPeers(c.Peers, id, srv, i.via)
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	had := len(i.ends.relayed()) > 0
+	i.ends.gateways.Store(&gws)
+	if i.via.IsValid() {
+		keep := make(map[op.KeyID]sig.PublicKey, len(gws))
+		for j := range gws {
+			keep[gws[j].node] = sig.PublicKey{}
+		}
+		i.bind.KeepRelays(keep)
+	}
+	v4 := netip.Addr{}
+	if c.HasIPv4 {
+		v4 = netip.AddrFrom4(c.IPv4)
+	}
+	i.ipv4.Store(&v4)
+	choice, _ := i.choice.Choice()
+	i.view.Store(newView(s, tbl, c, choice))
+	if err := i.t.Apply(c, p); err != nil {
+		i.ends.gateways.Store(nil)
+		if had {
+			i.kick()
+		}
+		return err
+	}
+	if had != (len(gws) > 0) {
+		i.kick()
+	}
+	return nil
 }
+
+func gatewayPeers(peers []dataplane.Peer, id func(state.FID) op.KeyID, server *[32]byte, via netip.AddrPort) []gatewayPeer {
+	if !via.IsValid() {
+		return nil
+	}
+	var out []gatewayPeer
+	for j := range peers {
+		p := &peers[j]
+		if len(p.Routes) == 0 || server != nil && *server == p.WireGuard {
+			continue
+		}
+		k := id(p.Node)
+		out = append(out, gatewayPeer{wg: p.WireGuard, node: k, target: relay.Target(via, &k)})
+	}
+	return out
+}
+
+func packetSize(mtu int) int { return (mtu+15)/16*16 + 32 }
 
 func serverKey(peers []dataplane.Peer, id func(state.FID) op.KeyID, server op.KeyID) *[32]byte {
 	for j := range peers {
@@ -377,7 +493,16 @@ func serverKey(peers []dataplane.Peer, id func(state.FID) op.KeyID, server op.Ke
 	return nil
 }
 
-func (i *installer) Stale() { i.t.Stale() }
+func (i *installer) Stale() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	had := len(i.ends.relayed()) > 0
+	i.ends.gateways.Store(nil)
+	i.t.Stale()
+	if had {
+		i.kick()
+	}
+}
 
 type Status struct {
 	Running     bool     `json:"running"`
@@ -395,6 +520,12 @@ type Status struct {
 	WireGuard   string   `json:"wireguard"`
 	Address     string   `json:"address"`
 	Server      string   `json:"server"`
+	IPv4        string   `json:"ipv4,omitempty"`
+	Relay       string   `json:"relay,omitempty"`
+	Registered  bool     `json:"relay_registered"`
+	Routes      []Route  `json:"routes"`
+	Candidates  []Route  `json:"candidates"`
+	RoutesError string   `json:"routes_error,omitempty"`
 	Heap        uint64   `json:"heap_bytes"`
 	Memory      uint64   `json:"go_memory_bytes"`
 	Goroutines  uint64   `json:"goroutines"`
@@ -425,6 +556,15 @@ func (c *Core) Status() Status {
 	if h := c.head.Load(); h != nil {
 		st.Trusted, st.TrustedHash = h.Height, hex.EncodeToString(h.Hash[:])
 	}
+	if a := c.ipv4.Load(); a != nil && a.IsValid() {
+		st.IPv4 = a.String()
+	}
+	if c.net.Relay.IsValid() {
+		st.Relay, st.Registered = c.net.Relay.String(), c.registered.Load() && len(c.ends.relayed()) > 0
+	}
+	choice, _ := c.choice.Choice()
+	st.Routes, st.Candidates = c.view.Load().status(choice)
+	st.RoutesError = c.choice.failure()
 	st.Heap, st.Memory, st.Goroutines = Memory()
 	return st
 }
