@@ -38,6 +38,7 @@ type Config struct {
 	PrivateKey [32]byte
 	ListenPort uint16
 	Keepalive  uint16
+	Retry      time.Duration
 }
 
 type Tunnel struct {
@@ -47,10 +48,17 @@ type Tunnel struct {
 	ends      Endpoints
 	bind      conn.Bind
 	peers     []dataplane.Peer
+	known     []bool
 	members   []dataplane.Member
 	refused   []dataplane.Member
 	set       func(string) error
 	keepalive string
+	retry     time.Duration
+	retries   []retry
+	rstats    []Stat
+	timer     *time.Timer
+	next      time.Time
+	closed    bool
 	fw        *filter.Forward
 	view      *filter.View
 	guard     *guard
@@ -61,6 +69,13 @@ type Stat struct {
 	Endpoint  string
 	Last      time.Time
 	Tx        uint64
+	Rx        uint64
+}
+
+type retry struct {
+	key  [32]byte
+	at   time.Time
+	wait time.Duration
 }
 
 func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints, log *device.Logger) (*Tunnel, error) {
@@ -76,7 +91,10 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	return &Tunnel{dev: dev, set: dev.IpcSet, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n"}, nil
+	t := &Tunnel{dev: dev, set: dev.IpcSet, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n", retry: cfg.Retry}
+	t.timer = time.AfterFunc(time.Hour, t.retryDue)
+	t.timer.Stop()
+	return t, nil
 }
 
 func (t *Tunnel) PrepareForward(fw *filter.Forward) {
@@ -106,18 +124,20 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	}
 	var add strings.Builder
 	old, cur := t.peers, c.Peers
+	known := make([]bool, len(cur))
 	for i, j := 0, 0; i < len(old) || j < len(cur); {
 		switch {
 		case j == len(cur) || i < len(old) && old[i].Node < cur[j].Node:
 			t.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))
 			i++
 		case i == len(old) || cur[j].Node < old[i].Node:
-			t.peer(&add, &cur[j])
+			known[j] = t.peer(&add, &cur[j])
 			j++
 		default:
+			known[j] = t.known[i]
 			if !same(&old[i], &cur[j]) {
 				t.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))
-				t.peer(&add, &cur[j])
+				known[j] = t.peer(&add, &cur[j])
 			}
 			i++
 			j++
@@ -131,7 +151,7 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	t.view = &filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs, Forward: t.fw}
 	t.guard.own.Store(&own{v6: c.IPv6, v4: c.IPv4, has4: c.HasIPv4})
 	t.flt.Swap(t.view)
-	t.peers = c.Peers
+	t.peers, t.known = c.Peers, known
 	if add.Len() == 0 {
 		return nil
 	}
@@ -222,7 +242,7 @@ func (t *Tunnel) fail(err error) error {
 	return err
 }
 
-func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
+func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) bool {
 	b.WriteString("public_key=")
 	b.WriteString(hex.EncodeToString(p.WireGuard[:]))
 	b.WriteString("\nreplace_allowed_ips=true\nallowed_ip=")
@@ -243,7 +263,9 @@ func (t *Tunnel) peer(b *strings.Builder, p *dataplane.Peer) {
 		b.WriteString(e)
 		b.WriteString("\n")
 		b.WriteString(t.keepalive)
+		return true
 	}
+	return false
 }
 
 func (t *Tunnel) valid(e string) bool {
@@ -257,15 +279,86 @@ func (t *Tunnel) SetEndpoint(key *[32]byte, a string) error {
 	if !t.valid(a) {
 		return ErrEndpoint
 	}
-	if !slices.ContainsFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key }) {
+	i := slices.IndexFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key })
+	if i < 0 {
 		return nil
+	}
+	first := !t.known[i]
+	p := t.dev.LookupPeer(device.NoisePublicKey(*key))
+	if first && p != nil {
+		p.ExpireCurrentKeypairs()
 	}
 	if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a + "\n" + t.keepalive); err != nil {
 		return err
 	}
+	t.known[i] = true
 	t.kick(key)
+	if first {
+		t.retryAfter(key)
+	}
 	time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })
 	return nil
+}
+
+func (t *Tunnel) retryAfter(key *[32]byte) {
+	if t.retry <= 0 {
+		return
+	}
+	at := time.Now().Add(t.retry)
+	t.retries = append(t.retries, retry{key: *key, at: at, wait: t.retry})
+	t.arm(at)
+}
+
+func (t *Tunnel) arm(at time.Time) {
+	if t.next.IsZero() || at.Before(t.next) {
+		t.next = at
+		t.timer.Reset(time.Until(at))
+	}
+}
+
+func (t *Tunnel) retryDue() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.next = time.Time{}
+	now := time.Now()
+	if t.closed || !slices.ContainsFunc(t.retries, func(r retry) bool { return !now.Before(r.at) }) {
+		t.rearm()
+		return
+	}
+	var err error
+	if t.rstats, err = t.Stats(t.rstats[:0]); err != nil {
+		t.retries = t.retries[:0]
+		return
+	}
+	slices.SortFunc(t.rstats, func(a, b Stat) int { return bytes.Compare(a.WireGuard[:], b.WireGuard[:]) })
+	keep := t.retries[:0]
+	for _, r := range t.retries {
+		if now.Before(r.at) {
+			keep = append(keep, r)
+			continue
+		}
+		k, ok := slices.BinarySearchFunc(t.rstats, r.key, func(s Stat, key [32]byte) int { return bytes.Compare(s.WireGuard[:], key[:]) })
+		p := t.dev.LookupPeer(device.NoisePublicKey(r.key))
+		if !ok || p == nil || t.rstats[k].Endpoint == "" || t.rstats[k].Rx != 0 {
+			continue
+		}
+		p.ExpireCurrentKeypairs()
+		t.kick(&r.key)
+		if r.wait*2 < device.RekeyTimeout {
+			keep = append(keep, retry{key: r.key, at: now.Add(2 * r.wait), wait: 2 * r.wait})
+		}
+	}
+	t.retries = keep
+	t.rearm()
+}
+
+func (t *Tunnel) rearm() {
+	if t.closed {
+		return
+	}
+	for _, r := range t.retries {
+		t.arm(r.at)
+	}
 }
 
 func (t *Tunnel) kick(key *[32]byte) {
@@ -299,6 +392,10 @@ func (t *Tunnel) Stats(dst []Stat) ([]Stat, error) {
 			if len(dst) > 0 {
 				dst[len(dst)-1].Tx, _ = strconv.ParseUint(v, 10, 64)
 			}
+		case "rx_bytes":
+			if len(dst) > 0 {
+				dst[len(dst)-1].Rx, _ = strconv.ParseUint(v, 10, 64)
+			}
 		case "last_handshake_time_nsec":
 			if n, _ := strconv.ParseInt(v, 10, 64); len(dst) > 0 && (sec != 0 || n != 0) {
 				dst[len(dst)-1].Last = time.Unix(sec, n)
@@ -331,12 +428,14 @@ func (t *Tunnel) Stale() {
 func (t *Tunnel) stale() {
 	t.flt.Swap(nil)
 	t.dev.RemoveAllPeers()
-	t.peers, t.members, t.view = nil, nil, nil
+	t.peers, t.known, t.members, t.view, t.retries = nil, nil, nil, nil, t.retries[:0]
 }
 
 func (t *Tunnel) Close() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.closed = true
+	t.timer.Stop()
 	t.flt.Swap(nil)
 	t.dev.Close()
 }

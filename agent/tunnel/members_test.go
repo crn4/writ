@@ -3,6 +3,7 @@ package tunnel
 import (
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,7 +84,8 @@ func TestMembers(t *testing.T) {
 	if err := me.tun.SetEndpoint(&stats[0].WireGuard, "127.0.0.1:9"); err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := me.tun.MemberStats(nil); again[0].Endpoint != endpoint {
+	again, _ := me.tun.MemberStats(nil)
+	if i := slices.IndexFunc(again, func(s Stat) bool { return s.WireGuard == stats[0].WireGuard }); i < 0 || again[i].Endpoint != endpoint {
 		t.Fatal("SetEndpoint moved a member")
 	}
 

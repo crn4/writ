@@ -193,7 +193,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.light.Close()
 		return nil, err
 	}
-	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second)}
+	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
 	a.bind = reflex.NewBind(bind, packetSize(cfg.Tunnel.MTU))
 	a.bind.SetPongRate(cfg.Endpoints.PongRate)
 	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
@@ -386,6 +386,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 	soon.Stop()
 	defer soon.Stop()
 	gap := time.Duration(a.cfg.Endpoints.Gap)
+	retry := backoff{base: gap, max: time.Duration(a.cfg.Endpoints.Interval)}
 	var last time.Time
 	settling := false
 	var snap reach.Snapshot
@@ -409,8 +410,14 @@ func (a *Agent) endpoints(ctx context.Context) {
 			a.bind.KeepRelays(peers.Keys)
 			a.register(ctx)
 			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
-			if err := a.reach.Round(ctx, &snap, &local); err != nil {
+			err := a.reach.Round(ctx, &snap, &local)
+			if err != nil {
 				a.log.Warn("endpoints", "err", err)
+			}
+			if errors.Is(err, reach.ErrNoAnswer) {
+				soon.Reset(retry.next())
+			} else {
+				retry.reset()
 			}
 			last = time.Now()
 		}
@@ -466,6 +473,17 @@ func (a *Agent) endpoints(ctx context.Context) {
 		}
 	}
 }
+
+type backoff struct {
+	base, max, cur time.Duration
+}
+
+func (b *backoff) next() time.Duration {
+	b.cur = min(max(2*b.cur, b.base), b.max)
+	return b.cur
+}
+
+func (b *backoff) reset() { b.cur = 0 }
 
 func sameInterface(a, b reach.Interface) bool {
 	return a.Name == b.Name && a.Up == b.Up && slices.Equal(a.Addrs, b.Addrs)

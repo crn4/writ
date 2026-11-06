@@ -88,6 +88,8 @@ func TestLoadRefuses(t *testing.T) {
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
 		{"fractional keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "1500ms", `},
 		{"long keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "19h", `},
+		{"no handshake retry", `"tunnel": {`, `"tunnel": {"handshake_retry": "0s", `},
+		{"a handshake retry as long as WireGuard's", `"tunnel": {`, `"tunnel": {"handshake_retry": "5s", `},
 		{"witness wait as long as its timeout", `"light": {"trust_height": 7,`, `"light": {"witness_wait": "2s", "trust_height": 7,`},
 		{"witness timeout above the request timeout", `"light": {"trust_height": 7,`, `"light": {"witness_timeout": "6s", "trust_height": 7,`},
 		{"bench above its ceiling", `"light": {"trust_height": 7,`, `"light": {"bench": "10m", "trust_height": 7,`},

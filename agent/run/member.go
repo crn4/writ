@@ -77,7 +77,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 	book := member.NewBook(member.Timing{Retry: time.Duration(mc.Retry), RetryMax: time.Duration(mc.RetryMax), Reintroduce: time.Duration(mc.Reintroduce),
 		Stall: time.Duration(mc.Stall)}, rand.Reader)
 	m.bind = memberBind(bind, cfg.Tunnel.MTU)
-	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second)}
+	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
 	if m.tun, err = tunnel.New(td, m.bind, tc, flt, book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
 		ch.Close()
 		return nil, err

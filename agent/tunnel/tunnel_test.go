@@ -551,6 +551,141 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 	t.Fatalf("no handshake without traffic: %+v %+v", handshake(t, me, n2.pub), handshake(t, n2, me.pub))
 }
 
+func TestFirstEndpointSendsStagedPackets(t *testing.T) {
+	e1, e2 := ends{}, ends{}
+	me, n2 := newNode(t, 1, newFilter(t), e1), newNode(t, 2, newFilter(t), e2)
+	pol := policy{{1, 2, tcp, 22}: true}
+	if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, n2, 22)
+	got := make(chan bool, 1)
+	go func() { got <- connects(me, n2, 22, 4*time.Second) }()
+	time.Sleep(300 * time.Millisecond)
+	if h := handshake(t, me, n2.pub); h.Endpoint != "" || h.Tx != 0 {
+		t.Fatalf("sent before an endpoint: %+v", h)
+	}
+	set := time.Now()
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
+		t.Fatal(err)
+	}
+	if !<-got {
+		t.Fatal("the staged connection never went through")
+	}
+	if d := time.Since(set); d > 700*time.Millisecond {
+		t.Fatalf("the staged packet left %v after the endpoint, not at once", d)
+	}
+}
+
+func TestFirstEndpointOnARoamedSession(t *testing.T) {
+	e1, e2 := ends{}, ends{}
+	me, n2 := newNode(t, 1, newFilter(t), e1), newNode(t, 2, newFilter(t), e2)
+	pol := policy{{2, 1, tcp, 22}: true}
+	if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.SetEndpoint(&me.pub, e1[me.pub].String()); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, me, 22)
+	if !reaches(t, n2, me, 22) {
+		t.Fatal("no session from the peer")
+	}
+	h := handshake(t, me, n2.pub)
+	if h.Endpoint == "" || h.Last.IsZero() {
+		t.Fatalf("the peer's endpoint was not learned from its packets: %+v", h)
+	}
+	if err := me.tun.SetEndpoint(&n2.pub, h.Endpoint); err != nil {
+		t.Fatal(err)
+	}
+	if !connects(n2, me, 22, 700*time.Millisecond) {
+		t.Fatal("the session stalled after the first endpoint")
+	}
+}
+
+func TestEndpointOnALiveSessionKeepsIt(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		shared bool
+	}{{"an endpoint set on the device", false}, {"an endpoint from the book at install", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			e1, e2 := ends{}, ends{}
+			if c.shared {
+				e2 = e1
+			}
+			cfg := Config{Retry: 100 * time.Millisecond}
+			me, n2 := newNodeWith(t, cfg, 1, newFilter(t), e1), newNodeWith(t, cfg, 2, newFilter(t), e2)
+			pol := policy{{1, 2, tcp, 22}: true}
+			if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+				t.Fatal(err)
+			}
+			if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+				t.Fatal(err)
+			}
+			serve(t, n2, 22)
+			if !c.shared {
+				if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !reaches(t, me, n2, 22) {
+				t.Fatal("no session")
+			}
+			h := handshake(t, me, n2.pub)
+			if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+				t.Fatal(err)
+			}
+			if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
+				t.Fatal(err)
+			}
+			if !connects(me, n2, 22, 700*time.Millisecond) {
+				t.Fatal("a live session stalled after its endpoint was set again")
+			}
+			for until := time.Now().Add(time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+				if now := handshake(t, me, n2.pub); !now.Last.Equal(h.Last) {
+					t.Fatalf("an answered peer got a new handshake: %v, then %v", h.Last, now.Last)
+				}
+			}
+		})
+	}
+}
+
+func TestHandshakeRetriedForAPeerThatLearnsLate(t *testing.T) {
+	e1, e2 := ends{}, ends{}
+	cfg := Config{Retry: 150 * time.Millisecond}
+	me, n2 := newNodeWith(t, cfg, 1, newFilter(t), e1), newNodeWith(t, cfg, 2, newFilter(t), e2)
+	pol := policy{{1, 2, tcp, 22}: true}
+	if err := me.tun.Apply(plan(me, n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	if err := n2.tun.Apply(plan(n2), pol); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, n2, 22)
+	if err := me.tun.SetEndpoint(&n2.pub, e2[n2.pub].String()); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan bool, 1)
+	go func() { got <- connects(me, n2, 22, 4*time.Second) }()
+	time.Sleep(300 * time.Millisecond)
+	if err := n2.tun.Apply(plan(n2, me), pol); err != nil {
+		t.Fatal(err)
+	}
+	learned := time.Now()
+	if !<-got {
+		t.Fatal("never connected")
+	}
+	if d := time.Since(learned); d > 1500*time.Millisecond {
+		t.Fatalf("connected %v after the peer learned of this node, not within 1.5s", d)
+	}
+}
+
 type viewRecorder struct {
 	*filter.Filter
 	views []*filter.View

@@ -2,6 +2,7 @@ package run
 
 import (
 	"testing"
+	"time"
 
 	"github.com/crn4/writ/dataplane"
 )
@@ -99,5 +100,31 @@ func TestPeerWatchForgetFromAnotherGoroutine(t *testing.T) {
 	w.forget()
 	if !w.see(a) {
 		t.Fatal("peers known before forget were not new after it")
+	}
+}
+
+func TestBackoff(t *testing.T) {
+	b := backoff{base: 1500 * time.Millisecond, max: 5 * time.Second}
+	steps := []struct {
+		name  string
+		reset bool
+		want  time.Duration
+	}{
+		{name: "a first failure waits the gap", want: 1500 * time.Millisecond},
+		{name: "a second failure doubles it", want: 3 * time.Second},
+		{name: "a third is capped by the interval", want: 5 * time.Second},
+		{name: "it stays capped", want: 5 * time.Second},
+		{name: "after an answer the gap again", reset: true, want: 1500 * time.Millisecond},
+	}
+	for _, s := range steps {
+		if s.reset {
+			b.reset()
+		}
+		if got := b.next(); got != s.want {
+			t.Fatalf("%s: %v, want %v", s.name, got, s.want)
+		}
+	}
+	if b := (backoff{base: time.Minute, max: time.Second}); b.next() != time.Second {
+		t.Fatal("a gap above the interval is not capped by it")
 	}
 }

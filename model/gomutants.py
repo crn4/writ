@@ -201,7 +201,7 @@ MUTANTS = {
     "tunnelNoKick": [("agent/tunnel/tunnel.go", "\t\tp.SendHandshakeInitiation(false)\n", "\t\t_ = p\n")],
     "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })\n", "")],
     "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "\\nendpoint=\" + a + \"\\n\" + t.keepalive); err != nil {", "\\nendpoint=\" + a + \"\\n\"); err != nil {")],
-    "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\tb.WriteString(t.keepalive)\n\t}", "\t}\n\tb.WriteString(t.keepalive)")],
+    "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\treturn true\n\t}\n\treturn false\n", "\t\treturn true\n\t}\n\tb.WriteString(t.keepalive)\n\treturn false\n")],
     "relayAnySize": [("relay/relay.go", " || !wireGuardSize(p[0], len(p)) {", " || p[0] < 1 || p[0] > 4 {")],
     "relayAnyType": [("relay/relay.go", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn false", "\tcase 4:\n\t\treturn n%16 == 0\n\t}\n\treturn true")],
     "relayNoMax": [("relay/relay.go", " || len(b) > HeaderSize+max || ", " || ")],
@@ -890,7 +890,7 @@ PACKAGES.update({name: "./filter/" for name in ROUTES_MUTANTS})
 PACKAGES.update({name: "./dataplane/" for name in ROUTES_MUTANTS if name.startswith("choice")})
 ROUTES_MUTANTS.update({
     'tunnelShrinkAfterSwap': [('agent/tunnel/tunnel.go', '\t\t\tif !same(&old[i], &cur[j]) {\n\t\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n', '\t\t\tif !same(&old[i], &cur[j]) {\n')],
-    'tunnelSetBeforeSwap': [('agent/tunnel/tunnel.go', '\tt.flt.Swap(t.view)\n\tt.peers = c.Peers\n\tif add.Len() == 0 {\n\t\treturn nil\n\t}\n\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\treturn t.fail(err)\n\t}\n\treturn nil', '\tif add.Len() > 0 {\n\t\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\t\treturn t.fail(err)\n\t\t}\n\t}\n\tt.flt.Swap(t.view)\n\tt.peers = c.Peers\n\treturn nil')],
+    'tunnelSetBeforeSwap': [('agent/tunnel/tunnel.go', '\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\tif add.Len() == 0 {\n\t\treturn nil\n\t}\n\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\treturn t.fail(err)\n\t}\n\treturn nil', '\tif add.Len() > 0 {\n\t\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\t\treturn t.fail(err)\n\t\t}\n\t}\n\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\treturn nil')],
     'tunnelRoutesIgnored': [('agent/tunnel/tunnel.go', ' && slices.Equal(a.Routes, b.Routes)', '')],
     'tunnelNoRoutes': [('agent/tunnel/tunnel.go', '\tfor _, r := range p.Routes {\n', '\tfor _, r := range p.Routes[:0] {\n')],
 })
@@ -1770,6 +1770,27 @@ PACKAGES["throughNoTail"] = "agent/follow:TestHTTPBlocks"
 PACKAGES["followAppHashFirst"] = "agent/follow:Test(UnsignedStateIsNotWithholding|CatchUpIgnoresUnsignedHeaders|RefusesBadBlocks)"
 PACKAGES["followNoCommitCheck"] = "agent/follow:Test(RefusesBadBlocks|UnsignedStateIsNotWithholding|CatchUpIgnoresUnsignedHeaders)"
 PACKAGES["followBlockBelowLedger"] = "agent/follow:Test(AppliedBlocksAreRefused|RefusesBadBlocks)"
+
+FIRST_ACCESS_MUTANTS = {
+    "tunnelFirstNoExpire": [("agent/tunnel/tunnel.go", "\tif first && p != nil {\n\t\tp.ExpireCurrentKeypairs()\n\t}\n", "\t_ = p\n")],
+    "tunnelFirstAlways": [("agent/tunnel/tunnel.go", "\tfirst := !t.known[i]\n", "\tfirst := true\n")],
+    "tunnelForgetsKnown": [("agent/tunnel/tunnel.go", "\tt.known[i] = true\n", "")],
+    "tunnelApplyForgetsKnown": [("agent/tunnel/tunnel.go", "\t\t\tknown[j] = t.known[i]\n", "")],
+    "tunnelBookNotKnown": [("agent/tunnel/tunnel.go", "\t\t\tknown[j] = t.peer(&add, &cur[j])\n\t\t\tj++\n", "\t\t\tt.peer(&add, &cur[j])\n\t\t\tj++\n")],
+    "tunnelNoRetry": [("agent/tunnel/tunnel.go", "\tif first {\n\t\tt.retryAfter(key)\n\t}\n", "")],
+    "tunnelRetriesAnswered": [("agent/tunnel/tunnel.go", " || t.rstats[k].Rx != 0 {", " {")],
+    "tunnelNoRx": [("agent/tunnel/tunnel.go", "\t\t\t\tdst[len(dst)-1].Rx, _ = strconv.ParseUint(v, 10, 64)\n", "")],
+    "runNoQueryRetry": [("agent/run/run.go", "\t\t\t\tsoon.Reset(retry.next())\n", "\t\t\t\t_ = retry.next()\n")],
+    "backoffNoDouble": [("agent/run/run.go", "\tb.cur = min(max(2*b.cur, b.base), b.max)\n", "\tb.cur = min(b.base, b.max)\n")],
+    "backoffNoCap": [("agent/run/run.go", "\tb.cur = min(max(2*b.cur, b.base), b.max)\n", "\tb.cur = max(2*b.cur, b.base)\n")],
+    "backoffNoReset": [("agent/run/run.go", "func (b *backoff) reset() { b.cur = 0 }", "func (b *backoff) reset() {}")],
+    "configRetryUnchecked": [("agent/config/config.go", "c.Tunnel.Retry <= 0, c.Tunnel.Retry >= Duration(5*time.Second), ", "")],
+}
+MUTANTS.update(FIRST_ACCESS_MUTANTS)
+PACKAGES.update({"tunnelFirstNoExpire": "agent/tunnel:TestFirstEndpointSendsStagedPackets", "tunnelNoRetry": "agent/tunnel:TestHandshakeRetriedForAPeerThatLearnsLate",
+                 "runNoQueryRetry": "agent/run:TestFreshAtStart", "configRetryUnchecked": "agent/config:Test.*"})
+PACKAGES.update({name: "agent/tunnel:TestEndpointOnALiveSessionKeepsIt" for name in ("tunnelFirstAlways", "tunnelForgetsKnown", "tunnelApplyForgetsKnown", "tunnelBookNotKnown", "tunnelRetriesAnswered", "tunnelNoRx")})
+PACKAGES.update({name: "agent/run:TestBackoff" for name in ("backoffNoDouble", "backoffNoCap", "backoffNoReset")})
 
 
 def stale():

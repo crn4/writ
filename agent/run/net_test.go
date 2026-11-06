@@ -178,6 +178,7 @@ type node struct {
 	cancel context.CancelFunc
 	done   chan error
 	log    slog.Handler
+	agent  *Agent
 }
 
 func freePort(t *testing.T) uint16 {
@@ -243,7 +244,7 @@ func (n *node) start() {
 		n.t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	n.net, n.cancel, n.done = tnet, cancel, make(chan error, 1)
+	n.net, n.cancel, n.done, n.agent = tnet, cancel, make(chan error, 1), a
 	go func() { n.done <- a.Run(ctx) }()
 }
 
@@ -627,12 +628,15 @@ func TestNewAllowWithoutEndpointRound(t *testing.T) {
 	}
 	submit(c, allowTo("srv"))
 	start := time.Now()
+	ph, back := cli.phases(srv, start), srv.phases(cli, start)
 	within(t, gap/2, "a new peer's endpoint without the hourly round", func() bool { return cli.reaches(srv, 22) })
-	t.Logf("reached %v after the Allow was committed", time.Since(start))
+	ph.report(t, "a new peer after its Allow was committed", time.Since(start))
+	back.report(t, "the same, on the peer", time.Since(start))
 	submit(c, allowTo("srv2"))
 	start = time.Now()
+	ph = cli.phases(srv2, start)
 	within(t, gap+5*time.Second, "a second new peer within the gap after the extra round", func() bool { return cli.reaches(srv2, 22) })
-	t.Logf("reached the second peer %v after its Allow was committed (gap %v)", time.Since(start), gap)
+	ph.report(t, fmt.Sprintf("the second new peer (gap %v)", gap), time.Since(start))
 }
 
 func TestKilledAgentLeavesNoTunnel(t *testing.T) {
