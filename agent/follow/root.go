@@ -6,29 +6,11 @@ import (
 	"errors"
 	"time"
 
-	"github.com/cometbft/cometbft/types"
-
-	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/ledger"
 )
 
 var ErrOld = errors.New("follow: the ledger is older than the trusting period; a trusted header is needed")
-
-func Root(l *ledger.Ledger, sh *types.SignedHeader, now time.Time, trust, drift time.Duration) error {
-	if sh == nil || sh.Header == nil || sh.Commit == nil {
-		return ErrSource
-	}
-	h, err := cmtblock.Header(sh.Header)
-	if err != nil {
-		return ErrSource
-	}
-	c, err := cmtblock.Commit(sh.Commit)
-	if err != nil {
-		return ErrSource
-	}
-	return RootBlock(l, &h, &c, now, trust, drift)
-}
 
 func RootBlock(l *ledger.Ledger, h *block.Header, c *block.Commit, now time.Time, trust, drift time.Duration) error {
 	k := int64(l.Height()) + 1
@@ -61,10 +43,10 @@ func timeOf(t time.Time) block.Time {
 	return block.Time{Seconds: t.Unix(), Nanos: uint32(t.Nanosecond())}
 }
 
-func (f *Follower) Until(ctx context.Context, need int64, wait, poll time.Duration) (*types.Header, error) {
+func (f *Follower) Until(ctx context.Context, need int64, wait, poll time.Duration) (*block.Header, error) {
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
-	var top *types.LightBlock
+	var top *block.Header
 	var waited error
 wait:
 	for {
@@ -88,17 +70,13 @@ wait:
 	if top == nil {
 		return nil, waited
 	}
-	h, err := Header(top.Header)
-	if err != nil {
-		return nil, err
-	}
-	if err := f.reachAll(ctx, &h); err != nil {
+	if err := f.reachAll(ctx, top); err != nil {
 		return nil, err
 	}
 	if top.Height < need {
 		return nil, ErrBlock
 	}
-	return top.Header, nil
+	return top, nil
 }
 
 func (f *Follower) reachAll(ctx context.Context, top *block.Header) error {

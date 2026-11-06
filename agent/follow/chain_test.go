@@ -315,11 +315,11 @@ func (c *testChain) quiet(n int) {
 	}
 }
 
-func (c *testChain) Latest(context.Context, time.Time) (*types.LightBlock, error) {
+func (c *testChain) Latest(context.Context, time.Time) (*block.Header, error) {
 	if c.top < 1 {
 		return nil, errors.New("no blocks")
 	}
-	return &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &c.headers[c.top], Commit: c.commits[c.top]}}, nil
+	return c.head(c.top), nil
 }
 
 type source struct {
@@ -328,9 +328,19 @@ type source struct {
 	edit  func(*cmtPage)
 	err   error
 	calls int
+	asked []int64
 }
 
 func (s *source) Blocks(_ context.Context, from, to int64) (Page, error) {
+	return s.page(from, to, false)
+}
+
+func (s *source) Through(_ context.Context, from, to int64) (Page, error) {
+	s.asked = append(s.asked, to)
+	return s.page(from, to, true)
+}
+
+func (s *source) page(from, to int64, withTo bool) (Page, error) {
 	s.calls++
 	if s.err != nil {
 		return Page{}, s.err
@@ -344,7 +354,7 @@ func (s *source) Blocks(_ context.Context, from, to int64) (Page, error) {
 	}
 	p := cmtPage{Last: to}
 	for h := from + 1; h <= to; h++ {
-		if len(s.c.txs[h]) == 0 {
+		if len(s.c.txs[h]) == 0 && !(withTo && h == to) {
 			continue
 		}
 		if len(p.Blocks) == limit {

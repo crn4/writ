@@ -3,13 +3,13 @@ package follow
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
 	"time"
 
-	"github.com/cometbft/cometbft/light"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -18,6 +18,21 @@ const drift = 30 * time.Second
 func (c *testChain) signed(h int64) *types.SignedHeader {
 	hdr := c.headers[h]
 	return &types.SignedHeader{Header: &hdr, Commit: c.commits[h]}
+}
+
+func rootSigned(l *ledger.Ledger, sh *types.SignedHeader, now time.Time, trust, drift time.Duration) error {
+	if sh == nil || sh.Header == nil || sh.Commit == nil {
+		return ErrSource
+	}
+	h, err := cmtblock.Header(sh.Header)
+	if err != nil {
+		return ErrSource
+	}
+	c, err := cmtblock.Commit(sh.Commit)
+	if err != nil {
+		return ErrSource
+	}
+	return RootBlock(l, &h, &c, now, trust, drift)
 }
 
 func TestRoot(t *testing.T) {
@@ -102,7 +117,7 @@ func TestRoot(t *testing.T) {
 		{"just within the trusting period", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(trust - time.Second), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := Root(tc.ledger(), tc.header(), tc.now, trust, drift); !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) {
+			if err := rootSigned(tc.ledger(), tc.header(), tc.now, trust, drift); !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) {
 				t.Fatalf("%v, want %v", err, tc.want)
 			}
 		})
@@ -115,7 +130,7 @@ type heads struct {
 	calls int
 }
 
-func (h *heads) Latest(ctx context.Context, now time.Time) (*types.LightBlock, error) {
+func (h *heads) Latest(ctx context.Context, now time.Time) (*block.Header, error) {
 	h.calls++
 	if h.err != nil {
 		return nil, h.err
@@ -155,7 +170,7 @@ func TestUntil(t *testing.T) {
 	if _, err := f.Until(ctx, 0, 50*time.Millisecond, 5*time.Millisecond); err == nil || err.Error() != "no anchor answered" || h.calls < 2 {
 		t.Fatalf("unreachable heads: %v after %d asks", err, h.calls)
 	}
-	h = &heads{c: c, err: light.ErrLightClientAttack}
+	h = &heads{c: c, err: ErrConflict}
 	f = New(l, h, []Source{&source{c: c}}, c.now, trust)
 	start = time.Now()
 	if _, err := f.Until(ctx, 0, 10*time.Second, time.Millisecond); !Fatal(err) || h.calls != 1 || time.Since(start) > time.Second {
@@ -165,48 +180,5 @@ func TestUntil(t *testing.T) {
 	f = New(l, &heads{c: c}, []Source{&source{c: c, err: errors.New("down")}}, c.now, trust)
 	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); err == nil || l.Height() != 0 {
 		t.Fatalf("no blocks: %v at %d", err, l.Height())
-	}
-}
-
-func TestConflicting(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.quiet(1)
-	vals := set(c.after[0])
-	block := func(hdr types.Header, commit *types.Commit) *types.LightBlock {
-		return &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &hdr, Commit: commit}, ValidatorSet: vals}
-	}
-	honest := block(c.headers[1], c.commits[1])
-	other := c.headers[1]
-	other.AppHash = make([]byte, 32)
-	signedBy := func(n int) *types.Commit {
-		commit := c.sign(&other, vals)
-		for i := n; i < len(commit.Signatures); i++ {
-			commit.Signatures[i] = types.NewCommitSigAbsent()
-		}
-		return commit
-	}
-	unsigned := c.commits[1].Clone()
-	unsigned.BlockID.Hash = other.Hash()
-	trust := honest.Hash()
-	for _, tc := range []struct {
-		name   string
-		blocks []*types.LightBlock
-		liars  []int
-		want   error
-	}{
-		{"all honest", []*types.LightBlock{honest, honest, nil, honest}, nil, nil},
-		{"another header without its set's signatures", []*types.LightBlock{honest, block(other, unsigned), honest, nil}, []int{1}, nil},
-		{"another header signed by a third", []*types.LightBlock{honest, honest, block(other, signedBy(1)), honest}, []int{2}, nil},
-		{"another header signed by more than a third", []*types.LightBlock{honest, block(other, signedBy(2)), honest, honest}, nil, light.ErrLightClientAttack},
-		{"no anchor gives the trusted header", []*types.LightBlock{nil, block(other, unsigned), nil, nil}, nil, ErrNoTrusted},
-		{"another height", []*types.LightBlock{honest, block(c.headers[2], c.commits[2]), honest, honest}, []int{1}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			liars, err := conflicting(chainID, trust, tc.blocks)
-			if !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) || !slices.Equal(liars, tc.liars) {
-				t.Fatalf("%v %v, want %v %v", liars, err, tc.liars, tc.want)
-			}
-		})
 	}
 }

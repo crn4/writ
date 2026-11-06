@@ -12,7 +12,11 @@ import (
 	"github.com/crn4/writ/codec"
 )
 
-var ErrAnswer = errors.New("follow: the anchor's blocks answer does not decode")
+var (
+	ErrAnswer  = errors.New("follow: the anchor's blocks answer does not decode")
+	ErrConfig  = errors.New("follow: invalid config")
+	ErrTooLong = errors.New("follow: the answer is too long")
+)
 
 type HTTPBlocks struct {
 	url     string

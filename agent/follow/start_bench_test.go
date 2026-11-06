@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cometbft/cometbft/types"
-
 	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fold"
@@ -30,7 +28,7 @@ type delayed struct {
 	pages int
 }
 
-func (d *delayed) Latest(ctx context.Context, now time.Time) (*types.LightBlock, error) {
+func (d *delayed) Latest(ctx context.Context, now time.Time) (*block.Header, error) {
 	time.Sleep(time.Duration(d.light) * d.rtt)
 	return d.c.Latest(ctx, now)
 }

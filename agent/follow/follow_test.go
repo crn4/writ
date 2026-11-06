@@ -3,7 +3,6 @@ package follow
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -16,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cometbft/cometbft/light"
-	lighthttp "github.com/cometbft/cometbft/light/provider/http"
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/anchor/cmtblock"
@@ -749,44 +746,19 @@ func TestFatal(t *testing.T) {
 		{ErrDiverged, true},
 		{fmt.Errorf("%w: %w", ErrDiverged, ledger.ErrLog), true},
 		{ledger.ErrBroken, true},
-		{light.ErrLightClientAttack, true},
-		{fmt.Errorf("init: %w", light.ErrConflictingHeaders{Block: &types.LightBlock{SignedHeader: &types.SignedHeader{Header: &types.Header{}}}, WitnessIndex: 1}), false},
-		{light.ErrProposerPrioritiesDiverge{WitnessIndex: 1}, false},
-		{fmt.Errorf("verify: %w", light.ErrOldHeaderExpired{At: time.Unix(1, 0), Now: time.Unix(2, 0)}), true},
+		{fmt.Errorf("init: %w", ErrConflict), true},
+		{fmt.Errorf("verify: %w", ErrExpired), true},
+		{ErrRoot, true},
+		{ErrOld, true},
 		{ErrBlock, false},
+		{ErrSource, false},
+		{ErrWithheld, false},
+		{fmt.Errorf("%w: %w", ErrPending, ErrSource), false},
 		{context.DeadlineExceeded, false},
-		{light.ErrNoWitnesses, false},
 	} {
 		if Fatal(c.err) != c.fatal {
 			t.Errorf("%v: fatal %v", c.err, !c.fatal)
 		}
-	}
-}
-
-func TestSlowAnchorFailsFast(t *testing.T) {
-	release := make(chan struct{})
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	defer s.Close()
-	defer close(release)
-	if _, err := NewRPC(s.URL, time.Second, 1<<20, nil, nil); err == nil {
-		t.Fatal("an RPC client without TLS")
-	}
-	c, err := NewRPC(s.URL, 200*time.Millisecond, 1<<20, &tls.Config{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := lighthttp.NewWithClient("writ-test", c.c)
-	start := time.Now()
-	if _, err := p.LightBlock(context.Background(), 5); err == nil {
-		t.Fatal("a silent anchor answered")
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("a silent anchor held the light client for %v", d)
 	}
 }
 

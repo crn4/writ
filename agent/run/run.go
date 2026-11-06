@@ -25,7 +25,7 @@ import (
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/dnsd"
-	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/netwatch"
@@ -65,7 +65,7 @@ type Agent struct {
 	keys    *keys.Keys
 	chainID []byte
 	l       *ledger.Ledger
-	light   *follow.Light
+	light   *light.Light
 	http    *http.Client
 	tun     *tunnel.Tunnel
 	d       *daemon.Daemon[daemon.Plan]

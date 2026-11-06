@@ -1,4 +1,4 @@
-package follow
+package light
 
 import (
 	"bytes"
@@ -12,10 +12,12 @@ import (
 
 	"github.com/cometbft/cometbft/light/provider"
 	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/agent/follow"
 )
 
 func testPool(n int) *pool {
-	return newPool(&LightConfig{WitnessWait: 100 * time.Millisecond, Slow: 150 * time.Millisecond, WitnessTimeout: 200 * time.Millisecond, Bench: time.Second, BenchMax: 4 * time.Second,
+	return newPool(&Config{WitnessWait: 100 * time.Millisecond, Slow: 150 * time.Millisecond, WitnessTimeout: 200 * time.Millisecond, Bench: time.Second, BenchMax: 4 * time.Second,
 		RPC: make([]string, n)})
 }
 
@@ -306,8 +308,7 @@ func TestRevive(t *testing.T) {
 }
 
 func TestUnprioritized(t *testing.T) {
-	c := newTestChain(t, 4)
-	vals := set(c.after[0])
+	vals := testSet(4)
 	for i, v := range vals.Validators {
 		v.ProposerPriority = int64(100 * (i + 1))
 	}
@@ -327,8 +328,8 @@ func TestUnprioritized(t *testing.T) {
 	}
 }
 
-func lightConfig(rpc int) LightConfig {
-	cfg := LightConfig{ChainID: "c", TrustHeight: 1, TrustHash: make([]byte, 32), TrustPeriod: time.Hour, ClockDrift: time.Second, BlockLag: time.Second,
+func lightConfig(rpc int) Config {
+	cfg := Config{ChainID: "c", TrustHeight: 1, TrustHash: make([]byte, 32), TrustPeriod: time.Hour, ClockDrift: time.Second, BlockLag: time.Second,
 		Timeout: time.Second, MaxAnswer: 1 << 20, Stall: time.Minute, WitnessWait: 100 * time.Millisecond, Slow: 150 * time.Millisecond,
 		WitnessTimeout: 200 * time.Millisecond, Bench: time.Second, BenchMax: 4 * time.Second, Dir: "light", TLS: &tls.Config{}}
 	for i := range rpc {
@@ -349,7 +350,7 @@ func TestLightConfigAnchors(t *testing.T) {
 		if c.valid {
 			continue
 		}
-		if _, err := NewLight(cfg); !errors.Is(err, ErrConfig) {
+		if _, err := New(cfg); !errors.Is(err, follow.ErrConfig) {
 			t.Errorf("%d anchors: %v", c.rpc, err)
 		}
 	}

@@ -9,10 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/cometbft/cometbft/light"
-	"github.com/cometbft/cometbft/types"
-
-	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/state"
@@ -23,12 +19,14 @@ var (
 	ErrDiverged = errors.New("follow: the state differs from the verified chain")
 	ErrSource   = errors.New("follow: the source's blocks do not verify")
 	ErrWithheld = errors.New("follow: the source's blocks skip a block that changes the state")
+	ErrConflict = errors.New("follow: the anchors signed conflicting headers")
+	ErrExpired  = errors.New("follow: the trusted header is older than the trusting period")
 )
 
 var emptyData = block.DataHash(nil)
 
 type Headers interface {
-	Latest(ctx context.Context, now time.Time) (*types.LightBlock, error)
+	Latest(ctx context.Context, now time.Time) (*block.Header, error)
 }
 
 type Delivered = block.Record
@@ -70,9 +68,8 @@ func first(n int) int {
 func (f *Follower) Ledger() *ledger.Ledger { return f.l }
 
 func Fatal(err error) bool {
-	var expired light.ErrOldHeaderExpired
-	return errors.Is(err, ErrDiverged) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, light.ErrLightClientAttack) ||
-		errors.As(err, &expired)
+	return errors.Is(err, ErrDiverged) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, ErrConflict) || errors.Is(err, ErrExpired) ||
+		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld)
 }
 
 func (f *Follower) Step(ctx context.Context) (bool, error) {
@@ -80,19 +77,7 @@ func (f *Follower) Step(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	h, err := Header(top.Header)
-	if err != nil {
-		return false, err
-	}
-	return f.Reach(ctx, &h)
-}
-
-func Header(h *types.Header) (block.Header, error) {
-	out, err := cmtblock.Header(h)
-	if err != nil {
-		return block.Header{}, fmt.Errorf("%w: %w", ErrSource, err)
-	}
-	return out, nil
+	return f.Reach(ctx, top)
 }
 
 func (f *Follower) Settle(top *block.Header) error {
@@ -213,25 +198,8 @@ func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *bl
 	if !ok {
 		return 0, ErrSource
 	}
-	n := 0
-	var prev block.Time
-	if err := l.Batch(func() error {
-		for i := range p.Blocks {
-			d := &p.Blocks[i]
-			if err := f.check(l, d, top, &topHash, p.Last, prev); err != nil {
-				return err
-			}
-			prev = d.Header.Time
-			if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Seconds)); err != nil {
-				if errors.Is(err, ledger.ErrBroken) {
-					return err
-				}
-				return fmt.Errorf("%w: %w", ErrDiverged, err)
-			}
-			n++
-		}
-		return nil
-	}); err != nil {
+	n, _, err := f.apply(l, p.Blocks, top, &topHash, p.Last)
+	if err != nil {
 		return n, err
 	}
 	if p.Last < top.Height {
@@ -250,6 +218,29 @@ func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *bl
 		return n, err
 	}
 	return n + 1, nil
+}
+
+func (f *Follower) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64) (int, block.Time, error) {
+	n := 0
+	var prev block.Time
+	err := l.Batch(func() error {
+		for i := range blocks {
+			d := &blocks[i]
+			if err := f.check(l, d, top, topHash, last, prev); err != nil {
+				return err
+			}
+			prev = d.Header.Time
+			if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Seconds)); err != nil {
+				if errors.Is(err, ledger.ErrBroken) {
+					return err
+				}
+				return fmt.Errorf("%w: %w", ErrDiverged, err)
+			}
+			n++
+		}
+		return nil
+	})
+	return n, prev, err
 }
 
 func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64, prev block.Time) error {

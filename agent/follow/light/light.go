@@ -1,4 +1,4 @@
-package follow
+package light
 
 import (
 	"bytes"
@@ -14,23 +14,23 @@ import (
 
 	dbm "github.com/cometbft/cometbft-db"
 	cmtmath "github.com/cometbft/cometbft/libs/math"
-	"github.com/cometbft/cometbft/light"
+	cmtlight "github.com/cometbft/cometbft/light"
 	"github.com/cometbft/cometbft/light/provider"
 	lighthttp "github.com/cometbft/cometbft/light/provider/http"
 	lightdb "github.com/cometbft/cometbft/light/store/db"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fresh"
 )
 
 var (
-	ErrConfig    = errors.New("follow: invalid light client config")
-	ErrTooLong   = errors.New("follow: the RPC answer is too long")
-	ErrBelow     = errors.New("follow: the header is below the light client's first trusted height")
-	ErrNoHeads   = errors.New("follow: no anchor told its head")
-	ErrNoTrusted = errors.New("follow: no anchor gives the trusted header")
+	ErrBelow     = errors.New("light: the header is below the light client's first trusted height")
+	ErrNoHeads   = errors.New("light: no anchor told its head")
+	ErrNoTrusted = errors.New("light: no anchor gives the trusted header")
 )
 
 var (
@@ -38,7 +38,7 @@ var (
 	forkLevel  = cmtmath.Fraction{Numerator: 1, Denominator: 3}
 )
 
-type LightConfig struct {
+type Config struct {
 	ChainID        string
 	TrustHeight    int64
 	TrustHash      []byte
@@ -60,10 +60,10 @@ type LightConfig struct {
 }
 
 type Light struct {
-	cfg     LightConfig
+	cfg     Config
 	db      dbm.DB
 	mu      sync.Mutex
-	c       *light.Client
+	c       *cmtlight.Client
 	rpcs    []*RPC
 	tips    []tip
 	pool    *pool
@@ -72,15 +72,33 @@ type Light struct {
 	moved   time.Time
 }
 
-func (cfg *LightConfig) valid() bool {
+func (cfg *Config) valid() bool {
 	return cfg.ChainID != "" && cfg.TrustHeight >= 1 && len(cfg.TrustHash) == 32 && cfg.TrustPeriod > 0 && cfg.ClockDrift > 0 && cfg.BlockLag > 0 &&
 		cfg.Timeout > 0 && cfg.MaxAnswer > 0 && cfg.Stall > 0 && cfg.Dir != "" && len(cfg.RPC) >= 1 &&
 		cfg.WitnessWait > 0 && cfg.WitnessWait < cfg.WitnessTimeout && cfg.Slow > 0 && cfg.Slow < cfg.WitnessTimeout && cfg.WitnessTimeout <= cfg.Timeout && cfg.Bench > 0 && cfg.Bench <= cfg.BenchMax
 }
 
-func NewLight(cfg LightConfig) (*Light, error) {
+func New(cfg Config) (*Light, error) {
+	l, err := open(cfg)
+	return l, classify(err)
+}
+
+func Fatal(err error) bool { return follow.Fatal(classify(err)) }
+
+func classify(err error) error {
+	var expired cmtlight.ErrOldHeaderExpired
+	switch {
+	case errors.Is(err, cmtlight.ErrLightClientAttack):
+		return fmt.Errorf("%w: %w", follow.ErrConflict, err)
+	case errors.As(err, &expired):
+		return fmt.Errorf("%w: %w", follow.ErrExpired, err)
+	}
+	return err
+}
+
+func open(cfg Config) (*Light, error) {
 	if !cfg.valid() {
-		return nil, ErrConfig
+		return nil, follow.ErrConfig
 	}
 	db, err := dbm.NewGoLevelDB("light", cfg.Dir)
 	if err != nil {
@@ -95,17 +113,17 @@ func NewLight(cfg LightConfig) (*Light, error) {
 		}
 		l.rpcs, l.tips = append(l.rpcs, r), append(l.tips, r)
 	}
-	trust := light.TrustOptions{Period: cfg.TrustPeriod, Height: cfg.TrustHeight, Hash: cfg.TrustHash}
+	trust := cmtlight.TrustOptions{Period: cfg.TrustPeriod, Height: cfg.TrustHeight, Hash: cfg.TrustHash}
 	for range l.rpcs {
 		ctx, cancel := context.WithTimeout(context.Background(), cfg.Timeout)
 		primary, witnesses := l.providers()
-		if l.c, err = light.NewClient(ctx, cfg.ChainID, trust, primary, witnesses, lightdb.New(db, cfg.ChainID), l.options()...); err == nil {
+		if l.c, err = cmtlight.NewClient(ctx, cfg.ChainID, trust, primary, witnesses, lightdb.New(db, cfg.ChainID), l.options()...); err == nil {
 			cancel()
 			return l, nil
 		}
 		set, aerr := l.setAside(ctx)
 		cancel()
-		if errors.Is(aerr, light.ErrLightClientAttack) {
+		if errors.Is(aerr, cmtlight.ErrLightClientAttack) {
 			err = aerr
 		}
 		if aerr != nil || !set {
@@ -150,16 +168,16 @@ func conflicting(chainID string, trustHash []byte, blocks []*types.LightBlock) (
 			continue
 		}
 		if lb.Height == trusted.Height && trusted.ValidatorSet.VerifyCommitLightTrusting(chainID, lb.Commit, forkLevel) == nil {
-			return nil, fmt.Errorf("%w: anchor %d gives another header at the trusted height, signed by more than a third of its set", light.ErrLightClientAttack, i)
+			return nil, fmt.Errorf("%w: anchor %d gives another header at the trusted height, signed by more than a third of its set", cmtlight.ErrLightClientAttack, i)
 		}
 		liars = append(liars, i)
 	}
 	return liars, nil
 }
 
-func (l *Light) options() []light.Option {
-	return []light.Option{light.SkippingVerification(trustLevel), light.MaxClockDrift(l.cfg.ClockDrift), light.MaxBlockLag(l.cfg.BlockLag),
-		light.ConfirmationFunction(func(string) bool { return false })}
+func (l *Light) options() []cmtlight.Option {
+	return []cmtlight.Option{cmtlight.SkippingVerification(trustLevel), cmtlight.MaxClockDrift(l.cfg.ClockDrift), cmtlight.MaxBlockLag(l.cfg.BlockLag),
+		cmtlight.ConfirmationFunction(func(string) bool { return false })}
 }
 
 func (l *Light) providers() (provider.Provider, []provider.Provider) {
@@ -180,7 +198,7 @@ func (l *Light) provider(i int) provider.Provider {
 func (l *Light) rotate() {
 	l.primary = (l.primary + 1) % len(l.rpcs)
 	primary, witnesses := l.providers()
-	if c, err := light.NewClientFromTrustedStore(l.cfg.ChainID, l.cfg.TrustPeriod, primary, witnesses,
+	if c, err := cmtlight.NewClientFromTrustedStore(l.cfg.ChainID, l.cfg.TrustPeriod, primary, witnesses,
 		lightdb.New(l.db, l.cfg.ChainID), l.options()...); err == nil {
 		l.c = c
 	}
@@ -188,7 +206,27 @@ func (l *Light) rotate() {
 
 func (l *Light) Close() error { return l.db.Close() }
 
-func (l *Light) Latest(ctx context.Context, now time.Time) (*types.LightBlock, error) {
+func (l *Light) Latest(ctx context.Context, now time.Time) (*block.Header, error) {
+	lb, err := l.latest(ctx, now)
+	if err != nil {
+		return nil, classify(err)
+	}
+	h, err := Header(lb.Header)
+	if err != nil {
+		return nil, err
+	}
+	return &h, nil
+}
+
+func Header(h *types.Header) (block.Header, error) {
+	out, err := cmtblock.Header(h)
+	if err != nil {
+		return block.Header{}, fmt.Errorf("%w: %w", follow.ErrSource, err)
+	}
+	return out, nil
+}
+
+func (l *Light) latest(ctx context.Context, now time.Time) (*types.LightBlock, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, l.cfg.Timeout)
@@ -228,11 +266,11 @@ func (l *Light) Trusted() (uint64, [32]byte, error) {
 	var hash [32]byte
 	h, err := l.c.LastTrustedHeight()
 	if err != nil || h < 1 {
-		return 0, hash, ErrBlock
+		return 0, hash, follow.ErrBlock
 	}
 	lb, err := l.c.TrustedLightBlock(h)
 	if err != nil || len(lb.Hash()) != 32 {
-		return 0, hash, ErrBlock
+		return 0, hash, follow.ErrBlock
 	}
 	copy(hash[:], lb.Hash())
 	return uint64(h), hash, nil
@@ -260,14 +298,14 @@ func (l *Light) verify(height int64, now time.Time) (*types.LightBlock, error) {
 func (l *Light) HeaderCheck(now func() time.Time, settle func(*block.Header) error) fresh.HeaderCheck {
 	return func(height uint64, hash [32]byte) (fresh.Head, error) {
 		if height == 0 || height > 1<<62 {
-			return fresh.Head{}, ErrBlock
+			return fresh.Head{}, follow.ErrBlock
 		}
 		lb, err := l.verify(int64(height), now())
 		if err != nil {
-			return fresh.Head{}, err
+			return fresh.Head{}, classify(err)
 		}
 		if !bytes.Equal(lb.Hash(), hash[:]) || lb.Time.Unix() <= 0 {
-			return fresh.Head{}, ErrBlock
+			return fresh.Head{}, follow.ErrBlock
 		}
 		h, err := Header(lb.Header)
 		if err != nil {
@@ -288,7 +326,7 @@ type limited struct {
 
 func (r *limited) Read(p []byte) (int, error) {
 	if r.n <= 0 {
-		return 0, ErrTooLong
+		return 0, follow.ErrTooLong
 	}
 	if int64(len(p)) > r.n {
 		p = p[:r.n]
@@ -327,7 +365,7 @@ type RPC struct {
 
 func NewRPC(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config, dial func(ctx context.Context, network, addr string) (net.Conn, error)) (*RPC, error) {
 	if timeout <= 0 || maxAnswer <= 0 || tc == nil {
-		return nil, ErrConfig
+		return nil, follow.ErrConfig
 	}
 	rt := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: dial}
 	hc := &http.Client{Transport: &limitTransport{rt: rt, max: maxAnswer, timeout: timeout}}
