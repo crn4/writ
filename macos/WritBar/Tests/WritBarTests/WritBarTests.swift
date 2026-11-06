@@ -57,6 +57,16 @@ final class WritBarTests: XCTestCase {
         XCTAssertEqual(Format.handshake(5, now: 10), "5s ago")
     }
 
+    @MainActor
+    func testMenuIcons() {
+        for health in Health.allCases {
+            let image = MenuIcon.image(health)
+            XCTAssertTrue(image.isTemplate, health.icon)
+            XCTAssertEqual(image.size, NSSize(width: 18, height: 18), health.icon)
+            XCTAssertEqual(Set(image.representations.map(\.pixelsWide)), [18, 36], health.icon)
+        }
+    }
+
     func serve(_ answer: Data) throws -> String {
         let path = NSTemporaryDirectory() + "wb-\(UUID().uuidString.prefix(8)).sock"
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)

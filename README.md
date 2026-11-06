@@ -1,3 +1,5 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg"><img src="assets/brand/lockup.svg" alt="writ" width="172" height="64"></picture>
+
 # writ
 
 A WireGuard network where authority is held by signatures, not by a server. A few permanent anchors (CometBFT) order changes, and every node checks for itself that each change was authorized. Every fact in the network — node, pool, tag, Allow, Route — is in force only while the signed era it rests on is alive.

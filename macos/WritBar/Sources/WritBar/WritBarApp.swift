@@ -8,9 +8,33 @@ struct WritBarApp: App {
         MenuBarExtra {
             StatusMenu(agent: agent)
         } label: {
-            Image(systemName: agent.summary.health.symbol)
+            Image(nsImage: MenuIcon.image(agent.summary.health))
+                .accessibilityLabel("writ: \(agent.summary.title)")
         }
         .menuBarExtraStyle(.menu)
+    }
+}
+
+@MainActor
+enum MenuIcon {
+    private static let connected = load(.connected)
+    private static let connecting = load(.connecting)
+    private static let off = load(.off)
+    private static let error = load(.error)
+
+    static func image(_ health: Health) -> NSImage {
+        switch health {
+        case .connected: return connected
+        case .connecting: return connecting
+        case .off: return off
+        case .error: return error
+        }
+    }
+
+    private static func load(_ health: Health) -> NSImage {
+        let image = Bundle.module.image(forResource: health.icon)!
+        image.isTemplate = true
+        return image
     }
 }
 

@@ -5,7 +5,7 @@ let package = Package(
     name: "WritBar",
     platforms: [.macOS(.v13)],
     targets: [
-        .executableTarget(name: "WritBar", path: "Sources/WritBar"),
+        .executableTarget(name: "WritBar", path: "Sources/WritBar", resources: [.process("Resources")]),
         .testTarget(name: "WritBarTests", dependencies: ["WritBar"], path: "Tests/WritBarTests"),
     ]
 )

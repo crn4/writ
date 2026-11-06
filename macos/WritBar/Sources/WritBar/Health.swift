@@ -1,17 +1,17 @@
 import Foundation
 
-enum Health: Equatable {
+enum Health: Equatable, CaseIterable {
     case connected
     case connecting
     case off
     case error
 
-    var symbol: String {
+    var icon: String {
         switch self {
-        case .connected: return "network"
-        case .connecting: return "network.badge.shield.half.filled"
-        case .off: return "network.slash"
-        case .error: return "exclamationmark.triangle"
+        case .connected: return "menubar-connected"
+        case .connecting: return "menubar-connecting"
+        case .off: return "menubar-off"
+        case .error: return "menubar-error"
         }
     }
 }
