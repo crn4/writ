@@ -2,6 +2,8 @@ package fresh
 
 import (
 	"testing"
+
+	"github.com/crn4/writ/codec"
 )
 
 const (
@@ -36,10 +38,13 @@ type world struct {
 	wallBt   uint64
 	wallAge  uint64
 	wallBad  bool
+	byWall   bool
+	liveAt   int64
+	startAt  uint64
 }
 
 func newWorld(t testing.TB) *world {
-	w := &world{t: t, now: unit, h: 1, bt: unit, btSince: unit, stallAt: -1, haltAt: -1, crawlAt: -1, firstOK: true, wallAt: -1}
+	w := &world{t: t, now: unit, h: 1, bt: unit, btSince: unit, stallAt: -1, haltAt: -1, crawlAt: -1, firstOK: true, wallAt: -1, startAt: unit}
 	w.n = w.node(Saved{})
 	return w
 }
@@ -57,7 +62,7 @@ func (w *world) clock() uint64 { return w.now - w.bootAt }
 func (w *world) wall() uint64 { return uint64(max(int64(w.now)+w.clockErr, 0)) }
 
 func (w *world) tick(nbt uint64, block bool) {
-	if !w.n.nonced || w.clock()+unit > w.n.lastNonce+half {
+	if !w.n.nonced || w.n.Scheduled(w.clock()) {
 		w.t.Fatalf("tick at %d past a due round", w.now)
 	}
 	w.now += unit
@@ -73,6 +78,9 @@ func (w *world) tick(nbt uint64, block bool) {
 func (w *world) honest(l uint64) {
 	w.tick(max(w.bt, w.now+unit-l), true)
 	w.stallAt, w.haltAt, w.crawlAt = -1, -1, -1
+	if w.liveAt < 0 {
+		w.liveAt = int64(w.now)
+	}
 }
 
 func (w *world) honest0() { w.honest(0) }
@@ -82,7 +90,7 @@ func (w *world) stall() {
 	if w.stallAt < 0 {
 		w.stallAt = int64(w.now)
 	}
-	w.haltAt, w.faulty = -1, true
+	w.haltAt, w.faulty, w.liveAt = -1, true, -1
 }
 
 func (w *world) crawl() {
@@ -94,7 +102,7 @@ func (w *world) crawl() {
 	if w.crawlAt < 0 {
 		w.crawlAt = int64(w.now)
 	}
-	w.haltAt, w.faulty = -1, true
+	w.haltAt, w.faulty, w.liveAt = -1, true, -1
 }
 
 func (w *world) halt() {
@@ -102,7 +110,7 @@ func (w *world) halt() {
 		w.haltAt = int64(w.now)
 	}
 	w.tick(w.bt, false)
-	w.faulty = true
+	w.faulty, w.liveAt = true, -1
 }
 
 func (w *world) skew(e int64) {
@@ -113,9 +121,14 @@ func (w *world) skew(e int64) {
 func (w *world) round(deny bool) bool {
 	same := w.n.sameClock(w.boot)
 	timeBad := !deny && !w.n.timeOK(Head{w.h, w.bt}, w.clock(), w.boot)
-	before := w.n.Fresh(w.clock(), w.boot)
+	until := w.n.freshUntil
 	replaced := w.n.saved
 	pass := w.n.Round(Head{w.h, w.bt}, !deny, w.clock(), w.boot, w.wall())
+	granted := pass && (w.n.freshUntil != until || w.n.freshBoot != w.boot)
+	viaWall := !same || w.n.saved == replaced && !replaced.Checked
+	if granted {
+		w.byWall = viaWall
+	}
 	if pass && w.n.saved != replaced {
 		if !same {
 			w.credit = w.now - w.bt
@@ -123,17 +136,22 @@ func (w *world) round(deny bool) bool {
 			w.credit = 0
 		}
 	}
-	if pass && !same && !before && w.n.Fresh(w.clock(), w.boot) && !(w.wallAt >= 0 && w.bt == w.wallBt) {
+	if granted && viaWall && w.fresh() && w.now-w.bt > lag && !(w.wallAt >= 0 && w.bt == w.wallBt) {
 		w.wallAt, w.wallBt, w.wallAge = int64(w.now), w.bt, w.now-w.btSince
 		w.wallBad = w.clockErr > tol || w.clockErr < -tol
 	}
 	w.timeBad = timeBad
 	w.faulty = w.faulty || deny
+	if deny {
+		w.liveAt = -1
+	}
 	return pass
 }
 
 func (w *world) restart() {
-	w.firstOK = w.firstOK && (!w.n.saved.OK || w.n.saved.Checked)
+	s := w.n.saved
+	w.firstOK = w.firstOK && (!s.OK || s.Checked || s.Wall && s.Boot == w.boot)
+	w.byWall, w.startAt = false, w.now
 	w.n = w.node(w.n.Saved())
 }
 
@@ -141,6 +159,7 @@ func (w *world) reboot() {
 	w.firstOK = !w.n.saved.OK || w.n.saved.Checked
 	w.boot[0]++
 	w.bootAt = w.now
+	w.byWall, w.startAt = false, w.now
 	w.n = w.node(w.n.Saved())
 }
 
@@ -164,8 +183,11 @@ func (w *world) check() {
 	if w.haltAt >= 0 && fresh && w.now >= uint64(w.haltAt)+half+ttl+w.credit {
 		w.t.Fatalf("fresh at %d, halted since %d", w.now, w.haltAt)
 	}
-	if fresh && !w.n.saved.Checked && (w.wallAt < 0 || w.n.saved.Boot != w.boot) {
+	if fresh && !w.n.saved.Checked && !(w.byWall && w.n.saved.Wall) {
 		w.t.Fatal("fresh on an unchecked saved round without a wall grant")
+	}
+	if !w.badClock && w.liveAt >= 0 && w.now >= max(uint64(w.liveAt), w.startAt)+2*half+2*unit && !fresh {
+		w.t.Fatalf("stale at %d on a chain live since %d, started at %d", w.now, w.liveAt, w.startAt)
 	}
 	if w.wallAt >= 0 && !w.wallBad && w.wallAge > slack+tol {
 		w.t.Fatalf("granted on block time %d s old by an honest wall clock", w.wallAge)
@@ -193,6 +215,15 @@ func (w *world) steps(k int, step func()) {
 
 func (w *world) cycle(step func()) {
 	w.steps(half/unit, step)
+	w.round(false)
+	w.check()
+}
+
+func (w *world) cycleDue(step func()) {
+	for !w.n.Scheduled(w.clock()) {
+		step()
+		w.check()
+	}
 	w.round(false)
 	w.check()
 }
@@ -269,11 +300,83 @@ func TestScenarios(t *testing.T) {
 			w.honest(0)
 			w.restart()
 			w.round(false)
-			if w.fresh() {
-				t.Fatal("a wall grant on the same boot")
+			if !w.fresh() || w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("not fresh until the wall-checked round's TTL after a restart: until %d", w.n.freshUntil)
 			}
-			w.cycle(w.honest0)
+			w.cycleDue(w.honest0)
 		}, true},
+		{"late retry after an old first block is due before its grant ends", func(w *world) {
+			w.stalled().stall()
+			w.reboot()
+			w.round(false)
+			w.check()
+			if w.fresh() || !w.n.failed {
+				t.Fatal("an old first block granted or was not retried")
+			}
+			w.steps(half/unit-1, w.honest0)
+			w.round(false)
+			w.check()
+			if !w.fresh() || w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("the retry's grant is not capped at the saved round's TTL: until %d", w.n.freshUntil)
+			}
+			if due := w.n.saved.Clock + half; w.n.Scheduled(due-1) || !w.n.Scheduled(due) {
+				t.Fatalf("the next round is not due at %d, when the saved round can be replaced", due)
+			}
+			w.cycleDue(w.honest0)
+			if !w.n.saved.Checked {
+				t.Fatal("the due round did not replace the saved round")
+			}
+		}, true},
+		{"old first block after a reboot", func(w *world) {
+			w.cycles(2, w.halt)
+			w.steps(2, w.halt)
+			w.reboot()
+			w.round(false)
+			w.stall()
+			w.round(false)
+			w.check()
+			if w.fresh() || !w.n.failed || !w.n.saved.Wall {
+				t.Fatal("an old first block granted or was not retried")
+			}
+			w.honest(0)
+			w.round(false)
+			w.check()
+			if !w.fresh() || w.n.failed {
+				t.Fatal("not fresh on the next block")
+			}
+			w.restart()
+			w.round(false)
+			if !w.fresh() {
+				t.Fatal("not fresh after a restart")
+			}
+			w.cycleDue(w.honest0)
+			w.cycles(2, w.honest0)
+		}, true},
+		{"restart in a stall with the clock behind after a wall grant", func(w *world) {
+			w.stalled().stall()
+			w.skew(-maxErr)
+			w.rebootRound()
+			w.stall()
+			w.restart()
+			w.round(false)
+			w.check()
+			if w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("a restart extended the wall grant to %d", w.n.freshUntil)
+			}
+			w.cycleDue(w.stall)
+			w.steps(half/unit, w.stall)
+		}, false},
+		{"reboot twice and restart in a stall with the clock behind", func(w *world) {
+			w.stalled().stall()
+			w.skew(-maxErr)
+			w.rebootRound()
+			w.cycles(2, w.stall)
+			w.stall()
+			w.rebootRound()
+			w.stall()
+			w.restart()
+			w.round(false)
+		}, false},
 		{"stall", func(w *world) { w.stalled() }, false},
 		{"reboot in a stall", func(w *world) {
 			w.stalled().stall()
@@ -452,8 +555,25 @@ func TestParams(t *testing.T) {
 	}
 }
 
-func TestSavedRoundTrip(t *testing.T) {
+func TestSavedFirstVersion(t *testing.T) {
 	s := Saved{OK: true, Head: Head{Height: 9, Time: 1800000000}, Clock: 77, Boot: BootID{1, 2}, Checked: true}
+	b := codec.AppendArray(nil, 6)
+	b = codec.AppendUint(b, savedVersion1)
+	b = codec.AppendUint(b, s.Head.Height)
+	b = codec.AppendUint(b, s.Head.Time)
+	b = codec.AppendUint(b, s.Clock)
+	b = codec.AppendBytes(b, s.Boot[:])
+	b = codec.AppendBool(b, s.Checked)
+	if got, err := DecodeSaved(b); err != nil || got != s {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := DecodeSaved(append(append([]byte(nil), b...), 0xf5)); err == nil {
+		t.Fatal("a first-version round with a trailing byte decoded")
+	}
+}
+
+func TestSavedRoundTrip(t *testing.T) {
+	s := Saved{OK: true, Head: Head{Height: 9, Time: 1800000000}, Clock: 77, Boot: BootID{1, 2}, Checked: true, Wall: true}
 	b := s.Append(nil)
 	got, err := DecodeSaved(b)
 	if err != nil || got != s {
@@ -477,7 +597,7 @@ func FuzzRounds(f *testing.F) {
 		w := newWorld(t)
 		w.round(false)
 		for _, s := range steps {
-			if !w.n.Due(w.clock()) && w.clock()+unit <= w.n.lastNonce+half {
+			if !w.n.Due(w.clock()) {
 				switch s % 9 {
 				case 0:
 					w.honest(0)

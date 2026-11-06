@@ -6,7 +6,10 @@ import (
 	"github.com/crn4/writ/codec"
 )
 
-const savedVersion = 1
+const (
+	savedVersion1 = 1
+	savedVersion  = 2
+)
 
 var (
 	ErrParams = errors.New("fresh: slack must be below TTL/2")
@@ -38,6 +41,7 @@ type Saved struct {
 	Clock   uint64
 	Boot    BootID
 	Checked bool
+	Wall    bool
 }
 
 type Node struct {
@@ -65,7 +69,9 @@ func (n *Node) Fresh(clock uint64, boot BootID) bool {
 
 func (n *Node) Due(clock uint64) bool { return n.failed || n.Scheduled(clock) }
 
-func (n *Node) Scheduled(clock uint64) bool { return !n.nonced || clock >= n.lastNonce+n.p.TTL/2 }
+func (n *Node) Scheduled(clock uint64) bool {
+	return !n.nonced || clock >= n.lastNonce+n.p.TTL/2 || !n.failed && n.freshUntil > 0 && clock < n.freshUntil && clock+n.p.TTL/2 >= n.freshUntil
+}
 
 func (n *Node) Failed() bool { return n.failed }
 
@@ -84,7 +90,7 @@ func (n *Node) timeOK(h Head, clock uint64, boot BootID) bool {
 }
 
 func (n *Node) wallOK(h Head, wall uint64) bool {
-	return (!n.saved.OK || n.saved.Checked && h.Time >= n.saved.Head.Time) && h.Time+n.p.Slack >= wall
+	return (!n.saved.OK || h.Time >= n.saved.Head.Time) && h.Time+n.p.Slack >= wall
 }
 
 func (n *Node) Round(h Head, quorum bool, clock uint64, boot BootID, wall uint64) bool {
@@ -96,34 +102,50 @@ func (n *Node) Round(h Head, quorum bool, clock uint64, boot BootID, wall uint64
 	}
 	same := n.sameClock(boot)
 	replaces := !same || clock >= n.saved.Clock+n.p.TTL/2
-	grants := same && (replaces || n.saved.Checked) || !same && n.wallOK(h, wall)
+	first := !same && (!n.saved.OK || n.saved.Checked)
+	byWall := (first || same && !n.saved.Checked && n.saved.Wall) && n.wallOK(h, wall)
+	grants := same && (replaces || n.saved.Checked) || byWall
+	until := clock + n.p.TTL
+	if same && !replaces && !n.saved.Checked {
+		until = n.saved.Clock + n.p.TTL
+	}
 	if replaces {
-		n.saved = Saved{OK: true, Head: h, Clock: clock, Boot: boot, Checked: same}
+		n.saved = Saved{OK: true, Head: h, Clock: clock, Boot: boot, Checked: same, Wall: first}
 	}
 	if grants {
-		n.freshUntil, n.freshBoot = clock+n.p.TTL, boot
+		n.freshUntil, n.freshBoot = until, boot
+	} else {
+		n.failed = !n.saved.Checked
 	}
 	return true
 }
 
 func (s *Saved) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 6)
+	dst = codec.AppendArray(dst, 7)
 	dst = codec.AppendUint(dst, savedVersion)
 	dst = codec.AppendUint(dst, s.Head.Height)
 	dst = codec.AppendUint(dst, s.Head.Time)
 	dst = codec.AppendUint(dst, s.Clock)
 	dst = codec.AppendBytes(dst, s.Boot[:])
-	return codec.AppendBool(dst, s.Checked)
+	dst = codec.AppendBool(dst, s.Checked)
+	return codec.AppendBool(dst, s.Wall)
 }
 
 func DecodeSaved(b []byte) (Saved, error) {
+	if s, err := decodeSaved(b, 7, savedVersion); err == nil {
+		return s, nil
+	}
+	return decodeSaved(b, 6, savedVersion1)
+}
+
+func decodeSaved(b []byte, fields int, version uint64) (Saved, error) {
 	d := codec.NewDecoder(b)
 	s := Saved{OK: true}
-	if err := d.ArrayOf(6); err != nil {
+	if err := d.ArrayOf(fields); err != nil {
 		return Saved{}, ErrSaved
 	}
 	v, err := d.Uint()
-	if err != nil || v != savedVersion {
+	if err != nil || v != version {
 		return Saved{}, ErrSaved
 	}
 	if s.Head.Height, err = d.Uint(); err != nil || s.Head.Height == 0 {
@@ -140,6 +162,11 @@ func DecodeSaved(b []byte) (Saved, error) {
 	}
 	if s.Checked, err = d.Bool(); err != nil {
 		return Saved{}, ErrSaved
+	}
+	if version == savedVersion {
+		if s.Wall, err = d.Bool(); err != nil {
+			return Saved{}, ErrSaved
+		}
 	}
 	if d.Done() != nil {
 		return Saved{}, ErrSaved

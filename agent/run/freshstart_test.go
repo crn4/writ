@@ -190,6 +190,15 @@ func TestFreshAtStart(t *testing.T) {
 	}
 	rebootAccess := access("access after a reboot", cli, srv, start, 10*time.Second)
 
+	cli.stop()
+	if s := savedRound(t, cli); s.Checked || !s.Wall {
+		t.Fatalf("the saved round is no longer the reboot's wall-checked one: %+v", s)
+	}
+	cli.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
+	start = time.Now()
+	cli.start()
+	freshRestart := since(t, start, 10*time.Second, "fresh after a restart right after a reboot", func() bool { return cli.status().Fresh })
+
 	firstStart := func() {
 		cli.stop()
 		time.Sleep(down)
@@ -217,8 +226,8 @@ func TestFreshAtStart(t *testing.T) {
 	srv.serve(22)
 	access("access to a rebooted server, server side", srv, cli, start, 10*time.Second)
 
-	if limit := 3 * time.Second; first > limit || freshReboot > limit {
-		t.Fatalf("fresh %v after the first start and %v after a reboot, not within %v", first, freshReboot, limit)
+	if limit := 3 * time.Second; first > limit || freshReboot > limit || freshRestart > limit {
+		t.Fatalf("fresh %v after the first start, %v after a reboot and %v after a restart right after it, not within %v", first, freshReboot, freshRestart, limit)
 	}
 	if limit := 2 * time.Second; firstAccess > limit || rebootAccess > limit {
 		t.Fatalf("access %v after the first start and %v after a reboot, not within %v", firstAccess, rebootAccess, limit)

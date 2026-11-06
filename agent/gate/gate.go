@@ -125,10 +125,14 @@ func (g *Gate) Now() time.Time {
 	saved := g.node.Saved()
 	clock, err1 := g.clock.Seconds()
 	boot, err2 := g.clock.Boot()
-	if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock {
-		return time.Unix(int64(saved.Head.Time+clock-saved.Clock), 0)
-	}
 	wall := g.wall()
+	if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock {
+		projected := time.Unix(int64(saved.Head.Time+clock-saved.Clock), 0)
+		if saved.Checked || wall.Before(projected) {
+			return projected
+		}
+		return wall
+	}
 	if saved.OK && wall.Before(time.Unix(int64(saved.Head.Time), 0)) {
 		return time.Unix(int64(saved.Head.Time), 0)
 	}
@@ -174,7 +178,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	defer g.mu.Unlock()
 	before := g.node.Saved()
 	passed := g.node.Round(head, quorum, clock, boot, wall)
-	if !passed {
+	if g.node.Failed() {
 		g.failedAt = applied
 	}
 	if after := g.node.Saved(); after != before || g.dirty {

@@ -302,10 +302,20 @@ MUTANTS = {
     "freshNoTimeCheck": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "")],
     "freshNoHeightCheck": [("fresh/fresh.go", "(!n.saved.OK || h.Height > n.saved.Head.Height)", "true")],
     "freshDenyPasses": [("fresh/fresh.go", "pass := quorum && ", "pass := ")],
-    "freshNoWallPath": [("fresh/fresh.go", " || !same && n.wallOK(h, wall)\n", "\n")],
+    "freshNoWallPath": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked) || byWall", "grants := same && (replaces || n.saved.Checked) || byWall && false")],
     "freshNoWallCheck": [("fresh/fresh.go", " && h.Time+n.p.Slack >= wall\n", "\n")],
-    "freshWallAfterWall": [("fresh/fresh.go", "(!n.saved.OK || n.saved.Checked && h.Time >= n.saved.Head.Time)", "(!n.saved.OK || h.Time >= n.saved.Head.Time)")],
-    "freshWallBeforeSaved": [("fresh/fresh.go", "n.saved.Checked && h.Time >= n.saved.Head.Time)", "n.saved.Checked)")],
+    "freshWallAfterWall": [("fresh/fresh.go", "first := !same && (!n.saved.OK || n.saved.Checked)", "first := !same")],
+    "freshWallBeforeSaved": [("fresh/fresh.go", "return (!n.saved.OK || h.Time >= n.saved.Head.Time) && ", "return ")],
+    "freshNoSameBootWall": [("fresh/fresh.go", "byWall := (first || same && !n.saved.Checked && n.saved.Wall) && ", "byWall := first && ")],
+    "freshSameWallAnyBoot": [("fresh/fresh.go", "same && !n.saved.Checked && n.saved.Wall)", "same && !n.saved.Checked)")],
+    "freshSameWallNoCap": [("fresh/fresh.go", "\t\tuntil = n.saved.Clock + n.p.TTL\n", "")],
+    "freshNoWallRetry": [("fresh/fresh.go", "\t\tn.failed = !n.saved.Checked\n", "")],
+    "freshDueIgnoresCap": [("fresh/fresh.go", " || !n.failed && n.freshUntil > 0 && clock < n.freshUntil && clock+n.p.TTL/2 >= n.freshUntil\n", "\n")],
+    "freshWallAlwaysEligible": [("fresh/fresh.go", "Checked: same, Wall: first}", "Checked: same, Wall: true}")],
+    "freshSavedDropsWall": [("fresh/fresh.go", "\treturn codec.AppendBool(dst, s.Wall)\n", "\treturn codec.AppendBool(dst, false)\n")],
+    "gateNowUnchecked": [("agent/gate/gate.go", "if saved.Checked || wall.Before(projected) {", "if true {")],
+    "gateNowWallOnly": [("agent/gate/gate.go", "if saved.Checked || wall.Before(projected) {", "if saved.Checked {")],
+    "gateRetryAnyTick": [("agent/gate/gate.go", "\tif g.node.Failed() {\n\t\tg.failedAt = applied", "\tif !passed {\n\t\tg.failedAt = applied")],
     "gateGrantsUnsaved": [("agent/gate/gate.go", " && !(g.dirty && !g.node.Saved().Checked)", "")],
     "gateNoWall": [("agent/gate/gate.go", "wall := uint64(max(g.wall().Unix(), 0))", "wall := uint64(0)")],
     "chainTimeIgnored": [("cli/chain.go", "\tif t > now+lag || now > t+lag {", "\tif lag > 1<<62 {")],
@@ -516,9 +526,14 @@ PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallows
                                          "trustKeepsStore", "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
 PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})
 PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses",
-                                                "freshNoWallPath", "freshNoWallCheck", "freshWallAfterWall", "freshWallBeforeSaved")})
+                                                "freshNoWallPath", "freshNoWallCheck", "freshWallAfterWall", "freshWallBeforeSaved",
+                                                "freshNoSameBootWall", "freshSameWallAnyBoot", "freshSameWallNoCap", "freshNoWallRetry",
+                                                "freshWallAlwaysEligible", "freshSavedDropsWall", "freshDueIgnoresCap")})
 PACKAGES["gateNoWall"] = "agent/gate:Test.*"
 PACKAGES["gateGrantsUnsaved"] = "agent/gate:Test.*"
+PACKAGES["gateNowUnchecked"] = "agent/gate:Test.*"
+PACKAGES["gateRetryAnyTick"] = "agent/gate:Test.*"
+PACKAGES["gateNowWallOnly"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
                                           "retainIgnoresSnapshot", "retainIgnoresTime", "startIgnoresSnapshot", "openSkipsVerify",
                                           "keepAll", "marksNotSaved", "offerSkipsChunkCount", "restoreNotSaved", "anchorWithoutKey",

@@ -134,12 +134,16 @@ func TestFreshAfterAReplacingRound(t *testing.T) {
 	}
 	w.advance(params.TTL / 2)
 	if g.Now() != time.Unix(int64(w.head.Time), 0) {
-		t.Fatalf("now follows the continuous clock: %v", g.Now())
+		t.Fatalf("now does not follow the later of the projection and the wall clock while the saved round is unchecked: %v", g.Now())
 	}
 	if !round(t, g, w, w.head.Height) || !g.Fresh() {
 		t.Fatal("a replacing round did not keep the node fresh")
 	}
-	w.clock.now += params.TTL
+	w.clock.now += 7
+	if g.Now() != time.Unix(int64(w.head.Time+7), 0) {
+		t.Fatalf("now does not follow the continuous clock from a checked round: %v", g.Now())
+	}
+	w.clock.now += params.TTL - 7
 	if g.Fresh() {
 		t.Fatal("fresh past TTL")
 	}
@@ -279,6 +283,65 @@ func TestUnsavedWallRoundGrantsNothing(t *testing.T) {
 	w.head.Height++
 	if !round(t, g, w, w.head.Height) || !g.Fresh() {
 		t.Fatal("not fresh once the round is written")
+	}
+}
+
+func TestOldFirstBlockAfterAReboot(t *testing.T) {
+	w := newWorld(t)
+	w.freshGate(t)
+	w.clock.boot, w.clock.now = fresh.BootID{2}, 3
+	w.wall = w.wall.Add(66 * time.Second)
+	g := w.gate(t)
+	w.head.Height++
+	if !round(t, g, w, w.head.Height) || g.Fresh() {
+		t.Fatal("fresh on a block 66 s old")
+	}
+	if g.Now() != w.wall {
+		t.Fatalf("now %v pinned by the old block, wall %v", g.Now(), w.wall)
+	}
+	if g.Due(w.head.Height) || !g.Due(w.head.Height+1) {
+		t.Fatal("the round after an old first block is not retried at the next block")
+	}
+	w.clock.now++
+	w.wall = w.wall.Add(time.Second)
+	w.head.Height++
+	w.head.Time = uint64(w.wall.Unix())
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("not fresh on the next block")
+	}
+	w.clock.now += 5
+	w.wall = w.wall.Add(5 * time.Second)
+	restarted := w.gate(t)
+	w.head.Height++
+	w.head.Time = uint64(w.wall.Unix())
+	if !round(t, restarted, w, w.head.Height) || !restarted.Fresh() {
+		t.Fatal("not fresh on the first round after a restart")
+	}
+	w.clock.now += params.TTL - 5
+	if restarted.Fresh() {
+		t.Fatal("fresh past TTL after the round saved on this boot")
+	}
+}
+
+func TestWallBehindAfterAReboot(t *testing.T) {
+	w := newWorld(t)
+	w.freshGate(t)
+	w.clock.boot, w.clock.now = fresh.BootID{2}, 3
+	w.wall = w.wall.Add(-65 * time.Second)
+	g := w.gate(t)
+	w.head.Height++
+	w.head.Time += 5
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("not fresh on the first round with the wall clock behind")
+	}
+	for range 3 {
+		w.advance(params.TTL / 2)
+		if g.Now() != time.Unix(int64(w.head.Time), 0) {
+			t.Fatalf("now %v does not follow the continuous clock with the wall clock behind (head %d)", g.Now(), w.head.Time)
+		}
+		if !round(t, g, w, w.head.Height) || !g.Fresh() {
+			t.Fatal("a later round of the boot failed with the wall clock behind")
+		}
 	}
 }
 
