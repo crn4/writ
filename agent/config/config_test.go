@@ -82,6 +82,8 @@ func TestLoadRefuses(t *testing.T) {
 		{"switch below the handshake retry", `"endpoints": {`, `"endpoints": {"switch": "7s", `},
 		{"session shorter than WireGuard's", `"endpoints": {`, `"endpoints": {"session": "185s", `},
 		{"no endpoint interval", `"endpoints": {`, `"endpoints": {"interval": "0s", `},
+		{"no gap between endpoint rounds", `"endpoints": {`, `"endpoints": {"round_gap": "0s", `},
+		{"a negative gap between endpoint rounds", `"endpoints": {`, `"endpoints": {"round_gap": "-1s", `},
 		{"relative socket", `"/run/writ-agent.sock"`, `"writ-agent.sock"`},
 		{"no clients", `"allow": [1000]`, `"allow": [1000], "max_clients": 0`},
 		{"fractional keepalive", `"tunnel": {`, `"tunnel": {"keepalive": "1500ms", `},

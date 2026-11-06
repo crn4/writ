@@ -193,6 +193,48 @@ func TestAddressedRoutes(t *testing.T) {
 	}
 }
 
+func TestAddressedPeers(t *testing.T) {
+	ap := &applier{}
+	w := newPeerWatch()
+	a := &addressed{Installer: ap, peers: w}
+	plan := func(keys ...byte) daemon.Plan { return daemon.Plan{Config: &dataplane.Config{Peers: peersOf(keys...)}} }
+	woke := func() bool {
+		select {
+		case <-w.wake:
+			return true
+		default:
+			return false
+		}
+	}
+	steps := []struct {
+		name  string
+		do    func() error
+		woken bool
+	}{
+		{"a plan with a peer", func() error { _, err := a.Apply(plan(1)); return err }, true},
+		{"the same plan", func() error { _, err := a.Apply(plan(1)); return err }, false},
+		{"stale", func() error { a.Stale(); return nil }, false},
+		{"the same peer after stale", func() error { _, err := a.Apply(plan(1)); return err }, true},
+		{"a failed install with a new peer", func() error {
+			ap.fail = errors.New("refused")
+			defer func() { ap.fail = nil }()
+			if _, err := a.Apply(plan(1, 2)); err == nil {
+				return errors.New("the install did not fail")
+			}
+			return nil
+		}, false},
+		{"the new peer installed", func() error { _, err := a.Apply(plan(1, 2)); return err }, true},
+	}
+	for _, s := range steps {
+		if err := s.do(); err != nil {
+			t.Fatalf("%s: %v", s.name, err)
+		}
+		if got := woke(); got != s.woken {
+			t.Fatalf("%s: woke %v", s.name, got)
+		}
+	}
+}
+
 func TestExitUpstream(t *testing.T) {
 	cfg := config.Default()
 	cfg.Exit.Resolvers = []string{"8.8.8.8", "2001:4860::8888"}

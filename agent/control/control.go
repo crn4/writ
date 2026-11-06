@@ -32,14 +32,14 @@ var (
 )
 
 type Status struct {
-	Node      string `json:"node"`
-	WireGuard string `json:"wireguard"`
-	Height    uint64 `json:"height"`
-	Fresh     bool   `json:"fresh"`
-	Up        bool   `json:"up"`
-	Peers     int    `json:"peers"`
-	Symmetric bool   `json:"symmetric"`
-	Relayed   int    `json:"relayed"`
+	Node      string  `json:"node"`
+	WireGuard string  `json:"wireguard"`
+	Height    uint64  `json:"height"`
+	Fresh     bool    `json:"fresh"`
+	Up        bool    `json:"up"`
+	Peers     int     `json:"peers"`
+	Symmetric bool    `json:"symmetric"`
+	Relayed   int     `json:"relayed"`
 	DNS       string  `json:"dns"`
 	Routes    []Route `json:"routes"`
 }

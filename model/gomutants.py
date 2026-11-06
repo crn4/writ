@@ -1690,6 +1690,22 @@ PACKAGES.update({name: "anchor:TestLogLevel.*" for name in DEPLOY_MUTANTS if nam
 PACKAGES["controlSplitWrite"] = "agent/control:Test(OneWrite|EmptyCall).*"
 
 
+PEER_MUTANTS = {
+    'endpointsIgnoreNewPeer': [('agent/run/run.go', '\t\t\t\tif wait := time.Until(last.Add(gap)); wait > 0 {\n\t\t\t\t\tsoon.Reset(wait)\n\t\t\t\t} else {\n\t\t\t\t\tnext = true\n\t\t\t\t}\n', '\t\t\t\t_, _ = gap, last\n')],
+    'peerWatchNoWake': [('agent/run/peers.go', '\tif grew {\n\t\tselect {', '\tif false {\n\t\tselect {')],
+    'peerWatchKeepsStale': [('agent/run/run.go', '\tif t.peers != nil {\n\t\tt.peers.forget()\n\t}\n', '')],
+    'peerWatchFirstOnly': [('agent/run/peers.go', '\tw.known, w.next = w.next, w.known\n', '\tif len(w.known) == 0 {\n\t\tw.known, w.next = w.next, w.known\n\t}\n')],
+}
+PEER_MUTANTS['installedPeersOnly'] = [('agent/run/run.go', '\tif err == nil && t.peers != nil {\n\t\tt.peers.see(c.Peers)', '\tif t.peers != nil {\n\t\tt.peers.see(c.Peers)')]
+PEER_MUTANTS['endpointsGapDropsWake'] = [('agent/run/run.go', '\t\t\t\t\tsoon.Reset(wait)\n', '\t\t\t\t\t_ = wait\n')]
+PEER_MUTANTS['peerWatchForgetIgnored'] = [('agent/run/peers.go', '\tif w.reset.Swap(false) {\n\t\tw.known = w.known[:0]\n\t}\n', '')]
+MUTANTS.update(PEER_MUTANTS)
+PACKAGES["endpointsGapDropsWake"] = "agent/run:TestNewAllowWithoutEndpointRound"
+PACKAGES["peerWatchForgetIgnored"] = "agent/run:TestAddressedPeers"
+PACKAGES["installedPeersOnly"] = "agent/run:TestAddressedPeers"
+PACKAGES.update({"endpointsIgnoreNewPeer": "agent/run:TestNewAllowWithoutEndpointRound", "peerWatchNoWake": "agent/run:TestPeerWatch.*",
+                 "peerWatchKeepsStale": "agent/run:TestAddressedPeers", "peerWatchFirstOnly": "agent/run:TestPeerWatch.*"})
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

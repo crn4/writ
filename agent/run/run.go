@@ -86,6 +86,7 @@ type Agent struct {
 	chosen  atomic.Pointer[[]control.Route]
 	members *members.Registry
 	mstats  []tunnel.Stat
+	peers   *peerWatch
 }
 
 type Parent interface {
@@ -109,6 +110,7 @@ type addressed struct {
 	routes  func([]op.Prefix)
 	chosen  func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
 	refused func()
+	peers   *peerWatch
 	v6, v4  bool
 }
 
@@ -143,10 +145,16 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	if err == nil && t.names != nil {
 		t.names(v.Names)
 	}
+	if err == nil && t.peers != nil {
+		t.peers.see(c.Peers)
+	}
 	return n, err
 }
 
 func (t *addressed) Stale() {
+	if t.peers != nil {
+		t.peers.forget()
+	}
 	if t.names != nil {
 		t.names(nil)
 	}
@@ -209,7 +217,8 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		a.close()
 		return nil, err
 	}
-	inst := &addressed{Installer: a.tun, chosen: a.setChosen}
+	a.peers = newPeerWatch()
+	inst := &addressed{Installer: a.tun, chosen: a.setChosen, peers: a.peers}
 	if parent != nil {
 		inst.assign = parent.Address
 	}
@@ -373,6 +382,11 @@ func (a *Agent) endpoints(ctx context.Context) {
 	settle := time.NewTimer(time.Hour)
 	settle.Stop()
 	defer settle.Stop()
+	soon := time.NewTimer(time.Hour)
+	soon.Stop()
+	defer soon.Stop()
+	gap := time.Duration(a.cfg.Endpoints.Gap)
+	var last time.Time
 	settling := false
 	var snap reach.Snapshot
 	var have bool
@@ -389,6 +403,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 			return
 		}
 		if have {
+			soon.Stop()
 			peers := a.pingPeers(&snap)
 			a.bind.SetPeers(peers)
 			a.bind.KeepRelays(peers.Keys)
@@ -397,6 +412,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 			if err := a.reach.Round(ctx, &snap, &local); err != nil {
 				a.log.Warn("endpoints", "err", err)
 			}
+			last = time.Now()
 		}
 		for next := false; !next; {
 			select {
@@ -404,6 +420,14 @@ func (a *Agent) endpoints(ctx context.Context) {
 				return
 			case <-round.C:
 				ifcs, next = a.interfaces(), true
+			case <-a.peers.wake:
+				if wait := time.Until(last.Add(gap)); wait > 0 {
+					soon.Reset(wait)
+				} else {
+					next = true
+				}
+			case <-soon.C:
+				next = true
 			case <-hello.C:
 				if have {
 					a.bind.Hello(a.relays)

@@ -572,6 +572,69 @@ func TestOneAnchor(t *testing.T) {
 	within(t, ttl+time.Second, "stale within TTL without its anchor", func() bool { return !srv.status().Fresh && !cli.status().Fresh })
 }
 
+func TestNewAllowWithoutEndpointRound(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchorBin, 1)
+	c.WaitHeight(0, 3)
+	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
+	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
+	grant := op.Op{Counter: 1, Kind: op.KindGrant}
+	grant.Body.Grant = op.Grant{Subject: anchortest.Pub(&ad.key), Label: []byte("admin"),
+		Caps: must(op.NewCaps(op.Cap{Action: op.ActEnroll, Area: area}, op.Cap{Action: op.ActRule, Area: area})), NodeLimit: 3, DeviceLimit: 3,
+		FactLimit: 20, Term: c.Time + 30*params.Day}
+	c.Submit(0, c.Sign(&grant, true, &ad.key))
+
+	gen := writeGenesis(t, &c.G)
+	srv, srv2, cli := newNode(t, c, gen), newNode(t, c, gen), newNode(t, c, gen)
+	gap := 10 * time.Second
+	for _, n := range []*node{srv, srv2, cli} {
+		n.cfg.Endpoints.Interval, n.cfg.Endpoints.Gap, n.cfg.Tunnel.Keepalive = config.Duration(time.Hour), config.Duration(time.Hour), 0
+		if n == cli {
+			n.cfg.Endpoints.Gap = config.Duration(gap)
+		}
+		if err := n.cfg.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		n.start()
+		defer n.stop()
+	}
+	within(t, 60*time.Second, "fresh", func() bool { return srv.status().Fresh && srv2.status().Fresh && cli.status().Fresh })
+	for _, e := range []struct {
+		n    *node
+		name string
+	}{{srv, "srv"}, {srv2, "srv2"}, {cli, "cli"}} {
+		d, _ := enrollDraft(ad, e.n, e.name)
+		b, err := control.Sign(e.n.cfg.Control.Socket, d.Append(nil), signWait)
+		if err != nil {
+			t.Fatal(err)
+		}
+		submit(c, b)
+	}
+	time.Sleep(time.Duration(cli.cfg.Endpoints.Switch) + gap + 3*time.Second)
+	srv.serve(22)
+	srv2.serve(22)
+	if cli.reaches(srv, 22) || cli.reaches(srv2, 22) {
+		t.Fatal("reached before any Allow")
+	}
+	allowTo := func(name string) []byte {
+		d, _ := ad.draft(op.KindAssert, func(b *op.Body) {
+			b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1", "cli")}, Destination: op.Tag{Path: path("t1", name)},
+				Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes())}}
+		})
+		return d.Append(nil)
+	}
+	submit(c, allowTo("srv"))
+	start := time.Now()
+	within(t, gap/2, "a new peer's endpoint without the hourly round", func() bool { return cli.reaches(srv, 22) })
+	t.Logf("reached %v after the Allow was committed", time.Since(start))
+	submit(c, allowTo("srv2"))
+	start = time.Now()
+	within(t, gap+5*time.Second, "a second new peer within the gap after the extra round", func() bool { return cli.reaches(srv2, 22) })
+	t.Logf("reached the second peer %v after its Allow was committed (gap %v)", time.Since(start), gap)
+}
+
 func TestKilledAgentLeavesNoTunnel(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")

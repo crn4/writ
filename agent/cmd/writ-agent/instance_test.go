@@ -28,7 +28,10 @@ func TestRunDir(t *testing.T) {
 		{name: "an existing directory is kept", prepare: func(b string) { os.Mkdir(filepath.Join(b, "writ-agent"), 0o755) }, path: "writ-agent/writ-agent.lock", owner: uid, made: true},
 		{name: "a closed directory is kept", prepare: func(b string) { os.Mkdir(filepath.Join(b, "writ-agent"), 0o700) }, path: "writ-agent/writ-agent.lock", owner: uid, made: true},
 		{name: "a link in place of the directory", prepare: func(b string) { os.Symlink(os.TempDir(), filepath.Join(b, "writ-agent")) }, path: "writ-agent/writ-agent.pid", owner: uid, err: errOwner},
-		{name: "a directory others can write", prepare: func(b string) { os.Mkdir(filepath.Join(b, "writ-agent"), 0o777); os.Chmod(filepath.Join(b, "writ-agent"), 0o777) }, path: "writ-agent/writ-agent.pid", owner: uid, err: errOwner},
+		{name: "a directory others can write", prepare: func(b string) {
+			os.Mkdir(filepath.Join(b, "writ-agent"), 0o777)
+			os.Chmod(filepath.Join(b, "writ-agent"), 0o777)
+		}, path: "writ-agent/writ-agent.pid", owner: uid, err: errOwner},
 		{name: "a directory of another owner", path: "writ-agent/writ-agent.pid", owner: uid + 1, made: true, err: errOwner},
 		{name: "a file in place of the directory", prepare: func(b string) { os.WriteFile(filepath.Join(b, "writ-agent"), nil, 0o600) }, path: "writ-agent/writ-agent.pid", owner: uid, err: errOwner},
 		{name: "deeper than one level is left alone", path: "a/b/writ-agent.pid", owner: uid},

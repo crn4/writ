@@ -42,7 +42,9 @@ mkdir -p ~/writ-build/linux
 (cd agent && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-agent ./cmd/writ-agent)
 (cd anchor && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-anchor ./cmd/writ-anchor)
 sudo mkdir -p /usr/local/bin
-sudo install -m 0755 ~/writ-build/writ ~/writ-build/writ-agent /usr/local/bin/
+sudo install -m 0755 ~/writ-build/writ /usr/local/bin/
+sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
+sudo install -m 0755 -o root -g wheel ~/writ-build/writ-agent /usr/local/libexec/
 scp ~/writ-build/linux/writ-agent ~/writ-build/linux/writ-anchor \
   agent/packaging/linux/writ-agent.service anchor/packaging/linux/writ-anchor.service server:
 ```
@@ -191,7 +193,7 @@ ip -6 addr show dev writ0 scope global
 
 ## 6. The Mac's agent
 
-The agent's unprivileged half runs as a dedicated hidden user. Pick a free id (`dscl . -list /Users UniqueID` and `dscl . -list /Groups PrimaryGroupID` must not show it):
+On the Mac the agent lives in `/usr/local/libexec`, a directory of root: launchd runs it as root, and `/usr/local/bin` belongs to the user when Homebrew is installed, so anything running as the user could replace the binary there. The agent's unprivileged half runs as a dedicated hidden user. Pick a free id (`dscl . -list /Users UniqueID` and `dscl . -list /Groups PrimaryGroupID` must not show it):
 
 ```sh
 sudo dscl . -create /Groups/_writ PrimaryGroupID 452
@@ -220,7 +222,7 @@ sudo mkdir -p /etc/writ /etc/resolver
 sudo install -m 0644 -o root -g wheel mac-agent.json /etc/writ/agent.json
 sudo install -m 0644 -o root -g wheel ~/.writ/chain/genesis.json /etc/writ/genesis.json
 sudo install -d -o _writ -g _writ -m 0700 /var/db/writ-agent
-sudo -u _writ writ-agent init -config /etc/writ/agent.json
+sudo -u _writ /usr/local/libexec/writ-agent init -config /etc/writ/agent.json
 ```
 
 Install the launchd daemon (`docs/agent.md`, macOS service), from the repository's root:
@@ -237,9 +239,9 @@ Enroll the Mac as a personal device of `me`; the local agent adds the node's sig
 writ op enroll -as me -era root:2 -node ed25519:<node> -wg <wireguard> -name mac -personal
 writ sign me:1 -key me
 ME=$(writ key show me | awk '/^id/ {print $2}')
-sudo writ-agent sign ~/.writ/queue/$ME/1.draft
+sudo /usr/local/libexec/writ-agent sign ~/.writ/queue/$ME/1.draft
 writ chain submit
-sudo writ-agent status
+sudo /usr/local/libexec/writ-agent status
 ```
 
 ## 7. Allow the Mac to reach Grafana
@@ -335,9 +337,7 @@ curl -s http://server.infra.home.internal:3000/api/health
 curl -s -m 5 http://203.0.113.10:3000/ || echo "not reachable from outside: good"
 ```
 
-Open `http://server.infra.home.internal:3000` in a browser. `sudo writ-agent status` on both sides shows `peers 1`. The server's address works as well as its name: `curl -s "http://[$ADDR]:3000/api/health"` with the address of step 8.
-
-A peer's endpoint is learned in rounds once a minute (`endpoints.interval`): right after a device becomes fresh or regains an Allow, the first connection may wait for the next round, up to a minute.
+Open `http://server.infra.home.internal:3000` in a browser. `sudo writ-agent status` on the server and `sudo /usr/local/libexec/writ-agent status` on the Mac show `peers 1`. The server's address works as well as its name: `curl -s "http://[$ADDR]:3000/api/health"` with the address of step 8.
 
 After a reboot of the server, the agent puts the node's address back at once, but the node is fresh again only after two freshness rounds, about three minutes after boot (the clock that measures freshness starts anew at boot); until then the Mac's connections to it time out. Restarting the agent or the anchor without a reboot interrupts nothing longer than a second.
 
@@ -396,7 +396,8 @@ sudo systemctl start writ-anchor writ-agent
 On the Mac:
 
 ```sh
-sudo install -m 0755 ~/writ-build/writ ~/writ-build/writ-agent /usr/local/bin/
+sudo install -m 0755 ~/writ-build/writ /usr/local/bin/
+sudo install -m 0755 -o root -g wheel ~/writ-build/writ-agent /usr/local/libexec/
 sudo launchctl kickstart -k system/org.writ.agent
 ```
 
@@ -411,4 +412,4 @@ sudo systemctl disable --now writ-agent writ-anchor
 sudo writ-agent uninstall
 ```
 
-`uninstall` removes the agent's nftables table and route choice; the agent touches no other routes, rules or tables. On the Mac: `sudo launchctl bootout system/org.writ.agent` and `sudo writ-agent uninstall`.
+`uninstall` removes the agent's nftables table and route choice; the agent touches no other routes, rules or tables. On the Mac: `sudo launchctl bootout system/org.writ.agent` and `sudo /usr/local/libexec/writ-agent uninstall`.

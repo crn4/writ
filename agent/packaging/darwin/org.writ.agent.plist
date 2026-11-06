@@ -6,7 +6,7 @@
 	<string>org.writ.agent</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>/usr/local/bin/writ-agent</string>
+		<string>/usr/local/libexec/writ-agent</string>
 		<string>run</string>
 		<string>-config</string>
 		<string>/etc/writ/agent.json</string>
