@@ -1,3 +1,4 @@
+import NetworkExtension
 import SwiftUI
 import UIKit
 
@@ -34,6 +35,7 @@ func pasteboardText() -> Data? {
 struct KeysScreen: View {
     @State private var keys: PublicKeys?
     @State private var error: String?
+    @State private var confirming = false
 
     var body: some View {
         NavigationStack {
@@ -45,6 +47,11 @@ struct KeysScreen: View {
                         Field(title: "wireguard", value: keys.wireguard)
                         Button("Copy WireGuard key") { UIPasteboard.general.string = keys.wireguard }
                     }
+                    Section {
+                        Button("New keys", role: .destructive) { confirming = true }
+                    } footer: {
+                        Text("To enrol this phone again: the old keys are deleted for good, the chosen networks are cleared and the phone is out of the network until the new keys are enrolled. Turn the tunnel off first.")
+                    }
                 } else if error == nil {
                     Button("Create keys", action: create)
                 }
@@ -52,6 +59,9 @@ struct KeysScreen: View {
             }
             .navigationTitle("Keys")
             .onAppear(perform: load)
+            .confirmationDialog("Delete this phone's keys and make new ones?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Delete and make new keys", role: .destructive) { Task { await renew() } }
+            }
         }
     }
 
@@ -69,6 +79,21 @@ struct KeysScreen: View {
             if try Store.loadKeys() == nil {
                 try Store.saveKeys(Core.generateKeys())
             }
+            load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func renew() async {
+        do {
+            let busy = try await NETunnelProviderManager.loadAllFromPreferences().contains { m in
+                let s = m.connection.status
+                return !(s == .disconnected || (s == .invalid && !m.isEnabled))
+            }
+            if busy { throw CoreError("turn the tunnel off first") }
+            try Store.removeRoutes()
+            try Store.replaceKeys(Core.generateKeys())
             load()
         } catch {
             self.error = error.localizedDescription

@@ -42,9 +42,20 @@ enum Store {
         try package.write(to: packageFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    static func routesFile() throws -> URL {
+        try directory().appendingPathComponent("routes.json")
+    }
+
     static func saveRoutes(_ routes: [ChosenRoute]) throws {
         let data = try JSONEncoder().encode(RouteFile(routes: routes))
-        try data.write(to: directory().appendingPathComponent("routes.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try data.write(to: routesFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func removeRoutes() throws {
+        do {
+            try FileManager.default.removeItem(at: routesFile())
+        } catch CocoaError.fileNoSuchFile {
+        }
     }
 
     private static func query() -> [CFString: Any] {
@@ -77,6 +88,12 @@ enum Store {
         q[kSecValueData] = keys
         let status = SecItemAdd(q as CFDictionary, nil)
         guard status == errSecSuccess else { throw CoreError("Keychain write failed: \(status)") }
+    }
+
+    static func replaceKeys(_ keys: Data) throws {
+        let status = SecItemUpdate(query() as CFDictionary, [kSecValueData: keys] as CFDictionary)
+        if status == errSecItemNotFound { throw CoreError("no keys to replace") }
+        guard status == errSecSuccess else { throw CoreError("Keychain update failed: \(status)") }
     }
 
     static func withKeys<R>(_ body: (Data) throws -> R) throws -> R {
