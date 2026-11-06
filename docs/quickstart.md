@@ -413,3 +413,7 @@ sudo writ-agent uninstall
 ```
 
 `uninstall` removes the agent's nftables table and route choice; the agent touches no other routes, rules or tables. On the Mac: `sudo launchctl bootout system/org.writ.agent` and `sudo /usr/local/libexec/writ-agent uninstall`.
+
+## 14. iPhone
+
+The iPhone joins as another personal device of `me`, a client only: an app with a Packet Tunnel extension (`ios/`) that reaches the server by address and by name and checks the chain itself. Build it with Xcode, sign it with a paid developer account and enrol it as `ios/README.md` describes: the phone makes its keys, `writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -out phone.json` gives it the network package, the phone signs its Enroll and the Mac submits it. The phone resolves names through the server's DNS, so it also needs an Allow from `@me` to `infra/server` on `udp:53`.

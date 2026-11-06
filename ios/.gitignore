@@ -1,0 +1,5 @@
+Core/libwrit.a
+Core/writ.h
+build/
+xcuserdata/
+*.xcworkspace/xcuserdata/

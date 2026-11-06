@@ -1,0 +1,78 @@
+# writ for iPhone
+
+A SwiftUI app and a Packet Tunnel network extension on top of the phone core (`agent/cmd/writ-ios`, see `docs/agent.md`, "Phone"). The phone is a personal device of `me` and a client only: it reaches the server of the network package through the tunnel, by address and by name, and checks the chain itself.
+
+```
+ios/
+  build-core.sh          builds the Go core as a C archive for iphoneos/arm64 into Core/
+  Core/module.modulemap  the WritCore module over Core/writ.h and Core/libwrit.a (both built, not in git)
+  Shared/                Core.swift (calls into the archive), Store.swift (Keychain, App Group files)
+  App/                   the app: Keys, Network, Sign and Tunnel screens
+  Tunnel/                the Packet Tunnel provider
+  Writ.xcodeproj         targets Writ (de.klementev.writ), Tunnel (de.klementev.writ.tunnel) and Core (runs build-core.sh)
+```
+
+The archive is linked into both the app and the extension. The app needs the core while the tunnel is off (to make the keys, read a package and sign the Enroll), and a provider message reaches the extension only while the tunnel runs. The keys live only in the Keychain (`group.de.klementev.writ`, this device only, after first unlock, no iCloud); the app and the extension read them there and hand them to the core for the call. The network package and the core's ledger live in the App Group container under `writ/`, protected until first unlock and excluded from backups.
+
+The tunnel routes only the network's /48 (the phone's own address is a /128 in it) and sends only the names of `NETWORK.internal` to the server's DNS service, through the tunnel; everything else, including the core's own TLS to the anchor, uses the normal network. While the core is not fresh the tunnel has no peer, so packets to the network are dropped. The VPN is started by hand; there is no On Demand.
+
+## Build
+
+Needs Go and Xcode with the iOS SDK.
+
+```sh
+xcodebuild -project ios/Writ.xcodeproj -scheme Writ -sdk iphoneos -configuration Debug CODE_SIGNING_ALLOWED=NO build
+```
+
+The Core target runs `build-core.sh` on every build (Go's cache makes it quick). The minimum iOS is the build setting `IPHONEOS_DEPLOYMENT_TARGET` of the project (27.0, both configurations); `build-core.sh` takes the same value. Set it to the phone's iOS version if that is older; the Swift code needs iOS 16 or later.
+
+## Once, by hand
+
+1. Xcode → Settings → Accounts: sign in with the Apple ID of the paid developer account.
+2. Open `ios/Writ.xcodeproj`. For the targets Writ and Tunnel, Signing & Capabilities: choose the Team, keep "Automatically manage signing". Xcode creates the App IDs `de.klementev.writ` and `de.klementev.writ.tunnel` with the capabilities of the entitlements files: Network Extensions (Packet Tunnel) and App Groups (`group.de.klementev.writ`). If the App Group is not created, create it once at developer.apple.com → Identifiers → App Groups and tick it in both targets. The Keychain items use the App Group as their access group, so Keychain Sharing is not needed.
+3. Connect the iPhone by cable, tap "Trust This Computer", then Settings → Privacy & Security → Developer Mode → on, and restart the phone. Xcode registers the device.
+4. Select the iPhone as the run destination and Run (scheme Writ).
+5. On the first "Turn on" the phone asks to add a VPN configuration: allow it.
+
+## Enrol the phone
+
+The commands follow `docs/quickstart.md`: `me` holds the era `root:2`, `ops` the era `root:1`, the server is the Enroll `ops:1` and `203.0.113.10` its public IPv4 address. Drafts and the package cross the Universal Clipboard (same Apple ID on the Mac and the phone, Handoff on) as base64.
+
+1. Phone, Keys: "Create keys". Copy the node key and the WireGuard key to the Mac.
+2. Mac: write the network package and copy it:
+
+   ```sh
+   writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -out phone.json
+   base64 -i phone.json | pbcopy
+   ```
+
+   Phone, Network: "Paste package", compare the network, the anchor and the trusted block with what the command printed, "Save".
+3. Mac: queue the Enroll, sign it as `me` and copy the draft (`writ op` prints the draft's name, `queued me:N`):
+
+   ```sh
+   writ op enroll -as me -era root:2 -node ed25519:<node> -wg <wireguard> -name iphone -personal
+   writ sign me:N -key me
+   ME=$(writ key show me | awk '/^id/ {print $2}')
+   base64 -i ~/.writ/queue/$ME/N.draft | pbcopy
+   ```
+
+   Phone, Sign: "Paste draft", read what will be signed (an Enroll of this phone's keys in this network), "Sign and copy".
+4. Mac: put the signed draft back and submit:
+
+   ```sh
+   pbpaste | base64 -d > ~/.writ/queue/$ME/N.draft
+   writ queue
+   writ chain submit
+   ```
+
+5. Mac: the Allow `@me → infra/server tcp:3000` of the quickstart already covers the phone. Names need the server's DNS too:
+
+   ```sh
+   writ op allow -as ops -era root:1 -from @me -to infra/server -ports udp:53
+   writ sign ops:N -key ops
+   writ chain submit
+   ```
+
+6. Phone, Tunnel: "Turn on". The status turns fresh after the second freshness round, about 2.5 minutes after the first start or a reboot of the phone; then `http://server.infra.home.internal:3000` opens in Safari.
+
+A new package (after "Trust expired, new package needed" or "Start over") is made with step 2 and saved on the Network screen; turn the tunnel off and on to use it.
