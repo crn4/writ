@@ -140,7 +140,7 @@ func (g *Gate) Fresh() bool {
 	boot, err2 := g.clock.Boot()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return err1 == nil && err2 == nil && g.node.Fresh(clock, boot)
+	return err1 == nil && err2 == nil && g.node.Fresh(clock, boot) && !(g.dirty && !g.node.Saved().Checked)
 }
 
 func (g *Gate) Due(applied uint64) bool {
@@ -165,6 +165,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	if err != nil {
 		return false, err
 	}
+	wall := uint64(max(g.wall().Unix(), 0))
 	resps := g.ask(ctx, fresh.AppendRequest(nil, &nonce))
 	head, quorum := fresh.Collect(g.cfg.ChainID, &nonce, anchors, resps, g.check)
 	applied := height()
@@ -172,7 +173,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	before := g.node.Saved()
-	passed := g.node.Round(head, quorum, clock, boot)
+	passed := g.node.Round(head, quorum, clock, boot, wall)
 	if !passed {
 		g.failedAt = applied
 	}

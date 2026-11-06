@@ -371,18 +371,18 @@ func TestFreshnessRounds(t *testing.T) {
 	round := func() bool {
 		var nonce fresh.Nonce
 		rand.Read(nonce[:])
-		sent := clock()
+		sent, wall := clock(), uint64(time.Now().Unix())
 		resps := c.ask(&nonce)
 		head, quorum := fresh.Collect([]byte(chainID), &nonce, c.freshAnchors(), resps, lc.Check)
 		t.Logf("round at %d s: %d responses, head %+v, quorum %v", clock(), len(resps), head, quorum)
-		return node.Round(head, quorum, sent, boot)
+		return node.Round(head, quorum, sent, boot, wall)
 	}
-	if !round() || node.Fresh(node.Saved().Clock, boot) {
-		t.Fatal("the first round must pass and only save")
+	if !round() || !node.Fresh(node.Saved().Clock, boot) || node.Saved().Checked {
+		t.Fatal("the first round must pass, save unchecked and make the node fresh by the wall clock")
 	}
 	time.Sleep(4500 * time.Millisecond)
-	if !round() || !node.Fresh(node.Saved().Clock, boot) {
-		t.Fatal("the second round must make the node fresh")
+	if !round() || !node.Fresh(node.Saved().Clock, boot) || !node.Saved().Checked {
+		t.Fatal("the second round must replace the first and keep the node fresh")
 	}
 	c.kill(2)
 	c.kill(3)

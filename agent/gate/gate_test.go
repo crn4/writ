@@ -57,13 +57,14 @@ type world struct {
 	anchors []*anchor
 	set     []fresh.Anchor
 	clock   *clock
+	wall    time.Time
 	path    string
 	settle  func(uint64)
 }
 
 func newWorld(t *testing.T) *world {
 	w := &world{head: fresh.Head{Height: 10, Time: 1_800_000_000}, clock: &clock{now: 100, boot: fresh.BootID{1}},
-		path: filepath.Join(t.TempDir(), "fresh")}
+		wall: time.Unix(1_800_000_000-5, 0), path: filepath.Join(t.TempDir(), "fresh")}
 	for i := range 4 {
 		s := sha256.Sum256([]byte{byte(i)})
 		k, err := sig.NewPrivateKey(sig.Ed25519, s[:])
@@ -96,7 +97,7 @@ func (w *world) gate(t *testing.T) *Gate {
 		es = append(es, a)
 	}
 	g, err := New(Config{ChainID: chainID, Params: params, Timeout: time.Second, SavePath: w.path}, es, w.check, w.clock,
-		func() time.Time { return time.Unix(42, 0) })
+		func() time.Time { return w.wall })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +106,7 @@ func (w *world) gate(t *testing.T) *Gate {
 
 func (w *world) advance(seconds uint64) {
 	w.clock.now += seconds
+	w.wall = w.wall.Add(time.Duration(seconds) * time.Second)
 	w.head.Height++
 	w.head.Time += seconds
 }
@@ -124,8 +126,8 @@ func TestFreshAfterAReplacingRound(t *testing.T) {
 	if g.Fresh() || !g.Due(0) {
 		t.Fatal("a new node is fresh")
 	}
-	if !round(t, g, w, w.head.Height) || g.Fresh() {
-		t.Fatal("the first round of a new node only saves")
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("the first round of a new node is not fresh by the wall clock")
 	}
 	if g.Now() != time.Unix(int64(w.head.Time), 0) {
 		t.Fatalf("now after the first round: %v", g.Now())
@@ -135,11 +137,24 @@ func TestFreshAfterAReplacingRound(t *testing.T) {
 		t.Fatalf("now follows the continuous clock: %v", g.Now())
 	}
 	if !round(t, g, w, w.head.Height) || !g.Fresh() {
-		t.Fatal("a replacing round did not make the node fresh")
+		t.Fatal("a replacing round did not keep the node fresh")
 	}
 	w.clock.now += params.TTL
 	if g.Fresh() {
 		t.Fatal("fresh past TTL")
+	}
+}
+
+func TestFirstRoundWithTheClockAhead(t *testing.T) {
+	w := newWorld(t)
+	w.wall = time.Unix(int64(w.head.Time+params.Slack+1), 0)
+	g := w.gate(t)
+	if !round(t, g, w, w.head.Height) || g.Fresh() {
+		t.Fatal("fresh on the first round with the wall clock ahead")
+	}
+	w.advance(params.TTL / 2)
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("not fresh after the replacing round")
 	}
 }
 
@@ -201,28 +216,69 @@ func TestRebootAndRestart(t *testing.T) {
 	if !round(t, restarted, w, w.head.Height) || !restarted.Fresh() {
 		t.Fatal("the saved round was lost on restart")
 	}
-	w.clock.boot = fresh.BootID{2}
+	w.clock.boot, w.clock.now = fresh.BootID{2}, 3
 	if restarted.Fresh() {
 		t.Fatal("fresh after a reboot")
 	}
+	honest := w.wall
+	w.wall = time.Unix(42, 0)
 	if restarted.Now() != time.Unix(int64(w.head.Time), 0) {
 		t.Fatalf("now after a reboot with the wall clock behind the saved round: %v", restarted.Now())
 	}
+	w.wall = honest
+	rebooted := w.gate(t)
+	w.head.Height++
+	if !round(t, rebooted, w, w.head.Height) || !rebooted.Fresh() {
+		t.Fatal("not fresh on the first round after a reboot")
+	}
+	w.clock.boot, w.clock.now = fresh.BootID{3}, 3
+	twice := w.gate(t)
+	w.head.Height++
+	if !round(t, twice, w, w.head.Height) || twice.Fresh() {
+		t.Fatal("a second wall grant without a checked round between")
+	}
 }
 
-func TestDamagedSaveStartsStale(t *testing.T) {
+func TestDamagedSaveStartsWithoutTheSavedRound(t *testing.T) {
 	w := newWorld(t)
 	w.freshGate(t)
 	if err := os.WriteFile(w.path, []byte{1, 2, 3}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	g := w.gate(t)
-	if !g.Damaged() || g.Fresh() || g.Now() != time.Unix(42, 0) {
+	if !g.Damaged() || g.Fresh() || g.Now() != w.wall {
 		t.Fatal("a damaged saved round was used")
 	}
 	w.advance(params.TTL / 2)
+	w.wall = time.Unix(int64(w.head.Time+params.Slack+1), 0)
 	if !round(t, g, w, w.head.Height) || g.Fresh() {
-		t.Fatal("the first round after a damaged save granted freshness")
+		t.Fatal("the first round after a damaged save granted freshness with the wall clock ahead")
+	}
+}
+
+func TestUnsavedWallRoundGrantsNothing(t *testing.T) {
+	w := newWorld(t)
+	w.freshGate(t)
+	dir := filepath.Dir(w.path)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	for i := range 3 {
+		w.clock.boot, w.clock.now = fresh.BootID{2}, 3+uint64(i)*params.TTL
+		g := w.gate(t)
+		w.head.Height++
+		if ok, err := g.Round(ctx, w.set, func() uint64 { return w.head.Height }); !ok || err == nil || g.Fresh() {
+			t.Fatalf("process %d: a wall-checked round that was not written: %v %v fresh %v", i, ok, err, g.Fresh())
+		}
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g := w.gate(t)
+	w.head.Height++
+	if !round(t, g, w, w.head.Height) || !g.Fresh() {
+		t.Fatal("not fresh once the round is written")
 	}
 }
 
