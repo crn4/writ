@@ -54,6 +54,7 @@ type Status struct {
 	Fresh  bool
 	Up     bool
 	Peers  int
+	Err    string
 }
 
 type Config struct {
@@ -77,6 +78,7 @@ type Daemon[V any] struct {
 	live   atomic.Bool
 	drop   atomic.Bool
 	peers  int
+	errs   [2]error
 	status atomic.Pointer[Status]
 	calls  chan func()
 	wake   chan struct{}
@@ -195,6 +197,9 @@ func (d *Daemon[V]) report() {
 	if d.up {
 		st.Peers = d.peers
 	}
+	if err := errors.Join(d.errs[:]...); err != nil {
+		st.Err = err.Error()
+	}
 	d.status.Store(st)
 }
 
@@ -227,6 +232,7 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 			d.down()
 		}
 		ok, err := d.step(ctx)
+		d.errs[0] = err
 		if follow.Fatal(err) {
 			return d.fail(err)
 		}
@@ -247,7 +253,8 @@ func (d *Daemon[V]) tick(ctx context.Context) error {
 		if err != nil {
 			return d.fail(err)
 		}
-		if _, err := d.g.Round(ctx, anchors, d.src.Height); err != nil {
+		_, err = d.g.Round(ctx, anchors, d.src.Height)
+		if d.errs[1] = err; err != nil {
 			d.log.Warn("freshness round", "err", err)
 		}
 	}

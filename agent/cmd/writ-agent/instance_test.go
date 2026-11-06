@@ -61,6 +61,7 @@ func TestRunDirsOutsideRun(t *testing.T) {
 	cfg := config.Default()
 	base := t.TempDir()
 	cfg.Routes.Lock, cfg.Routes.Pid, cfg.Routes.State, cfg.Gateway.State = filepath.Join(base, "x", "l"), filepath.Join(base, "x", "p"), filepath.Join(base, "x", "s"), filepath.Join(base, "x", "g")
+	cfg.Status.Socket = filepath.Join(base, "x", "status.sock")
 	if err := runDirs(&cfg); err != nil {
 		t.Fatal(err)
 	}

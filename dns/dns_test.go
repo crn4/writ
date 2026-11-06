@@ -263,6 +263,28 @@ func TestTableKeepsLongNamesOut(t *testing.T) {
 	}
 }
 
+func TestNames(t *testing.T) {
+	var none *Table
+	for range none.Names() {
+		t.Fatal("a missing table has names")
+	}
+	tb := table(rec{[]string{"user", "alice", "laptop"}, 1, 0}, rec{[]string{"office", "printer"}, 2, 3}, rec{[]string{"nas"}, 4, 0})
+	want := map[string]byte{"laptop.alice.user.writ.internal": 1, "printer.office.writ.internal": 2, "nas.writ.internal": 4}
+	n := 0
+	for name, v6 := range tb.Names() {
+		if v, ok := want[name]; !ok || v6 != [16]byte{0: 0xfd, 15: v} {
+			t.Fatalf("%s %x", name, v6)
+		}
+		n++
+	}
+	if n != len(want) {
+		t.Fatalf("%d names", n)
+	}
+	for range tb.Names() {
+		break
+	}
+}
+
 func TestRespondAllocs(t *testing.T) {
 	tb := table(rec{[]string{"t1", "srv"}, 1, 9})
 	in := ask{name: "srv.t1.writ.internal", opt: opt(0)}.bytes()

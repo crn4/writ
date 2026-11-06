@@ -29,6 +29,7 @@ import (
 	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/privsep"
 	"github.com/crn4/writ/agent/run"
+	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/params"
 	"golang.org/x/sys/unix"
@@ -39,6 +40,7 @@ const (
 	tunFD     = 3
 	privsepFD = 4
 	routesFD  = 5
+	statusFD  = 6
 )
 
 var (
@@ -119,7 +121,44 @@ func serve(cfg *config.Config, path string, child []string) error {
 	if err := rt.start(); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}
-	return supervise(cfg, uid, gid, g.Params, exe, append(child, "-config", path), rt, h)
+	status, err := statusFile(cfg.Status.Socket, child[0] == "child")
+	if err != nil {
+		return err
+	}
+	defer status.Close()
+	if status.Name() != os.DevNull {
+		defer os.Remove(cfg.Status.Socket)
+	}
+	return supervise(cfg, uid, gid, g.Params, exe, append(child, "-config", path), rt, h, status)
+}
+
+func statusFile(path string, serves bool) (*os.File, error) {
+	if !serves || path == "" {
+		return os.Open(os.DevNull)
+	}
+	l, err := statusd.Listen(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: no status socket:", err)
+		return os.Open(os.DevNull)
+	}
+	defer l.Close()
+	f, err := l.File()
+	if err != nil {
+		os.Remove(path)
+		fmt.Fprintln(os.Stderr, "writ-agent: no status socket:", err)
+		return os.Open(os.DevNull)
+	}
+	return f, nil
+}
+
+func statusListener() net.Listener {
+	f := os.NewFile(statusFD, "status")
+	defer f.Close()
+	l, err := net.FileListener(f)
+	if err != nil {
+		return nil
+	}
+	return l
 }
 
 type hangup struct {
@@ -148,7 +187,7 @@ type integrator interface {
 	Close() error
 }
 
-func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string, args []string, rt *parentRoutes, h *hangup) error {
+func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string, args []string, rt *parentRoutes, h *hangup, status *os.File) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	td, err := tun.CreateTUN(cfg.Tunnel.Interface, cfg.Tunnel.MTU)
@@ -229,7 +268,8 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		td.Close()
 		return err
 	}
-	cmd, err := privsep.Spawn(exe, args, uid, gid, td.File(), child, notifyR)
+	cmd, err := privsep.Spawn(exe, args, uid, gid, td.File(), child, notifyR, status)
+	status.Close()
 	notifyR.Close()
 	child.Close()
 	td.Close()
@@ -397,16 +437,24 @@ type runner interface {
 func childMain(cfg *config.Config) error {
 	return inChild(cfg, cfg.Keys(), func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
 		a, err := run.Open(*cfg, k, td, newBind(&cfg.Tunnel), log, parent)
-		if err == nil {
-			go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
+		if err != nil {
+			return nil, err
 		}
-		return a, err
+		go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
+		if l := statusListener(); l != nil {
+			if err := a.ServeStatus(l); err != nil {
+				l.Close()
+				log.Warn("status socket", "err", err)
+			}
+		}
+		return a, nil
 	})
 }
 
 func memberChild(cfg *config.Config, keyPath string, d *delegation.Delegation) error {
 	return inChild(cfg, keyPath, func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
 		os.NewFile(routesFD, "routes").Close()
+		os.NewFile(statusFD, "status").Close()
 		return run.OpenMember(*cfg, k, d, td, newBind(&cfg.Tunnel), log, parent)
 	})
 }

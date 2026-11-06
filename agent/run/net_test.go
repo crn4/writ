@@ -453,6 +453,15 @@ func TestAgentFromConfig(t *testing.T) {
 	if st := srv.status(); !st.Up || st.Peers != 1 || st.DNS != "not integrated" {
 		t.Fatalf("server status %+v", st)
 	}
+	within(t, 30*time.Second, "a handshake in the public status", func() bool {
+		p := srv.agent.Public()
+		return len(p.Peers) == 1 && p.Peers[0].Handshake > 0
+	})
+	if p := srv.agent.Public(); p.Network != "writ" || p.Name != "srv.t1.writ.internal" || p.IPv6 != srv.addr.String() || !p.Fresh || p.FreshLeft <= 0 ||
+		p.LastRound == 0 || !p.RoundOK || !p.Up || p.Height == 0 || p.DNS != "not integrated" || p.Peers[0].Name != "cli.t1.writ.internal" ||
+		p.Peers[0].IPv6 != cli.addr.String() || p.Peers[0].Relayed {
+		t.Fatalf("public status %+v", p)
+	}
 	for _, q := range []struct {
 		name  string
 		qtype uint16

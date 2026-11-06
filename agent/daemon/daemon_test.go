@@ -35,6 +35,7 @@ type world struct {
 	planErr error
 	anchErr error
 	applErr error
+	rndErr  error
 }
 
 type step struct {
@@ -93,7 +94,7 @@ func (w *world) Round(context.Context, []fresh.Anchor, func() uint64) (bool, err
 	defer w.mu.Unlock()
 	w.events = append(w.events, "round")
 	w.due = false
-	return true, nil
+	return w.rndErr == nil, w.rndErr
 }
 
 func (w *world) Height() uint64 { return 1 }
@@ -374,6 +375,35 @@ func TestStatusAndCalls(t *testing.T) {
 	defer cancel2()
 	if err := d.Do(stopped, func() {}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("call on a stopped daemon: %v", err)
+	}
+}
+
+func TestStatusError(t *testing.T) {
+	errRound := errors.New("round failed")
+	w := &world{fresh: true}
+	d := w.daemon(t)
+	for _, c := range []struct {
+		name  string
+		step  error
+		round error
+		due   bool
+		want  []string
+	}{
+		{"clean", nil, nil, true, nil},
+		{"the follower fails", errBroken, nil, false, []string{"broken"}},
+		{"the round fails too", errBroken, errRound, true, []string{"broken", "round failed"}},
+		{"the follower recovers, no round", nil, nil, false, []string{"round failed"}},
+		{"the round passes", nil, nil, true, nil},
+	} {
+		w.mu.Lock()
+		w.steps, w.rndErr, w.due = []step{{err: c.step}}, c.round, c.due
+		w.mu.Unlock()
+		if err := w.tick(t, d); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := d.Status().Err; got != strings.Join(c.want, "\n") {
+			t.Fatalf("%s: error %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 

@@ -26,12 +26,14 @@ import (
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/dnsd"
 	"github.com/crn4/writ/agent/follow/light"
+	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/netwatch"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/routes"
+	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
@@ -87,6 +89,11 @@ type Agent struct {
 	members *members.Registry
 	mstats  []tunnel.Stat
 	peers   *peerWatch
+	gate    *gate.Gate
+	network string
+	view    atomic.Pointer[view]
+	dnsSeen atomic.Pointer[dnsSeen]
+	status  *statusd.Server
 }
 
 type Parent interface {
@@ -108,6 +115,7 @@ type addressed struct {
 	listen  func()
 	names   func(*dns.Table)
 	routes  func([]op.Prefix)
+	view    func(c *dataplane.Config, names *dns.Table)
 	chosen  func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
 	refused func()
 	peers   *peerWatch
@@ -148,6 +156,9 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	if err == nil && t.peers != nil {
 		t.peers.see(c.Peers)
 	}
+	if err == nil && t.view != nil {
+		t.view(c, v.Names)
+	}
 	return n, err
 }
 
@@ -177,7 +188,8 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, plane: plane{log: log, parent: parent}}
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, plane: plane{log: log, parent: parent}, gate: ch.Gate,
+		network: string(g.Params.NetworkName.Bytes())}
 	if rebinding {
 		a.bound.b, a.bound.idle = rb, dialer.Reset
 		a.bound.hostAddresses()
@@ -218,7 +230,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	a.peers = newPeerWatch()
-	inst := &addressed{Installer: a.tun, chosen: a.setChosen, peers: a.peers}
+	inst := &addressed{Installer: a.tun, chosen: a.setChosen, peers: a.peers, view: a.setView}
 	if parent != nil {
 		inst.assign = parent.Address
 	}
@@ -705,6 +717,9 @@ func (a *Agent) close() {
 	if a.ctl != nil {
 		a.ctl.Close()
 	}
+	if a.status != nil {
+		a.status.Close()
+	}
 	a.tun.Close()
 	a.light.Close()
 }
@@ -715,6 +730,13 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.log.Error("control socket stopped", "err", err)
 		}
 	}()
+	if a.status != nil {
+		go func() {
+			if err := a.status.Serve(); !errors.Is(err, net.ErrClosed) {
+				a.log.Error("status socket stopped", "err", err)
+			}
+		}()
+	}
 	defer a.close()
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

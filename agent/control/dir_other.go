@@ -4,4 +4,4 @@ package control
 
 import "errors"
 
-func checkDir(string) error { return errors.ErrUnsupported }
+func CheckDir(string) error { return errors.ErrUnsupported }

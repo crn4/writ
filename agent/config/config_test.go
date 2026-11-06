@@ -186,6 +186,15 @@ func TestLoadRefuses(t *testing.T) {
 		{"loopback DNS by name", `"tunnel": {`, `"dns": {"loopback": "localhost:54"}, "tunnel": {`},
 		{"no accept pause", `"tunnel": {`, `"dns": {"accept_pause": "0s"}, "tunnel": {`},
 		{"a parent wait within the bus budget", `"tunnel": {`, `"dns": {"bus_timeout": "5s"}, "tunnel": {`},
+		{"a status socket directly in run", `"tunnel": {`, `"status": {"socket": "` + RunDir + `status.sock"}, "tunnel": {`},
+		{"a status socket outside run", `"tunnel": {`, `"status": {"socket": "/tmp/writ/status.sock"}, "tunnel": {`},
+		{"a status socket two levels below run", `"tunnel": {`, `"status": {"socket": "` + RunDir + `writ/a/status.sock"}, "tunnel": {`},
+		{"an unclean status socket", `"tunnel": {`, `"status": {"socket": "` + RunDir + `writ/../writ/status.sock"}, "tunnel": {`},
+		{"a relative status socket", `"tunnel": {`, `"status": {"socket": "writ/status.sock"}, "tunnel": {`},
+		{"no status clients", `"tunnel": {`, `"status": {"max_clients": 0}, "tunnel": {`},
+		{"too many status clients", `"tunnel": {`, `"status": {"max_clients": 65}, "tunnel": {`},
+		{"no status timeout", `"tunnel": {`, `"status": {"timeout": "0s"}, "tunnel": {`},
+		{"no status refresh", `"tunnel": {`, `"status": {"refresh": "0s"}, "tunnel": {`},
 		{"trailing data", "\n}", "\n} {}"},
 	} {
 		if !strings.Contains(sample, c.from) {
@@ -197,6 +206,19 @@ func TestLoadRefuses(t *testing.T) {
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "missing.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing file: %v", err)
+	}
+}
+
+func TestStatusSocket(t *testing.T) {
+	for _, c := range []struct{ name, field, want string }{
+		{"default", ``, RunDir + "writ-agent/status.sock"},
+		{"off", `"status": {"socket": ""}, `, ""},
+		{"another directory below run", `"status": {"socket": "` + RunDir + `writ/s.sock"}, `, RunDir + "writ/s.sock"},
+	} {
+		cfg, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, c.field+`"tunnel": {`, 1)))
+		if err != nil || cfg.Status.Socket != c.want || cfg.Status.MaxClients != 4 || time.Duration(cfg.Status.Timeout) != 2*time.Second || time.Duration(cfg.Status.Refresh) != time.Second {
+			t.Fatalf("%s: %+v %v", c.name, cfg.Status, err)
+		}
 	}
 }
 

@@ -23,7 +23,7 @@ var (
 )
 
 func runDirs(cfg *config.Config) error {
-	for _, p := range []string{cfg.Routes.Lock, cfg.Routes.Pid, cfg.Routes.State, cfg.Gateway.State} {
+	for _, p := range []string{cfg.Routes.Lock, cfg.Routes.Pid, cfg.Routes.State, cfg.Gateway.State, cfg.Status.Socket} {
 		if err := runDir(config.RunDir, p, 0); err != nil {
 			return err
 		}

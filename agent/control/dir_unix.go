@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-func checkDir(dir string) error {
+func CheckDir(dir string) error {
 	info, err := os.Lstat(dir)
 	if err != nil {
 		return err

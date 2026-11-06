@@ -2,6 +2,7 @@ package dns
 
 import (
 	"bytes"
+	"iter"
 	"slices"
 
 	"github.com/crn4/writ/dataplane"
@@ -23,6 +24,7 @@ type entry struct {
 }
 
 type Table struct {
+	network []byte
 	ttl     uint32
 	zone    int
 	start   int
@@ -65,14 +67,31 @@ func Name(s *state.State, f state.FID) (string, bool) {
 	if len(t.entries) != 1 {
 		return "", false
 	}
-	labels := bytes.Split(t.key(&t.entries[0]), []byte{sep})
+	return t.fqdn(&t.entries[0]), true
+}
+
+func (t *Table) Names() iter.Seq2[string, [16]byte] {
+	return func(yield func(string, [16]byte) bool) {
+		if t == nil {
+			return
+		}
+		for i := range t.entries {
+			if !yield(t.fqdn(&t.entries[i]), t.entries[i].v6) {
+				return
+			}
+		}
+	}
+}
+
+func (t *Table) fqdn(e *entry) string {
+	labels := bytes.Split(t.key(e), []byte{sep})
 	slices.Reverse(labels)
-	labels = append(labels, network, []byte(topLevel))
-	return string(bytes.Join(labels, []byte("."))), true
+	labels = append(labels, t.network, []byte(topLevel))
+	return string(bytes.Join(labels, []byte(".")))
 }
 
 func newTable(network []byte, ttl uint32) *Table {
-	return &Table{ttl: ttl, zone: len(network) + len(topLevel) + 3}
+	return &Table{network: network, ttl: ttl, zone: len(network) + len(topLevel) + 3}
 }
 
 func (t *Table) seal() {

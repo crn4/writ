@@ -72,7 +72,7 @@ func Listen(path string, h Handler, allowed func(uid uint32) bool, timeout time.
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDir(dir); err != nil {
+	if err := CheckDir(dir); err != nil {
 		return nil, err
 	}
 	path = filepath.Join(dir, filepath.Base(path))

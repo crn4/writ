@@ -131,7 +131,7 @@ MUTANTS = {
     "signAnyChain": [("agent/run/run.go", "\tif !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign", "\tif len(o.ChainID) < 0 && !bytes.Equal(o.ChainID, a.chainID) {\n\t\treturn nil, ErrForeign")],
     "signAnyKind": [("agent/run/run.go", "\tdefault:\n\t\treturn nil, ErrForeign\n\t}\n\tif _, err := d.Sign(", "\tdefault:\n\t}\n\tif _, err := d.Sign(")],
     "runAnyGenesis": [("agent/chain/chain.go", "|| !bytes.Equal(have, want) {", "|| len(have) < 0 && !bytes.Equal(have, want) {")],
-    "controlNoDirCheck": [("agent/control/control.go", "\tif err := checkDir(dir); err != nil {", "\tif err := checkDir(dir); false && err != nil {")],
+    "controlNoDirCheck": [("agent/control/control.go", "\tif err := CheckDir(dir); err != nil {", "\tif err := CheckDir(dir); false && err != nil {")],
     "controlNoCap": [("agent/control/control.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.serve(c)\n")],
     "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)")],
     "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
@@ -1436,7 +1436,7 @@ ADMIT_MUTANTS = {
     'introAckNoChain': [('intro/intro.go', 'return ok && chainID != nil && verify(b, ackDomain, node, chainID)', 'return ok && verify(b, ackDomain, node, nil) || ok && verify(b, ackDomain, node, chainID)')],
     'introSameDomain': [('intro/intro.go', '\tleaveDomain     = "writ/leave\\x00"', '\tleaveDomain     = "writ/introduce\\x00"')],
     'introCookieLarger': [('intro/intro.go', '\tHelloSize     = CookieSize\n', '\tHelloSize     = CookieSize - 4\n')],
-    'poolConfigUnchecked': [('agent/config/config.go', '\t\t!c.Pool.valid(), !c.Member.valid():', '\t\t!c.Member.valid():')],
+    'poolConfigUnchecked': [('agent/config/config.go', '\t\t!c.Pool.valid(), !c.Member.valid(), !c.Status.valid():', '\t\t!c.Member.valid(), !c.Status.valid():')],
     'idleBelowRekey': [('agent/config/config.go', 'p.Idle >= Duration(3*time.Minute)', 'p.Idle > 0')],
 }
 MUTANTS.update(ADMIT_MUTANTS)
@@ -1467,7 +1467,7 @@ MODE_MUTANTS = {
                        '\t_, adm, _ := newMembers(&pc, members.Deps{Now: time.Now, Wall: time.Now, Node: &k, Send: func(netip.AddrPort, []byte) {}, '
                        'Activity: func(d []members.Activity) []members.Activity { return d }, Log: slog.New(slog.DiscardHandler)}, rb.Receiving)\n'
                        '\trb.Admit(adm)\n\trb.Receiving(true)\n\treturn rb\n}')],
-    'memberConfigUnchecked': [('agent/config/config.go', '\t\t!c.Pool.valid(), !c.Member.valid():', '\t\t!c.Pool.valid():')],
+    'memberConfigUnchecked': [('agent/config/config.go', '\t\t!c.Pool.valid(), !c.Member.valid(), !c.Status.valid():', '\t\t!c.Pool.valid(), !c.Status.valid():')],
     'memberKeepaliveUnchecked': [('agent/config/config.go', '\tif c.Tunnel.Keepalive < Duration(time.Second) || c.Tunnel.Keepalive > Duration(time.Minute) || ', '\tif ')],
     'dirLeaksUnlinked': [('anchor/member.go', ' && !n.Personal && d.Table.PoolLinked(p.Fact, n.Fact) {', ' && !n.Personal {')],
     'dirNoPoolSig': [('anchor/member.go', '\tif dl.Verify() != nil {\n\t\treturn nil, ErrSignature\n\t}\n', '')],
@@ -1884,6 +1884,41 @@ PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:TestStartingOver", "ph
                  "phoneRefusalIgnored": "agent/mobile:TestPhoneRefusesForgedHistory",
                  "bundleAnyAddress": "./bundle/", "bundleAnyName": "./bundle/", "bundleAnyEndpoint": "./bundle/",
                  "cliBundleAnyFact": "cli:TestChainBundle", "cliBundleNoHead": "cli:TestChainBundle"})
+
+STATUS_MUTANTS = {
+    "statusConfigUnchecked": [("agent/config/config.go", "\t\t!c.Pool.valid(), !c.Member.valid(), !c.Status.valid():", "\t\t!c.Pool.valid(), !c.Member.valid():")],
+    "statusSocketAnyDepth": [("agent/config/config.go", "filepath.Dir(filepath.Dir(s.Socket)) == filepath.Clean(RunDir)", "strings.HasPrefix(s.Socket, RunDir)")],
+    "statusNoDirCheck": [("agent/statusd/statusd.go", "\tif err := control.CheckDir(dir); err != nil {", "\tif err := control.CheckDir(dir); false && err != nil {")],
+    "statusRemovesAnyFile": [("agent/statusd/statusd.go", "\t\tif info.Mode()&os.ModeSocket == 0 {", "\t\tif info.Mode()&os.ModeSocket == 0 && false {")],
+    "statusUnlinksOnClose": [("agent/statusd/statusd.go", "\tl.SetUnlinkOnClose(false)\n", "")],
+    "statusOwnerOnly": [("agent/statusd/statusd.go", "os.Chmod(path, 0o666)", "os.Chmod(path, 0o600)")],
+    "statusNoCap": [("agent/statusd/statusd.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.answer(c)\n")],
+    "statusErrorUncut": [("agent/statusd/statusd.go", "\tif len(st.Error) > maxError {", "\tif false {")],
+    "statusNullPeers": [("agent/statusd/statusd.go", "\tif st.Peers == nil {\n\t\tst.Peers = []Peer{}\n\t}\n", "")],
+    "statusNoCache": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif false {")],
+    "statusCacheForever": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif s.last != nil {")],
+    "statusForMembers": [("agent/cmd/writ-agent/serve.go", "\tif !serves || path == \"\" {", "\tif path == \"\" {")],
+    "freshLeftOtherBoot": [("fresh/fresh.go", "\tif !n.Fresh(clock, boot) {\n\t\treturn 0", "\tif clock >= n.freshUntil {\n\t\treturn 0")],
+    "gateLastRoundPassed": [("agent/gate/gate.go", "time.Unix(int64(wall), 0), passed", "time.Unix(int64(wall), 0), true")],
+    "daemonFollowErrSticky": [("agent/daemon/daemon.go", "\t\td.errs[0] = err\n", "\t\tif err != nil {\n\t\t\td.errs[0] = err\n\t\t}\n")],
+    "daemonRoundErrSticky": [("agent/daemon/daemon.go", "\t\tif d.errs[1] = err; err != nil {", "\t\tif err != nil {\n\t\t\td.errs[1] = err")],
+    "publicPeersByKey": [("agent/run/public.go", "\tslices.SortStableFunc(out, func(a, b statusd.Peer) int { return strings.Compare(a.Name, b.Name) })\n", "")],
+    "publicRelayedAny": [("agent/run/public.go", "out[j].Relayed = strings.HasPrefix(stats[i].Endpoint, relay.TargetPrefix)", "out[j].Relayed = stats[i].Endpoint != \"\" && relay.TargetPrefix != \"\"")],
+    "publicUnknownPeer": [("agent/run/public.go", "\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif !stats", "\t\t_ = ok\n\t\tif !stats")],
+    "publicNameAnyAddress": [("agent/run/public.go", "\tif i, ok := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); ok {",
+                              "\tif i, _ := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); i < len(names) {")],
+    "publicDNSUncached": [("agent/run/public.go", "\tif s := a.dnsSeen.Load(); s != nil && time.Since(s.at) < time.Duration(a.cfg.DNS.Refresh) {", "\tif s := a.dnsSeen.Load(); false && s != nil {")],
+    "dnsNamesNil": [("dns/table.go", "\t\tif t == nil {\n\t\t\treturn\n\t\t}\n\t\tfor i := range t.entries {", "\t\tfor i := range t.entries {")],
+    "dnsNamesNoStop": [("dns/table.go", "\t\t\tif !yield(t.fqdn(&t.entries[i]), t.entries[i].v6) {\n\t\t\t\treturn\n\t\t\t}", "\t\t\tyield(t.fqdn(&t.entries[i]), t.entries[i].v6)")],
+}
+MUTANTS.update(STATUS_MUTANTS)
+PACKAGES.update({name: "agent/statusd:Test.*" for name in STATUS_MUTANTS if name.startswith("status")})
+PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "agent/cmd/writ-agent:TestStatusFile",
+                 "freshLeftOtherBoot": "agent/gate:TestLeftAndLastRound", "gateLastRoundPassed": "agent/gate:TestLeftAndLastRound",
+                 "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
+                 "publicPeersByKey": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicRelayedAny": "agent/run:Test(PeerStatus|NameOf|NewView)",
+                 "publicUnknownPeer": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicNameAnyAddress": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicDNSUncached": "agent/run:TestPublicDNSAsksOncePerRefresh",
+                 "dnsNamesNil": "dns:TestNames", "dnsNamesNoStop": "dns:TestNames"})
 
 
 def stale():

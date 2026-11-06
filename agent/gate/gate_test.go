@@ -379,3 +379,40 @@ func TestRoundReadsTheHeightAfterTheChecks(t *testing.T) {
 		t.Fatalf("a head past the ledger: %v %v", ok, err)
 	}
 }
+
+func TestLeftAndLastRound(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	ttl := time.Duration(params.TTL) * time.Second
+	if at, ok := g.LastRound(); g.Left() != 0 || !at.IsZero() || ok {
+		t.Fatal("a new node has time left or a round")
+	}
+	round(t, g, w, w.head.Height)
+	for _, c := range []struct {
+		name string
+		step func()
+		left time.Duration
+	}{
+		{"after the round", func() {}, ttl},
+		{"seven seconds on", func() { w.clock.now += 7 }, ttl - 7*time.Second},
+		{"last second", func() { w.clock.now += params.TTL - 8 }, time.Second},
+		{"past the TTL", func() { w.clock.now++ }, 0},
+		{"another boot", func() { w.clock.now -= 30; w.clock.boot = fresh.BootID{2} }, 0},
+	} {
+		c.step()
+		if got := g.Left(); got != c.left {
+			t.Fatalf("%s: left %v, want %v", c.name, got, c.left)
+		}
+	}
+	if at, ok := g.LastRound(); !ok || !at.Equal(w.wall) {
+		t.Fatalf("last round %v %v", at, ok)
+	}
+	for _, a := range w.anchors {
+		a.silent = true
+	}
+	w.wall = w.wall.Add(time.Minute)
+	round(t, g, w, w.head.Height)
+	if at, ok := g.LastRound(); ok || !at.Equal(w.wall) {
+		t.Fatalf("a failed round is reported as %v %v", at, ok)
+	}
+}

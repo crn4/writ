@@ -5,6 +5,8 @@ package main
 import (
 	"crypto/rand"
 	"errors"
+	"io"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -204,5 +206,60 @@ func TestDelegationOnlyFromARegularFile(t *testing.T) {
 	}
 	if _, err := readDelegation(real); err == nil || errors.Is(err, errLink) || errors.Is(err, errNotRegular) {
 		t.Fatalf("a regular file: %v", err)
+	}
+}
+
+func TestStatusFile(t *testing.T) {
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	good := filepath.Join(t.TempDir(), "status.sock")
+	for _, c := range []struct {
+		name   string
+		path   string
+		serves bool
+		socket bool
+	}{
+		{"a pool member", good, false, false},
+		{"off", "", true, false},
+		{"a directory others can write", filepath.Join(shared, "status.sock"), true, false},
+		{"served", good, true, true},
+	} {
+		f, err := statusFile(c.path, c.serves)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if (f.Name() != os.DevNull) != c.socket {
+			t.Fatalf("%s: %s", c.name, f.Name())
+		}
+		l, err := net.FileListener(f)
+		f.Close()
+		if (err == nil) != c.socket {
+			t.Fatalf("%s: listener %v", c.name, err)
+		}
+		if l == nil {
+			continue
+		}
+		go func() {
+			if a, err := l.Accept(); err == nil {
+				a.Write([]byte("ok"))
+				a.Close()
+			}
+		}()
+		info, err := os.Lstat(c.path)
+		if err != nil || info.Mode().Perm() != 0o666 {
+			t.Fatalf("%s: %v %v", c.name, info, err)
+		}
+		conn, err := net.Dial("unix", c.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(conn)
+		conn.Close()
+		l.Close()
+		if string(b) != "ok" {
+			t.Fatalf("%s: %q", c.name, b)
+		}
 	}
 }

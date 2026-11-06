@@ -52,6 +52,8 @@ type Gate struct {
 	failedAt  uint64
 	dirty     bool
 	damaged   bool
+	lastRound time.Time
+	lastPass  bool
 }
 
 func New(cfg Config, endpoints []Endpoint, check fresh.HeaderCheck, clock Clock, wall func() time.Time) (*Gate, error) {
@@ -147,6 +149,23 @@ func (g *Gate) Fresh() bool {
 	return err1 == nil && err2 == nil && g.node.Fresh(clock, boot) && !(g.dirty && !g.node.Saved().Checked)
 }
 
+func (g *Gate) Left() time.Duration {
+	clock, err1 := g.clock.Seconds()
+	boot, err2 := g.clock.Boot()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err1 != nil || err2 != nil || g.dirty && !g.node.Saved().Checked {
+		return 0
+	}
+	return time.Duration(g.node.Left(clock, boot)) * time.Second
+}
+
+func (g *Gate) LastRound() (time.Time, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.lastRound, g.lastPass
+}
+
 func (g *Gate) Due(applied uint64) bool {
 	clock, err := g.clock.Seconds()
 	g.mu.Lock()
@@ -178,6 +197,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	defer g.mu.Unlock()
 	before := g.node.Saved()
 	passed := g.node.Round(head, quorum, clock, boot, wall)
+	g.lastRound, g.lastPass = time.Unix(int64(wall), 0), passed
 	if g.node.Failed() {
 		g.failedAt = applied
 	}
