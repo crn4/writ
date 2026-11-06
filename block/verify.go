@@ -5,15 +5,18 @@ import (
 	"crypto/sha256"
 	"slices"
 
-	"github.com/hdevalence/ed25519consensus"
+	voi "github.com/oasisprotocol/curve25519-voi/primitives/ed25519"
 )
 
 const voteBuffer = 256
 
+var zip215 = &voi.Options{Verify: voi.VerifyOptionsZIP_215}
+
 type Validators struct {
-	keys  [][KeySize]byte
-	addrs [][AddressSize]byte
-	hash  [HashSize]byte
+	keys     [][KeySize]byte
+	addrs    [][AddressSize]byte
+	expanded []*voi.ExpandedPublicKey
+	hash     [HashSize]byte
 }
 
 func Address(key *[KeySize]byte) [AddressSize]byte {
@@ -25,7 +28,7 @@ func NewValidators(keys [][KeySize]byte) (*Validators, error) {
 	if len(keys) == 0 {
 		return nil, ErrSet
 	}
-	v := &Validators{keys: slices.Clone(keys), addrs: make([][AddressSize]byte, len(keys))}
+	v := &Validators{keys: slices.Clone(keys), addrs: make([][AddressSize]byte, len(keys)), expanded: make([]*voi.ExpandedPublicKey, len(keys))}
 	order := make([]int, len(keys))
 	for i := range keys {
 		order[i] = i
@@ -39,6 +42,11 @@ func NewValidators(keys [][KeySize]byte) (*Validators, error) {
 		v.keys[i], v.addrs[i] = keys[j], addrs[j]
 		if i > 0 && v.addrs[i] == v.addrs[i-1] {
 			return nil, ErrSet
+		}
+	}
+	for i := range v.keys {
+		if x, err := voi.NewExpandedPublicKey(voi.PublicKey(v.keys[i][:])); err == nil {
+			v.expanded[i] = x
 		}
 	}
 	leaves := make([][HashSize]byte, len(keys))
@@ -82,7 +90,7 @@ func (v *Validators) tally(chainID []byte, c *Commit) error {
 			return ErrAddress
 		}
 		msg := AppendSignBytes(buf[:0], chainID, c, s.Time)
-		if !ed25519consensus.Verify(v.keys[i][:], msg, s.Signature) {
+		if x := v.expanded[i]; x == nil || len(s.Signature) != SignatureSize || !voi.VerifyExpandedWithOptions(x, msg, s.Signature, zip215) {
 			return ErrSignature
 		}
 		tallied++

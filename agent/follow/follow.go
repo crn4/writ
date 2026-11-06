@@ -258,9 +258,17 @@ func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topH
 	if k <= int64(l.Height()) || k > last {
 		return ErrSource
 	}
-	hash, err := block.CheckSigned(f.chainID, h, c)
+	vals, ok := f.validators(l, k-2)
+	if !ok {
+		return ErrSource
+	}
+	hash, err := block.VerifySigned(f.chainID, h, c, vals)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSource, err)
+	}
+	next, ok := f.validators(l, k-1)
+	if !ok || !next.Names(h.NextValidators) {
+		return ErrSource
 	}
 	if data := block.DataHash(d.Txs); !bytes.Equal(data[:], h.Data) {
 		return ErrSource
@@ -274,17 +282,6 @@ func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topH
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
 		return ErrWithheld
-	}
-	vals, ok := f.validators(l, k-2)
-	if !ok {
-		return ErrSource
-	}
-	if _, err := block.VerifySigned(f.chainID, h, c, vals); err != nil {
-		return fmt.Errorf("%w: %w", ErrSource, err)
-	}
-	next, ok := f.validators(l, k-1)
-	if !ok || !next.Names(h.NextValidators) {
-		return ErrSource
 	}
 	return nil
 }

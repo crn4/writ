@@ -279,11 +279,40 @@ func TestRefusesBadBlocks(t *testing.T) {
 func TestUnsignedStateIsNotWithholding(t *testing.T) {
 	c := busyChain(t)
 	edit := func(p *cmtPage) {
-		p.Blocks[1].Header.AppHash = bytes.Repeat([]byte{7}, 32)
+		b := &p.Blocks[1]
+		b.Header.AppHash = bytes.Repeat([]byte{7}, 32)
+		b.Commit = cloneCommit(b.Commit)
+		b.Commit.BlockID.Hash = b.Header.Hash()
 	}
 	_, err := c.follower(c.ledger(), &source{c: c, edit: edit}).Step(ctx)
-	if !errors.Is(err, ErrSource) || errors.Is(err, ErrWithheld) {
+	if !errors.Is(err, ErrSource) || !errors.Is(err, block.ErrSignature) || errors.Is(err, ErrWithheld) {
 		t.Fatalf("a header its commit does not sign, with another state: %v", err)
+	}
+}
+
+func TestAppliedBlocksAreRefused(t *testing.T) {
+	c := busyChain(t)
+	ops := opBlocks(c)
+	top := c.top
+	for _, at := range []int64{ops[1], top - 1} {
+		again := ops[1]
+		if at == top-1 {
+			again = at
+		}
+		c.top = at
+		l := c.ledger()
+		if err := run(t, c.follower(l, &source{c: c})); err != nil || l.Height() != uint64(at) {
+			t.Fatalf("up to %d: %v at %d", at, err, l.Height())
+		}
+		c.top = top
+		edit := func(p *cmtPage) {
+			p.Blocks = append([]cmtDelivered{{Header: c.headers[again], Commit: c.commits[again], Txs: c.txs[again]}}, p.Blocks...)
+		}
+		f := c.follower(l)
+		n, err := f.page(ctx, &source{c: c, edit: edit}, l, c.head(top))
+		if n != 0 || !errors.Is(err, ErrSource) || Fatal(err) || errors.Is(err, ErrWithheld) || l.Height() != uint64(at) {
+			t.Fatalf("block %d again at %d: %v at %d", again, at, err, l.Height())
+		}
 	}
 }
 
@@ -313,8 +342,20 @@ func TestWithheldBlocks(t *testing.T) {
 				p.Blocks = slices.DeleteFunc(p.Blocks, func(d cmtDelivered) bool { return d.Header.Height == at })
 			}
 			l := c.ledger()
-			if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
-				t.Fatalf("withheld by the only source: %v at %d", err, l.Height())
+			if slices.Equal(c.after[at], c.after[at-1]) {
+				if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
+					t.Fatalf("withheld by the only source: %v at %d", err, l.Height())
+				}
+			} else {
+				err := run(t, c.follower(l, &source{c: c, edit: withhold}))
+				if !errors.Is(err, ErrBlock) || Fatal(err) || l.Height() >= uint64(at) {
+					t.Fatalf("an anchor set change withheld by the only source: %v at %d", err, l.Height())
+				}
+				if err := run(t, c.follower(l, &source{c: c, edit: withhold}, &source{c: c})); err != nil {
+					t.Fatal(err)
+				}
+				c.same(t, l)
+				return
 			}
 			l = c.ledger()
 			f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
@@ -532,6 +573,55 @@ func TestCatchUpOverPages(t *testing.T) {
 	if s.calls != 6 {
 		t.Fatalf("%d requests: a transient error restarted the catch-up", s.calls)
 	}
+}
+
+func TestCatchUpIgnoresUnsignedHeaders(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.next(c.grant())
+	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
+	for range 4 {
+		c.next(c.grant())
+		c.quiet(1)
+	}
+	l := c.ledger()
+	s := &source{c: c, max: 1}
+	f := c.follower(l, s)
+	for range 2 {
+		if ok, err := f.Step(ctx); !ok || err != nil {
+			t.Fatalf("a page of the catch-up: %v %v", ok, err)
+		}
+	}
+	if f.catch == nil {
+		t.Fatal("no catch-up")
+	}
+	at := f.catch.Height()
+	s.edit = func(p *cmtPage) {
+		b := &p.Blocks[0]
+		b.Header.AppHash = bytes.Repeat([]byte{7}, 32)
+		b.Commit = cloneCommit(b.Commit)
+		b.Commit.BlockID.Hash = b.Header.Hash()
+	}
+	for range 3 {
+		_, err := f.Step(ctx)
+		if !errors.Is(err, ErrSource) || !errors.Is(err, block.ErrSignature) || errors.Is(err, ErrWithheld) || Fatal(err) {
+			t.Fatalf("an unsigned header with another state: %v", err)
+		}
+		if f.catch == nil || f.catch.Height() != at || slices.Contains(f.refused, true) {
+			t.Fatal("an unsigned header restarted the catch-up or counted as withholding")
+		}
+	}
+	s.edit = nil
+	if err := run(t, f); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, l)
+}
+
+func cloneCommit(c *types.Commit) *types.Commit {
+	out := *c
+	out.BlockID.Hash = bytes.Clone(c.BlockID.Hash)
+	out.Signatures = slices.Clone(c.Signatures)
+	return &out
 }
 
 func TestCatchUpPromoteIsRetried(t *testing.T) {

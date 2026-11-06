@@ -438,8 +438,8 @@ PACKAGES.update({name: "agent" for name in ("gateIgnoresApplied", "gateNowWall",
 FOLLOW_MUTANTS = {
     'followNoTopHash': [('agent/follow/follow.go', '\tif k == top.Height && hash != *topHash {', '\tif k == top.Height && len(hash) < 0 {')],
     'followNoDataHash': [('agent/follow/follow.go', '\tif data := block.DataHash(d.Txs); !bytes.Equal(data[:], h.Data) {', '\tif data := block.DataHash(d.Txs); len(data) < 0 {')],
-    'followNoCommitCheck': [('agent/follow/follow.go', '\tif _, err := block.VerifySigned(f.chainID, h, c, vals); err != nil {', '\tif _, err := block.CheckSigned(f.chainID, h, c); err != nil && vals != nil {')],
-    'followNoBasicFirst': [('agent/follow/follow.go', '\thash, err := block.CheckSigned(f.chainID, h, c)\n\tif err != nil {\n\t\treturn fmt.Errorf("%w: %w", ErrSource, err)\n\t}\n', '\thash, _ := h.Hash()\n')],
+    'followNoCommitCheck': [('agent/follow/follow.go', '\thash, err := block.VerifySigned(f.chainID, h, c, vals)\n', '\thash, err := block.CheckSigned(f.chainID, h, c)\n\t_ = vals\n')],
+    'followAppHashFirst': [('agent/follow/follow.go', '\tvals, ok := f.validators(l, k-2)\n', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {\n\t\treturn ErrWithheld\n\t}\n\tvals, ok := f.validators(l, k-2)\n')],
     'followNoNextValidatorsHash': [('agent/follow/follow.go', '\tif !ok || !next.Names(h.NextValidators) {', '\tif !ok || next == nil {')],
     'followSetCacheStale': [('agent/follow/follow.go', '\t\tif c := &f.sets[i]; c.set != nil && sameKeys(c.keys, anchors) {', '\t\tif c := &f.sets[i]; c.set != nil {')],
     'followNoAppHashCheck': [('agent/follow/follow.go', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {', '\tif own := l.State().AppHash(); len(own) < 0 {')],
@@ -1718,7 +1718,8 @@ VERIFIER_MUTANTS = {
     "verifyQuorumAtTwoThirds": [("block/verify.go", "\t\tif tallied > needed {", "\t\tif tallied >= needed {")],
     "verifyQuorumHalf": [("block/verify.go", "\tneeded := int64(len(v.keys)) * 2 / 3\n", "\tneeded := int64(len(v.keys)) / 2\n")],
     "verifyAnyAddress": [("block/verify.go", "\t\tif !bytes.Equal(s.Address, v.addrs[i][:]) {", "\t\tif false {")],
-    "verifyNoSignature": [("block/verify.go", "\t\tif !ed25519consensus.Verify(v.keys[i][:], msg, s.Signature) {", "\t\tif len(msg) == 0 && !ed25519consensus.Verify(v.keys[i][:], msg, s.Signature) {")],
+    "verifyNoSignature": [("block/verify.go", " || !voi.VerifyExpandedWithOptions(x, msg, s.Signature, zip215) {", " || len(msg) < 0 {")],
+    "verifyNotZip215": [("block/verify.go", "var zip215 = &voi.Options{Verify: voi.VerifyOptionsZIP_215}", "var zip215 = &voi.Options{Verify: voi.VerifyOptionsStdLib}")],
     "verifyCountsNil": [("block/verify.go", "\t\tif s.Flag != FlagCommit {", "\t\tif s.Flag == FlagAbsent {")],
     "verifyFewerSignatures": [("block/verify.go", "\tif len(c.Sigs) != len(v.keys) || !c.BlockID.valid() {", "\tif len(c.Sigs) > len(v.keys) || !c.BlockID.valid() {")],
     "verifyOddBlockID": [("block/verify.go", "\tif len(c.Sigs) != len(v.keys) || !c.BlockID.valid() {", "\tif len(c.Sigs) != len(v.keys) {")],
@@ -1766,7 +1767,9 @@ PACKAGES.update({name: DIFF for name, e in VERIFIER_MUTANTS.items() if e[0][0].s
 PACKAGES.update({name: "./block/" for name in ("sigAbsentWithFields", "wireFlagWraps", "wireAnyShape", "wireRoundWraps", "verifyOddBlockID", "wireNoBudget", "wireNoTxBudget")})
 PACKAGES.update({name: "anchor:TestBlocks.*" for name in VERIFIER_MUTANTS if name.startswith("blocksWithTo")})
 PACKAGES["throughNoTail"] = "agent/follow:TestHTTPBlocks"
-PACKAGES["followNoBasicFirst"] = "agent/follow:Test(UnsignedStateIsNotWithholding|RefusesBadBlocks)"
+PACKAGES["followAppHashFirst"] = "agent/follow:Test(UnsignedStateIsNotWithholding|CatchUpIgnoresUnsignedHeaders|RefusesBadBlocks)"
+PACKAGES["followNoCommitCheck"] = "agent/follow:Test(RefusesBadBlocks|UnsignedStateIsNotWithholding|CatchUpIgnoresUnsignedHeaders)"
+PACKAGES["followBlockBelowLedger"] = "agent/follow:Test(AppliedBlocksAreRefused|RefusesBadBlocks)"
 
 
 def stale():

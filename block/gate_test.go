@@ -12,8 +12,9 @@ import (
 var allowedDeps = []string{
 	"github.com/crn4/writ/block",
 	"github.com/crn4/writ/codec",
-	"github.com/hdevalence/ed25519consensus",
-	"filippo.io/edwards25519",
+	"github.com/oasisprotocol/curve25519-voi",
+	"golang.org/x/crypto/chacha20",
+	"golang.org/x/crypto/internal/alias",
 }
 
 func goTool(t *testing.T, args ...string) string {
