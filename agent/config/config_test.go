@@ -271,10 +271,32 @@ func TestLoadPinnedKey(t *testing.T) {
 	}
 }
 
-func TestGatewayOnlyOnLinux(t *testing.T) {
+func TestGatewayOnLinuxAndMac(t *testing.T) {
 	_, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, `"gateway": {"enabled": true}, "tunnel": {`, 1)))
-	if (err == nil) != (runtime.GOOS == "linux") {
+	if (err == nil) != (runtime.GOOS == "linux" || runtime.GOOS == "darwin") {
 		t.Fatalf("a gateway on %s: %v", runtime.GOOS, err)
+	}
+	state := RunDir + "writ-agent.forwarding"
+	for _, c := range []struct {
+		name string
+		goos string
+		g    Gateway
+		want bool
+	}{
+		{"Linux", "linux", Gateway{Enabled: true, SNAT: true, State: state}, true},
+		{"Linux without translation", "linux", Gateway{Enabled: true, State: state}, true},
+		{"macOS", "darwin", Gateway{Enabled: true, SNAT: true, State: state}, true},
+		{"macOS without translation", "darwin", Gateway{Enabled: true, State: state}, false},
+		{"macOS off without translation", "darwin", Gateway{State: state}, true},
+		{"another system", "freebsd", Gateway{Enabled: true, SNAT: true, State: state}, false},
+		{"another system off", "freebsd", Gateway{SNAT: true, State: state}, true},
+		{"state outside the run directory", "darwin", Gateway{Enabled: true, SNAT: true, State: "/tmp/writ-agent.forwarding"}, false},
+		{"state not clean", "darwin", Gateway{Enabled: true, SNAT: true, State: RunDir + "x/../writ-agent.forwarding"}, false},
+		{"state off and outside", "darwin", Gateway{State: "/etc/writ/f"}, false},
+	} {
+		if got := c.g.valid(c.goos); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 	c, err := Load(write(t, sample))
 	if err != nil || c.Gateway.Enabled || !c.Gateway.SNAT {
@@ -295,7 +317,7 @@ func TestRunDirExists(t *testing.T) {
 			t.Fatalf("%s is outside %s", p, defaultRun)
 		}
 	}
-	if filepath.Dir(c.Gateway.State) != "/run/writ-agent" || runtime.GOOS == "linux" && defaultRun != "/run/writ-agent/" {
+	if filepath.Dir(c.Gateway.State) != filepath.Clean(defaultRun) || runtime.GOOS == "linux" && defaultRun != "/run/writ-agent/" {
 		t.Fatalf("the runtime files of the unit are outside its RuntimeDirectory: %s %s", c.Gateway.State, c.Routes.Pid)
 	}
 }

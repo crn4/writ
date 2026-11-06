@@ -68,7 +68,7 @@ type parentRoutes struct {
 func newParentRoutes(cfg *config.Config, uid uint32, network params.ULA) *parentRoutes {
 	r := &parentRoutes{conf: cfg, cfg: clientroute.Config{Table: cfg.Routes.Table, Priority: cfg.Routes.Priority, UID: uid, State: cfg.Routes.State, Root: "/proc/sys",
 		Sys: "/sys", Timeout: time.Duration(cfg.Routes.Kernel), Interface: cfg.Tunnel.Interface, Network: network, DNSPort: cfg.DNS.Port,
-		BridgeMark: cfg.Gateway.Mark, Resolvers: resolvers(cfg)}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1,
+		BridgeMark: cfg.Gateway.Mark, Resolvers: resolvers(cfg), Gateway: cfg.Gateway.Enabled}, file: cfg.Routes.File, max: cfg.Routes.Max, network: network, gateway: cfg.Gateway.Enabled, notify: -1,
 		kernel: clientroute.Apply, verify: clientroute.Verify}
 	r.read = func() ([]dataplane.Choice, error) { return routes.Read(r.file, 0, r.network, r.max) }
 	return r
@@ -227,6 +227,14 @@ func (r *parentRoutes) link(ifname string) error {
 	}
 	r.want.Link = uint32(ifc.Index)
 	return r.apply()
+}
+
+func (r *parentRoutes) unlink(gateway bool) {
+	r.want.Link = 0
+	r.cfg.Gateway = gateway
+	if err := r.apply(); err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: routes:", err)
+	}
 }
 
 func (r *parentRoutes) pinned(a netip.Addr) {

@@ -34,10 +34,10 @@ func TestTunnelRoutesWaitForTheChild(t *testing.T) {
 func TestPfRulesShape(t *testing.T) {
 	c := &Config{UID: 501, Interface: "utun", DNSPort: 53}
 	chosen := []netip.Prefix{netip.MustParsePrefix("10.20.0.0/16")}
-	if r := pfRules(c, &Want{Prefixes: chosen}); r.Exit || !slices.Equal(r.Chosen, chosen) || r.Bridges != nil || r.Tun != "utun" {
+	if r, _ := pfRules(c, &Want{Prefixes: chosen}); r.Exit || !slices.Equal(r.Chosen, chosen) || r.Bridges != nil || r.Tun != "utun" {
 		t.Fatalf("guard %+v", r)
 	}
-	if r := pfRules(c, &Want{Exit: true, Prefixes: chosen}); !r.Exit || r.Chosen != nil {
+	if r, _ := pfRules(c, &Want{Exit: true, Prefixes: chosen}); !r.Exit || r.Chosen != nil {
 		t.Fatalf("exit %+v", r)
 	}
 }

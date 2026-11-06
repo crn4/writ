@@ -24,13 +24,13 @@ var (
 
 func ctl(c *Config) *pf.Ctl { return &pf.Ctl{Timeout: c.Timeout} }
 
-func tunName(c *Config, w *Want) string {
+func linked(w *Want) (string, bool) {
 	if w.Link != 0 {
 		if ifc, err := net.InterfaceByIndex(int(w.Link)); err == nil {
-			return ifc.Name
+			return ifc.Name, true
 		}
 	}
-	return c.Interface
+	return "", false
 }
 
 func vmnet(c *Config) []pf.Bridge {
@@ -88,15 +88,26 @@ func VirtualMembers(ifconfig string) bool {
 	return n > 0
 }
 
-func pfRules(c *Config, w *Want) *pf.Rules {
-	r := &pf.Rules{Tun: tunName(c, w), Child: c.UID, Network: network(c), V4: w.V4, V6: w.V6, Exit: w.Exit,
+func pfRules(c *Config, w *Want) (*pf.Rules, error) {
+	tun, ok := linked(w)
+	if !ok {
+		tun = c.Interface
+	}
+	r := &pf.Rules{Tun: tun, Child: c.UID, Network: network(c), V4: w.V4, V6: w.V6, Exit: w.Exit,
 		Resolvers: c.Resolvers, DNSPort: c.DNSPort}
 	if w.Exit {
 		r.Bridges = vmnet(c)
 	} else {
 		r.Chosen = w.Prefixes
 	}
-	return r
+	if c.Gateway {
+		ifcs, err := interfaces()
+		if err != nil {
+			return nil, fmt.Errorf("gateway: interfaces: %w", err)
+		}
+		r.Gateway = forwarding(ifcs, tun, ok, func(name string) bool { return virtualOnly(c, name) })
+	}
+	return r, nil
 }
 
 func session() string {
@@ -248,7 +259,10 @@ func added(p netip.Prefix, err error) error {
 }
 
 func Apply(c *Config, w *Want) error {
-	r := pfRules(c, w)
+	r, err := pfRules(c, w)
+	if err != nil {
+		return err
+	}
 	if !w.Exit {
 		err := tunnel(w)
 		_, perr := enforce(c, r)
@@ -322,12 +336,29 @@ func EnsureGuard(c *Config, pinned *Want) error {
 	if err != nil {
 		return err
 	}
-	_, err = enforce(c, pfRules(c, keepKilling(pinned, loaded)))
+	r, err := pfRules(c, keepKilling(pinned, loaded))
+	if err != nil {
+		return err
+	}
+	_, err = enforce(c, r)
 	return err
 }
 
 func keepKilling(pinned *Want, loaded string) *Want {
 	return &Want{V4: pinned.V4, V6: pinned.V6, Link: pinned.Link, Exit: pf.Killing(loaded)}
+}
+
+func GatewayReady(c *Config) (bool, error) {
+	k := ctl(c)
+	st, err := k.Status()
+	if err != nil {
+		return false, err
+	}
+	loaded, err := k.Loaded()
+	if err != nil {
+		return false, err
+	}
+	return st.Gateway(loaded), nil
 }
 
 func Remove(c *Config) error {

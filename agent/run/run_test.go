@@ -171,6 +171,23 @@ func TestGatewayInstallsForwarding(t *testing.T) {
 	}
 }
 
+func TestGatewayIPv4OnlyOnMac(t *testing.T) {
+	v4 := op.Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}
+	v6 := op.Prefix{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8}, Size: 16, Bits: 32}
+	for _, c := range []struct {
+		name   string
+		v4only bool
+		want   []op.Prefix
+	}{{"Linux", false, []op.Prefix{v4, v6}}, {"macOS", true, []op.Prefix{v4}}} {
+		g := &gateway{tun: &forwardRecorder{}, log: slog.New(slog.DiscardHandler), v4only: c.v4only,
+			host: func(string) ([]netip.Addr, []op.Prefix, error) { return nil, nil, nil }}
+		g.setRoutes([]op.Prefix{v4, v6})
+		if !slices.Equal(g.routes, c.want) {
+			t.Errorf("%s: %v", c.name, g.routes)
+		}
+	}
+}
+
 func TestHostNets(t *testing.T) {
 	locals, connected, err := hostNets("")
 	if err != nil {

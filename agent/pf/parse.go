@@ -27,6 +27,28 @@ func RdrHooked(nat string) bool {
 	return false
 }
 
+func first(text string, kind func(string) bool) string {
+	sc := bufio.NewScanner(strings.NewReader(text))
+	for sc.Scan() {
+		if l := strings.TrimSpace(sc.Text()); kind(l) {
+			return l
+		}
+	}
+	return ""
+}
+
+func NatHooked(nat string) bool {
+	l := first(nat, func(l string) bool {
+		return strings.HasPrefix(l, "nat") || strings.HasPrefix(l, "no nat") || strings.HasPrefix(l, "binat") || strings.HasPrefix(l, "no binat")
+	})
+	return l == "nat-anchor "+hook
+}
+
+func ScrubHooked(rules string) bool {
+	l := first(rules, func(l string) bool { return strings.HasPrefix(l, "scrub") || strings.HasPrefix(l, "no scrub") })
+	return strings.HasPrefix(l, "scrub-anchor "+hook)
+}
+
 func FilterHooked(rules string) bool {
 	sc := bufio.NewScanner(strings.NewReader(rules))
 	for sc.Scan() {

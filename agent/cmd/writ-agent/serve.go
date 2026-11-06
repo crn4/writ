@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -23,7 +24,6 @@ import (
 	"github.com/crn4/writ/agent/bound"
 	"github.com/crn4/writ/agent/clientroute"
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/forwarding"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netcfg"
 	"github.com/crn4/writ/agent/netwatch"
@@ -118,6 +118,9 @@ func serve(cfg *config.Config, path string, child []string) error {
 	defer unpid()
 	rt := newParentRoutes(cfg, uid, g.Params.NetworkPrefix)
 	defer clientroute.Refresh(&clientroute.Want{})
+	if err := uninstallGateway(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, "writ-agent: forwarding of an earlier gateway run not restored:", err)
+	}
 	if err := rt.start(); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}
@@ -180,6 +183,73 @@ func (h *hangup) attach(p *privsep.Parent) {
 	}
 }
 
+type gatewayKernel interface {
+	Remove() error
+	Recheck() (string, error)
+	Suspend() (bool, error)
+}
+
+var errGatewayUnhooked = errors.New("pf is off or its main ruleset does not evaluate the com.apple/* scrub, nat and filter anchors, or the anchor lacks the gateway rules")
+
+type gatewaySteps struct {
+	ready   func() (bool, error)
+	install func() (gatewayKernel, error)
+	restore func() error
+	stopped func(restored bool)
+	log     io.Writer
+}
+
+func (s *gatewaySteps) start() (gatewayKernel, error) {
+	ok, err := s.ready()
+	if err == nil && !ok {
+		err = errGatewayUnhooked
+	}
+	var gw gatewayKernel
+	if err == nil {
+		gw, err = s.install()
+	}
+	if err != nil {
+		s.stopped(s.restore() == nil)
+		return nil, err
+	}
+	return gw, nil
+}
+
+func (s *gatewaySteps) stop(gw gatewayKernel) {
+	err := gw.Remove()
+	if err != nil {
+		fmt.Fprintln(s.log, "writ-agent: gateway not removed, its isolation is kept:", err)
+	}
+	s.stopped(err == nil)
+}
+
+func (s *gatewaySteps) tick(gw gatewayKernel) {
+	ok, err := s.ready()
+	if err == nil && ok {
+		was, err := gw.Recheck()
+		if err != nil {
+			fmt.Fprintln(s.log, "writ-agent: gateway: forwarding not rechecked:", err)
+		} else if was != "" {
+			fmt.Fprintf(s.log, "writ-agent: gateway: IPv4 forwarding was %s, turned on again\n", was)
+		}
+		return
+	}
+	if err == nil {
+		err = errGatewayUnhooked
+	}
+	off, serr := gw.Suspend()
+	switch {
+	case serr != nil && off:
+		fmt.Fprintln(s.log, "writ-agent: gateway:", err, "; IPv4 forwarding turned off, its record not updated:", serr)
+	case serr != nil:
+		fmt.Fprintln(s.log, "writ-agent: gateway:", err, "; forwarding not turned off:", serr)
+	case off:
+		fmt.Fprintln(s.log, "writ-agent: gateway:", err, "; IPv4 forwarding turned off until the anchor is back")
+	default:
+		fmt.Fprintln(s.log, "writ-agent: gateway:", err)
+	}
+}
+
 type integrator interface {
 	Integrate(served []netip.Addr) error
 	Refresh() error
@@ -205,12 +275,28 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		td.Close()
 		return err
 	}
+	var gw gatewayKernel
+	steps := &gatewaySteps{ready: func() (bool, error) { return gatewayReady(rt) }, install: func() (gatewayKernel, error) { return installGateway(cfg, name, &p) },
+		restore: func() error { return uninstallGateway(cfg) }, stopped: func(restored bool) { gatewayStopped(rt, restored) }, log: os.Stderr}
+	if cfg.Gateway.Enabled {
+		if gw, err = steps.start(); err != nil {
+			td.Close()
+			return fmt.Errorf("gateway: %w", err)
+		}
+		defer steps.stop(gw)
+	}
 	ops, res := parentOps(cfg, name, p.NetworkName.Bytes())
 	if res != nil {
 		rt.resolver = res.SetExit
 		rt.resolver(rt.want.Exit)
 	}
 	ops.Pinned, ops.Reload, ops.Tick = rt.pinned, rt.reload, rt.tick
+	if gw != nil {
+		ops.Tick = func() {
+			rt.tick()
+			steps.tick(gw)
+		}
+	}
 	if bound.Needed {
 		ops.Bound, ops.Child, rt.confirms = rt.bound, rt.child, true
 	}
@@ -234,19 +320,6 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 	defer stopWatch()
 	if changes, err := netwatch.Watch(watchCtx); err == nil {
 		go afterSettle(watchCtx, changes, time.Duration(cfg.Routes.Settle), ps.Nudge)
-	}
-	if cfg.Gateway.Enabled {
-		fw, err := forwarding.Install(&forwarding.Config{Interface: name, Network: p.NetworkPrefix, MTU: cfg.Tunnel.MTU, SNAT: cfg.Gateway.SNAT, Mark: cfg.Gateway.Mark},
-			cfg.Gateway.State, time.Duration(cfg.Gateway.Timeout))
-		if err != nil {
-			td.Close()
-			return fmt.Errorf("gateway: %w", err)
-		}
-		defer func() {
-			if err := fw.Remove(); err != nil {
-				fmt.Fprintln(os.Stderr, "writ-agent: gateway not removed:", err)
-			}
-		}()
 	}
 	parent, child, err := privsep.Pair()
 	if err != nil {

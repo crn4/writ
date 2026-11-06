@@ -244,7 +244,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 			a.close()
 			return nil, err
 		}
-		a.gw = &gateway{network: g.Params.NetworkPrefix, skip: own, tun: a.tun, log: log, host: hostNets}
+		a.gw = &gateway{network: g.Params.NetworkPrefix, skip: own, tun: a.tun, log: log, host: hostNets, v4only: runtime.GOOS == "darwin"}
 		inst.routes = a.gw.setRoutes
 	}
 	lp := cfg.Loop

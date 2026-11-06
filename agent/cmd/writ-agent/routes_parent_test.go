@@ -193,3 +193,19 @@ func TestNudgeAfterTheNetworkSettles(t *testing.T) {
 	case <-time.After(200 * time.Millisecond):
 	}
 }
+
+func TestUnlinkReloadsWithoutTheTunnel(t *testing.T) {
+	for _, gateway := range []bool{false, true} {
+		var got []clientroute.Config
+		var links []uint32
+		rt := &parentRoutes{known: true, cfg: clientroute.Config{Gateway: true}, want: clientroute.Want{Link: 7},
+			kernel: func(c *clientroute.Config, w *clientroute.Want) error {
+				got, links = append(got, *c), append(links, w.Link)
+				return nil
+			}}
+		rt.unlink(gateway)
+		if len(got) != 1 || got[0].Gateway != gateway || links[0] != 0 {
+			t.Fatalf("gateway %v: applied %+v links %v", gateway, got, links)
+		}
+	}
+}

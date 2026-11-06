@@ -27,6 +27,7 @@ type gateway struct {
 	skip    string
 	tun     forwarder
 	routes  []op.Prefix
+	v4only  bool
 	log     *slog.Logger
 	host    func(skip string) ([]netip.Addr, []op.Prefix, error)
 }
@@ -80,7 +81,23 @@ func (g *gateway) setRoutes(routes []op.Prefix) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.routes = routes
+	if g.v4only {
+		g.routes = ipv4Only(routes)
+		if len(g.routes) < len(routes) {
+			g.log.Warn("gateway: IPv6 Routes are not forwarded on macOS", "skipped", len(routes)-len(g.routes))
+		}
+	}
 	g.tun.PrepareForward(g.build())
+}
+
+func ipv4Only(routes []op.Prefix) []op.Prefix {
+	out := make([]op.Prefix, 0, len(routes))
+	for _, r := range routes {
+		if r.Size == 4 {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func (g *gateway) refresh() {

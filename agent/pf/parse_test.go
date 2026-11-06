@@ -33,6 +33,28 @@ func TestHooked(t *testing.T) {
 	}
 }
 
+func TestGatewayHooks(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		nat, rules string
+		want       bool
+	}{
+		{"system", mainNat, mainRules, true},
+		{"no nat anchor", "rdr-anchor \"com.apple/*\" all\n", mainRules, false},
+		{"a nat rule before the anchor", "nat on en0 inet from 10.0.0.0/8 to any -> (en0)\n" + mainNat, mainRules, false},
+		{"no nat before the anchor", "no nat on en0 all\n" + mainNat, mainRules, false},
+		{"rdr before the nat anchor", "rdr-anchor \"x\" all\n" + mainNat, mainRules, true},
+		{"no scrub anchor", mainNat, "anchor \"com.apple/*\" all\n", false},
+		{"no scrub before the anchor", mainNat, "no scrub in all\n" + mainRules, false},
+		{"a scrub rule before the anchor", mainNat, "scrub in all no-df\n" + mainRules, false},
+		{"empty", "", "", false},
+	} {
+		if got := NatHooked(c.nat) && ScrubHooked(c.rules); got != c.want {
+			t.Errorf("%s: nat %v scrub %v", c.name, NatHooked(c.nat), ScrubHooked(c.rules))
+		}
+	}
+}
+
 func TestEnabledTokenReferences(t *testing.T) {
 	if !Enabled("Status: Enabled for 1 days 00:16:23           Debug: Urgent\n") || Enabled("Status: Disabled for 0 days\n") || Enabled("") {
 		t.Fatal("status")

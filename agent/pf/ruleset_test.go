@@ -109,3 +109,94 @@ func TestText(t *testing.T) {
 		t.Error("bridges leaked into the guard")
 	}
 }
+
+const gateway = `table <writ-local> const { self 255.255.255.255 224.0.0.0/4 192.168.0.255 192.168.64.255 }
+scrub in on utun7 inet all fragment reassemble
+scrub in on en0 inet proto { udp icmp } all fragment reassemble
+scrub in on utun8 inet proto { udp icmp } all fragment reassemble
+scrub in on bridge100 inet proto { udp icmp } all fragment reassemble
+nat on en0 inet tagged WRIT_FWD -> (en0:0)
+nat on utun8 inet tagged WRIT_FWD -> (utun8:0)
+nat on bridge100 inet tagged WRIT_FWD -> (bridge100:0)
+pass quick on lo0 all no state
+pass in on utun7 inet from 100.64.0.0/10 to any tag WRIT_FWD no state
+pass in quick on utun7 inet from 100.64.0.0/10 to ! <writ-local> tag WRIT_FWD no state
+block drop out quick on ! utun7 inet from 100.64.0.0/10 to any tagged WRIT_FWD
+block drop out quick on ! utun7 inet from 100.64.0.0/10 to any fragment
+block drop out quick on ! utun7 inet6 from fd01:203:405::/48 to any
+block drop out quick on ! utun7 from fd01:203:405::9 to any
+block drop out quick on ! utun7 from 100.64.0.9 to any
+pass out quick on utun7 all no state
+pass out quick proto tcp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 flags any keep state
+pass out quick proto udp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 keep state
+block drop out quick from any to { 100.64.0.0/10 fd01:203:405::/48 }
+block drop in quick on ! utun7 from any to { fd01:203:405::9 100.64.0.9 }
+pass in quick on ! utun7 inet proto icmp from 100.64.0.0/10 to self icmp-type { unreach timex } no state
+block drop in quick on ! utun7 from { fd01:203:405::/48 100.64.0.0/10 } to any
+pass in quick on en0 inet proto udp from any port 67 to any port 68 no state
+block drop in quick on en0 inet from any to ! <writ-local>
+pass in quick on utun8 inet proto udp from any port 67 to any port 68 no state
+block drop in quick on utun8 inet from any to ! <writ-local>
+pass in quick on bridge0 inet proto udp from any port 67 to any port 68 no state
+block drop in quick on bridge0 inet from any to ! <writ-local>
+block drop in quick on bridge100 from any to { 100.64.0.0/10 fd01:203:405::/48 }
+block drop in quick on vmenet0 from any to { 100.64.0.0/10 fd01:203:405::/48 }
+`
+
+const gatewayUnlinked = `table <writ-local> const { self 255.255.255.255 224.0.0.0/4 }
+pass quick on lo0 all no state
+pass out quick on utun all no state
+pass out quick proto tcp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 flags any keep state
+pass out quick proto udp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 keep state
+block drop out quick from any to { 100.64.0.0/10 fd01:203:405::/48 }
+pass in quick on ! utun inet proto icmp from 100.64.0.0/10 to self icmp-type { unreach timex } no state
+block drop in quick on ! utun from { fd01:203:405::/48 100.64.0.0/10 } to any
+pass in quick on en0 inet proto udp from any port 67 to any port 68 no state
+block drop in quick on en0 inet from any to ! <writ-local>
+`
+
+const gatewayAlone = `table <writ-local> const { self 255.255.255.255 224.0.0.0/4 }
+scrub in on utun7 inet all fragment reassemble
+pass quick on lo0 all no state
+pass in on utun7 inet from 100.64.0.0/10 to any tag WRIT_FWD no state
+pass in quick on utun7 inet from 100.64.0.0/10 to ! <writ-local> tag WRIT_FWD no state
+block drop out quick on ! utun7 inet from 100.64.0.0/10 to any tagged WRIT_FWD
+block drop out quick on ! utun7 inet from 100.64.0.0/10 to any fragment
+block drop out quick on ! utun7 inet6 from fd01:203:405::/48 to any
+pass out quick on utun7 all no state
+pass out quick proto tcp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 flags any keep state
+pass out quick proto udp from any to { 100.64.0.0/10 fd01:203:405::/48 } user 501 keep state
+block drop out quick from any to { 100.64.0.0/10 fd01:203:405::/48 }
+pass in quick on ! utun7 inet proto icmp from 100.64.0.0/10 to self icmp-type { unreach timex } no state
+block drop in quick on ! utun7 from { fd01:203:405::/48 100.64.0.0/10 } to any
+`
+
+func TestGatewayText(t *testing.T) {
+	g := rules()
+	g.Chosen, g.Bridges = nil, nil
+	g.Gateway = &Gateway{Forward: true, Egress: []string{"en0", "utun8", "bridge100"}, Isolate: []string{"en0", "utun8", "bridge0"}, Virtual: []string{"bridge100", "vmenet0"},
+		Broadcasts: []netip.Addr{netip.MustParseAddr("192.168.0.255"), netip.MustParseAddr("192.168.64.255")}}
+	u := rules()
+	u.Tun, u.V4, u.V6, u.Chosen, u.Bridges = "utun", netip.Addr{}, netip.Addr{}, nil, nil
+	u.Gateway = &Gateway{Egress: []string{"en0"}, Isolate: []string{"en0"}}
+	a := u
+	a.Tun, a.Gateway = "utun7", &Gateway{Forward: true}
+	for _, c := range []struct {
+		name string
+		r    Rules
+		want string
+	}{{"gateway", g, gateway}, {"before the tunnel is linked", u, gatewayUnlinked}, {"no other interface", a, gatewayAlone}} {
+		got := c.r.Text()
+		if got != c.want {
+			t.Errorf("%s:\n%s\nwant:\n%s", c.name, got, c.want)
+		}
+		if strings.Contains(got, "! {") {
+			t.Errorf("%s: a negated list matches every address in pf", c.name)
+		}
+	}
+	plain := rules()
+	plain.Chosen, plain.Bridges = nil, nil
+	if strings.Contains(plain.Text(), "WRIT_FWD") || strings.Contains(plain.Text(), "writ-local") || strings.Contains(plain.Text(), "to self") {
+		t.Error("gateway rules without a gateway")
+	}
+}

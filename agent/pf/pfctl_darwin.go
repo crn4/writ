@@ -86,6 +86,8 @@ type Status struct {
 	Enabled bool
 	Filter  bool
 	Rdr     bool
+	Nat     bool
+	Scrub   bool
 }
 
 func (c *Ctl) Status() (Status, error) {
@@ -101,7 +103,7 @@ func (c *Ctl) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return Status{Enabled: Enabled(info), Filter: FilterHooked(rules), Rdr: RdrHooked(nat)}, nil
+	return Status{Enabled: Enabled(info), Filter: FilterHooked(rules), Rdr: RdrHooked(nat), Nat: NatHooked(nat), Scrub: ScrubHooked(rules)}, nil
 }
 
 func (c *Ctl) Enable() (string, error) {
@@ -125,3 +127,9 @@ func (c *Ctl) References() (string, error) {
 }
 
 func (s Status) Hooked(exit bool) bool { return s.Filter && (!exit || s.Rdr) }
+
+func (s Status) Forwards() bool { return s.Enabled && s.Filter && s.Nat && s.Scrub }
+
+func (s Status) Gateway(loaded string) bool {
+	return s.Forwards() && strings.Contains(loaded, "tag "+forwardTag)
+}

@@ -206,6 +206,9 @@ func uninstall(cfg *config.Config) error {
 		return errAgentRuns
 	}
 	defer lock.Close()
+	if err := uninstallGateway(cfg); err != nil {
+		return fmt.Errorf("gateway: forwarding not restored, the anchor is kept: %w", err)
+	}
 	uid, _, err := lookup(cfg.User)
 	if err != nil {
 		return err

@@ -19,6 +19,14 @@ type Bridge struct {
 	Subnets []netip.Prefix
 }
 
+type Gateway struct {
+	Forward    bool
+	Egress     []string
+	Isolate    []string
+	Virtual    []string
+	Broadcasts []netip.Addr
+}
+
 type Rules struct {
 	Tun       string
 	Child     uint32
@@ -29,6 +37,17 @@ type Rules struct {
 	Resolvers []netip.Addr
 	DNSPort   uint16
 	Bridges   []Bridge
+	Gateway   *Gateway
+}
+
+const forwardTag = "WRIT_FWD"
+
+func (r *Rules) local() string {
+	s := []string{"self", "255.255.255.255", "224.0.0.0/4"}
+	for _, a := range r.Gateway.Broadcasts {
+		s = append(s, a.String())
+	}
+	return "{ " + strings.Join(s, " ") + " }"
 }
 
 func list[T fmt.Stringer](xs []T) string {
@@ -66,11 +85,24 @@ func (r *Rules) Text() string {
 	var b strings.Builder
 	line := func(f string, args ...any) { fmt.Fprintf(&b, f+"\n", args...) }
 	v4, v6 := r.Exit && r.V4.IsValid(), r.Exit && r.V6.IsValid()
+	gw := r.Gateway
+	if gw != nil {
+		line("table <writ-local> const %s", r.local())
+	}
 	if v4 {
 		line("table <writ-nodns4> const %s", list(append([]netip.Prefix{loopback4, carrierGrade}, r.resolvers(false)...)))
 	}
 	if v6 {
 		line("table <writ-nodns6> const %s", list(append([]netip.Prefix{netip.MustParsePrefix("::1/128"), linkLocal6, r.Network}, r.resolvers(true)...)))
+	}
+	if gw != nil && gw.Forward {
+		line("scrub in on %s inet all fragment reassemble", r.Tun)
+		for _, ifc := range gw.Egress {
+			line("scrub in on %s inet proto { udp icmp } all fragment reassemble", ifc)
+		}
+		for _, ifc := range gw.Egress {
+			line("nat on %s inet tagged %s -> (%s:0)", ifc, forwardTag, ifc)
+		}
 	}
 	if v4 {
 		for _, br := range r.Bridges {
@@ -86,6 +118,13 @@ func (r *Rules) Text() string {
 		line("rdr pass on lo0 inet6 proto { udp tcp } from any to ! ::1 port 53 -> %s port %d", r.V6, r.DNSPort)
 	}
 	line("pass quick on lo0 all no state")
+	if gw != nil && gw.Forward {
+		line("pass in on %s inet from %s to any tag %s no state", r.Tun, carrierGrade, forwardTag)
+		line("pass in quick on %s inet from %s to ! <writ-local> tag %s no state", r.Tun, carrierGrade, forwardTag)
+		line("block drop out quick on ! %s inet from %s to any tagged %s", r.Tun, carrierGrade, forwardTag)
+		line("block drop out quick on ! %s inet from %s to any fragment", r.Tun, carrierGrade)
+		line("block drop out quick on ! %s inet6 from %s to any", r.Tun, r.Network)
+	}
 	for _, a := range r.own() {
 		line("block drop out quick on ! %s from %s to any", r.Tun, a)
 	}
@@ -113,11 +152,27 @@ func (r *Rules) Text() string {
 	if r.V4.IsValid() {
 		to = "! " + r.V4.String()
 	}
+	own := r.own()
+	if gw != nil && len(own) > 0 {
+		line("block drop in quick on ! %s from any to %s", r.Tun, list(own))
+	}
+	if gw != nil {
+		to = "self"
+	}
 	line("pass in quick on ! %s inet proto icmp from %s to %s icmp-type { unreach timex } no state", r.Tun, carrierGrade, to)
-	if own := r.own(); len(own) > 0 {
+	if gw == nil && len(own) > 0 {
 		line("block drop in quick on ! %s from any to %s", r.Tun, list(own))
 	}
 	line("block drop in quick on ! %s from %s to any", r.Tun, list([]netip.Prefix{r.Network, carrierGrade}))
+	if gw != nil {
+		for _, ifc := range gw.Isolate {
+			line("pass in quick on %s inet proto udp from any port 67 to any port 68 no state", ifc)
+			line("block drop in quick on %s inet from any to ! <writ-local>", ifc)
+		}
+		for _, ifc := range gw.Virtual {
+			line("block drop in quick on %s from any to %s", ifc, list([]netip.Prefix{carrierGrade, r.Network}))
+		}
+	}
 	if !r.Exit {
 		return b.String()
 	}

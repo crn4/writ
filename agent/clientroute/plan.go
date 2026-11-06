@@ -36,6 +36,7 @@ type Config struct {
 	DNSPort    uint16
 	BridgeMark uint32
 	Resolvers  []netip.Addr
+	Gateway    bool
 }
 
 type Want struct {

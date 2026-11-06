@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -260,6 +261,126 @@ func TestStatusFile(t *testing.T) {
 		l.Close()
 		if string(b) != "ok" {
 			t.Fatalf("%s: %q", c.name, b)
+		}
+	}
+}
+
+type fakeGateway struct {
+	installed, rechecked, suspended int
+	was                             string
+	off                             bool
+	err, removeErr                  error
+}
+
+func (g *fakeGateway) Remove() error { return g.removeErr }
+
+func (g *fakeGateway) Recheck() (string, error) {
+	g.rechecked++
+	return g.was, g.err
+}
+
+func (g *fakeGateway) Suspend() (bool, error) {
+	g.suspended++
+	return g.off, g.err
+}
+
+func TestGatewayStart(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		ready      bool
+		readyErr   error
+		installErr error
+		restoreErr error
+		installed  bool
+		restored   []bool
+	}{
+		{"anchor in force", true, nil, nil, nil, true, nil},
+		{"not hooked", false, nil, nil, nil, false, []bool{true}},
+		{"not hooked, restore failed", false, nil, nil, errors.New("sysctl"), false, []bool{false}},
+		{"pf unreadable", true, errors.New("pfctl"), nil, nil, false, []bool{true}},
+		{"install failed", true, nil, errors.New("sysctl"), nil, false, []bool{true}},
+		{"install and restore failed", true, nil, errors.New("sysctl"), errors.New("sysctl"), false, []bool{false}},
+	} {
+		g := &fakeGateway{}
+		var stopped []bool
+		installs, restores := 0, 0
+		s := &gatewaySteps{
+			ready: func() (bool, error) { return c.ready, c.readyErr },
+			install: func() (gatewayKernel, error) {
+				installs++
+				if c.installErr != nil {
+					return nil, c.installErr
+				}
+				return g, nil
+			},
+			restore: func() error { restores++; return c.restoreErr },
+			stopped: func(restored bool) { stopped = append(stopped, restored) },
+			log:     io.Discard,
+		}
+		got, err := s.start()
+		wantInstalls := 0
+		if c.ready && c.readyErr == nil {
+			wantInstalls = 1
+		}
+		if (got != nil) != c.installed || (err == nil) != c.installed || installs != wantInstalls || restores != len(c.restored) || !slices.Equal(stopped, c.restored) {
+			t.Errorf("%s: gateway %v %v, installs %d, restores %d, stopped %v", c.name, got, err, installs, restores, stopped)
+		}
+	}
+}
+
+func TestGatewayStop(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		err      error
+		restored bool
+		log      string
+	}{{"restored", nil, true, ""}, {"not restored", errors.New("sysctl"), false, "isolation is kept"}} {
+		var stopped []bool
+		var log strings.Builder
+		s := &gatewaySteps{stopped: func(restored bool) { stopped = append(stopped, restored) }, log: &log}
+		s.stop(&fakeGateway{removeErr: c.err})
+		if !slices.Equal(stopped, []bool{c.restored}) || !strings.Contains(log.String(), c.log) || (c.log == "") != (log.Len() == 0) {
+			t.Errorf("%s: stopped %v log %q", c.name, stopped, log.String())
+		}
+	}
+}
+
+func TestGatewayTick(t *testing.T) {
+	for _, c := range []struct {
+		name                 string
+		ready                bool
+		err                  error
+		was                  string
+		off                  bool
+		rechecked, suspended int
+		log                  string
+	}{
+		{"in force", true, nil, "", false, 1, 0, ""},
+		{"turned off by another tool", true, nil, "0", false, 1, 0, "turned on again"},
+		{"anchor unhooked", false, nil, "", true, 0, 1, "turned off until"},
+		{"pf unreadable", true, errors.New("pfctl failed"), "", true, 0, 1, "pfctl failed"},
+		{"unhooked, already off", false, nil, "", false, 0, 1, "does not evaluate"},
+	} {
+		g := &fakeGateway{was: c.was, off: c.off}
+		var log strings.Builder
+		s := &gatewaySteps{ready: func() (bool, error) { return c.ready, c.err }, log: &log}
+		s.tick(g)
+		if g.rechecked != c.rechecked || g.suspended != c.suspended || !strings.Contains(log.String(), c.log) || (c.log == "") != (log.Len() == 0) {
+			t.Errorf("%s: rechecked %d suspended %d log %q", c.name, g.rechecked, g.suspended, log.String())
+		}
+	}
+}
+
+func TestGatewayTickSuspendedUnrecorded(t *testing.T) {
+	for _, c := range []struct {
+		off  bool
+		want string
+	}{{true, "turned off, its record not updated"}, {false, "forwarding not turned off"}} {
+		var log strings.Builder
+		s := &gatewaySteps{ready: func() (bool, error) { return false, nil }, log: &log}
+		s.tick(&fakeGateway{off: c.off, err: errors.New("disk full")})
+		if !strings.Contains(log.String(), c.want) {
+			t.Errorf("off %v: %q", c.off, log.String())
 		}
 	}
 }
