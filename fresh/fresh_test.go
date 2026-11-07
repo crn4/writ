@@ -135,6 +135,9 @@ func (w *world) round(deny bool) bool {
 		} else if w.now-w.bt <= lag {
 			w.credit = 0
 		}
+		if same && w.clock() >= replaced.Clock+half && w.bt+slack >= replaced.Head.Time+w.clock()-replaced.Clock {
+			w.wallAt = -1
+		}
 	}
 	if granted && viaWall && w.fresh() && w.now-w.bt > lag && !(w.wallAt >= 0 && w.bt == w.wallBt) {
 		w.wallAt, w.wallBt, w.wallAge = int64(w.now), w.bt, w.now-w.btSince
@@ -578,6 +581,88 @@ func TestScenarios(t *testing.T) {
 				w.steps(half/unit, w.honest0)
 				w.round(true)
 			}
+		}, false},
+		{"a restart re-grant on a block time just past the lag, then a replacement within slack", func(w *world) {
+			w.honest(lag)
+			w.rebootRound()
+			w.steps(3, w.honest0)
+			w.steps(2, w.stall)
+			w.restart()
+			w.round(false)
+			w.check()
+			if !w.fresh() || w.wallAt != int64(w.now) || w.n.freshUntil != w.n.saved.Clock+ttl {
+				w.t.Fatalf("no capped re-grant on the stopped block time: until %d, marked at %d", w.n.freshUntil, w.wallAt)
+			}
+			w.stall()
+			w.check()
+			w.round(false)
+			w.check()
+			if !w.fresh() || !w.n.saved.Checked || w.wallAt >= 0 || w.n.freshUntil != w.clock()+ttl {
+				w.t.Fatal("the replacement within slack did not pass")
+			}
+			w.steps(half/unit, w.stall)
+			w.round(false)
+			w.check()
+			w.steps(half/unit-1, w.stall)
+			if !w.fresh() || w.now != 25*unit || !w.n.failed {
+				w.t.Fatalf("not fresh at %d until the replacement's TTL", w.now)
+			}
+			w.stall()
+		}, false},
+		{"a retry grant against a reboot round from a stall, its replacement, and a reboot with the clock behind", func(w *world) {
+			w.steps(5, w.stall)
+			w.rebootRound()
+			w.honest(0)
+			w.check()
+			w.steps(2, w.stall)
+			w.round(false)
+			w.check()
+			if !w.fresh() || w.n.saved.Checked || w.credit != 5*unit || w.wallAt != 15*unit {
+				w.t.Fatal("no retry grant against the reboot round from the stall")
+			}
+			w.steps(3, w.stall)
+			w.round(false)
+			w.check()
+			if !w.fresh() || !w.n.saved.Checked || w.wallAt >= 0 || w.n.freshUntil != w.clock()+ttl {
+				w.t.Fatal("the replacement did not pass against the reboot round's old block time")
+			}
+			w.steps(2, w.stall)
+			w.skew(-maxErr)
+			w.rebootRound()
+			if !w.fresh() || w.wallAt != 20*unit || w.bt != w.wallBt {
+				w.t.Fatal("the reboot after the checked replacement did not use the wall clock")
+			}
+			w.steps(half/unit, w.stall)
+			w.round(false)
+			w.check()
+			w.steps(half/unit-1, w.stall)
+			if !w.fresh() || w.now != 31*unit {
+				w.t.Fatalf("not fresh at %d until TTL after the reboot", w.now)
+			}
+			w.stall()
+		}, false},
+		{"the same without the retry grant, stale at the same time", func(w *world) {
+			w.steps(5, w.stall)
+			w.rebootRound()
+			w.honest(0)
+			w.check()
+			w.steps(5, w.stall)
+			w.round(false)
+			w.check()
+			w.steps(2, w.stall)
+			w.skew(-maxErr)
+			w.rebootRound()
+			if !w.fresh() || w.wallAt != 20*unit || w.credit != 7*unit {
+				w.t.Fatal("the reboot after the checked replacement did not use the wall clock")
+			}
+			w.steps(half/unit, w.stall)
+			w.round(false)
+			w.check()
+			w.steps(half/unit-1, w.stall)
+			if !w.fresh() || w.now != 31*unit {
+				w.t.Fatalf("not fresh at %d until TTL after the reboot", w.now)
+			}
+			w.stall()
 		}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
