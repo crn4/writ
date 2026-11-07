@@ -370,6 +370,9 @@ func (e *Env) chainInit(args []string) error {
 		if string(r.ChainID) != chainID {
 			return genesis.ErrInvalid
 		}
+		if cfg.TrustHeight != 0 && cfg.TrustHeight <= r.Height {
+			return fmt.Errorf("chain init: the trusted block must be above H = %d of the Regenesis: %w", r.Height, ErrValue)
+		}
 		if err := initBase(e.Config.Chain(), s, r, &cfg); err != nil {
 			os.RemoveAll(e.Config.Chain())
 			return err

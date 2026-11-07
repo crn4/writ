@@ -126,6 +126,13 @@ func TestChainRegenesisSwitch(t *testing.T) {
 	if _, err := s.exec("chain regenesis -record " + unsigned + " -rpc " + twoNew); err == nil {
 		t.Fatal("the same record switched twice")
 	}
+	out := filepath.Join(dir, "bundle.json")
+	if _, err := s.exec("chain bundle -server root:1.0 -endpoint 192.0.2.1:51820 -out " + out); err == nil || !strings.Contains(err.Error(), "Regenesis") {
+		t.Fatalf("a bundle after Regenesis: %v", err)
+	}
+	if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a refused bundle wrote its file: %v", err)
+	}
 }
 
 func TestChainInitFromRegenesis(t *testing.T) {
@@ -146,7 +153,7 @@ func TestChainInitFromRegenesis(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "record")
-	r := &regen.Record{Number: 1, ChainID: []byte("writ-2"), Anchors: as, AppHash: l.State().AppHash(), GenesisTime: genesisTime + 5}
+	r := &regen.Record{Number: 1, ChainID: []byte("writ-2"), Anchors: as, Height: 5, AppHash: l.State().AppHash(), GenesisTime: genesisTime + 5}
 	if err := os.WriteFile(path, r.Append(nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +164,7 @@ func TestChainInitFromRegenesis(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tk snapshot.Taker
-	f := tk.File(l.State(), 0, genesisTime, 10, 15<<20)
+	f := tk.File(l.State(), 5, genesisTime, 10, 15<<20)
 	appState, err := json.Marshal(regenfile.Genesis{Record: signed.Append(nil), State: f.Append(nil)})
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +184,12 @@ func TestChainInitFromRegenesis(t *testing.T) {
 		if err := os.WriteFile(file, doc, 0o600); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := s.exec("chain init -genesis " + file + " -rpc " + twoNew + " -trust 5:" + strings.Repeat("ab", 32)); c.ok && !errors.Is(err, ErrValue) {
+			t.Fatalf("chain %s: a trusted block at H: %v", c.chain, err)
+		}
+		if _, err := os.Stat(s.e.Config.Chain()); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("chain %s: a refused init left the chain directory: %v", c.chain, err)
+		}
 		out, err := s.exec("chain init -genesis " + file + " -rpc " + twoNew)
 		if (err == nil) != c.ok {
 			t.Fatalf("chain %s: %v\n%s", c.chain, err, out)
@@ -187,5 +200,14 @@ func TestChainInitFromRegenesis(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.e.Config.Chain(), "base")); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.RemoveAll(s.e.Config.Chain()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.exec("chain init -genesis " + filepath.Join(dir, "writ-2.json") + " -rpc " + twoNew + " -trust 6:" + strings.Repeat("ab", 32)); err != nil {
+		t.Fatalf("a trusted block above H: %v\n%s", err, out)
+	}
+	if c, err := s.e.chainConfig(); err != nil || c.TrustHeight != 6 {
+		t.Fatalf("the trusted block above H: %+v %v", c, err)
 	}
 }

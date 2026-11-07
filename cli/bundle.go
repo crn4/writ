@@ -67,6 +67,9 @@ func (e *Env) chainBundle(args []string) error {
 	if err != nil {
 		return err
 	}
+	if l.State().Control().Regenesis != 0 {
+		return errors.New("chain bundle: the phone cannot follow a chain started by Regenesis")
+	}
 	if head.Height == 0 {
 		return errNoHead
 	}
