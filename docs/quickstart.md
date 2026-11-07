@@ -418,3 +418,114 @@ sudo writ-agent uninstall
 ## 14. iPhone
 
 The iPhone joins as another personal device of `me`, a client only: an app with a Packet Tunnel extension (`ios/`) that reaches the server by address and by name and checks the chain itself. Build it with Xcode, sign it with a paid developer account and enrol it as `ios/README.md` describes: the phone makes its keys, `writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -out phone.json` gives it the network package, the phone signs its Enroll and the Mac submits it. The phone resolves names through the server's DNS, so it also needs an Allow from `@me` to `infra/server` on `udp:53`.
+
+## 15. The phone through the Mac (gateway)
+
+The Mac can forward the phone's traffic into networks only the Mac reaches, such as a work VPN: the phone sends the chosen prefixes through writ to the Mac, and the Mac forwards them by its own routing table and translates their source to its own address on the way out. This works with VPN clients whose tun interface takes forwarded packets like the Mac's own; clients built on NetworkExtension may not (`docs/architecture.md`, residual risks). The Mac forwards IPv4 only (`docs/agent.md`, Gateway). The phone reaches the Mac only through a relay on the anchor's host (`docs/relay.md`): it does no endpoint discovery and reaches a gateway only through the relay its network package names.
+
+Only the owner can open a personal device as a gateway, and only to the owner's own devices: the Route needs `route-own`, and the Allow to prefixes behind the Mac counts only from `@me`. Whoever holds the phone (or its keys) reaches these networks until the Allow is retracted or the phone retired: keep the Allow narrow — the hosts and ports you use, not a whole `/8`.
+
+### The relay (server)
+
+Build it on the Mac with the other Linux binaries (step 1) and write its config, as for the server's agent (step 5):
+
+```sh
+(cd agent && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-relay ./cmd/writ-relay)
+T=$(writ chain sync | awk '/^verified head/ {print $3}')
+cat > relay.json <<EOF2
+{
+  "dir": "/var/lib/writ-relay",
+  "genesis": "/etc/writ/genesis.json",
+  "anchors": [{"url": "https://203.0.113.10:26658"}],
+  "light": {"trust_height": ${T%%:*}, "trust_hash": "${T##*:}"}
+}
+EOF2
+scp ~/writ-build/linux/writ-relay agent/packaging/linux/writ-relay.service relay.json server:
+```
+
+On the server:
+
+```sh
+sudo install -m 0755 writ-relay /usr/local/bin/
+sudo install -m 0644 writ-relay.service /etc/systemd/system/
+sudo install -m 0644 relay.json /etc/writ/relay.json
+sudo systemctl daemon-reload
+sudo systemctl enable --now writ-relay
+sudo ufw allow 26662/udp
+sudo journalctl -u writ-relay -n 20
+```
+
+Open UDP 26662 also in any provider firewall in front of the server.
+
+### An era with `route-own`
+
+The era of `me` from step 4 has `enroll-own` only. The root grants `me` a new era that can also route through its own devices:
+
+```sh
+writ op grant -as root -subject me -caps 'enroll-own:me/*,route-own' -limit 4 -term 365d
+writ sign root:3 -key root-key
+writ sign root:3 -key me
+writ chain submit
+```
+
+The commands below assume this era is `root:3` (`writ op` prints its name; it is `root:4` after the new era of step 10).
+
+### The Mac as a gateway
+
+Give the Mac's agent the relay and turn the gateway on: in `/etc/writ/agent.json` the anchor's entry gains `"relay": "203.0.113.10:26662"`, and the file gains `"gateway": {"enabled": true, "snat": true}` (on macOS `snat` must be true). A gateway takes no client routes of its own.
+
+The Mac and the phone both need an IPv4 address in the network, which only an Enroll gives. A device enrolled without `-ipv4` (steps 6 and 14) is enrolled again with new keys, a new name and `-replace` of its old Enroll; the old node leaves the network with it, and its name and address stay held for the quarantine (7 days), so the name changes. On the Mac (the agent signs only an Enroll of its own current key, so the old name cannot be transferred):
+
+```sh
+sudo launchctl bootout system/org.writ.agent
+sudo rm /var/db/writ-agent/agent.key
+sudo -u _writ /usr/local/libexec/writ-agent init -config /etc/writ/agent.json
+sudo launchctl bootstrap system /Library/LaunchDaemons/org.writ.agent.plist
+writ op enroll -as me -era root:3 -node ed25519:<node> -wg <wireguard> -name mac2 -personal -ipv4 100.64.0.10 -replace me:1.0
+writ sign me:N -key me
+ME=$(writ key show me | awk '/^id/ {print $2}')
+sudo /usr/local/libexec/writ-agent sign ~/.writ/queue/$ME/N.draft
+writ chain submit
+sudo /usr/local/libexec/writ-agent status
+```
+
+A Mac that already has an IPv4 address only restarts its agent after the config change: `sudo launchctl kickstart -k system/org.writ.agent`.
+
+### The Route and the Allow
+
+With the VPN connected, `writ gateway publish` on the Mac proposes a Route for the Mac's node: the IPv4 prefixes the Mac routes through the VPN's `utun` and the VPN's DNS servers (`docs/cli.md`). It reads the node from the agent's status socket, so it runs as the user named in `status.user`. Check the proposal, answer `y`, sign and submit:
+
+```sh
+writ gateway publish -as me
+writ sign me:N -key me
+writ chain submit
+```
+
+The Route only says what the Mac can forward; the owner's Allow says what the devices of `@me` may reach there. For example, HTTPS and SSH to one work subnet, and the VPN's DNS servers:
+
+```sh
+writ op allow -as me -era root:3 -from @me -to @me -ports tcp:443,tcp:22 -prefixes 10.20.30.0/24
+writ sign me:N -key me
+writ op allow -as me -era root:3 -from @me -to @me -ports udp:53 -prefixes 10.20.0.53/32,10.20.0.54/32
+writ sign me:N -key me
+writ chain submit
+```
+
+An Allow with prefixes permits only what it shares with the Route, and never the Mac itself. A narrower Route than the proposal is written by hand: `writ op route -as me -era root:3 -node <the Mac's Enroll> -prefixes CIDRS -dns ADDRS`. When the VPN's routes change, run `writ gateway publish` again: it prints the `writ op retract` for the older Route, to queue once the new one is in force.
+
+### The phone
+
+Enrol the phone again with an IPv4 address as `ios/README.md` describes ("To enrol the phone again"): Keys, "New keys", a package that names the relay and an Enroll with `-ipv4` and `-replace`:
+
+```sh
+writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -relay 203.0.113.10:26662 -out phone2.json
+writ op enroll -as me -era root:3 -node ed25519:<node> -wg <wireguard> -name iphone2 -personal -ipv4 100.64.0.11 -replace <the phone's Enroll>
+```
+
+Turn the tunnel on. On the Tunnel screen, "Networks behind your devices" lists the Mac's prefixes: switch on the ones you need, including the one that holds the DNS servers. The phone then routes these prefixes into the tunnel, registers on the relay, and shows the relay as registered.
+
+While a chosen prefix holds DNS servers of the Route that the Allow reaches, the phone resolves every name through them (Status: DNS through the gateway); the network's own names are answered on the phone. When they do not answer within a second — the Mac asleep, off or away from the VPN — the phone asks public resolvers outside the tunnel, so the internet keeps working, and those resolvers see the names. Without a choice the phone sends nothing to the relay. Switch the prefixes off when you do not need them: while one is chosen, the phone and the Mac keep the relay session alive.
+
+The Mac is a gateway only while it is awake: a sleeping Mac forwards nothing, and the phone drops the chosen prefixes in its tunnel rather than sending them to the mobile network. On power, keep it awake with `sudo pmset -c sleep 0` (or the matching option in System Settings); with the lid closed a Mac sleeps unless it runs with an external display.
+
+To take the gateway away, retract the Allow (`writ op retract -as me -era root:3 -facts <the Allow>`, signed by `me`): the Mac cuts open flows as soon as it applies the block, and the relay stops forwarding between the two unless another Allow links them.
