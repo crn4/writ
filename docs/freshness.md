@@ -1,6 +1,6 @@
 # Freshness messages
 
-The rule is in `docs/architecture.md`, "Freshness"; the model is `model/freshness.qnt`; the code is the package `fresh` (round logic and messages) and, for anchors and header checks, `anchor/` (`freshness.go`, `light.go`). All messages are deterministic CBOR.
+The rule is in `docs/architecture.md`, "Freshness"; the model is `model/freshness.qnt`; the code is the package `fresh` (round logic and messages), `anchor/freshness.go` for the anchors' answers and `agent/follow` for the header check (`docs/agent.md`). All messages are deterministic CBOR.
 
 ```
 Request  = [1, nonce(32)]

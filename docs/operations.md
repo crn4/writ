@@ -99,6 +99,6 @@ Delegation       = [chainID, pool PubKey, member PubKey, wireguard bytes(32), no
 
 - The codec rules above apply, except that `label` is a text string of 0–64 bytes of printable ASCII (0x20–0x7e), not an LDH label.
 - `chainID` is bytes(1..50); `member` differs from `pool`; `wireguard` is not 32 zero bytes; `notAfter` and `trustHeight` are at least 1.
-- `trustHeight` and `trustHash` are a header of the chain verified by the signer (its height and block hash): the trusted header the pool member's light client starts from.
+- `trustHeight` and `trustHash` are a header of the chain verified by the signer (its height and block hash): the trusted header the pool member's follower starts from.
 - The pool key signs `"writ/delegation\x00" ‖ encoded Delegation`.
 - The encoded `SignedDelegation` is at most 380 bytes, and a decoder rejects longer input before reading it: the introduce packet is at most 512 bytes, a 4-byte magic, a 32-byte KeyID, a 16-byte cookie, a 16-byte member nonce, the delegation and a 64-byte pool member signature (512 − 4 − 32 − 16 − 16 − 64 = 380). The largest delegation the fields allow (a 50-byte chainID, P-256 keys, 64-bit times, a 64-byte label) is 346 bytes.

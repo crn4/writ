@@ -47,15 +47,15 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 ## Chain
 
-The `writ` command is built in the agent's module (`cd agent && go build ./cmd/writ`): it follows a chain with the agent's light client and follower; the core module has no CometBFT dependency.
+The `writ` command is built in the agent's module (`cd agent && go build ./cmd/writ`): it follows a chain with the agent's follower (`agent/follow`); the core module has no CometBFT dependency.
 
 `writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix, the network name LABEL: the DNS label of the names `….LABEL.internal`, `[a-z0-9-]{1,63}`, never changed). `writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH]` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URLS the `https://` addresses of the TLS services of at least one anchor, comma-separated (`docs/anchor.md`); an anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (`docs/agent.md`, the ledger), the last verified head `head` and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `rpc` | — | `https://host:port` of the TLS services of at least one anchor, no address twice |
-| `trust_height`, `trust_hash` | the next block | the light client's trusted block and its 32-byte hash in hex; both or neither |
-| `trust_period_seconds` | 2592000 | the light client's trusting period (30 days, as long as anchors keep blocks) |
+| `trust_height`, `trust_hash` | the next block | the follower's trusted block and its 32-byte hash in hex; both or neither |
+| `trust_period_seconds` | 2592000 | the follower's trusting period (30 days) |
 | `anchor_keys` | none | freshness public keys of anchors (`{"alg", "public"}`) whose TLS certificates are accepted besides those of the anchors in the home's state |
 | `timeout_seconds` | 30 | per request (at least 2), and for waiting for a block after a submit (CometBFT waits up to 10 s for a commit) |
 | `max_lag_seconds` | 120 | operations are built and submitted only while the chain's time is within this of the clock |

@@ -24,7 +24,7 @@ The relay sees only WireGuard ciphertext and the pair of nodes; it cannot read o
 
 ## relay.json
 
-Unknown fields and trailing data are refused. `dir`, `genesis`, `anchors`, `light`, `freshness` and `loop` mean the same as in the agent's config (`docs/agent.md`, "agent.json"); the relay keeps its ledger, light client store and freshness round under `dir`.
+Unknown fields and trailing data are refused. `dir`, `genesis`, `anchors`, `light`, `freshness` and `loop` mean the same as in the agent's config (`docs/agent.md`, "agent.json"); the relay keeps its ledger, last verified head (`head`) and saved freshness round (`fresh`) under `dir`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
