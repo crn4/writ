@@ -53,6 +53,9 @@ struct CoreStatus: Decodable {
     let routes: [RouteEntry]?
     let candidates: [RouteEntry]?
     let routesError: String?
+    let dns: String?
+    let dnsAddress: String?
+    let dnsServers: [String]?
     let heapBytes: UInt64
     let goMemoryBytes: UInt64
     let goroutines: UInt64

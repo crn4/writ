@@ -92,6 +92,18 @@ func ParsePrefixes(raw []byte) (Prefixes, error) {
 	return Prefixes{l}, err
 }
 
+func ParseAddresses(raw []byte) (Addresses, error) {
+	l, err := parse(raw, elemAddress, set)
+	return Addresses{l}, err
+}
+
+func DecodeAddresses(d *codec.Decoder, lim *Limits) (Addresses, error) {
+	var a Addresses
+	bound := Limits{MaxList: min(lim.MaxList, MaxDNS), MaxPathDepth: lim.MaxPathDepth}
+	err := a.decode(d, &bound, elemAddress, setNonEmpty)
+	return a, err
+}
+
 func ParsePortRanges(raw []byte) (PortRanges, error) {
 	l, err := parse(raw, elemPortRange, set)
 	return PortRanges{l}, err

@@ -1,7 +1,10 @@
 package fold
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/crn4/writ/access"
@@ -246,4 +249,46 @@ func FuzzLoader(f *testing.F) {
 			exercise(t, s, tail)
 		}
 	})
+}
+
+func TestRouteDNSInAppHash(t *testing.T) {
+	hash := func(dns ...op.Address) [32]byte {
+		n := newNet(t)
+		n.admin("A", "a", "t1", 10, 60)
+		n.okErr(n.enroll("A", "a", "gw", "t1", "t1"))
+		n.okErr(n.assertRouteDNS("A", "a", "gw", []op.Prefix{prefix4(10, 0, 0, 0, 8)}, dns...))
+		return n.s.Commit()
+	}
+	none, one, other := hash(), hash(addr4(10, 0, 0, 53)), hash(addr4(10, 0, 0, 54))
+	if none == one || one == other {
+		t.Fatal("the AppHash does not cover a Route's DNS servers")
+	}
+}
+
+func TestSnapshotKeepsRouteDNS(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 10, 60)
+	n.okErr(n.enroll("A", "a", "gw", "t1", "t1"))
+	n.okErr(n.assertRouteDNS("A", "a", "gw", []op.Prefix{prefix4(10, 0, 0, 0, 8)}))
+	n.okErr(n.assertRouteDNS("A", "a", "gw", []op.Prefix{prefix4(10, 0, 0, 0, 8), prefix6(16, 0xfd, 0x10)}, addr4(10, 15, 12, 100), addr6([16]byte{0xfd, 0x10, 15: 0x53})))
+	s := n.s
+	want := s.Commit()
+	r := restore(t, s, 0)
+	if r.AppHash() != want {
+		t.Fatal("the restored AppHash differs")
+	}
+	var got []string
+	for i := range r.Facts() {
+		f := state.FID(i)
+		if r.Fact(f).Kind != state.FactRoute {
+			continue
+		}
+		if !bytes.Equal(r.RouteDNS(f).Bytes(), s.RouteDNS(f).Bytes()) {
+			t.Fatalf("route %d: DNS %x, want %x", f, r.RouteDNS(f).Bytes(), s.RouteDNS(f).Bytes())
+		}
+		got = append(got, fmt.Sprint(r.RouteDNS(f).Len()))
+	}
+	if strings.Join(got, ",") != "0,2" {
+		t.Fatalf("DNS server counts %v", got)
+	}
 }

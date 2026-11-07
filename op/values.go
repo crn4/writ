@@ -255,6 +255,39 @@ func (p Prefix) Append(dst []byte) []byte {
 	return codec.AppendUint(dst, uint64(p.Bits))
 }
 
+type Address struct {
+	Addr [16]byte
+	Size uint8
+}
+
+func (a *Address) decode(d *codec.Decoder, _ *Limits) error {
+	b, err := d.Bytes()
+	if err != nil {
+		return err
+	}
+	if len(b) != 4 && len(b) != 16 || len(b) == 16 && [12]byte(b[:12]) == v4InV6 {
+		return ErrValue
+	}
+	a.Size = uint8(len(b))
+	copy(a.Addr[:], b)
+	return nil
+}
+
+func (a Address) Append(dst []byte) []byte {
+	return codec.AppendBytes(dst, a.Addr[:a.Size])
+}
+
+func (a *Address) In(p *Prefix) bool {
+	if a.Size != p.Size {
+		return false
+	}
+	full, rest := int(p.Bits)/8, p.Bits%8
+	if string(a.Addr[:full]) != string(p.Addr[:full]) {
+		return false
+	}
+	return rest == 0 || (a.Addr[full]^p.Addr[full])&^(0xff>>rest) == 0
+}
+
 const (
 	ProtoTCP = 6
 	ProtoUDP = 17

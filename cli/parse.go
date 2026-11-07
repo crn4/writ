@@ -203,6 +203,36 @@ func parsePrefixes(s string) (op.Prefixes, error) {
 	return op.NewPrefixes(ps...)
 }
 
+func parseAddresses(s string) (op.Addresses, error) {
+	var as []op.Address
+	for _, item := range split(s) {
+		a, err := netip.ParseAddr(item)
+		if err != nil || a.Zone() != "" || a.Is4In6() {
+			return op.Addresses{}, fmt.Errorf("address %q: %w", item, ErrValue)
+		}
+		as = append(as, addressOf(a))
+	}
+	if len(as) > op.MaxDNS {
+		return op.Addresses{}, fmt.Errorf("at most %d DNS servers: %w", op.MaxDNS, ErrValue)
+	}
+	a, err := op.NewAddresses(as...)
+	if err != nil {
+		return op.Addresses{}, fmt.Errorf("DNS servers %q: %w", s, ErrValue)
+	}
+	return a, nil
+}
+
+func addressOf(a netip.Addr) op.Address {
+	if a.Is4() {
+		b := a.As4()
+		var out op.Address
+		out.Size = 4
+		copy(out.Addr[:], b[:])
+		return out
+	}
+	return op.Address{Addr: a.As16(), Size: 16}
+}
+
 func parseIPv4(s string) ([4]byte, error) {
 	a, err := netip.ParseAddr(s)
 	if err != nil || !a.Is4() {

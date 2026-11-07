@@ -62,6 +62,7 @@ const (
 	opAnchorSet
 	opRootKeys
 	opPool
+	opAssertRouteDNS
 )
 
 func sampleOps(t testing.TB) []Op {
@@ -83,7 +84,7 @@ func sampleOps(t testing.TB) []Op {
 		}
 		return o
 	}
-	ops := make([]Op, 0, opPool+1)
+	ops := make([]Op, 0, opAssertRouteDNS+1)
 	add := func(o Op, fill func(*Body)) {
 		fill(&o.Body)
 		ops = append(ops, o)
@@ -131,6 +132,11 @@ func sampleOps(t testing.TB) []Op {
 	})
 	add(base(KindPool, testKeyID(2), true), func(b *Body) {
 		b.Pool = Pool{Key: newKey, Tags: tags, Owner: mustPath(t, "p", "ci"), MemberLimit: 50}
+	})
+	add(base(KindAssert, testKeyID(2), true), func(b *Body) {
+		b.Assert = Assert{Fact: Fact{Kind: FactRoute, Node: ref(2, 3, 0),
+			Prefixes: must(NewPrefixes(Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}, Prefix{Addr: [16]byte{0xfd, 0x10}, Size: 16, Bits: 16})),
+			DNS:      must(NewAddresses(Address{Addr: [16]byte{10, 15, 12, 100}, Size: 4}, Address{Addr: [16]byte{0xfd, 0x10, 15: 0x53}, Size: 16}))}}
 	})
 	return ops
 }
@@ -256,6 +262,30 @@ func TestDecodeRejects(t *testing.T) {
 		{"route without prefixes", func(t *testing.T) []byte {
 			return mutate(t, opAssertRoute, func(o *Op) { o.Body.Assert.Fact.Prefixes = must(NewPrefixes()) })
 		}, ErrEmpty},
+		{"route with five dns servers", func(t *testing.T) []byte {
+			return mutate(t, opAssertRouteDNS, func(o *Op) {
+				var a []Address
+				for i := range MaxDNS + 1 {
+					a = append(a, Address{Addr: [16]byte{10, 0, 0, byte(i + 1)}, Size: 4})
+				}
+				o.Body.Assert.Fact.DNS = Addresses{rawList(a...)}
+			})
+		}, ErrTooLong},
+		{"route with unsorted dns servers", func(t *testing.T) []byte {
+			return mutate(t, opAssertRouteDNS, func(o *Op) {
+				o.Body.Assert.Fact.DNS = Addresses{rawList(Address{Addr: [16]byte{10, 0, 0, 2}, Size: 4}, Address{Addr: [16]byte{10, 0, 0, 1}, Size: 4})}
+			})
+		}, ErrUnordered},
+		{"route with a five-byte dns server", func(t *testing.T) []byte {
+			return mutate(t, opAssertRouteDNS, func(o *Op) {
+				o.Body.Assert.Fact.DNS = Addresses{List{raw: codec.AppendBytes(codec.AppendArray(nil, 1), []byte{10, 0, 0, 1, 2}), n: 1}}
+			})
+		}, ErrValue},
+		{"route with an ipv4-mapped dns server", func(t *testing.T) []byte {
+			return mutate(t, opAssertRouteDNS, func(o *Op) {
+				o.Body.Assert.Fact.DNS = Addresses{List{raw: codec.AppendBytes(codec.AppendArray(nil, 1), append(make([]byte, 10), 0xff, 0xff, 10, 0, 0, 1)), n: 1}}
+			})
+		}, ErrValue},
 		{"allow without ports", func(t *testing.T) []byte {
 			return mutate(t, opAssertAllow, func(o *Op) { o.Body.Assert.Fact.Ports = must(NewPortRanges()) })
 		}, ErrEmpty},
@@ -598,5 +628,48 @@ func TestCountersAreUint32(t *testing.T) {
 	var e Envelope
 	if err := e.Decode(envelopeFor(&o), &testLimits); !errors.Is(err, codec.ErrRange) {
 		t.Fatalf("op counter 2^32+1: %v", err)
+	}
+}
+
+func TestRouteWithoutDNSKeepsItsBytes(t *testing.T) {
+	o := sampleOps(t)[opAssertRoute]
+	f := &o.Body.Assert.Fact
+	want := codec.AppendUint(codec.AppendArray(nil, 3), uint64(FactRoute))
+	want = f.Prefixes.Append(f.Node.Append(want))
+	if got := f.Append(nil); !bytes.Equal(got, want) {
+		t.Fatalf("a Route without DNS servers is %x, want %x", got, want)
+	}
+	enc := envelopeFor(&o)
+	empty := replaceOnce(t, enc, want, append(append(codec.AppendArray(nil, 4), want[1:]...), 0x80))
+	var e Envelope
+	if err := e.Decode(empty, &testLimits); !errors.Is(err, ErrEmpty) {
+		t.Fatalf("a Route with an empty DNS list: %v", err)
+	}
+	four := replaceOnce(t, enc, want, append(append(codec.AppendArray(nil, 4), want[1:]...), codec.AppendBytes(codec.AppendArray(nil, 1), []byte{10, 0, 0, 53})...))
+	if err := e.Decode(four, &testLimits); err != nil || e.Op.Body.Assert.Fact.DNS.Len() != 1 {
+		t.Fatalf("a Route with one DNS server: %v", err)
+	}
+}
+
+func TestAddressIn(t *testing.T) {
+	p := Prefix{Addr: [16]byte{10, 0x80}, Size: 4, Bits: 9}
+	cases := []struct {
+		a    Address
+		want bool
+	}{
+		{Address{Addr: [16]byte{10, 0x80, 0, 1}, Size: 4}, true},
+		{Address{Addr: [16]byte{10, 0xff, 255, 255}, Size: 4}, true},
+		{Address{Addr: [16]byte{10, 0x7f, 255, 255}, Size: 4}, false},
+		{Address{Addr: [16]byte{11, 0x80}, Size: 4}, false},
+		{Address{Addr: [16]byte{10, 0x80}, Size: 16}, false},
+	}
+	for _, c := range cases {
+		if got := c.a.In(&p); got != c.want {
+			t.Errorf("%v in %v: %v", c.a, p, got)
+		}
+	}
+	all := Prefix{Size: 16}
+	if !(&Address{Addr: [16]byte{0xfd, 15: 1}, Size: 16}).In(&all) {
+		t.Error("an IPv6 address outside ::/0")
 	}
 }

@@ -15,17 +15,19 @@ module fold {
   pure val MAXT = 8
   pure val TERMS = Set(3, 6)
   pure val LIMS = Set(1, 2)
+  // DNS servers a Route names: none, inside its own prefixes, outside them, or inside them in reserved addresses.
+  pure val DNSKINDS = Set("none", "inside", "outside", "reserved")
 
   type Cap = { act: str, area: Set[str] }
   type Era = { subj: str, issuer: int, author: str, caps: Set[Cap], lim: int, term: int, closedAt: int }
-  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, gone: bool }
+  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, dns: str, gone: bool }
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
     Set(cap("grant", Set(a)), cap("enroll", Set(a)), cap("pool", Set(a)), cap("rule", Set(a)), cap("route", Set(a)), cap("enrollOwn", Set(a)), cap("routeOwn", Set()))
   pure val ROOTMENU = Set(adminCaps("t1"), adminCaps("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
-  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, gone: false }
+  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, dns: "none", gone: false }
 
   var eras: int -> Era
   var facts: int -> Fact
@@ -168,11 +170,14 @@ module fold {
   val invRetired: bool = facts.keys().forall(i =>
     (fact(i).kind.in(Set("tag", "route")) and isFact(fact(i).node) and fact(fact(i).node).gone) implies fact(i).gone)
 
+  // A Route names DNS servers only inside its own prefixes and outside reserved addresses.
+  val invRouteDns: bool = facts.keys().forall(i => fact(i).kind == "route" implies (fact(i).dns == "none" or fact(i).dns == "inside"))
+
   // A pool is never a receiver, and a pool's members never reach a personal device. Stated apart from `receives`, whose
   // mutant hooks it must keep seeing.
   val invPools: bool = witnesses.forall(w => fact(w._2).kind == "node" and not(fact(w._1).kind == "pool" and fact(w._2).owner != ""))
 
-  val allInv: bool = invPools and invRetired and invRevoke and invAntitone and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
+  val allInv: bool = invRouteDns and invPools and invRetired and invRevoke and invAntitone and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
 
   // ---------- actions ----------
   action finish(e2: int -> Era, f2: int -> Fact, n2: int, t2: int, rv2: Set[str], op: str, narrow: bool): bool = all {
@@ -240,8 +245,10 @@ module fold {
     }
   }
 
+  def dnsAdmissible(f: Fact): bool =
+    f.kind != "route" or f.dns.in(Set("none", "inside")) or (mut("dnsOutside") and f.dns == "outside") or (mut("dnsReserved") and f.dns == "reserved")
   action assertP(s: str, e: int, f: Fact): bool = all {
-    canUse(s, e), f.kind.in(Set("tag", "allow", "route")),
+    canUse(s, e), f.kind.in(Set("tag", "allow", "route")), dnsAdmissible(f),
     f.kind == "allow" or (if (f.kind == "tag") holderActive(f.node) else nodeActive(f.node)),
     authorized(e, s, f)
       or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn"))
@@ -261,8 +268,10 @@ module fold {
     src.in(AREAS) or known(src),
     assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst, gw: true }),
   }
-  action assertRouteP(s: str, e: int, n: int): bool =
-    assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n })
+  action assertRouteP(s: str, e: int, n: int): bool = assertRouteDnsP(s, e, n, "none")
+  // A Route with DNS servers: they never make a flow.
+  action assertRouteDnsP(s: str, e: int, n: int, dns: str): bool =
+    assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n, dns: dns })
 
   def entitledOver(s: str, e: int, basis: int): bool =
     (s == ROOT and not(revoked.contains(s)))
@@ -329,6 +338,7 @@ module fold {
     nondet menu = oneOf(ROOTMENU)
     nondet sub = oneOf(if (e == NOERA or not(isEra(e))) Set(Set()) else era(e).caps.powerset())
     nondet own = oneOf(Set("", s))
+    nondet dns = oneOf(DNSKINDS)
     any {
       grantP(s, e, r, if (s == ROOT) menu else sub, lim, term),
       extendP(s, e, x, term),
@@ -339,7 +349,7 @@ module fold {
       assertTagP(s, e, i, if (tag == "") "t1" else tag),
       assertAllowP(s, e, src, dst),
       assertGwAllowP(s, e, src, dst),
-      assertRouteP(s, e, i),
+      assertRouteDnsP(s, e, i, dns),
       retractP(s, e, i),
       retireP(s, e, i),
       adoptFactP(s, e, i),
@@ -597,6 +607,19 @@ module clean {
     .then(enrollP("A", 0, "A", "t1", ""))                             // personal 7
     .then(assertGwAllowP("A", 0, "A", "t1"))                          // allow 9
     .expect(allInv and flows == Set((7, 1)))
+  run gwDnsInsideTest = sGwTagPrefix
+    .then(enrollP("A", 0, "A", "t1", ""))                             // personal 7
+    .then(assertGwAllowP("A", 0, "A", "t1"))                          // allow 9
+    .then(retractP("A", 0, 3))
+    .then(assertRouteDnsP("A", 0, 1, "inside"))                       // route 10
+    .expect(allInv and fact(10).dns == "inside" and flows == Set((7, 1)))
+  run gwDnsNoFlowTest = sGwTagPrefix
+    .then(enrollP("A", 0, "A", "t1", ""))                             // personal 7
+    .then(retractP("A", 0, 3))
+    .then(assertRouteDnsP("A", 0, 1, "inside"))                       // route 9
+    .expect(allInv and flows == Set())
+  run gwDnsOutsideTest = sGwTagPrefix.then(assertRouteDnsP("A", 0, 1, "outside").fail())
+  run gwDnsReservedTest = sGwTagPrefix.then(assertRouteDnsP("A", 0, 1, "reserved").fail())
   run gwNoRouteTest = sGwPersonalPrefix
     .then(enrollP("U", 1, "U", "t1", ""))                             // personal 7
     .then(assertGwAllowP("U", 1, "U", "U"))                           // allow 9
@@ -660,6 +683,15 @@ module mGwAnySource {
 module mGwOwnAnySource {
   import fold(MUTANTS = Set("gwOwnAnySource")).*
   run caughtTest = sGwPersonalPrefix.then(assertGwAllowP("U", 1, "t1", "U")).expect(not(allInv))
+}
+
+module mDnsOutside {
+  import fold(MUTANTS = Set("dnsOutside")).*
+  run caughtTest = sGwTagPrefix.then(assertRouteDnsP("A", 0, 1, "outside")).expect(not(allInv))
+}
+module mDnsReserved {
+  import fold(MUTANTS = Set("dnsReserved")).*
+  run caughtTest = sGwTagPrefix.then(assertRouteDnsP("A", 0, 1, "reserved")).expect(not(allInv))
 }
 
 module mPoolNoRight {

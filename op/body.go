@@ -97,6 +97,7 @@ type Fact struct {
 	Destination Tag
 	Ports       PortRanges
 	Prefixes    Prefixes
+	DNS         Addresses
 }
 
 type Assert struct {

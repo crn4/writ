@@ -490,8 +490,12 @@ func (l *Loader) addNode(d *codec.Decoder, f *Fact, id uint32) error {
 func (l *Loader) addAttached(d *codec.Decoder, f *Fact, id uint32) error {
 	s := l.s
 	var a Attached
-	if err := d.ArrayOf(2); err != nil {
+	n, err := d.Array()
+	if err != nil {
 		return err
+	}
+	if n != 2 && (f.Kind != FactRoute || n != 3) {
+		return ErrRecord
 	}
 	node, err := d.Uint32()
 	if err != nil {
@@ -516,6 +520,13 @@ func (l *Loader) addAttached(d *codec.Decoder, f *Fact, id uint32) error {
 			return ErrRecord
 		}
 		a.Prefixes = s.store(p.Bytes())
+		if n == 3 {
+			dns, err := op.DecodeAddresses(d, l.lim())
+			if err != nil {
+				return err
+			}
+			a.DNS = s.store(dns.Bytes())
+		}
 	}
 	f.Ext = uint32(len(s.attached))
 	s.attached = append(s.attached, a)

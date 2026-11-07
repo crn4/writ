@@ -22,7 +22,7 @@ writ op enroll -as NAME -era REF -node NAME|ALG:HEX -wg HEX -name N (-area PATH 
 writ op pool -as NAME -era REF -key NAME -owner PATH [-tags PATHS] [-members N]
 writ op tag -as NAME -era REF -node REF -tag PATH
 writ op allow -as NAME -era REF -from TAG -to TAG -ports PORTS [-prefixes CIDRS]
-writ op route -as NAME -era REF -node REF -prefixes CIDRS
+writ op route -as NAME -era REF -node REF -prefixes CIDRS [-dns ADDRS]
 writ op retract -as NAME -era REF -facts REFS
 writ op retire -as NAME [-era REF] (-node REF | -pool KEY|REF)
 writ op adopt -as NAME [-era REF] [-eras REFS] [-facts REFS]
@@ -425,6 +425,7 @@ func (b *builder) allow() (func() error, error) {
 func (b *builder) route() (func() error, error) {
 	node := b.fs.String("node", "", "gateway node")
 	prefixes := b.fs.String("prefixes", "", "routed prefixes")
+	dns := b.fs.String("dns", "", "DNS servers inside the routed prefixes, at most 4")
 	return func() error {
 		r, err := b.e.factRef(*node)
 		if err != nil {
@@ -434,7 +435,11 @@ func (b *builder) route() (func() error, error) {
 		if err != nil {
 			return err
 		}
-		b.assert(op.Fact{Kind: op.FactRoute, Node: r, Prefixes: px})
+		ds, err := parseAddresses(*dns)
+		if err != nil {
+			return err
+		}
+		b.assert(op.Fact{Kind: op.FactRoute, Node: r, Prefixes: px, DNS: ds})
 		return nil
 	}, nil
 }

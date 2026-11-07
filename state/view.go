@@ -58,3 +58,12 @@ func (s *State) FactAsOp(f FID) op.Fact {
 	prefixes, _ := op.ParsePrefixes(s.Bytes(a.Prefixes))
 	return op.Fact{Kind: op.FactAllow, Source: s.tag(&a.Source), Destination: s.tag(&a.Destination), Ports: ports, Prefixes: prefixes}
 }
+
+func (s *State) RouteDNS(f FID) op.Addresses {
+	a := &s.attached[s.facts[f].Ext]
+	if a.DNS.n == 0 {
+		return op.Addresses{}
+	}
+	d, _ := op.ParseAddresses(s.Bytes(a.DNS))
+	return d
+}

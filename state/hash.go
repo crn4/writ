@@ -139,8 +139,12 @@ func (s *State) appendFact(dst []byte, id FID) []byte {
 		return append(dst, s.Bytes(a.Path)...)
 	case FactRoute:
 		a := &s.attached[f.Ext]
-		dst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))
-		return append(dst, s.Bytes(a.Prefixes)...)
+		if a.DNS.n == 0 {
+			dst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))
+			return append(dst, s.Bytes(a.Prefixes)...)
+		}
+		dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(a.Node))
+		return append(append(dst, s.Bytes(a.Prefixes)...), s.Bytes(a.DNS)...)
 	case FactPool:
 		p := &s.pools[f.Ext]
 		dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(p.Key))

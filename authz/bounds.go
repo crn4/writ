@@ -41,6 +41,36 @@ func ReservedRoute(ps op.Prefixes, network params.ULA) bool {
 	return false
 }
 
+func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
+	own := op.Prefix{Size: 16, Bits: 48}
+	copy(own.Addr[:], network[:])
+	reserved, unroutable := op.Reserved(), op.Unroutable()
+	for c := dns.Cursor(); c.Next(); {
+		a := c.Address()
+		if a.In(&own) || inAny(&a, reserved[:]) || inAny(&a, unroutable[:]) {
+			return false
+		}
+		inside := false
+		for p := ps.Cursor(); p.Next() && !inside; {
+			r := p.Prefix()
+			inside = a.In(&r)
+		}
+		if !inside {
+			return false
+		}
+	}
+	return true
+}
+
+func inAny(a *op.Address, ps []op.Prefix) bool {
+	for i := range ps {
+		if a.In(&ps[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 func RootThreshold(threshold uint8, keys int) bool {
 	return int(threshold)*2 > keys
 }

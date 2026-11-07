@@ -1,0 +1,36 @@
+Routing tables
+
+Internet:
+Destination        Gateway            Flags               Netif Expire
+default            192.168.0.1        UGScg                 en0       
+default            link#39            UCSIg           bridge100      !
+10                 192.168.168.1      UGSc                utun8       
+203.0.113.150/31  192.168.168.1      UGSc                utun8       
+198.51.100.224/32  192.168.0.1        UGSc                  en0       
+100.64/10          link#32            USc                 utun9       
+100.64.0.10        100.64.0.10        UH                  utun9       
+127                127.0.0.1          UCS                   lo0       
+127.0.0.1          127.0.0.1          UH                    lo0       
+169.254            link#15            UCS                   en0      !
+169.254.169.254    link#15            UHRLSW                en0      !
+172.24/14          192.168.168.1      UGSc                utun8       
+172.28/18          192.168.168.1      UGSc                utun8       
+192.168.0          link#15            UCS                   en0      !
+192.168.0.1/32     link#15            UCS                   en0      !
+192.168.0.1        2:0:0:0:0:1   UHLWIir               en0   1186
+192.168.0.20       2:0:0:0:0:1  UHLWI                 en0    586
+192.168.0.36/32    link#15            UCS                   en0      !
+192.168.0.36       2:0:0:0:0:1   UHLWI                 lo0       
+192.168.0.108      2:0:0:0:0:1  UHLWI                 en0    260
+192.168.0.129      2:0:0:0:0:1  UHLWI                 en0     91
+192.168.0.170      link#15            UHRLWIi               en0      !
+192.168.64         link#39            UC              bridge100      !
+192.168.64.1       2:0:0:0:0:1  UHLWIi                lo0       
+192.168.64.2       2:0:0:0:0:1   UHLWI           bridge100    202
+192.168.128.1/32   192.168.168.1      UGSc                utun8       
+192.168.168/22     192.168.171.32     UGSc                utun8       
+192.168.168.1      192.168.171.32     UH                  utun8       
+224.0.0/4          link#15            UmCS                  en0      !
+224.0.0.251        2:0:0:0:0:1      UHmLWI                en0       
+224.0.0.251        2:0:0:0:0:1      UHmLWIg         bridge100       
+255.255.255.255/32 link#15            UCS                   en0      !

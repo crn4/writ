@@ -44,6 +44,8 @@ func run() error {
 		Now:        func() uint64 { return uint64(time.Now().Unix()) },
 		Passphrase: passphrase,
 		Chain:      clichain.New(),
+		In:         os.Stdin,
+		System:     newSystem(),
 	}
 	err = cli.Run(e, os.Args[1:])
 	if errors.Is(err, os.ErrExist) {

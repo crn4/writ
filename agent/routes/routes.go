@@ -70,6 +70,9 @@ func Parse(b []byte, network params.ULA, max int) ([]dataplane.Choice, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, ErrFile
 	}
+	if len(f.Routes) > max {
+		return nil, dataplane.ErrChoice
+	}
 	choice := make([]dataplane.Choice, len(f.Routes))
 	for i, e := range f.Routes {
 		var err error

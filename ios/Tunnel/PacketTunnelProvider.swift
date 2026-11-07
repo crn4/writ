@@ -6,6 +6,7 @@ import os
 struct Routing: Equatable {
     let ipv4: String?
     let prefixes: [String]
+    let dns: String?
 }
 
 final class PacketTunnelProvider: NEPacketTunnelProvider {
@@ -29,7 +30,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             try await setTunnelNetworkSettings(Self.settings(info, nil))
             try Core.start(dir: dir, package: package, keys: keys)
         }
-        let routing = Self.routing()
+        guard let routing = Self.routing() else {
+            Core.stop()
+            throw CoreError("the core gives no status")
+        }
         do {
             try await setTunnelNetworkSettings(Self.settings(info, routing))
         } catch {
@@ -77,8 +81,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let previous = applying
         let next = Task { [weak self] in
             await previous?.value
-            guard let self, !self.ending, let info = self.info else { return }
-            let routing = Self.routing()
+            guard let self, !self.ending, let info = self.info, let routing = Self.routing() else { return }
             guard routing != self.applied, let settings = try? Self.settings(info, routing) else { return }
             do {
                 try await self.setTunnelNetworkSettings(settings)
@@ -91,9 +94,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         await next.value
     }
 
-    static func routing() -> Routing {
-        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data) else { return Routing(ipv4: nil, prefixes: []) }
-        return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix))
+    static func routing() -> Routing? {
+        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data), status.running else { return nil }
+        return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix), dns: status.dns == "gateway" ? status.dnsAddress : nil)
     }
 
     override func handleAppMessage(_ messageData: Data) async -> Data? {
@@ -133,10 +136,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             ipv4.includedRoutes = try routing.prefixes.map(route)
             settings.ipv4Settings = ipv4
         }
-        let dns = NEDNSSettings(servers: [info.dnsServer])
-        dns.matchDomains = [info.matchDomain]
-        dns.matchDomainsNoSearch = true
-        settings.dnsSettings = dns
+        if let server = routing?.dns {
+            let dns = NEDNSSettings(servers: [server])
+            dns.matchDomains = [""]
+            settings.dnsSettings = dns
+        } else {
+            let dns = NEDNSSettings(servers: [info.dnsServer])
+            dns.matchDomains = [info.matchDomain]
+            dns.matchDomainsNoSearch = true
+            settings.dnsSettings = dns
+        }
         settings.mtu = NSNumber(value: info.mtu)
         return settings
     }
