@@ -8,6 +8,7 @@ import (
 
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 )
 
 func TestParseDurationAndTime(t *testing.T) {
@@ -34,8 +35,7 @@ func TestParseCaps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var e Env
-	shown := e.capsOf(c)
+	shown := optext.Caps(c)
 	again, err := parseCaps(shown)
 	if err != nil || string(again.Bytes()) != string(c.Bytes()) {
 		t.Fatalf("shown caps %q do not parse back: %v", shown, err)

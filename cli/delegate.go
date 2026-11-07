@@ -10,6 +10,7 @@ import (
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/state"
 )
 
@@ -82,7 +83,7 @@ func (e *Env) delegate(args []string) error {
 		return err
 	}
 	b := d.Append(nil)
-	fmt.Fprintf(e.Out, "delegation by pool %s to %s until %s, trusting block %d:%x, %d bytes\n", name, *member, stamp(d.NotAfter),
+	fmt.Fprintf(e.Out, "delegation by pool %s to %s until %s, trusting block %d:%x, %d bytes\n", name, *member, optext.Stamp(d.NotAfter),
 		d.TrustHeight, d.TrustHash, len(b))
 	if *out != "" {
 		return os.WriteFile(*out, b, 0o600)

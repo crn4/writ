@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 )
 
 var ErrValue = errors.New("invalid value")
@@ -100,17 +101,12 @@ func split(s string) []string {
 	return strings.Split(s, ",")
 }
 
-var actions = map[string]op.Action{
-	"grant": op.ActGrant, "enroll": op.ActEnroll, "enroll-own": op.ActEnrollOwn,
-	"rule": op.ActRule, "route": op.ActRoute, "route-own": op.ActRouteOwn, "pool": op.ActPool,
-}
-
 func parseCaps(s string) (op.Caps, error) {
 	areas := map[op.Action][]op.AreaItem{}
 	var order []op.Action
 	for _, item := range split(s) {
 		name, area, ok := strings.Cut(item, ":")
-		act, known := actions[name]
+		act, known := optext.ParseAction(name)
 		if !known {
 			return op.Caps{}, fmt.Errorf("capability %q: %w", item, ErrValue)
 		}
@@ -302,5 +298,5 @@ func (e *Env) factRefs(s string) (op.FactRefs, error) {
 }
 
 func (e *Env) refString(author op.KeyID, counter uint64) string {
-	return e.nameOf(author) + ":" + strconv.FormatUint(counter, 10)
+	return optext.Ref(author, counter, e.nameOf)
 }

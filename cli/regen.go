@@ -12,6 +12,7 @@ import (
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/regenfile"
@@ -59,7 +60,7 @@ func readRecord(path string, lim *op.Limits) (*regen.Record, error) {
 
 func (e *Env) describeRecord(r *regen.Record) {
 	fmt.Fprintf(e.Out, "Regenesis %d: chain %s from height %d (header %x, AppHash %x), genesis time %s, app version %d\n",
-		r.Number, r.ChainID, r.Height, r.HeaderHash[:8], r.AppHash[:8], stamp(r.GenesisTime), r.AppVersion)
+		r.Number, r.ChainID, r.Height, r.HeaderHash[:8], r.AppHash[:8], optext.Stamp(r.GenesisTime), r.AppVersion)
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
 		fmt.Fprintf(e.Out, "  anchor %x freshness %x\n", a.Validator[:], a.Freshness.Bytes)

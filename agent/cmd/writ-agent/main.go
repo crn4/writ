@@ -21,10 +21,10 @@ import (
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/run"
-	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/optext"
 )
 
 const (
@@ -282,7 +282,7 @@ func sign(cfg *config.Config, file string, yes bool, in io.Reader, out io.Writer
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(out, cli.Describe(d))
+	fmt.Fprint(out, optext.Op(&d.Op, optext.Key))
 	if !yes {
 		fmt.Fprint(out, "sign with this node's key? [y/N] ")
 		line, _ := bufio.NewReader(in).ReadString('\n')

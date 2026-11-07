@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regenfile"
 )
@@ -212,7 +213,7 @@ func (e *Env) current(l *ledger.Ledger) error {
 	now, t, lag := e.Now(), l.Time(), uint64(c.MaxLagSeconds)
 	if t > now+lag || now > t+lag {
 		return fmt.Errorf("the chain's time %s differs from the clock %s by more than %d s: the anchors lag or the chain halted",
-			stamp(t), stamp(now), c.MaxLagSeconds)
+			optext.Stamp(t), optext.Stamp(now), c.MaxLagSeconds)
 	}
 	return nil
 }
@@ -231,7 +232,7 @@ func (e *Env) chain(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(l.Time()))
+		fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), optext.Stamp(l.Time()))
 		if head.Height > 0 {
 			fmt.Fprintf(e.Out, "verified head %d:%x\n", head.Height, head.Hash)
 		}
@@ -323,7 +324,7 @@ func (e *Env) chainGenesis(args []string) error {
 	if err := writeExclusive(*out, b); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "genesis of %s at %s, without anchors, in %s\n", g.ChainID, stamp(g.Time), *out)
+	fmt.Fprintf(e.Out, "genesis of %s at %s, without anchors, in %s\n", g.ChainID, optext.Stamp(g.Time), *out)
 	return nil
 }
 

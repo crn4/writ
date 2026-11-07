@@ -11,10 +11,10 @@ import (
 
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
-	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 )
 
 const maxDraft = 1 << 20
@@ -109,7 +109,7 @@ func Describe(rawBundle, rawDraft []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return cli.Describe(d), nil
+	return optext.Op(&d.Op, optext.Key), nil
 }
 
 func Sign(rawBundle, rawKeys, rawDraft []byte) ([]byte, error) {

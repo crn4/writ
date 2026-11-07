@@ -11,6 +11,7 @@ import (
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/state"
 )
 
@@ -147,7 +148,7 @@ func (b *builder) queue() error {
 		return err
 	}
 	fmt.Fprintf(b.e.Out, "queued %s:%s\n", b.e.nameOf(b.o.Author), name)
-	fmt.Fprint(b.e.Out, b.e.describe(d))
+	fmt.Fprint(b.e.Out, optext.Op(&d.Op, b.e.nameOf))
 	if b.notice != nil {
 		b.notice()
 	}
@@ -543,10 +544,10 @@ func (b *builder) showOrphans(eras op.EraRefs, facts op.FactRefs) error {
 	show := func(what string, o *ledger.Orphan) {
 		intro := "unknown"
 		if o.Known {
-			intro = fmt.Sprintf("%s (block %d)", stamp(o.Introduced.Time), o.Introduced.Height)
+			intro = fmt.Sprintf("%s (block %d)", optext.Stamp(o.Introduced.Time), o.Introduced.Height)
 		}
 		fmt.Fprintf(b.e.Out, "adopt %s by %s (%s): introduced %s, orphan since %s, removed at %s\n",
-			what, b.e.refString(o.Author, o.Counter), string(o.Subject), intro, stamp(o.OrphanAt), stamp(o.RemovedAt))
+			what, b.e.refString(o.Author, o.Counter), string(o.Subject), intro, optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt))
 		if b.e.recent(o) {
 			fmt.Fprintf(b.e.Out, "  issued less than %s before its author's subject was revoked: check whom and when it was issued\n",
 				time.Duration(b.e.Config.RecentIssue)*time.Second)
@@ -586,10 +587,6 @@ func kindName(k state.FactKind) string {
 		return "route"
 	}
 	return "pool"
-}
-
-func stamp(t uint64) string {
-	return fmt.Sprintf("%s (@%d)", time.Unix(int64(t), 0).UTC().Format(time.RFC3339), t)
 }
 
 func (b *builder) anchorSet() (func() error, error) {

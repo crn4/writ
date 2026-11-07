@@ -11,6 +11,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/state"
@@ -60,7 +61,7 @@ func (e *Env) dev(args []string) error {
 				mark = ", issued shortly before the revocation"
 			}
 			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s%s\n", what, e.refString(o.Author, o.Counter),
-				string(o.Subject), stamp(o.OrphanAt), stamp(o.RemovedAt), mark)
+				string(o.Subject), optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt), mark)
 		}
 		return nil
 	}
@@ -120,7 +121,7 @@ func (e *Env) devInit(args []string) error {
 	if err := ledger.Init(e.Config.Dev(), g); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "dev chain %s at %s\n", *chain, stamp(g.Time))
+	fmt.Fprintf(e.Out, "dev chain %s at %s\n", *chain, optext.Stamp(g.Time))
 	return nil
 }
 
@@ -231,7 +232,7 @@ func (e *Env) block(after uint64, submit bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "block %d at %s\n", l.Height(), stamp(t))
+	fmt.Fprintf(e.Out, "block %d at %s\n", l.Height(), optext.Stamp(t))
 	failed := map[op.KeyID]string{}
 	for i, p := range ps {
 		author := p.d.Op.Author
@@ -321,7 +322,7 @@ func (e *Env) sign(args []string) error {
 	if root && len(d.RootSigs()) >= int(threshold) {
 		return draft.ErrEnough
 	}
-	fmt.Fprint(e.Out, e.describe(d))
+	fmt.Fprint(e.Out, optext.Op(&d.Op, e.nameOf))
 	k, err := e.private(*key)
 	if err != nil {
 		return err
@@ -398,7 +399,7 @@ func (e *Env) queueCmd(args []string) error {
 				continue
 			}
 			fmt.Fprintf(e.Out, "%s:%s ", e.nameOf(a), name)
-			fmt.Fprint(e.Out, e.describe(d))
+			fmt.Fprint(e.Out, optext.Op(&d.Op, e.nameOf))
 			e.printSlots(d, l)
 		}
 	}
@@ -412,7 +413,7 @@ func (e *Env) show() error {
 		return err
 	}
 	s, t := l.State(), l.Time()
-	fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), stamp(t))
+	fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), optext.Stamp(t))
 	for _, a := range s.Control().Anchors {
 		fmt.Fprintf(e.Out, "anchor %x freshness %s\n", a.Validator[:], e.nameOf(s.Key(a.Freshness).ID))
 	}
@@ -421,7 +422,7 @@ func (e *Env) show() error {
 		if key.Role == state.RoleSubject {
 			status := "active"
 			if key.RevokedAt != 0 {
-				status = "revoked at " + stamp(key.RevokedAt)
+				status = "revoked at " + optext.Stamp(key.RevokedAt)
 			}
 			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(key.ID), status)
 		}
@@ -441,7 +442,7 @@ func (e *Env) show() error {
 			issuer = e.refString(e.keyID(s, ie.RefAuthor), ie.RefCounter)
 		}
 		fmt.Fprintf(e.Out, "era %s subject %s issuer %s term %s %s\n", e.refString(e.keyID(s, era.RefAuthor), era.RefCounter),
-			string(s.Bytes(s.Key(era.Subject).Label)), issuer, stamp(era.Term), status)
+			string(s.Bytes(s.Key(era.Subject).Label)), issuer, optext.Stamp(era.Term), status)
 	}
 	for f := range state.FID(s.Facts()) {
 		fact := s.Fact(f)
@@ -526,7 +527,7 @@ func (e *Env) pools() error {
 			shown = strings.Join(tags[f], ",")
 		}
 		fmt.Fprintf(e.Out, "pool %s key %s id %x area %s tags %s members %d %s\n", e.factString(s, f), e.nameOf(id), id[:],
-			pathOf(s.PoolArea(f)), shown, p.MemberLimit, factStatus(s, f, t))
+			optext.Path(s.PoolArea(f)), shown, p.MemberLimit, factStatus(s, f, t))
 	}
 	return nil
 }
@@ -543,24 +544,5 @@ func pathString(raw []byte) string {
 	if err != nil {
 		return "?"
 	}
-	var labels []string
-	for c := p.Labels(); ; {
-		l, ok := c.Next()
-		if !ok {
-			break
-		}
-		labels = append(labels, string(l))
-	}
-	return strings.Join(labels, "/")
-}
-
-func opName(k op.Kind) string {
-	names := [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.KindRevokeEra: "revoke-era",
-		op.KindRevokeSubject: "revoke-subject", op.KindEnroll: "enroll",
-		op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
-		op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool"}
-	if int(k) < len(names) && names[k] != "" {
-		return names[k]
-	}
-	return fmt.Sprintf("kind %d", k)
+	return optext.Path(p)
 }

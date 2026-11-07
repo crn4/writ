@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 )
 
 const poolCaps = adminCaps + ",pool:t1/*"
@@ -25,8 +26,7 @@ func TestPoolCaps(t *testing.T) {
 		if _, ok := c.Find(op.ActPool); !ok {
 			t.Fatalf("%s: no pool capability", tc.in)
 		}
-		var e Env
-		if got := e.capsOf(c); got != tc.shown {
+		if got := optext.Caps(c); got != tc.shown {
 			t.Fatalf("%s: shown as %q", tc.in, got)
 		}
 	}

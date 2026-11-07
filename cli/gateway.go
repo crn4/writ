@@ -15,6 +15,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
 )
@@ -96,7 +97,7 @@ func (e *Env) gateway(args []string) error {
 	if f.Prefixes, f.DNS, err = p.fact(); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "this Mac: node %s, writ's tunnel %s\nnetworks through the VPN:\n", e.factRefOf(f.Node), own)
+	fmt.Fprintf(e.Out, "this Mac: node %s, writ's tunnel %s\nnetworks through the VPN:\n", optext.FactRef(f.Node, e.nameOf), own)
 	for _, r := range p.Routes {
 		fmt.Fprintf(e.Out, "  %s via %s\n", r.Prefix, r.Ifc)
 	}
@@ -166,7 +167,7 @@ func (e *Env) routesOn(l *ledger.Ledger, node state.FID, want *op.Fact) (bool, [
 		if bytes.Equal(s.Bytes(s.Attached(f).Prefixes), want.Prefixes.Bytes()) && bytes.Equal(s.RouteDNS(f).Bytes(), want.DNS.Bytes()) {
 			return true, nil
 		}
-		old = append(old, e.factRefOf(factRef(s, f)))
+		old = append(old, optext.FactRef(factRef(s, f), e.nameOf))
 	}
 	return false, old
 }
