@@ -116,6 +116,7 @@ module freshness {
     val saved = if (pass and replaces) { ok: true, h: h, t: bt, c: c, boot: boot, proc: proc, checked: sameClock,
       elig: not(sameClock) and wallFirst, wall: not(sameClock) and walls } else ref
     val pending = not(saved.checked) and saved.boot == boot
+    val vouched = pass and replaces and sameClock and c >= ref.c + HALF and bt >= ref.t + (c - ref.c) - EPS
     all {
       lastFailed' = (not(pass) or (not(mut("noWallRetry")) and not(grants) and pending)),
       failedTime' = (not(deny) and not(timeOk)),
@@ -125,7 +126,7 @@ module freshness {
       freshUntil' = if (pass and grants) until else if (deny and mut("denyRenews")) c + TTL else freshUntil,
       if (wallGrant and now - bt > LAG and not(wallAt >= 0 and bt == wallBt)) all {
         wallAt' = now, wallBt' = bt, wallAge' = now - btSince, wallBad' = abs(clockErr) > TOL,
-      } else all { wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad },
+      } else all { wallAt' = if (vouched) -1 else wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad },
       liveAt' = if (deny) -1 else liveAt,
       byWall' = if (pass and grants) (if (not(sameClock)) walls else not(replaces or ref.checked)) else byWall,
       aheadBad' = aheadBad,
@@ -166,11 +167,16 @@ module freshness {
 
   // A saved round taken after a reboot may trail real time by the stall in progress (credit);
   // a later stall or halt then goes unnoticed for that much longer, until a round on a running chain.
-  // The first round after a reboot grants only against the wall clock (wallAt, wallBt: the first such
-  // grant on a stale block time, i.e. one that trails real time by more than LAG): with an honest clock only
-  // on a block time at most EPS + TOL old (invWallHonest); with any clock, while block time stays where it
-  // was, for at most TTL (invWallFrozen). A wall grant on live block time is an ordinary grant: a freeze
-  // right after it is bounded by invStall, with the credit of a reboot round taken during the freeze.
+  // The first round after a reboot grants only against the wall clock (wallAt, wallBt: the latest such
+  // grant on a stale block time, i.e. one that trails real time by more than LAG; a repeat on the marked
+  // block time does not move it, a vouched replacement clears it): with an honest clock only on a block
+  // time at most EPS + TOL old (invWallHonest); with any clock, while block time stays where it was, for at
+  // most TTL until a round that replaces the saved round passes the continuous-clock check (invWallFrozen).
+  // A grant on a later round of the boot leaves the saved round in place, and that check is against it: it
+  // passes on a block time up to EPS plus the saved round's own lag (LAG, or the credit) old, ends the
+  // grant's episode (vouched) and lets the next reboot use the wall clock again; the freshness after it is
+  // bounded by invStall, invCrawl and invHalt. A wall grant on live block time is an ordinary grant: a
+  // freeze right after it is bounded by invStall, with the credit of a reboot round taken during the freeze.
   val invStall: bool = (stallAt >= 0 and fresh) implies now < stallAt + TTL + EPS + LAG + credit
   val invCrawl: bool = (crawlAt >= 0 and fresh) implies now < crawlAt + TTL + HALF + credit
   val invHalt: bool = (haltAt >= 0 and fresh) implies now < haltAt + HALF + TTL + credit
@@ -235,6 +241,11 @@ module freshness {
   run pHaltLate = pBlockTrail.then(honestLag(0)).then(haltN(5)).then(round(false))
   run pRestartInLateHalt = pHaltLate.then(haltN(EPS)).then(restart).then(round(false))
     .then(haltN(HALF - EPS)).then(round(false)).then(haltN(HALF - 1))
+  run pWallSlack = pStart.then(honestLag(1)).then(rebootRound).then(honestN(3)).then(stallN(2))
+    .then(restart).then(round(false))
+  run pCreditGrant = pStart.then(stallN(5)).then(rebootRound).then(honestLag(0)).then(stallN(2)).then(round(false))
+  run pCreditRearmNoGrant = pStart.then(stallN(5)).then(rebootRound).then(honestLag(0)).then(stallN(5)).then(round(false))
+    .then(stallN(2)).then(skew(-MAXERR)).then(rebootRound)
 }
 
 module cleanf {
@@ -307,6 +318,18 @@ module cleanf {
     .expect(fresh and not(ref.checked) and freshUntil == ref.c + TTL and inv)
   run restartSameHeadUncheckedTest = pReboot.then(honestLag(0)).then(rebootRound).then(restart).then(round(false))
     .expect(not(fresh) and lastFailed and not(ref.elig) and inv)
+  run wallSlackTest = pWallSlack.expect(fresh and wallAt == now and bt == wallBt and freshUntil == ref.c + TTL and inv)
+    .then(stallBlock).then(round(false)).expect(fresh and ref.checked and wallAt < 0 and freshUntil == c + TTL and inv)
+    .then(stallN(HALF)).then(round(false)).then(stallN(HALF - 1)).expect(fresh and now == 25 and lastFailed and inv)
+    .then(stallBlock).expect(not(fresh) and inv)
+  run creditRearmTest = pCreditGrant.expect(fresh and not(ref.checked) and credit == 5 and wallAt == 15 and inv)
+    .then(stallN(3)).then(round(false)).expect(fresh and ref.checked and wallAt < 0 and freshUntil == c + TTL and inv)
+    .then(stallN(2)).then(skew(-MAXERR)).then(rebootRound).expect(fresh and wallAt == 20 and bt == wallBt and inv)
+    .then(stallN(HALF)).then(round(false)).then(stallN(HALF - 1)).expect(fresh and now == 31 and inv)
+    .then(stallBlock).expect(not(fresh) and inv)
+  run creditRearmNoGrantTest = pCreditRearmNoGrant.expect(fresh and wallAt == 20 and credit == 7 and inv)
+    .then(stallN(HALF)).then(round(false)).then(stallN(HALF - 1)).expect(fresh and now == 31 and inv)
+    .then(stallBlock).expect(not(fresh) and inv)
 }
 module mNoTimeCheck {
   import freshness(MUTANTS = Set("noTimeCheck")).*
