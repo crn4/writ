@@ -92,7 +92,6 @@ type Agent struct {
 	gate    *gate.Gate
 	network string
 	view    atomic.Pointer[view]
-	dnsSeen atomic.Pointer[dnsSeen]
 	status  *statusd.Server
 }
 
@@ -625,7 +624,16 @@ type plane struct {
 	parent Parent
 	names  *dnsd.Server
 	served atomic.Int32
+	dns    atomic.Int32
 }
+
+const (
+	dnsUnknown int32 = iota
+	dnsIntegrated
+	dnsNotIntegrated
+)
+
+var dnsStates = [...]string{dnsUnknown: "served, integration unknown", dnsIntegrated: "integrated", dnsNotIntegrated: "not integrated"}
 
 func packetSize(mtu int) int { return (mtu+15)/16*16 + 32 }
 
@@ -651,26 +659,52 @@ func (p *plane) openNames(cfg *config.Config, g *genesis.Genesis, inst *addresse
 	}
 	inst.names = p.names.Set
 	if p.parent != nil {
-		inst.listen = p.listenDNS
+		inst.listen = p.listenAndCheck
 	}
 	return nil
 }
 
-func (a *Agent) dnsState() string {
+func (p *plane) dnsState() string {
 	switch {
-	case a.names == nil:
+	case p.names == nil:
 		return "disabled"
-	case a.served.Load() == 0:
+	case p.served.Load() == 0:
 		return "not served"
 	}
-	integrated, err := a.parent.Resolver()
+	return dnsStates[p.dns.Load()]
+}
+
+func (p *plane) checkDNS() {
+	if p.names == nil || p.parent == nil || p.served.Load() == 0 {
+		return
+	}
+	integrated, err := p.parent.Resolver()
 	switch {
 	case err != nil:
-		return "served, integration unknown"
+		p.dns.Store(dnsUnknown)
 	case integrated:
-		return "integrated"
+		p.dns.Store(dnsIntegrated)
+	default:
+		p.dns.Store(dnsNotIntegrated)
 	}
-	return "not integrated"
+}
+
+func (p *plane) watchDNS(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			p.checkDNS()
+		}
+	}
+}
+
+func (p *plane) listenAndCheck() {
+	p.listenDNS()
+	p.checkDNS()
 }
 
 func (p *plane) listenDNS() {
@@ -744,6 +778,17 @@ func (a *Agent) Run(ctx context.Context) error {
 		defer close(done)
 		a.endpoints(ctx)
 	}()
+	if a.names != nil && a.parent != nil {
+		checked := make(chan struct{})
+		go func() {
+			defer close(checked)
+			a.watchDNS(ctx, time.Duration(a.cfg.DNS.Refresh))
+		}()
+		defer func() {
+			cancel()
+			<-checked
+		}()
+	}
 	if a.gw != nil {
 		watched := make(chan struct{})
 		go func() {

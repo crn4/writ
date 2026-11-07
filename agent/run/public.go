@@ -68,7 +68,7 @@ func (a *Agent) setView(c *dataplane.Config, names *dns.Table) { a.view.Store(ne
 func (a *Agent) Public() statusd.Status {
 	st := a.d.Status()
 	out := statusd.Status{Version: version(), Network: a.network, Fresh: st.Fresh, FreshLeft: int64(a.gate.Left().Seconds()), Up: st.Up,
-		Height: st.Height, DNS: a.publicDNS(), Error: st.Err}
+		Height: st.Height, DNS: a.dnsState(), Error: st.Err}
 	if at, ok := a.gate.LastRound(); !at.IsZero() {
 		out.LastRound, out.RoundOK = at.Unix(), ok
 	}
@@ -86,20 +86,6 @@ func (a *Agent) Public() statusd.Status {
 	}
 	out.Peers = peerStatus(v.peers, stats)
 	return out
-}
-
-type dnsSeen struct {
-	at    time.Time
-	state string
-}
-
-func (a *Agent) publicDNS() string {
-	if s := a.dnsSeen.Load(); s != nil && time.Since(s.at) < time.Duration(a.cfg.DNS.Refresh) {
-		return s.state
-	}
-	s := &dnsSeen{at: time.Now(), state: a.dnsState()}
-	a.dnsSeen.Store(s)
-	return s.state
 }
 
 func peerStatus(peers []viewPeer, stats []tunnel.Stat) []statusd.Peer {
@@ -123,7 +109,12 @@ func peerStatus(peers []viewPeer, stats []tunnel.Stat) []statusd.Peer {
 
 func (a *Agent) ServeStatus(l net.Listener) error {
 	sc := &a.cfg.Status
-	s, err := statusd.New(l, a, statusd.Config{Timeout: time.Duration(sc.Timeout), Clients: sc.MaxClients, Refresh: time.Duration(sc.Refresh)}, a.log)
+	reader, err := statusd.Reader(sc.User)
+	if err != nil {
+		return err
+	}
+	s, err := statusd.New(l, a, statusd.Config{Timeout: time.Duration(sc.Timeout), Write: time.Duration(sc.Write), Clients: sc.MaxClients, Refresh: time.Duration(sc.Refresh),
+		Reader: reader}, a.log)
 	if err != nil {
 		return err
 	}

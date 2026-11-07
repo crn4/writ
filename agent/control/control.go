@@ -126,7 +126,7 @@ func (s *Server) Serve() error {
 func (s *Server) serve(c *net.UnixConn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(s.timeout))
-	uid, err := peerUID(c)
+	uid, err := PeerUID(c)
 	if err != nil || !s.allowed(uid) {
 		reply(c, errReply, []byte(ErrRefused.Error()))
 		return

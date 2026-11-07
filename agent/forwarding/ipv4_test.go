@@ -214,6 +214,23 @@ func TestIPv4ForwardingFailedRestoreKeepsRecord(t *testing.T) {
 	}
 }
 
+func TestIPv4ForwardingRestoreFailedAtStartThenInstall(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "s")
+	writeRecord(t, state, record{Boot: "b1", Before: "0", Wrote: "1"})
+	f := &fakeSysctl{value: "1", boot: "b1", state: state, failSet: true}
+	if err := uninstallIPv4(f.knob(), state); err == nil || !exists(state) || f.value != "1" {
+		t.Fatalf("a restore that failed at start: %v, state kept %v", err, exists(state))
+	}
+	f.failSet = false
+	fw, err := installIPv4(f.knob(), state)
+	if err != nil || fw.rec.Before != "0" || len(f.writes) != 0 {
+		t.Fatalf("install after a failed restore recorded %+v, wrote %v, %v", fw, f.writes, err)
+	}
+	if err := fw.Remove(); err != nil || f.value != "0" || exists(state) {
+		t.Fatalf("remove after a failed restore at start: %v, now %s", err, f.value)
+	}
+}
+
 func TestIPv4ForwardingFailures(t *testing.T) {
 	dir := t.TempDir()
 	state := filepath.Join(dir, "s")

@@ -127,6 +127,27 @@ func TestServeDNSChecksSockets(t *testing.T) {
 	}
 }
 
+type socketParent struct{ resolverParent }
+
+func (p *socketParent) DNS() ([]*os.File, error) {
+	u, t, err := netcfg.Listen(netip.MustParseAddr("127.0.0.1"), 0)
+	return []*os.File{u, t}, err
+}
+
+func TestListenChecksIntegration(t *testing.T) {
+	names, err := dnsd.New(dnsd.Config{Zone: dns.Zone([]byte("writ")), Clients: 1, Idle: time.Second, Pause: time.Millisecond, Inflight: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer names.Close()
+	parent := &socketParent{resolverParent{integrated: true}}
+	a := &Agent{plane: plane{names: names, parent: parent, log: slog.New(slog.DiscardHandler)}}
+	a.listenAndCheck()
+	if got := a.dnsState(); got != "integrated" || parent.calls != 1 || a.served.Load() != 1 {
+		t.Fatalf("after the DNS sockets: %q, asked %d times, served %d", got, parent.calls, a.served.Load())
+	}
+}
+
 type forwardRecorder struct {
 	set      []*filter.Forward
 	prepared int

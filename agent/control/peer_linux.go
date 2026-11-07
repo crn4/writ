@@ -6,7 +6,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func peerUID(c *net.UnixConn) (uint32, error) {
+func PeerUID(c *net.UnixConn) (uint32, error) {
 	raw, err := c.SyscallConn()
 	if err != nil {
 		return 0, err

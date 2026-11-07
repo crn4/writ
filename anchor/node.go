@@ -49,6 +49,7 @@ type NodeConfig struct {
 	Peers              []string       `json:"peers"`
 	LocalPeers         bool           `json:"local_peers"`
 	EmptyBlocksSeconds int64          `json:"empty_blocks_seconds"`
+	HurryBlocks        int            `json:"hurry_blocks"`
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
@@ -66,12 +67,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		EmptyBlocksSeconds: 10, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		EmptyBlocksSeconds: 10, HurryBlocks: 3, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -165,6 +166,7 @@ type Node struct {
 	pace  *cmtcfg.ConsensusConfig
 	idle  time.Duration
 	since time.Time
+	left  int
 	srv   *http.Server
 	cert  atomic.Pointer[tls.Certificate]
 	stop  chan struct{}
@@ -196,13 +198,21 @@ func (n *Node) Start() error {
 
 func (n *Node) hurry() {
 	if n.pace.CreateEmptyBlocksInterval > 0 && !n.Comet.ConsensusReactor().WaitSync() {
-		n.idle, n.since = n.pace.CreateEmptyBlocksInterval, time.Now()
-		n.pace.CreateEmptyBlocksInterval = 0
+		n.hurryFrom(time.Now())
 	}
 }
 
+func (n *Node) hurryFrom(now time.Time) {
+	n.idle, n.since, n.left = n.pace.CreateEmptyBlocksInterval, now, n.cfg.HurryBlocks
+	n.pace.CreateEmptyBlocksInterval = 0
+}
+
 func (n *Node) finalized(block time.Time) {
-	if n.idle > 0 && !block.Before(n.since) {
+	if n.idle == 0 {
+		return
+	}
+	n.left--
+	if !block.Before(n.since) || n.left <= 0 {
 		n.pace.CreateEmptyBlocksInterval, n.idle = n.idle, 0
 	}
 }

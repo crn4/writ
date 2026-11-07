@@ -123,8 +123,10 @@ type Control struct {
 
 type Status struct {
 	Socket     string   `json:"socket"`
+	User       string   `json:"user"`
 	MaxClients int      `json:"max_clients"`
 	Timeout    Duration `json:"timeout"`
+	Write      Duration `json:"write"`
 	Refresh    Duration `json:"refresh"`
 }
 
@@ -148,6 +150,7 @@ type Gateway struct {
 	State   string   `json:"state"`
 	Timeout Duration `json:"timeout"`
 	Mark    uint32   `json:"bridge_mark"`
+	Unread  int      `json:"pf_unread"`
 }
 
 type Routes struct {
@@ -234,11 +237,11 @@ func Default() Config {
 		Endpoints: Endpoints{Interval: Duration(time.Minute), Gap: Duration(1500 * time.Millisecond), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), Settle: Duration(500 * time.Millisecond), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
-		Status:  Status{Socket: RunDir + "writ-agent/status.sock", MaxClients: 4, Timeout: Duration(2 * time.Second), Refresh: Duration(time.Second)},
+		Status:  Status{Socket: RunDir + "writ-agent/status.sock", MaxClients: 4, Timeout: Duration(2 * time.Second), Write: Duration(200 * time.Millisecond), Refresh: Duration(time.Second)},
 		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
 			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Loopback: "127.0.0.1:54", Pause: Duration(10 * time.Millisecond)},
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
-		Gateway: Gateway{SNAT: true, State: defaultRun + "writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000},
+		Gateway: Gateway{SNAT: true, State: defaultRun + "writ-agent.forwarding", Timeout: Duration(5 * time.Second), Mark: 0x2000, Unread: 3},
 		Routes:  Routes{File: "/etc/writ/routes.json", Max: 256, Table: 0x7772, Priority: 5100, Pid: defaultRun + "writ-agent.pid", Lock: defaultRun + "writ-agent.lock", State: defaultRun + "writ-agent.routes", LockWait: Duration(10 * time.Second), Kernel: Duration(2 * time.Second), Settle: Duration(2 * time.Second)},
 		Exit:    Exit{Port: 53, Inflight: 256, Timeout: Duration(3 * time.Second)},
 		Pool: Pool{Receiver: true, MaxMembers: 64, CookieRotate: Duration(2 * time.Minute), CookieRate: 50, IntroduceRate: 20, Idle: Duration(5 * time.Minute), Queue: 16,
@@ -335,7 +338,7 @@ func (c *Config) Validate() error {
 		!pos(c.Endpoints.Interval, c.Endpoints.Gap, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.MTU > 65535, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, c.Tunnel.Retry <= 0, c.Tunnel.Retry >= Duration(5*time.Second), c.Tunnel.Buffer < 1<<16, c.Tunnel.Endpoints < 64, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,
 		c.DNS.Port == 0, c.DNS.TTL < Duration(time.Second), c.DNS.TTL > Duration(time.Hour), c.DNS.TTL%Duration(time.Second) != 0, c.DNS.TCPClients < 1, !pos(c.DNS.TCPIdle, c.DNS.Refresh, c.DNS.BusTimeout, c.DNS.Pause),
-		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, !c.Gateway.valid(runtime.GOOS), !pos(c.Gateway.Timeout), c.Gateway.Mark == 0, c.Gateway.Mark&(c.Gateway.Mark-1) != 0,
+		!filepath.IsAbs(c.DNS.Bus), !filepath.IsAbs(c.DNS.Resolvers), c.Privsep.Timeout <= c.DNS.BusTimeout, !c.Gateway.valid(runtime.GOOS), !pos(c.Gateway.Timeout), c.Gateway.Mark == 0, c.Gateway.Mark&(c.Gateway.Mark-1) != 0, c.Gateway.Unread < 1,
 		!filepath.IsAbs(c.Routes.File), filepath.Clean(c.Routes.File) != c.Routes.File, c.Routes.Max < 1, c.Routes.Max > 4096, c.Routes.Table == 0, c.Routes.Table >= 253 && c.Routes.Table <= 255,
 		c.Routes.Priority < 4, c.Routes.Priority >= 32766, c.Exit.Inflight < 1, c.Exit.Port == 0, !pos(c.Exit.Timeout), len(c.Exit.Resolvers) > 8, !strings.HasPrefix(c.Routes.Pid, RunDir), filepath.Clean(c.Routes.Pid) != c.Routes.Pid, !strings.HasPrefix(c.Routes.Lock, RunDir), filepath.Clean(c.Routes.Lock) != c.Routes.Lock,
 		!strings.HasPrefix(c.Routes.State, RunDir), filepath.Clean(c.Routes.State) != c.Routes.State, !pos(c.Routes.LockWait), !pos(c.Routes.Kernel), c.Routes.Kernel >= c.Privsep.Timeout, !pos(c.Routes.Settle),
@@ -374,7 +377,7 @@ func (g *Gateway) valid(goos string) bool {
 }
 
 func (s *Status) valid() bool {
-	return s.Socket == "" || filepath.Clean(s.Socket) == s.Socket && filepath.Dir(filepath.Dir(s.Socket)) == filepath.Clean(RunDir) && s.MaxClients >= 1 && s.MaxClients <= 64 && s.Timeout > 0 && s.Refresh > 0
+	return s.Socket == "" || filepath.Clean(s.Socket) == s.Socket && filepath.Dir(filepath.Dir(s.Socket)) == filepath.Clean(RunDir) && s.MaxClients >= 1 && s.MaxClients <= 64 && s.Timeout > 0 && s.Write > 0 && s.Write <= s.Timeout && s.Refresh > 0
 }
 
 func (p *Pool) valid() bool {

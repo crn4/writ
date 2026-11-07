@@ -124,7 +124,7 @@ func serve(cfg *config.Config, path string, child []string) error {
 	if err := rt.start(); err != nil {
 		return fmt.Errorf("routes: %w", err)
 	}
-	status, err := statusFile(cfg.Status.Socket, child[0] == "child")
+	status, err := statusFile(cfg.Status.Socket, cfg.Status.User, child[0] == "child")
 	if err != nil {
 		return err
 	}
@@ -135,11 +135,15 @@ func serve(cfg *config.Config, path string, child []string) error {
 	return supervise(cfg, uid, gid, g.Params, exe, append(child, "-config", path), rt, h, status)
 }
 
-func statusFile(path string, serves bool) (*os.File, error) {
+func statusFile(path, reader string, serves bool) (*os.File, error) {
 	if !serves || path == "" {
 		return os.Open(os.DevNull)
 	}
-	l, err := statusd.Listen(path)
+	uid, err := statusd.Reader(reader)
+	var l *net.UnixListener
+	if err == nil {
+		l, err = statusd.Listen(path, uid)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "writ-agent: no status socket:", err)
 		return os.Open(os.DevNull)
@@ -192,6 +196,8 @@ type gatewayKernel interface {
 var errGatewayUnhooked = errors.New("pf is off or its main ruleset does not evaluate the com.apple/* scrub, nat and filter anchors, or the anchor lacks the gateway rules")
 
 type gatewaySteps struct {
+	unread  int
+	failed  int
 	ready   func() (bool, error)
 	install func() (gatewayKernel, error)
 	restore func() error
@@ -225,6 +231,14 @@ func (s *gatewaySteps) stop(gw gatewayKernel) {
 
 func (s *gatewaySteps) tick(gw gatewayKernel) {
 	ok, err := s.ready()
+	if err != nil {
+		if s.failed++; s.failed < s.unread {
+			fmt.Fprintln(s.log, "writ-agent: gateway: pf not read, checked again at the next tick:", err)
+			return
+		}
+	} else {
+		s.failed = 0
+	}
 	if err == nil && ok {
 		was, err := gw.Recheck()
 		if err != nil {
@@ -276,7 +290,7 @@ func supervise(cfg *config.Config, uid, gid uint32, p params.Params, exe string,
 		return err
 	}
 	var gw gatewayKernel
-	steps := &gatewaySteps{ready: func() (bool, error) { return gatewayReady(rt) }, install: func() (gatewayKernel, error) { return installGateway(cfg, name, &p) },
+	steps := &gatewaySteps{unread: cfg.Gateway.Unread, ready: func() (bool, error) { return gatewayReady(rt) }, install: func() (gatewayKernel, error) { return installGateway(cfg, name, &p) },
 		restore: func() error { return uninstallGateway(cfg) }, stopped: func(restored bool) { gatewayStopped(rt, restored) }, log: os.Stderr}
 	if cfg.Gateway.Enabled {
 		if gw, err = steps.start(); err != nil {

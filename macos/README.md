@@ -1,6 +1,6 @@
 # WritBar
 
-A menu bar app for a Mac that runs the writ agent as a launchd daemon (`docs/agent.md`, macOS service). It reads only the agent's status socket, `/var/run/writ-agent/status.sock`, which any local user may read and which accepts no commands; it never touches the control socket.
+A menu bar app for a Mac that runs the writ agent as a launchd daemon (`docs/agent.md`, macOS service). It reads only the agent's status socket, `/var/run/writ-agent/status.sock`, which accepts no commands and answers only root and the user named in the agent's `status.user`; set it to the user who runs the app (`"status": {"user": "<name>"}` in `/etc/writ/agent.json`, then restart the agent). It never touches the control socket.
 
 The icon shows the state:
 
@@ -9,7 +9,7 @@ The icon shows the state:
 | `network` | connected: fresh and the tunnel is up |
 | `network.badge.shield.half.filled` | connecting: not fresh yet or stale, starting, or fresh but not in the network |
 | `network.slash` | off: no status socket and the daemon is not loaded |
-| `exclamationmark.triangle` | error: the agent reports an error while not connected, or the socket gives no readable answer |
+| `exclamationmark.triangle` | error: the agent reports an error while not connected, or the socket gives no readable answer (also when the socket refuses the connection because `status.user` is not this user) |
 
 When the agent closes the connection without an answer because it is serving as many callers as it allows, the menu keeps the last answer for up to 30 s.
 

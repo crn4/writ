@@ -106,6 +106,10 @@ MUTANTS = {
     "retirePoolAnyFact": [("cli/ops.go", "if f, ok := st.FactByRef(r); !ok || st.Fact(f).Kind != state.FactPool {", "if _, ok := st.FactByRef(r); !ok {")],
     "retirePoolAnyKey": [("cli/ops.go", "if !ok || st.Key(k).Role != state.RolePool {", "if !ok {")],
     "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
+    "hurryNoBlockBound": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif !block.Before(n.since) {")],
+    "hurryNoTimeEnd": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif n.left <= 0 {")],
+    "hurryNoCount": [("anchor/node.go", "n.idle, n.since, n.left = n.pace.CreateEmptyBlocksInterval, now, n.cfg.HurryBlocks", "n.idle, n.since = n.pace.CreateEmptyBlocksInterval, now")],
+    "hurryBlocksUnchecked": [("anchor/node.go", "c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 ||", "c.EmptyBlocksSeconds < 0 ||")],
     "haltIgnored": [("anchor/app.go", "return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }", "return false }")],
     "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
     "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
@@ -528,6 +532,7 @@ FOLLOW_MUTANTS = {
 }
 MUTANTS.update(FOLLOW_MUTANTS)
 PACKAGES.update({name: "agent" for name in FOLLOW_MUTANTS})
+PACKAGES.update({name: "anchor:TestHurry.*" for name in ("hurryNoBlockBound", "hurryNoTimeEnd", "hurryNoCount", "hurryBlocksUnchecked")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
@@ -740,7 +745,8 @@ DNS_MUTANTS = {
     'runNamesKeptStale': [('agent/run/run.go', '\tif t.names != nil {\n\t\tt.names(nil)\n\t}\n\tt.Installer.Stale()', '\tt.Installer.Stale()')],
     'runNamesBeforeInstall': [('agent/run/run.go', '\tif err == nil && t.names != nil {', '\tif t.names != nil {')],
     'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
-    'runNoListen': [('agent/run/run.go', '\t\tinst.listen = p.listenDNS\n', '')],
+    'runNoListen': [('agent/run/run.go', '\t\tinst.listen = p.listenAndCheck\n', '')],
+    'runNoListenCheck': [('agent/run/run.go', '\tp.listenDNS()\n\tp.checkDNS()\n', '\tp.listenDNS()\n')],
     'planNoNames': [('agent/daemon/ledger.go', '\treturn Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self), choice', '\treturn Plan{c, tbl, nil, tbl.Routes(c.Self), choice')],
     'paramsNameUnchecked': [('params/params.go', ', !p.NetworkName.Valid():', ':')],
     'genesisDefaultName': [('genesis/genesis.go', '\tg.Params.NetworkName = params.Label{}\n', '')],
@@ -757,7 +763,7 @@ DNS_MUTANTS.update({
     'dnsAnyLabelBytes': [('dns/message.go', '\tif !q.ldh {\n\t\treturn rcodeNXDomain, nil', '\tif false {\n\t\treturn rcodeNXDomain, nil')],
     'dnsStaleTransfer': [('dns/message.go', '\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}\n\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}', '\tif t == nil {\n\t\treturn rcodeServFail, nil\n\t}\n\tif q.qtype == typeAXFR || q.qtype == typeIXFR {\n\t\treturn rcodeRefused, nil\n\t}')],
     'resolvedNoBudget': [('agent/resolver/resolved.go', '\tr.until = time.Now().Add(r.timeout)', '\tr.until = time.Now().Add(100 * r.timeout)')],
-    'runStatusAssumesIntegrated': [('agent/run/run.go', '\tcase integrated:\n\t\treturn "integrated"', '\tcase integrated || true:\n\t\treturn "integrated"')],
+    'runStatusAssumesIntegrated': [('agent/run/run.go', '\tcase integrated:\n\t\tp.dns.Store(dnsIntegrated)', '\tcase integrated || true:\n\t\tp.dns.Store(dnsIntegrated)')],
     'configParentWithinBudget': [('agent/config/config.go', ', c.Privsep.Timeout <= c.DNS.BusTimeout,', ',')],
 })
 GATEWAY_MUTANTS = {
@@ -875,7 +881,7 @@ PACKAGES.update({name: "agent/privsep:Test.*" for name in DNS_MUTANTS if name.st
 PACKAGES.update({name: "agent/resolver:Test.*" for name in DNS_MUTANTS if name.startswith("resolve")})
 PACKAGES.update({"dnsNoHolder": "fold:TestDNSNamesFromState", "runStatusAssumesIntegrated": "agent/run:TestAgentFromConfig", "configParentWithinBudget": "agent/config:Test.*"})
 PACKAGES.update({"runNamesKeptStale": "agent/run:TestAddressed", "runNamesBeforeInstall": "agent/run:TestAddressed", "runListenEveryPlan": "agent/run:TestAddressed",
-                 "runNoListen": "agent/run:TestAgentFromConfig", "planNoNames": "agent/run:TestAgentFromConfig",
+                 "runNoListen": "agent/run:TestAgentFromConfig", "runNoListenCheck": "agent/run:TestListenChecksIntegration", "planNoNames": "agent/run:TestAgentFromConfig",
                  "paramsNameUnchecked": "./params/", "genesisDefaultName": "./genesis/", "configDNSTTLUnchecked": "agent/config:Test.*"})
 
 ROUTES_MUTANTS = {
@@ -1900,7 +1906,13 @@ STATUS_MUTANTS = {
     "statusNoDirCheck": [("agent/statusd/statusd.go", "\tif err := control.CheckDir(dir); err != nil {", "\tif err := control.CheckDir(dir); false && err != nil {")],
     "statusRemovesAnyFile": [("agent/statusd/statusd.go", "\t\tif info.Mode()&os.ModeSocket == 0 {", "\t\tif info.Mode()&os.ModeSocket == 0 && false {")],
     "statusUnlinksOnClose": [("agent/statusd/statusd.go", "\tl.SetUnlinkOnClose(false)\n", "")],
-    "statusOwnerOnly": [("agent/statusd/statusd.go", "os.Chmod(path, 0o666)", "os.Chmod(path, 0o600)")],
+    "statusOwnerOnly": [("agent/statusd/statusd.go", "os.Chmod(path, 0o600)", "os.Chmod(path, 0o666)")],
+    "statusAnyPeer": [("agent/statusd/statusd.go", "return err == nil && (uid == 0 || uid == s.cfg.Reader)", "return err == nil && (uid == 0 || uid == s.cfg.Reader || true)")],
+    # statusNoSendBuffer is caught on macOS only: the default Linux send buffer of a unix stream socket already holds the test's answer
+    "statusNoSendBuffer": [("agent/statusd/statusd.go", "\t\tuc.SetWriteBuffer(2*len(b) + spare)\n", "\t\t_ = uc\n")],
+    "statusNoWriteDeadline": [("agent/statusd/statusd.go", "\tif w := time.Now().Add(s.cfg.Write); w.Before(end) {\n\t\tc.SetWriteDeadline(w)\n\t}\n", "")],
+    "statusTimeoutIgnored": [("agent/statusd/statusd.go", "; w.Before(end) {", "; true {")],
+    "statusReaderByName": [("agent/statusd/statusd.go", "\tif uid, err := strconv.ParseUint(name, 10, 32); err == nil {", "\tif uid, err := strconv.ParseUint(name, 10, 32); false && err == nil {")],
     "statusNoCap": [("agent/statusd/statusd.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.answer(c)\n")],
     "statusErrorUncut": [("agent/statusd/statusd.go", "\tif len(st.Error) > maxError {", "\tif false {")],
     "statusNullPeers": [("agent/statusd/statusd.go", "\tif st.Peers == nil {\n\t\tst.Peers = []Peer{}\n\t}\n", "")],
@@ -1916,7 +1928,7 @@ STATUS_MUTANTS = {
     "publicUnknownPeer": [("agent/run/public.go", "\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif !stats", "\t\t_ = ok\n\t\tif !stats")],
     "publicNameAnyAddress": [("agent/run/public.go", "\tif i, ok := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); ok {",
                               "\tif i, _ := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); i < len(names) {")],
-    "publicDNSUncached": [("agent/run/public.go", "\tif s := a.dnsSeen.Load(); s != nil && time.Since(s.at) < time.Duration(a.cfg.DNS.Refresh) {", "\tif s := a.dnsSeen.Load(); false && s != nil {")],
+    "publicDNSAsksParent": [("agent/run/run.go", "\treturn dnsStates[p.dns.Load()]\n}", "\tp.checkDNS()\n\treturn dnsStates[p.dns.Load()]\n}")],
     "dnsNamesNil": [("dns/table.go", "\t\tif t == nil {\n\t\t\treturn\n\t\t}\n\t\tfor i := range t.entries {", "\t\tfor i := range t.entries {")],
     "dnsNamesNoStop": [("dns/table.go", "\t\t\tif !yield(t.fqdn(&t.entries[i]), t.entries[i].v6) {\n\t\t\t\treturn\n\t\t\t}", "\t\t\tyield(t.fqdn(&t.entries[i]), t.entries[i].v6)")],
 }
@@ -1926,7 +1938,7 @@ PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAn
                  "freshLeftOtherBoot": "agent/gate:TestLeftAndLastRound", "gateLastRoundPassed": "agent/gate:TestLeftAndLastRound",
                  "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
                  "publicPeersByKey": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicRelayedAny": "agent/run:Test(PeerStatus|NameOf|NewView)",
-                 "publicUnknownPeer": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicNameAnyAddress": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicDNSUncached": "agent/run:TestPublicDNSAsksOncePerRefresh",
+                 "publicUnknownPeer": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicNameAnyAddress": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicDNSAsksParent": "agent/run:TestDNSStateIsReadNotAsked",
                  "dnsNamesNil": "dns:TestNames", "dnsNamesNoStop": "dns:TestNames"})
 
 MAC_GATEWAY_MUTANTS = {
@@ -1961,6 +1973,7 @@ MAC_GATEWAY_MUTANTS = {
     'pfGwLocalNoBroadcasts': [('agent/pf/ruleset.go', '\tfor _, a := range r.Gateway.Broadcasts {\n\t\ts = append(s, a.String())\n\t}\n', '')],
     'gwRulesOff': [('agent/clientroute/apply_darwin.go', '\tif c.Gateway {\n\t\tifcs, err := interfaces()', '\tif false {\n\t\tifcs, err := interfaces()')],
     'gwInterfacesIgnored': [('agent/clientroute/apply_darwin.go', '\t\tif err != nil {\n\t\t\treturn nil, fmt.Errorf("gateway: interfaces: %w", err)', '\t\tif false {\n\t\t\treturn nil, fmt.Errorf("gateway: interfaces: %w", err)')],
+    'ipv4ForgetsCrashRecord': [('agent/forwarding/ipv4.go', '\tif !ok || rec.Before == rec.Wrote {', '\tif !ok || true {')],
     'ipv4ReRecordsNever': [('agent/forwarding/ipv4.go', '\tif !ok || rec.Before == rec.Wrote {', '\tif !ok {')],
     'ipv4SuspendOnBefore': [('agent/forwarding/ipv4.go', '\tif err != nil || now == "0" {\n\t\treturn false, err\n\t}\n\tif err := f.k.write("0")', '\tif err != nil || now == "0" || f.rec.Before == "1" {\n\t\treturn false, err\n\t}\n\tif err := f.k.write("0")')],
     'ipv4RestoreFailDropsRecord': [('agent/forwarding/ipv4.go', '\t\tif err := k.write(rec.Before); err != nil {\n\t\t\treturn err\n\t\t}', '\t\tk.write(rec.Before)')],
@@ -1975,6 +1988,10 @@ MAC_GATEWAY_MUTANTS = {
     'unlinkKeepsTunnel': [('agent/cmd/writ-agent/routes_parent.go', '\tr.want.Link = 0\n\tr.cfg.Gateway = gateway\n', '\tr.cfg.Gateway = gateway\n')],
     'tickNoSuspend': [('agent/cmd/writ-agent/serve.go', '\toff, serr := gw.Suspend()', '\toff, serr := false, error(nil)')],
     'tickRecheckAlways': [('agent/cmd/writ-agent/serve.go', '\tif err == nil && ok {\n\t\twas, err := gw.Recheck()', '\tif true || ok {\n\t\twas, err := gw.Recheck()')],
+    'tickSuspendsOnPfError': [('agent/cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; false {')],
+    'tickNeverSuspendsOnPfError': [('agent/cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; true {')],
+    'tickFailuresNotReset': [('agent/cmd/writ-agent/serve.go', '\t} else {\n\t\ts.failed = 0\n\t}\n', '\t}\n')],
+    'tickUnreadUnchecked': [('agent/config/config.go', ' c.Gateway.Unread < 1,', '')],
     'startUnhooked': [('agent/cmd/writ-agent/serve.go', '\tif err == nil && !ok {\n\t\terr = errGatewayUnhooked', '\tif false && !ok {\n\t\terr = errGatewayUnhooked')],
     'gwForwardUnlinked': [('agent/clientroute/gateway_darwin.go', '\tg := &pf.Gateway{Forward: linked}', '\tg := &pf.Gateway{Forward: true}')],
     'gwTunnelIsolated': [('agent/clientroute/gateway_darwin.go', 'if ifc.Loopback || !pfName(ifc.Name) || linked && ifc.Name == tun {', 'if ifc.Loopback || !pfName(ifc.Name) {')],
@@ -2003,10 +2020,10 @@ MUTANTS.update(MAC_GATEWAY_MUTANTS)
 PACKAGES.update({name: "agent/pf:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("pf")})
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("gw") and not name in ("gwMacWithoutSNAT", "gwAnySystem", "gwMacIPv6Routes")})
 PACKAGES.update({name: "agent/forwarding:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("ipv4")})
-PACKAGES.update({name: "agent/cmd/writ-agent:Test(Gateway|Unlink).*" for name in ("tickNoSuspend", "tickRecheckAlways", "startUnhooked", "startFailureKeepsLinked",
+PACKAGES.update({name: "agent/cmd/writ-agent:Test(Gateway|Unlink).*" for name in ("tickNoSuspend", "tickRecheckAlways", "tickSuspendsOnPfError", "tickNeverSuspendsOnPfError", "tickFailuresNotReset", "startUnhooked", "startFailureKeepsLinked",
                                                                            "startFailureAssumesRestored", "startInstallsUnready", "stopAlwaysDropsIsolation",
                                                                            "stopAlwaysKeepsIsolation", "stoppedInverted", "unlinkKeepsGateway", "unlinkKeepsTunnel")})
-PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agent/config:Test.*", "gwMacIPv6Routes": "agent/run:TestGateway.*"})
+PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agent/config:Test.*", "gwMacIPv6Routes": "agent/run:TestGateway.*", "tickUnreadUnchecked": "agent/config:Test.*"})
 
 
 def stale():

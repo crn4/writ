@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -48,14 +50,16 @@ func dir(t *testing.T) string {
 	return d
 }
 
+var me = uint32(os.Geteuid())
+
 func start(t *testing.T, src Source, clients int) string {
-	return startWith(t, src, Config{Timeout: time.Second, Clients: clients})
+	return startWith(t, src, Config{Timeout: time.Second, Write: time.Second, Clients: clients, Reader: me})
 }
 
 func startWith(t *testing.T, src Source, cfg Config) string {
 	t.Helper()
 	path := filepath.Join(dir(t), "status.sock")
-	l, err := Listen(path)
+	l, err := Listen(path, me)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +122,7 @@ func TestAnswers(t *testing.T) {
 			t.Fatalf("%s: null in %s", c.name, b)
 		}
 		info, err := os.Lstat(path)
-		if err != nil || info.Mode().Perm() != 0o666 || info.Mode()&os.ModeSocket == 0 {
+		if err != nil || info.Mode().Perm() != 0o600 || info.Mode()&os.ModeSocket == 0 {
 			t.Fatalf("%s: socket mode %v %v", c.name, info.Mode(), err)
 		}
 	}
@@ -135,7 +139,7 @@ func TestRefresh(t *testing.T) {
 		{"once within the refresh", time.Hour, 1, 1},
 	} {
 		src := &source{st: Status{Height: 1}}
-		path := startWith(t, src, Config{Timeout: time.Second, Clients: 1, Refresh: c.refresh})
+		path := startWith(t, src, Config{Timeout: time.Second, Write: time.Second, Clients: 1, Refresh: c.refresh, Reader: me})
 		ask(t, path, nil)
 		src.height(2)
 		var got Status
@@ -194,7 +198,7 @@ func TestListen(t *testing.T) {
 		{"a stale socket is replaced", stale, true, nil},
 		{"a missing directory", filepath.Join(dir(t), "none", "status.sock"), false, nil},
 	} {
-		l, err := Listen(c.path)
+		l, err := Listen(c.path, me)
 		if c.ok != (err == nil) || c.err != nil && !errors.Is(err, c.err) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -205,7 +209,92 @@ func TestListen(t *testing.T) {
 			}
 		}
 	}
-	if _, err := New(nil, &source{}, Config{Timeout: time.Second}, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrClients) {
+	if _, err := New(nil, &source{}, Config{Timeout: time.Second, Write: time.Second}, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrClients) {
 		t.Fatalf("no clients: %v", err)
+	}
+	if _, err := New(nil, &source{}, Config{Timeout: time.Second, Clients: 1}, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrWrite) {
+		t.Fatalf("no write time: %v", err)
+	}
+}
+
+func TestReaders(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		reader   uint32
+		answered bool
+	}{
+		{"the configured user", me, true},
+		{"another user", me + 1, false},
+	} {
+		if me == 0 {
+			t.Skip("root is always a reader")
+		}
+		src := &source{st: Status{Height: 7}}
+		path := startWith(t, src, Config{Timeout: time.Second, Write: time.Second, Clients: 1, Reader: c.reader})
+		b := ask(t, path, nil)
+		if (len(b) > 0) != c.answered || !c.answered && src.calls.Load() != 0 {
+			t.Fatalf("%s: %q, built %d times", c.name, b, src.calls.Load())
+		}
+	}
+}
+
+func TestReaderNames(t *testing.T) {
+	u, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, c := range []struct {
+		name, in string
+		want     string
+		ok       bool
+	}{
+		{"none is root", "", "0", true},
+		{"a uid", "4242", "4242", true},
+		{"a name", u.Username, u.Uid, true},
+		{"an unknown name", "writ-no-such-user", "", false},
+	} {
+		uid, err := Reader(c.in)
+		if (err == nil) != c.ok || c.ok && strconv.FormatUint(uint64(uid), 10) != c.want {
+			t.Fatalf("%s: %d %v", c.name, uid, err)
+		}
+	}
+}
+
+func bigStatus(peers int) Status {
+	st := Status{Network: "home", Peers: make([]Peer, peers)}
+	for i := range st.Peers {
+		st.Peers[i] = Peer{Name: "peer-" + strconv.Itoa(i) + ".home.internal", IPv6: "fd00:1:2:3:4:5:6:7", IPv4: "100.64.100.100", Handshake: 1800000000}
+	}
+	return st
+}
+
+func TestSlowReader(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		peers          int
+		timeout, write time.Duration
+	}{
+		{"an answer that fits the send buffer", 1000, 20 * time.Second, 10 * time.Second},
+		{"an answer beyond any send buffer", 200000, 20 * time.Second, 100 * time.Millisecond},
+		{"the connection ends first", 200000, 100 * time.Millisecond, 10 * time.Second},
+	} {
+		src := &source{st: bigStatus(c.peers)}
+		path := startWith(t, src, Config{Timeout: c.timeout, Write: c.write, Clients: 1, Reader: me})
+		idle, err := net.Dial("unix", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now()
+		for src.calls.Load() == 0 && time.Since(at) < 2*time.Second {
+			time.Sleep(time.Millisecond)
+		}
+		var b []byte
+		for len(b) == 0 && time.Since(at) < 3*time.Second {
+			b = ask(t, path, nil)
+		}
+		idle.Close()
+		if len(b) == 0 || time.Since(at) > 3*time.Second {
+			t.Fatalf("%s: the slot of a caller that does not read was held %v", c.name, time.Since(at))
+		}
 	}
 }

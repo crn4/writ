@@ -6,18 +6,24 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/crn4/writ/agent/control"
 )
 
-const maxError = 256
+const (
+	maxError = 256
+	spare    = 8 << 10
+)
 
 var (
 	ErrSocket  = errors.New("status: path exists and is not a socket")
 	ErrClients = errors.New("status: at least one client must be allowed")
+	ErrWrite   = errors.New("status: the write time must be above 0")
 )
 
 type Status struct {
@@ -51,8 +57,10 @@ type Source interface {
 
 type Config struct {
 	Timeout time.Duration
+	Write   time.Duration
 	Clients int
 	Refresh time.Duration
+	Reader  uint32
 }
 
 type Server struct {
@@ -66,7 +74,25 @@ type Server struct {
 	at    time.Time
 }
 
-func Listen(path string) (*net.UnixListener, error) {
+func Reader(name string) (uint32, error) {
+	if name == "" {
+		return 0, nil
+	}
+	if uid, err := strconv.ParseUint(name, 10, 32); err == nil {
+		return uint32(uid), nil
+	}
+	u, err := user.Lookup(name)
+	if err != nil {
+		return 0, err
+	}
+	uid, err := strconv.ParseUint(u.Uid, 10, 32)
+	if err != nil {
+		return 0, err
+	}
+	return uint32(uid), nil
+}
+
+func Listen(path string, reader uint32) (*net.UnixListener, error) {
 	dir, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
 		return nil, err
@@ -88,7 +114,7 @@ func Listen(path string) (*net.UnixListener, error) {
 		return nil, err
 	}
 	l.SetUnlinkOnClose(false)
-	if err := os.Chmod(path, 0o666); err != nil {
+	if err := own(path, reader); err != nil {
 		l.Close()
 		os.Remove(path)
 		return nil, err
@@ -96,9 +122,22 @@ func Listen(path string) (*net.UnixListener, error) {
 	return l, nil
 }
 
+func own(path string, reader uint32) error {
+	if err := os.Chmod(path, 0o600); err != nil {
+		return err
+	}
+	if int(reader) == os.Geteuid() {
+		return nil
+	}
+	return os.Chown(path, int(reader), -1)
+}
+
 func New(l net.Listener, src Source, cfg Config, log *slog.Logger) (*Server, error) {
 	if cfg.Clients < 1 {
 		return nil, ErrClients
+	}
+	if cfg.Write <= 0 {
+		return nil, ErrWrite
 	}
 	return &Server{l: l, src: src, cfg: cfg, slots: make(chan struct{}, cfg.Clients), log: log}, nil
 }
@@ -131,12 +170,33 @@ func (s *Server) Serve() error {
 	}
 }
 
+func (s *Server) allowed(c net.Conn) bool {
+	uc, ok := c.(*net.UnixConn)
+	if !ok {
+		return false
+	}
+	uid, err := control.PeerUID(uc)
+	return err == nil && (uid == 0 || uid == s.cfg.Reader)
+}
+
 func (s *Server) answer(c net.Conn) {
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(s.cfg.Timeout))
-	if b := s.current(); b != nil {
-		c.Write(b)
+	end := time.Now().Add(s.cfg.Timeout)
+	c.SetDeadline(end)
+	if !s.allowed(c) {
+		return
 	}
+	b := s.current()
+	if b == nil {
+		return
+	}
+	if uc, ok := c.(*net.UnixConn); ok {
+		uc.SetWriteBuffer(2*len(b) + spare)
+	}
+	if w := time.Now().Add(s.cfg.Write); w.Before(end) {
+		c.SetWriteDeadline(w)
+	}
+	c.Write(b)
 }
 
 func (s *Server) current() []byte {

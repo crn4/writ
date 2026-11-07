@@ -11,6 +11,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -216,18 +217,21 @@ func TestStatusFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := filepath.Join(t.TempDir(), "status.sock")
+	me := strconv.Itoa(os.Geteuid())
 	for _, c := range []struct {
 		name   string
 		path   string
+		reader string
 		serves bool
 		socket bool
 	}{
-		{"a pool member", good, false, false},
-		{"off", "", true, false},
-		{"a directory others can write", filepath.Join(shared, "status.sock"), true, false},
-		{"served", good, true, true},
+		{"a pool member", good, me, false, false},
+		{"off", "", me, true, false},
+		{"a directory others can write", filepath.Join(shared, "status.sock"), me, true, false},
+		{"an unknown reader", good, "writ-no-such-user", true, false},
+		{"served", good, me, true, true},
 	} {
-		f, err := statusFile(c.path, c.serves)
+		f, err := statusFile(c.path, c.reader, c.serves)
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
@@ -249,7 +253,7 @@ func TestStatusFile(t *testing.T) {
 			}
 		}()
 		info, err := os.Lstat(c.path)
-		if err != nil || info.Mode().Perm() != 0o666 {
+		if err != nil || info.Mode().Perm() != 0o600 {
 			t.Fatalf("%s: %v %v", c.name, info, err)
 		}
 		conn, err := net.Dial("unix", c.path)
@@ -358,15 +362,39 @@ func TestGatewayTick(t *testing.T) {
 		{"in force", true, nil, "", false, 1, 0, ""},
 		{"turned off by another tool", true, nil, "0", false, 1, 0, "turned on again"},
 		{"anchor unhooked", false, nil, "", true, 0, 1, "turned off until"},
-		{"pf unreadable", true, errors.New("pfctl failed"), "", true, 0, 1, "pfctl failed"},
+		{"pfctl timed out while the anchor is in force", true, errors.New("pfctl timed out"), "", true, 0, 0, "checked again at the next tick"},
+		{"pfctl failed while the anchor is missing", false, errors.New("pfctl failed"), "", true, 0, 0, "pfctl failed"},
 		{"unhooked, already off", false, nil, "", false, 0, 1, "does not evaluate"},
 	} {
 		g := &fakeGateway{was: c.was, off: c.off}
 		var log strings.Builder
-		s := &gatewaySteps{ready: func() (bool, error) { return c.ready, c.err }, log: &log}
+		s := &gatewaySteps{unread: 3, ready: func() (bool, error) { return c.ready, c.err }, log: &log}
 		s.tick(g)
 		if g.rechecked != c.rechecked || g.suspended != c.suspended || !strings.Contains(log.String(), c.log) || (c.log == "") != (log.Len() == 0) {
 			t.Errorf("%s: rechecked %d suspended %d log %q", c.name, g.rechecked, g.suspended, log.String())
+		}
+	}
+}
+
+func TestGatewayTickPfUnreadInARow(t *testing.T) {
+	timeout := errors.New("pfctl timed out")
+	for _, c := range []struct {
+		name      string
+		reads     []error
+		suspended int
+	}{
+		{"fewer failures than the bound", []error{timeout, timeout}, 0},
+		{"as many failures as the bound", []error{timeout, timeout, timeout}, 1},
+		{"a read in between starts over", []error{timeout, timeout, nil, timeout, timeout}, 0},
+	} {
+		g := &fakeGateway{off: true}
+		i := 0
+		s := &gatewaySteps{unread: 3, ready: func() (bool, error) { i++; return true, c.reads[i-1] }, log: io.Discard}
+		for range c.reads {
+			s.tick(g)
+		}
+		if g.suspended != c.suspended {
+			t.Errorf("%s: suspended %d, want %d", c.name, g.suspended, c.suspended)
 		}
 	}
 }

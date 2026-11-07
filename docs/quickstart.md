@@ -215,7 +215,8 @@ cat > mac-agent.json <<EOF
   "genesis": "/etc/writ/genesis.json",
   "anchors": [{"url": "https://203.0.113.10:26658", "reflect": "203.0.113.10:26658"}],
   "light": {"trust_height": ${T%%:*}, "trust_hash": "${T##*:}"},
-  "control": {"socket": "/var/db/writ-agent/control.sock"}
+  "control": {"socket": "/var/db/writ-agent/control.sock"},
+  "status": {"user": "$(id -un)"}
 }
 EOF
 sudo mkdir -p /etc/writ /etc/resolver

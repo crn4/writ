@@ -7,6 +7,6 @@ import (
 	"net"
 )
 
-func peerUID(*net.UnixConn) (uint32, error) {
+func PeerUID(*net.UnixConn) (uint32, error) {
 	return 0, errors.ErrUnsupported
 }
