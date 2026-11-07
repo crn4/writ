@@ -243,14 +243,25 @@ func TestOperatorScenarioOnChain(t *testing.T) {
 	c.WaitHeight(0, top+1)
 	o.run("chain sync")
 	sameHashes(t, c, top, 0, 1, 2, 3)
-	o.run("chain trust " + fmt.Sprintf("%d:%x", top, c.BlockHash(0, top)))
-	if _, err := os.Stat(filepath.Join(o.e.Config.Chain(), "light")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("chain trust kept the light store: %v", err)
+	if _, err := o.exec("chain trust " + fmt.Sprintf("%d:%x", top, c.BlockHash(0, top))); err == nil {
+		t.Fatal("a trusted block below the home's height was taken")
 	}
+	var home int64
+	synced := o.run("chain sync")
+	if _, err := fmt.Sscanf(synced[strings.LastIndex(synced, "verified head "):], "verified head %d:", &home); err != nil {
+		t.Fatal(err)
+	}
+	next := max(home, c.Height(0)) + 2
+	c.WaitHeight(0, next)
+	o.run("chain trust " + fmt.Sprintf("%d:%x", next, c.BlockHash(0, next)))
 	if out := o.run("chain sync"); strings.Contains(out, "not reachable") || !strings.Contains(out, "verified head ") {
 		t.Fatalf("a sync from a new trusted block:\n%s", out)
 	}
-	o.run(fmt.Sprintf("chain trust %d:%064x", top, 1))
+	if _, err := os.Stat(filepath.Join(o.e.Config.Chain(), "head")); err != nil {
+		t.Fatalf("no saved head: %v", err)
+	}
+	c.WaitHeight(0, c.Height(0)+2)
+	o.run(fmt.Sprintf("chain trust %d:%064x", c.Height(0), 1))
 	if out, err := o.exec("chain sync"); err == nil && !strings.Contains(out, "not reachable") {
 		t.Fatalf("a trusted block that is not on the chain:\n%s", out)
 	}

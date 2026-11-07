@@ -315,17 +315,11 @@ func (c *testChain) quiet(n int) {
 	}
 }
 
-func (c *testChain) Latest(context.Context, time.Time) (*block.Header, error) {
-	if c.top < 1 {
-		return nil, errors.New("no blocks")
-	}
-	return c.head(c.top), nil
-}
-
 type source struct {
 	c     *testChain
 	max   int
 	edit  func(*cmtPage)
+	whole bool
 	err   error
 	calls int
 	asked []int64
@@ -363,7 +357,7 @@ func (s *source) page(from, to int64, withTo bool) (Page, error) {
 		}
 		p.Blocks = append(p.Blocks, cmtDelivered{Header: s.c.headers[h], Commit: s.c.commits[h], Txs: slices.Clone(s.c.txs[h])})
 	}
-	if s.edit != nil {
+	if s.edit != nil && !(s.whole && withTo && to-from == 1) {
 		s.edit(&p)
 	}
 	return onWire(&p)

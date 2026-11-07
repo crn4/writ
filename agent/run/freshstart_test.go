@@ -236,7 +236,7 @@ func TestFreshAtStart(t *testing.T) {
 
 func refused(t *testing.T, n, via *node, d time.Duration) chan struct{} {
 	t.Helper()
-	h, hash, err := via.agent.light.Trusted()
+	h, hash, err := via.agent.chain.Trusted()
 	if err != nil {
 		t.Fatal(err)
 	}

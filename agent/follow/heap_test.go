@@ -24,7 +24,7 @@ func TestPinnedHeapAfterAThousandOps(t *testing.T) {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	l := c.ledger()
-	p, err := NewPinned(l, c.trust(c.top-5), []Through{&source{c: c, max: pageBlocks}}, c.now, trust)
+	p, err := NewPinned(l, c.trust(c.top-5), []Through{&source{c: c, max: pageBlocks}}, c.now, trust, drift)
 	if err != nil {
 		t.Fatal(err)
 	}

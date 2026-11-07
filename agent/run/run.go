@@ -25,7 +25,6 @@ import (
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/dnsd"
-	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
@@ -67,7 +66,7 @@ type Agent struct {
 	keys    *keys.Keys
 	chainID []byte
 	l       *ledger.Ledger
-	light   *light.Light
+	chain   *chain.Chain
 	http    *http.Client
 	tun     *tunnel.Tunnel
 	d       *daemon.Daemon[daemon.Plan]
@@ -187,7 +186,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, light: ch.Light, http: ch.HTTP, plane: plane{log: log, parent: parent}, gate: ch.Gate,
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, chain: ch, http: ch.HTTP, plane: plane{log: log, parent: parent}, gate: ch.Gate,
 		network: string(g.Params.NetworkName.Bytes())}
 	if rebinding {
 		a.bound.b, a.bound.idle = rb, dialer.Reset
@@ -201,14 +200,12 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	}
 	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
-		a.light.Close()
 		return nil, err
 	}
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
 	a.bind = reflex.NewBind(bind, packetSize(cfg.Tunnel.MTU))
 	a.bind.SetPongRate(cfg.Endpoints.PongRate)
 	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
-		a.light.Close()
 		return nil, err
 	}
 	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
@@ -355,7 +352,7 @@ func (a *Agent) snapshot() (reach.Snapshot, bool, error) {
 	if err != nil {
 		return reach.Snapshot{}, false, err
 	}
-	height, hash, err := a.light.Trusted()
+	height, hash, err := a.chain.Trusted()
 	if err != nil {
 		return reach.Snapshot{}, false, err
 	}
@@ -755,7 +752,6 @@ func (a *Agent) close() {
 		a.status.Close()
 	}
 	a.tun.Close()
-	a.light.Close()
 }
 
 func (a *Agent) Run(ctx context.Context) error {

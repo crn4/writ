@@ -202,10 +202,10 @@ func TestTrustRoot(t *testing.T) {
 	s.run("chain sync")
 	last := f.links[len(f.links)-1]
 	if f.roots != 1 || last.TrustHeight != 1 || last.TrustHash != [32]byte{1} || last.TrustPeriod != 600*time.Second ||
-		last.Store != filepath.Join(s.e.Config.Chain(), lightStore) || len(last.RPC) != 2 || last.TLS == nil {
+		last.Head != filepath.Join(s.e.Config.Chain(), headFile) || len(last.RPC) != 2 || last.TLS == nil {
 		t.Fatalf("the second sync: %d roots, link %+v", f.roots, last)
 	}
-	if err := os.MkdirAll(last.Store, 0o700); err != nil {
+	if err := os.WriteFile(last.Head, []byte{1}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	hash := strings.Repeat("ab", 32)
@@ -215,14 +215,27 @@ func TestTrustRoot(t *testing.T) {
 		}
 	}
 	s.run("chain trust 5:" + hash)
-	if _, err := os.Stat(last.Store); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the light store was kept: %v", err)
+	if _, err := os.Stat(last.Head); err != nil {
+		t.Fatalf("the saved head, which binds the home to the block it was built under, was removed: %v", err)
 	}
 	s.run("chain sync")
 	last = f.links[len(f.links)-1]
 	if f.roots != 1 || last.TrustHeight != 5 || last.TrustHash[0] != 0xab {
 		t.Fatalf("after chain trust: %d roots, %+v", f.roots, last)
 	}
+	l, err := s.e.ledger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Tick(6, l.Time()+1); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"5", "6"} {
+		if _, err := s.exec("chain trust " + h + ":" + hash); !errors.Is(err, ErrValue) {
+			t.Fatalf("a trusted block %s at or below the home's height 6: %v", h, err)
+		}
+	}
+	s.run("chain trust 7:" + hash)
 }
 
 func TestChainConfigIsChecked(t *testing.T) {

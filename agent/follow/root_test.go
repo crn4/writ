@@ -1,7 +1,6 @@
 package follow
 
 import (
-	"context"
 	"errors"
 	"testing"
 	"time"
@@ -9,7 +8,6 @@ import (
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/anchor/cmtblock"
-	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -121,64 +119,5 @@ func TestRoot(t *testing.T) {
 				t.Fatalf("%v, want %v", err, tc.want)
 			}
 		})
-	}
-}
-
-type heads struct {
-	c     *testChain
-	err   error
-	calls int
-}
-
-func (h *heads) Latest(ctx context.Context, now time.Time) (*block.Header, error) {
-	h.calls++
-	if h.err != nil {
-		return nil, h.err
-	}
-	return h.c.Latest(ctx, now)
-}
-
-func TestUntil(t *testing.T) {
-	c := busyChain(t)
-	l := c.ledger()
-	f := New(l, &heads{c: c}, []Source{&source{c: c, max: 2}}, c.now, trust)
-	top, err := f.Until(ctx, c.top, time.Second, time.Millisecond)
-	if err != nil || top.Height != c.top {
-		t.Fatalf("to the head over pages: %v %v", top, err)
-	}
-	c.same(t, l)
-	h := &heads{c: c}
-	f = New(l, h, []Source{&source{c: c}}, c.now, trust)
-	start := time.Now()
-	if _, err := f.Until(ctx, c.top+1, 50*time.Millisecond, 5*time.Millisecond); !errors.Is(err, ErrBlock) || h.calls < 2 {
-		t.Fatalf("a block that never comes: %v after %d asks", err, h.calls)
-	}
-	if d := time.Since(start); d > time.Second {
-		t.Fatalf("waited %v", d)
-	}
-	if h.calls > 20 {
-		t.Fatalf("%d asks in 50 ms with a poll of 5 ms", h.calls)
-	}
-	l = c.ledger()
-	f = New(l, &heads{c: c}, []Source{&source{c: c}}, c.now, trust)
-	if _, err := f.Until(ctx, c.top+1000, 20*time.Millisecond, 5*time.Millisecond); !errors.Is(err, ErrBlock) {
-		t.Fatalf("a claimed block far above the head: %v", err)
-	}
-	c.same(t, l)
-	h = &heads{c: c, err: errors.New("no anchor answered")}
-	f = New(l, h, []Source{&source{c: c}}, c.now, trust)
-	if _, err := f.Until(ctx, 0, 50*time.Millisecond, 5*time.Millisecond); err == nil || err.Error() != "no anchor answered" || h.calls < 2 {
-		t.Fatalf("unreachable heads: %v after %d asks", err, h.calls)
-	}
-	h = &heads{c: c, err: ErrConflict}
-	f = New(l, h, []Source{&source{c: c}}, c.now, trust)
-	start = time.Now()
-	if _, err := f.Until(ctx, 0, 10*time.Second, time.Millisecond); !Fatal(err) || h.calls != 1 || time.Since(start) > time.Second {
-		t.Fatalf("an attack is not waited out: %v after %d asks", err, h.calls)
-	}
-	l = c.ledger()
-	f = New(l, &heads{c: c}, []Source{&source{c: c, err: errors.New("down")}}, c.now, trust)
-	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); err == nil || l.Height() != 0 {
-		t.Fatalf("no blocks: %v at %d", err, l.Height())
 	}
 }

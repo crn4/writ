@@ -218,7 +218,7 @@ func newNode(t *testing.T, c *anchortest.Cluster, gen string) *node {
 		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i), Reflect: strings.TrimPrefix(c.TN.Reflect(i), "udp://")})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
-	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
+	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
 	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
 	cfg.Filter.Capacity, cfg.Filter.PerPeer = 1024, 64
@@ -728,7 +728,7 @@ func startRelay(t *testing.T, c *anchortest.Cluster, gen, host string) netip.Add
 		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i)})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
-	cfg.Light.BlockLag, cfg.Light.Stall = config.Duration(2*time.Second), config.Duration(30*time.Second)
+	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
 	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)

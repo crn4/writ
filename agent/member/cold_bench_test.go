@@ -369,9 +369,18 @@ type coldSource struct {
 	decode time.Duration
 }
 
-func (s *coldSource) Latest(context.Context, time.Time) (*block.Header, error) {
-	h, err := cmtblock.Header(s.c.top.Header)
-	return &h, err
+func (s *coldSource) root() follow.Trust {
+	return follow.Trust{Height: s.c.top.Height, Hash: [32]byte(s.c.top.Header.Hash())}
+}
+
+func (s *coldSource) follow(ctx context.Context, l *ledger.Ledger, now func() time.Time) error {
+	r := s.root()
+	p, err := follow.NewPinned(l, r, []follow.Through{s}, now, coldTrust, time.Minute)
+	if err != nil {
+		return err
+	}
+	_, err = p.Head(ctx, uint64(r.Height), r.Hash)
+	return err
 }
 
 func (s *coldSource) answer(from, to int64) []byte {
@@ -403,8 +412,16 @@ func (s *coldSource) answer(from, to int64) []byte {
 	return append(out, body...)
 }
 
-func (s *coldSource) Blocks(_ context.Context, from, to int64) (follow.Page, error) {
+func (s *coldSource) Through(_ context.Context, from, to int64) (follow.Page, error) {
 	raw := s.answer(from, to)
+	if last, _ := follow.DecodePage(raw); last.Last == to && (len(last.Blocks) == 0 || last.Blocks[len(last.Blocks)-1].Header.Height != to) {
+		if to != s.c.top.Height {
+			return follow.Page{}, follow.ErrSource
+		}
+		body := raw[len(codec.AppendArray(codec.AppendUint(codec.AppendArray(nil, 2), uint64(to)), uint64(len(last.Blocks)))):]
+		raw = codec.AppendArray(codec.AppendUint(codec.AppendArray(nil, 2), uint64(to)), uint64(len(last.Blocks)+1))
+		raw = append(append(raw, body...), coldRecord(s.c.top.Header, s.c.top.Commit, nil)...)
+	}
 	s.pages++
 	s.bytes += len(raw)
 	t0 := time.Now()
@@ -502,7 +519,7 @@ func coldRun(b *testing.B, c *coldChainData, parent string) coldResult {
 	if err != nil {
 		b.Fatal(err)
 	}
-	if _, err := follow.New(l, src, []follow.Source{src}, now, coldTrust).Until(context.Background(), c.top.Height, time.Second, time.Millisecond); err != nil {
+	if err := src.follow(context.Background(), l, now); err != nil {
 		b.Fatal(err)
 	}
 	t1 := time.Now()

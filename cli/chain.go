@@ -28,8 +28,8 @@ import (
 )
 
 const (
-	chainFile  = "chain.json"
-	lightStore = "light"
+	chainFile = "chain.json"
+	headFile  = "head"
 )
 
 var (
@@ -44,7 +44,7 @@ type Head struct {
 }
 
 type Link struct {
-	Store       string
+	Head        string
 	RPC         []string
 	TrustHeight uint64
 	TrustHash   [32]byte
@@ -176,7 +176,7 @@ func (e *Env) sync(l *ledger.Ledger, need uint64) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	k := &Link{Store: filepath.Join(e.Config.Chain(), lightStore), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
+	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
 		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc}
 	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
 		return Head{}, err
@@ -410,8 +410,16 @@ func (e *Env) chainTrust(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.RemoveAll(filepath.Join(e.Config.Chain(), lightStore)); err != nil {
+	v, err := e.verifier()
+	if err != nil {
 		return err
+	}
+	l, err := ledger.Open(e.Config.Chain(), v)
+	if err != nil {
+		return err
+	}
+	if h <= l.Height() {
+		return fmt.Errorf("chain trust: the home is at block %d; a trusted block must be above it (or remove chain/ and run writ chain init): %w", l.Height(), ErrValue)
 	}
 	c.TrustHeight, c.TrustHash = h, hex.EncodeToString(hash[:])
 	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c); err != nil {

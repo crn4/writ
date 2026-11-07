@@ -43,7 +43,7 @@ type verdict struct {
 }
 
 type Pinned struct {
-	f        *Follower
+	f        *replay
 	sources  []Through
 	next     int
 	root     Trust
@@ -55,13 +55,23 @@ type Pinned struct {
 	lastTime uint64
 	log      *slog.Logger
 	ignored  atomic.Uint64
+	witness  time.Duration
 }
 
-func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.Time, trust time.Duration) (*Pinned, error) {
-	if l == nil || root.Height < 1 || root.Height > 1<<62 || len(sources) == 0 || now == nil || trust <= 0 {
+type aim uint8
+
+const (
+	aimExact aim = iota
+	aimRoot
+	aimOpen
+)
+
+func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.Time, trust, drift time.Duration) (*Pinned, error) {
+	if l == nil || root.Height < 1 || root.Height > 1<<62 || len(sources) == 0 || now == nil || trust <= 0 || drift <= 0 {
 		return nil, ErrConfig
 	}
-	p := &Pinned{f: New(l, nil, nil, now, trust), sources: sources, next: first(len(sources)), root: root, log: slog.New(slog.DiscardHandler)}
+	f := &replay{l: l, now: now, trust: trust, drift: drift, chainID: bytes.Clone(l.State().Control().ChainID)}
+	p := &Pinned{f: f, sources: sources, next: first(len(sources)), root: root, log: slog.New(slog.DiscardHandler)}
 	p.verdict.Store(&verdict{})
 	if int64(l.Height()) == root.Height {
 		p.last, p.lastTime = root, l.Time()
@@ -111,10 +121,12 @@ func (p *Pinned) Head(ctx context.Context, height uint64, hash [32]byte) (fresh.
 	}
 	var top *block.Header
 	var err error
-	if to.Height <= int64(p.f.l.Height()) {
+	ahead := to.Height > int64(p.f.l.Height())
+	if !ahead {
 		top, err = p.behind(ctx, &to)
 	} else {
-		top, err = p.reach(ctx, p.f.l, to, false)
+		p.f.head = nil
+		top, err = p.reach(ctx, p.f.l, to, aimExact)
 	}
 	if err != nil {
 		if Fatal(err) {
@@ -125,7 +137,7 @@ func (p *Pinned) Head(ctx context.Context, height uint64, hash [32]byte) (fresh.
 	if to.Height < int64(p.f.l.Height()) {
 		return fresh.Head{Height: height, Time: uint64(top.Time.Seconds)}, nil
 	}
-	if to.Height == p.last.Height {
+	if to.Height == p.last.Height || ahead && p.disputed(ctx, &to) {
 		return fresh.Head{}, p.refuse(ErrConflict)
 	}
 	p.last, p.lastTime = to, uint64(top.Time.Seconds)
@@ -144,7 +156,7 @@ func (p *Pinned) behind(ctx context.Context, to *Trust) (*block.Header, error) {
 	return nil, err
 }
 
-func (f *Follower) known(ctx context.Context, s Through, l *ledger.Ledger, to *Trust) (*block.Header, error) {
+func (f *replay) known(ctx context.Context, s Through, l *ledger.Ledger, to *Trust) (*block.Header, error) {
 	if _, ok := f.validators(l, to.Height-2); !ok {
 		return nil, ErrBlock
 	}
@@ -170,7 +182,7 @@ func (f *Follower) known(ctx context.Context, s Through, l *ledger.Ledger, to *T
 	if data := block.DataHash(d.Txs); !bytes.Equal(data[:], h.Data) {
 		return nil, ErrSource
 	}
-	if t := h.Time.Seconds; t <= 0 || uint64(t) > l.Time() {
+	if t := h.Time.Seconds; t <= 0 || uint64(t) > l.Time() || f.ahead(h.Time) {
 		return nil, ErrSource
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
@@ -231,7 +243,7 @@ func (p *Pinned) climb(ctx context.Context) (*block.Header, error) {
 			p.f.catch, p.spoiled = c, false
 		}
 		var top *block.Header
-		top, err = p.reach(ctx, p.f.catch, p.root, true)
+		top, err = p.reach(ctx, p.f.catch, p.root, aimRoot)
 		switch {
 		case err == nil:
 			return top, nil
@@ -264,21 +276,21 @@ func (p *Pinned) drop() {
 	}
 }
 
-func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, rooting bool) (*block.Header, error) {
+func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (*block.Header, error) {
 	var last error
 	withheld := 0
 	for tries := 0; tries < len(p.sources); {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		n, top, err := p.f.through(ctx, p.sources[p.next], l, &to, rooting)
+		n, top, err := p.f.through(ctx, p.sources[p.next], l, &to, a)
 		if err == nil && top != nil {
 			return top, nil
 		}
-		if rooting && errors.Is(err, ErrDiverged) {
+		if a == aimRoot && errors.Is(err, ErrDiverged) {
 			err = fmt.Errorf("%w: %v", ErrWithheld, err)
 		}
-		if rooting && errors.Is(err, ErrWithheld) {
+		if a == aimRoot && errors.Is(err, ErrWithheld) {
 			p.spoiled = true
 		}
 		if Fatal(err) {
@@ -299,13 +311,13 @@ func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, rooting 
 			withheld++
 		}
 	}
-	if withheld == len(p.sources) && !rooting {
+	if withheld == len(p.sources) && a != aimRoot {
 		return nil, fmt.Errorf("%w: %w", ErrDiverged, last)
 	}
 	return nil, last
 }
 
-func (f *Follower) through(ctx context.Context, s Through, l *ledger.Ledger, to *Trust, rooting bool) (int, *block.Header, error) {
+func (f *replay) through(ctx context.Context, s Through, l *ledger.Ledger, to *Trust, a aim) (int, *block.Header, error) {
 	from := int64(l.Height())
 	p, err := s.Through(ctx, from, to.Height)
 	if err != nil {
@@ -318,6 +330,7 @@ func (f *Follower) through(ctx context.Context, s Through, l *ledger.Ledger, to 
 	ceiling := block.Header{Height: to.Height, Time: block.Time{Seconds: block.MaxSeconds}}
 	var top *Delivered
 	var hash [block.HashSize]byte
+	want := to.Hash
 	if p.Last == to.Height {
 		if len(body) == 0 || body[len(body)-1].Header.Height != to.Height {
 			return 0, nil, ErrSource
@@ -327,10 +340,13 @@ func (f *Follower) through(ctx context.Context, s Through, l *ledger.Ledger, to 
 		if hash, ok = top.Header.Hash(); !ok {
 			return 0, nil, ErrSource
 		}
-		if hash != to.Hash && !rooting {
+		if a == aimOpen {
+			want = hash
+		}
+		if hash != want && a == aimExact {
 			return 0, nil, ErrSource
 		}
-		if hash != to.Hash || len(top.Txs) == 0 {
+		if hash != want || len(top.Txs) == 0 {
 			body = body[:len(body)-1]
 		}
 		ceiling = top.Header
@@ -341,7 +357,7 @@ func (f *Follower) through(ctx context.Context, s Through, l *ledger.Ledger, to 
 	if err != nil || top == nil {
 		return n, nil, err
 	}
-	if hash != to.Hash {
+	if hash != want {
 		if f.signed(l, top) {
 			return n, nil, ErrRoot
 		}
@@ -358,7 +374,7 @@ func (f *Follower) through(ctx context.Context, s Through, l *ledger.Ledger, to 
 	return n, &top.Header, nil
 }
 
-func (f *Follower) signed(l *ledger.Ledger, d *Delivered) bool {
+func (f *replay) signed(l *ledger.Ledger, d *Delivered) bool {
 	vals, ok := f.validators(l, d.Header.Height-2)
 	if !ok {
 		return false
