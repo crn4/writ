@@ -162,12 +162,12 @@ func TestRelayFollowsTheChain(t *testing.T) {
 	if cli.register(t, at) {
 		t.Fatal("registered before the nodes were enrolled")
 	}
-	counter := uint64(0)
+	counter, last := uint64(0), int64(0)
 	issue := func(kind op.Kind, body func(*op.Body), extra ...*sig.PrivateKey) op.FactRef {
 		counter++
 		o := op.Op{Author: anchortest.Pub(&admin).ID(), HasEra: true, Era: op.EraRef{Counter: 1}, Counter: counter, Kind: kind}
 		body(&o.Body)
-		c.Submit(0, c.Sign(&o, false, append([]*sig.PrivateKey{&admin}, extra...)...))
+		last = c.Submit(0, c.Sign(&o, false, append([]*sig.PrivateKey{&admin}, extra...)...))
 		return op.FactRef{Author: o.Author, Counter: counter}
 	}
 	for i, n := range []struct {
@@ -184,6 +184,7 @@ func TestRelayFollowsTheChain(t *testing.T) {
 			Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoUDP, Low: 1, High: 65535})), Prefixes: must(op.NewPrefixes())}}
 	})
 	within(t, 60*time.Second, "relay up", r.Up)
+	within(t, 30*time.Second, "the relay applies the Allow", func() bool { return r.d.Status().Height >= uint64(last) })
 	within(t, 30*time.Second, "registration", func() bool { return cli.register(t, at) && srv.register(t, at) })
 	if !cli.relays(t, at, srv) || !srv.relays(t, at, cli) {
 		t.Fatal("a linked pair is not relayed")
