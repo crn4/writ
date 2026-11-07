@@ -186,9 +186,13 @@ func (s *State) AddTag(f Fact, node FID, tag op.Path) FID {
 	return id
 }
 
-func (s *State) AddRoute(f Fact, node FID, prefixes op.Prefixes) FID {
+func (s *State) AddRoute(f Fact, node FID, prefixes op.Prefixes, dns op.Addresses) FID {
 	f.Kind = FactRoute
-	id := s.addAttached(f, Attached{Node: node, Prefixes: s.store(prefixes.Bytes())})
+	a := Attached{Node: node, Prefixes: s.store(prefixes.Bytes())}
+	if dns.Len() > 0 {
+		a.DNS = s.store(dns.Bytes())
+	}
+	id := s.addAttached(f, a)
 	s.attach(id, node)
 	return id
 }

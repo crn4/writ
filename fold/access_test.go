@@ -211,6 +211,89 @@ func TestRouteRefusesReservedPrefixes(t *testing.T) {
 	}
 }
 
+func (n *net) assertRouteDNS(author, era, node string, prefixes []op.Prefix, dns ...op.Address) error {
+	return n.send(call{author: author, era: era, kind: op.KindAssert, body: func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: n.facts[node], Prefixes: must(op.NewPrefixes(prefixes...)), DNS: must(op.NewAddresses(dns...))}}
+	}})
+}
+
+func addr4(a, b, c, d byte) op.Address { return op.Address{Addr: [16]byte{a, b, c, d}, Size: 4} }
+
+func addr6(b [16]byte) op.Address { return op.Address{Addr: b, Size: 16} }
+
+func TestRouteDNSInsideItsPrefixes(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 10, 60)
+	n.okErr(n.enroll("A", "a", "gw", "t1", "t1"))
+	network := n.s.Params().NetworkPrefix
+	corp := []op.Prefix{prefix4(10, 0, 0, 0, 8), prefix4(172, 24, 0, 0, 14)}
+	all := []op.Prefix{prefix4(0, 0, 0, 0, 0), prefix6(0)}
+	for _, c := range []struct {
+		name     string
+		prefixes []op.Prefix
+		dns      []op.Address
+		ok       bool
+	}{
+		{"inside one prefix", corp, []op.Address{addr4(10, 15, 12, 100)}, true},
+		{"one in each prefix", corp, []op.Address{addr4(10, 15, 12, 100), addr4(172, 27, 255, 255)}, true},
+		{"four servers", corp, []op.Address{addr4(10, 0, 0, 1), addr4(10, 0, 0, 2), addr4(10, 0, 0, 3), addr4(172, 24, 0, 1)}, true},
+		{"the prefix's first address", corp, []op.Address{addr4(172, 24, 0, 0)}, true},
+		{"next to the prefix", corp, []op.Address{addr4(172, 28, 0, 1)}, false},
+		{"outside every prefix", corp, []op.Address{addr4(1, 1, 1, 1)}, false},
+		{"one of two outside", corp, []op.Address{addr4(10, 0, 0, 1), addr4(9, 9, 9, 9)}, false},
+		{"IPv6 beside IPv4 prefixes", corp, []op.Address{addr6([16]byte{0xfd, 0x10, 15: 1})}, false},
+		{"a public server under the default route", all, []op.Address{addr4(1, 1, 1, 1), addr6([16]byte{0x26, 0x06, 0x47, 0, 0x47, 0, 15: 0x11})}, true},
+		{"loopback under the default route", all, []op.Address{addr4(127, 0, 0, 1)}, false},
+		{"link-local under the default route", all, []op.Address{addr4(169, 254, 169, 254)}, false},
+		{"multicast under the default route", all, []op.Address{addr4(224, 0, 0, 251)}, false},
+		{"the network's IPv4 under the default route", all, []op.Address{addr4(100, 64, 0, 1)}, false},
+		{"this network 0/8", all, []op.Address{addr4(0, 0, 0, 53)}, false},
+		{"broadcast", all, []op.Address{addr4(255, 255, 255, 255)}, false},
+		{"class E", all, []op.Address{addr4(240, 0, 0, 1)}, false},
+		{"IPv6 loopback", all, []op.Address{addr6([16]byte{15: 1})}, false},
+		{"IPv6 unspecified", all, []op.Address{addr6([16]byte{})}, false},
+		{"IPv6 link-local", all, []op.Address{addr6([16]byte{0xfe, 0x80, 15: 0x53})}, false},
+		{"IPv6 multicast", all, []op.Address{addr6([16]byte{0xff, 0x02, 15: 0xfb})}, false},
+		{"the network's IPv6", all, []op.Address{addr6([16]byte{0: network[0], 1: network[1], 2: network[2], 3: network[3], 4: network[4], 5: network[5], 15: 0x53})}, false},
+	} {
+		err := n.assertRouteDNS("A", "a", "gw", c.prefixes, c.dns...)
+		if c.ok && err != nil || !c.ok && !errors.Is(err, ErrDNS) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestRouteDNSAddsNoFlow(t *testing.T) {
+	routed := func(dns bool) map[flowKey]bool {
+		n := newNet(t)
+		n.admin("A", "a", "t1", 10, 60)
+		n.okErr(n.enroll("A", "a", "gw", "t1", "t1"))
+		n.okErr(n.enroll("A", "a", "c", "t1", "t1"))
+		corp := []op.Prefix{prefix4(10, 0, 0, 0, 8)}
+		if dns {
+			n.okErr(n.assertRouteDNS("A", "a", "gw", corp, addr4(10, 0, 0, 53)))
+		} else {
+			n.okErr(n.assertRouteDNS("A", "a", "gw", corp))
+		}
+		n.okErr(n.send(call{author: "A", era: "a", kind: op.KindAssert, body: func(b *op.Body) {
+			b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactAllow, Source: op.Tag{Path: path("t1")}, Destination: op.Tag{Path: path("t1")},
+				Ports: must(op.NewPortRanges(op.PortRange{Proto: op.ProtoTCP, Low: 22, High: 22})), Prefixes: must(op.NewPrefixes(prefix4(10, 1, 0, 0, 16)))}}
+		}}))
+		tb := access.NewBuilder().Build(n.s, n.now)
+		if got := tb.Routes(n.fid("gw")); len(got) != 1 || got[0] != corp[0] {
+			t.Fatalf("routes %v", got)
+		}
+		return tableFlows(tb, n.s)
+	}
+	with, without := routed(true), routed(false)
+	if len(with) == 0 {
+		t.Fatal("no flows")
+	}
+	if _, ok := sameFlows(with, without); !ok {
+		t.Fatal("DNS servers on a Route changed the flows")
+	}
+}
+
 func TestTableDeadline(t *testing.T) {
 	short := func() op.Caps { return caps("t1", op.ActEnroll, op.ActRule) }
 	for _, c := range []struct {

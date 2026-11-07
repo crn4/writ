@@ -196,6 +196,10 @@ func hints(rdata []byte, f func(netip.Addr) bool) (bool, bool) {
 }
 
 func Unsafe(reply []byte, inside func(netip.Addr) bool) bool {
+	return check(reply, inside, true)
+}
+
+func check(reply []byte, inside func(netip.Addr) bool, names bool) bool {
 	if len(reply) < headerLen {
 		return true
 	}
@@ -229,6 +233,9 @@ func Unsafe(reply []byte, inside func(netip.Addr) bool) bool {
 				return true
 			}
 		case typeCNAME, typeDNAME, typeNS, typeMX, typeSRV:
+			if !names {
+				break
+			}
 			skip := 0
 			switch typ {
 			case typeMX:

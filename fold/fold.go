@@ -23,6 +23,7 @@ var (
 	ErrSignature = errors.New("fold: bad signature")
 	ErrState     = errors.New("fold: not admissible in this state")
 	ErrReserved  = errors.New("fold: a route to the network's, loopback, multicast or link-local addresses")
+	ErrDNS       = errors.New("fold: a Route's DNS server outside its prefixes or in reserved addresses")
 )
 
 type Verifier interface {

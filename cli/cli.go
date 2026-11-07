@@ -32,6 +32,8 @@ type Env struct {
 	Now        func() uint64
 	Passphrase func(name string, confirm bool) ([]byte, error)
 	Chain      Follower
+	In         io.Reader
+	System     System
 	names      map[op.KeyID]string
 }
 
@@ -47,7 +49,8 @@ writ op KIND ...                       (writ op help for kinds)
 writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | pool retire KEY|REF -as NAME [-era REF] | pool list
 writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
-writ queue | queue drop DRAFT [-later]`
+writ queue | queue drop DRAFT [-later]
+` + gatewayUsage
 
 func Run(e *Env, args []string) error {
 	if len(args) == 0 {
@@ -72,6 +75,8 @@ func Run(e *Env, args []string) error {
 		return e.sign(rest)
 	case "queue":
 		return e.queueCmd(rest)
+	case "gateway":
+		return e.gateway(rest)
 	}
 	fmt.Fprintln(e.Out, usage)
 	return ErrUsage

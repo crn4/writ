@@ -797,11 +797,48 @@ func (d *diff) assertRoute() {
 	d.routeAs(s, d.authorEra(s), node)
 }
 
+var modelDNS = []string{"none", "inside", "outside", "reserved"}
+
+func (d *diff) routeDNS(prefixes op.Prefixes) (string, op.Prefixes, op.Addresses) {
+	kind := modelDNS[max(0, d.pick(len(modelDNS)+2)-2)]
+	c := prefixes.Cursor()
+	c.Next()
+	first := c.Prefix()
+	inside := op.Address{Addr: first.Addr, Size: first.Size}
+	inside.Addr[first.Size-1] = 53
+	if !inside.In(&first) {
+		panic("routeDNS: a routed prefix too narrow for its inside address")
+	}
+	network := d.n.s.Params().NetworkPrefix
+	reserved := []op.Address{{Addr: [16]byte{127, 0, 0, 53}, Size: 4}, {Addr: [16]byte{100, 64, 0, 53}, Size: 4},
+		{Addr: [16]byte{169, 254, 169, 254}, Size: 4}, {Addr: [16]byte{0, 0, 0, 53}, Size: 4}, {Addr: [16]byte{224, 0, 0, 53}, Size: 4},
+		{Addr: [16]byte{0: network[0], 1: network[1], 2: network[2], 3: network[3], 4: network[4], 5: network[5], 15: 53}, Size: 16},
+		{Addr: [16]byte{0xfe, 0x80, 15: 53}, Size: 16}}
+	switch kind {
+	case "inside":
+		return kind, prefixes, must(op.NewAddresses(inside))
+	case "outside":
+		return kind, prefixes, must(op.NewAddresses(inside, op.Address{Addr: [16]byte{172, 31, 0, 53}, Size: 4}))
+	case "reserved":
+		r := reserved[d.pick(len(reserved))]
+		var items []op.Prefix
+		for c := prefixes.Cursor(); c.Next(); {
+			items = append(items, c.Prefix())
+		}
+		items = append(items, op.Prefix{Size: r.Size})
+		return kind, must(op.NewPrefixes(items...)), must(op.NewAddresses(r))
+	}
+	return kind, prefixes, op.Addresses{}
+}
+
 func (d *diff) routeAs(s string, e *modelEra, node *modelFact) {
+	kind, prefixes, dns := d.routeDNS(d.prefixes(routedPrefixes))
 	q := fmt.Sprintf("assertRouteP(%s, %s, %d)", modelName(s), eraArg(e), node.id)
+	if kind != "none" {
+		q = fmt.Sprintf("assertRouteDnsP(%s, %s, %d, %q)", modelName(s), eraArg(e), node.id, kind)
+	}
 	err := d.n.send(call{author: s, era: eraName(e), kind: op.KindAssert, body: func(b *op.Body) {
-		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: d.n.facts[node.name],
-			Prefixes: d.prefixes(routedPrefixes)}}
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: d.n.facts[node.name], Prefixes: prefixes, DNS: dns}}
 	}})
 	if err == nil {
 		d.seq++

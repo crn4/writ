@@ -40,7 +40,7 @@ A `null` author or issuer is the root. `Cap` is the `operations.md` Cap.
 | 0 node | `[node kid, wireguard kid, owner, name, ipv4?]`, owner `[0, subject kid]` or `[1, Path]` |
 | 1 tag | `[node or pool fid, Path]` |
 | 2 Allow | `[source, destination, [PortRange], [Prefix]]`, a tag end is `[0, Path]` or `[1, subject kid]` |
-| 3 Route | `[node fid, [Prefix]]` |
+| 3 Route | `[node fid, [Prefix]]`, or `[node fid, [Prefix], [Address]]` when the Route names DNS servers |
 | 5 pool | `[pool kid, owner Path, memberLimit]`, memberLimit ≥ 1 |
 
 Fact kind 4 is not assigned and is rejected.

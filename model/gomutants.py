@@ -2026,6 +2026,26 @@ PACKAGES.update({name: "agent/cmd/writ-agent:Test(Gateway|Unlink).*" for name in
 PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agent/config:Test.*", "gwMacIPv6Routes": "agent/run:TestGateway.*", "tickUnreadUnchecked": "agent/config:Test.*"})
 
 
+DNS_MUTANTS = {
+    'dnsUnchecked': [('fold/facts.go', 'if b.Kind == op.FactRoute && !authz.RouteDNS(', 'if false && b.Kind == op.FactRoute && !authz.RouteDNS(')],
+    'dnsOutside': [('authz/bounds.go', '\t\tif !inside {\n\t\t\treturn false\n\t\t}\n', '')],
+    'dnsReserved': [('authz/bounds.go', 'inAny(&a, reserved[:])', 'inAny(&a, reserved[:0])')],
+    'dnsUnroutable': [('authz/bounds.go', 'inAny(&a, unroutable[:])', 'inAny(&a, unroutable[:0])')],
+    'dnsNoNetwork': [('authz/bounds.go', 'if a.In(&own) || inAny(', 'if false && a.In(&own) || inAny(')],
+    'dnsInPartialByte': [('op/values.go', '\treturn rest == 0 || (a.Addr[full]^p.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
+    'dnsInAnySize': [('op/values.go', '\tif a.Size != p.Size {\n\t\treturn false\n\t}\n\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr', '\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr')],
+    'dnsDecodeEmpty': [('op/area.go', 'err := a.decode(d, &bound, elemAddress, setNonEmpty)', 'err := a.decode(d, &bound, elemAddress, set)')],
+    'dnsDecodeUnbounded': [('op/area.go', 'MaxList: min(lim.MaxList, MaxDNS)', 'MaxList: lim.MaxList')],
+    'dnsDecodeMapped': [('op/values.go', 'if len(b) != 4 && len(b) != 16 || len(b) == 16 && [12]byte(b[:12]) == v4InV6 {', 'if len(b) != 4 && len(b) != 16 {')],
+    'dnsUnhashed': [('state/hash.go', '\t\tif a.DNS.n == 0 {\n\t\t\tdst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))', '\t\tif true {\n\t\t\tdst = codec.AppendUint(codec.AppendArray(dst, 2), uint64(a.Node))')],
+    'dnsNotStored': [('state/ops.go', '\tif dns.Len() > 0 {\n\t\ta.DNS = s.store(dns.Bytes())\n\t}\n', '')],
+    'dnsNotRestored': [('state/restore.go', '\t\t\ta.DNS = s.store(dns.Bytes())\n', '\t\t\t_ = dns\n')],
+}
+MUTANTS.update(DNS_MUTANTS)
+PACKAGES.update({name: "./op/" for name in ("dnsInPartialByte", "dnsInAnySize", "dnsDecodeEmpty", "dnsDecodeUnbounded", "dnsDecodeMapped")})
+PACKAGES.update({name: "fold:Test(RouteDNS|SnapshotKeepsRouteDNS).*" for name in ("dnsUnchecked", "dnsOutside", "dnsReserved", "dnsUnroutable", "dnsNoNetwork", "dnsUnhashed", "dnsNotStored", "dnsNotRestored")})
+
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():

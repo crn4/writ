@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -138,6 +139,15 @@ func TestSettings(t *testing.T) {
 		{"a relay timeout as long as the registration interval", `{"relay_register": "5s", "relay_timeout": "5s"}`, false},
 		{"no routes", `{"routes_max": 0}`, false},
 		{"too many routes", `{"routes_max": 257}`, false},
+		{"a fallback resolver with a port", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "dns_fallback": ["127.0.0.1:5353", "2606:4700:4700::1111"]}`, true},
+		{"no fallback resolver", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "dns_fallback": []}`, true},
+		{"a fallback resolver by name", `{"dns_fallback": ["one.one.one.one"]}`, false},
+		{"a fallback resolver on port 0", `{"dns_fallback": ["1.1.1.1:0"]}`, false},
+		{"a fallback resolver with a zone", `{"dns_fallback": ["fe80::1%en0"]}`, false},
+		{"five fallback resolvers", `{"dns_fallback": ["1.1.1.1", "1.0.0.1", "9.9.9.9", "8.8.8.8", "8.8.4.4"]}`, false},
+		{"no gateway wait", `{"dns_gateway_wait": "0s"}`, false},
+		{"no fallback timeout", `{"dns_fallback_timeout": "0s"}`, false},
+		{"no DNS queries in flight", `{"dns_inflight": 0}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
@@ -152,7 +162,7 @@ func TestSettings(t *testing.T) {
 			}
 		})
 	}
-	if s, err := loadSettings(filepath.Join(dir, "none")); err != nil || s != DefaultSettings() {
+	if s, err := loadSettings(filepath.Join(dir, "none")); err != nil || !reflect.DeepEqual(s, DefaultSettings()) {
 		t.Fatalf("a missing file: %v", err)
 	}
 }

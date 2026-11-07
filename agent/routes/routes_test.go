@@ -302,3 +302,10 @@ func TestWatchRefusesExitWhereUnsupported(t *testing.T) {
 		t.Fatalf("exit taken: %v %v", c, errs)
 	}
 }
+
+func TestParseCountsBeforeParsingEntries(t *testing.T) {
+	bad := route(strings.Repeat("zz", 32), "10.1.0.0/16")
+	if _, err := Parse([]byte(doc(bad, bad, bad)), network, 2); !errors.Is(err, dataplane.ErrChoice) {
+		t.Fatalf("three entries over a limit of two: %v", err)
+	}
+}

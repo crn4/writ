@@ -27,6 +27,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
@@ -57,6 +58,8 @@ func (system) Boot() (fresh.BootID, error) { return clock.Boot() }
 
 type OpenTUN func(mtu int) (tun.Device, error)
 
+const tapFrames = 32
+
 type Core struct {
 	net        *bundle.Network
 	node       op.PubKey
@@ -76,6 +79,8 @@ type Core struct {
 	d          *daemon.Daemon[daemon.Plan]
 	ends       *endpoints
 	choice     *choices
+	res        *resolver
+	tap        *tap
 	view       atomic.Pointer[view]
 	ipv4       atomic.Pointer[netip.Addr]
 	kick       chan struct{}
@@ -226,8 +231,11 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	wg := device.NewLogger(device.LogLevelError, "wireguard: ")
 	wg.Errorf = func(format string, args ...any) { c.log.Warn(fmt.Sprintf(format, args...)) }
 	c.bind = reflex.NewBind(bind, packetSize(s.MTU))
-	if c.tun, err = tunnel.New(td, c.bind, tunnel.Config{PrivateKey: k.WireGuard, Retry: time.Duration(s.Retry)}, flt, c.ends, wg); err != nil {
-		td.Close()
+	params := &c.net.Genesis.Params
+	c.res = newResolver(c.ctx, params.NetworkPrefix, params.NetworkName.Bytes(), s)
+	c.tap = newTap(td, s.MTU, tapFrames, c.res)
+	if c.tun, err = tunnel.New(c.tap, c.bind, tunnel.Config{PrivateKey: k.WireGuard, Retry: time.Duration(s.Retry)}, flt, c.ends, wg); err != nil {
+		c.tap.Close()
 		return err
 	}
 	src, err := daemon.NewLedger(c.l, c.node.ID(), uint32(time.Duration(s.DNSTTL)/time.Second), c.choice)
@@ -236,7 +244,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		return err
 	}
 	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.net.Relay, bind: c.bind, choice: c.choice,
-		view: &c.view, ipv4: &c.ipv4, kick: c.poke, mu: c.applied}}
+		view: &c.view, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		src, stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}, inst, flt, c.log); err != nil {
@@ -426,6 +434,8 @@ type installer struct {
 	ipv4   *atomic.Pointer[netip.Addr]
 	kick   func()
 	mu     *sync.Mutex
+	res    *resolver
+	ttl    uint32
 }
 
 func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
@@ -452,13 +462,16 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	i.ipv4.Store(&v4)
 	choice, _ := i.choice.Choice()
 	i.view.Store(newView(s, tbl, c, choice))
+	i.res.table.Store(dns.Build(s, c, i.ttl))
 	if err := i.t.Apply(c, p); err != nil {
+		i.res.up.Store(nil)
 		i.ends.gateways.Store(nil)
 		if had {
 			i.kick()
 		}
 		return err
 	}
+	i.res.up.Store(gatewayDNS(s, tbl, c, choice))
 	if had != (len(gws) > 0) {
 		i.kick()
 	}
@@ -498,6 +511,8 @@ func (i *installer) Stale() {
 	defer i.mu.Unlock()
 	had := len(i.ends.relayed()) > 0
 	i.ends.gateways.Store(nil)
+	i.res.table.Store(nil)
+	i.res.up.Store(nil)
 	i.t.Stale()
 	if had {
 		i.kick()
@@ -526,6 +541,9 @@ type Status struct {
 	Routes      []Route  `json:"routes"`
 	Candidates  []Route  `json:"candidates"`
 	RoutesError string   `json:"routes_error,omitempty"`
+	DNS         string   `json:"dns"`
+	DNSAddress  string   `json:"dns_address"`
+	DNSServers  []string `json:"dns_servers,omitempty"`
 	Heap        uint64   `json:"heap_bytes"`
 	Memory      uint64   `json:"go_memory_bytes"`
 	Goroutines  uint64   `json:"goroutines"`
@@ -565,6 +583,8 @@ func (c *Core) Status() Status {
 	choice, _ := c.choice.Choice()
 	st.Routes, st.Candidates = c.view.Load().status(choice)
 	st.RoutesError = c.choice.failure()
+	st.DNS, st.DNSServers = c.res.mode()
+	st.DNSAddress = VirtualDNS(c.net.Genesis.Params.NetworkPrefix).String()
 	st.Heap, st.Memory, st.Goroutines = Memory()
 	return st
 }

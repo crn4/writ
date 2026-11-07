@@ -241,11 +241,19 @@ func (f *Fact) decode(d *codec.Decoder, lim *Limits) error {
 			return err
 		}
 		return f.Prefixes.decode(d, lim, elemPrefix, set)
-	case f.Kind == FactRoute && n == 3:
+	case f.Kind == FactRoute && (n == 3 || n == 4):
 		if err := f.Node.decode(d, lim); err != nil {
 			return err
 		}
-		return f.Prefixes.decode(d, lim, elemPrefix, setNonEmpty)
+		if err := f.Prefixes.decode(d, lim, elemPrefix, setNonEmpty); err != nil {
+			return err
+		}
+		if n == 3 {
+			return nil
+		}
+		var err error
+		f.DNS, err = DecodeAddresses(d, lim)
+		return err
 	}
 	return ErrValue
 }
@@ -260,8 +268,12 @@ func (f Fact) Append(dst []byte) []byte {
 		dst = f.Destination.Append(f.Source.Append(dst))
 		return f.Prefixes.Append(f.Ports.Append(dst))
 	}
-	dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(FactRoute))
-	return f.Prefixes.Append(f.Node.Append(dst))
+	if f.DNS.Len() == 0 {
+		dst = codec.AppendUint(codec.AppendArray(dst, 3), uint64(FactRoute))
+		return f.Prefixes.Append(f.Node.Append(dst))
+	}
+	dst = codec.AppendUint(codec.AppendArray(dst, 4), uint64(FactRoute))
+	return f.DNS.Append(f.Prefixes.Append(f.Node.Append(dst)))
 }
 
 func (a *Assert) decode(d *codec.Decoder, lim *Limits) error {

@@ -261,3 +261,34 @@ func TestShowEraIssuedByRootEra(t *testing.T) {
 		t.Fatalf("dev show:\n%s", out)
 	}
 }
+
+func TestRouteWithDNS(t *testing.T) {
+	s := newShell(t, "a", "gw")
+	s.grant("root", "", "a", adminCaps, 3, "6d")
+	s.block("dev block")
+	s.enroll("a", "root:1", "gw", "t1", "")
+	s.block("dev block")
+	out := s.run("op route -as a -era root:1 -node a:1.0 -prefixes 10.0.0.0/8,fd10::/16 -dns 10.15.12.100,fd10::53")
+	if !strings.Contains(out, "route 10.0.0.0/8,fd10::/16 via a:1.0") || !strings.Contains(out, "dns 10.15.12.100,fd10::53") {
+		t.Fatalf("draft:\n%s", out)
+	}
+	s.run("sign a:2 -key a")
+	s.block("dev block")
+	l := s.ledger()
+	f := s.fact(l, "a:2.0")
+	if !s.inForce(l, "a:2.0") || l.State().RouteDNS(f).Len() != 2 {
+		t.Fatal("the Route with DNS servers is not in force")
+	}
+	if out := s.run("op route -as a -era root:1 -node a:1.0 -prefixes 10.0.0.0/8 -dns 172.16.0.53"); !strings.Contains(out, "queued") {
+		t.Fatalf("draft:\n%s", out)
+	}
+	s.run("sign a:3 -key a")
+	if out := s.run("dev block"); !strings.Contains(out, "rejected") {
+		t.Fatalf("a DNS server outside the prefixes:\n%s", out)
+	}
+	for _, bad := range []string{"10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5", "10.0.0.1/32", "::ffff:10.0.0.1", "fe80::1%en0", "x", "10.0.0.1,10.0.0.1"} {
+		if _, err := s.exec("op route -as a -era root:1 -node a:1.0 -prefixes 10.0.0.0/8 -dns " + bad); !errors.Is(err, ErrValue) {
+			t.Errorf("-dns %s: %v", bad, err)
+		}
+	}
+}

@@ -118,6 +118,7 @@ type Attached struct {
 	Node     FID
 	Path     span
 	Prefixes span
+	DNS      span
 }
 
 type Allow struct {

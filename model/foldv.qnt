@@ -15,10 +15,12 @@ module foldv {
   pure val MAXT = 8
   pure val TERMS = Set(1, 3)
   pure val LIMS = Set(1, 2)
+  // DNS servers a Route names: none, inside its own prefixes, outside them, or inside them in reserved addresses.
+  pure val DNSKINDS = Set("none", "inside", "outside", "reserved")
 
   type Cap = { act: str, area: Set[str] }
   type Era = { subj: str, issuer: int, author: str, caps: Set[Cap], lim: int, term: int, closedAt: int }
-  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, gone: bool }
+  type Fact = { kind: str, basis: int, author: str, node: int, owner: str, area: str, tag: str, src: str, dst: str, gw: bool, dns: str, gone: bool }
 
   pure def cap(a: str, ar: Set[str]): Cap = { act: a, area: ar }
   pure def adminCaps(a: str): Set[Cap] =
@@ -28,7 +30,7 @@ module foldv {
     Set(Set(cap("enroll", Set(a)), cap("rule", Set(a))), Set(cap("enrollOwn", Set(a)), cap("rule", Set(a))), Set(cap("route", Set(a))), Set(cap("pool", Set(a))), adminCaps(a))
   pure val SUBMENU = subMenu("t1").union(subMenu("t2"))
   pure def imin(a: int, b: int): int = if (a < b) a else b
-  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, gone: false }
+  pure val NOFACT: Fact = { kind: "", basis: NOERA, author: "", node: -1, owner: "", area: "", tag: "", src: "", dst: "", gw: false, dns: "none", gone: false }
 
   var eras: int -> Era
   var facts: int -> Fact
@@ -172,12 +174,15 @@ module foldv {
   val invRetired: bool = facts.keys().forall(i =>
     (fact(i).kind.in(Set("tag", "route")) and isFact(fact(i).node) and fact(fact(i).node).gone) implies fact(i).gone)
 
+  // A Route names DNS servers only inside its own prefixes and outside reserved addresses.
+  val invRouteDns: bool = facts.keys().forall(i => fact(i).kind == "route" implies (fact(i).dns == "none" or fact(i).dns == "inside"))
+
   // A pool is never a receiver, and a pool's members never reach a personal device. Stated apart from `receives`, whose
   // mutant hooks it must keep seeing.
   val invPools: bool = witnesses.forall(w => fact(w._2).kind == "node" and not(fact(w._1).kind == "pool" and fact(w._2).owner != ""))
 
   val antitoneStep: bool = flows.subseteq(prevFlows)
-  val allInvS: bool = invPools and invRetired and invRevoke and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
+  val allInvS: bool = invRouteDns and invPools and invRetired and invRevoke and invIrreversible and invRevokedNoEras and invPersonal and invAuthority and invDepth and invLimits
 
   // ---------- actions ----------
   action finish(e2: int -> Era, f2: int -> Fact, n2: int, t2: int, rv2: Set[str], op: str, narrow: bool): bool = all {
@@ -245,8 +250,10 @@ module foldv {
     }
   }
 
+  def dnsAdmissible(f: Fact): bool =
+    f.kind != "route" or f.dns.in(Set("none", "inside")) or (mut("dnsOutside") and f.dns == "outside") or (mut("dnsReserved") and f.dns == "reserved")
   action assertP(s: str, e: int, f: Fact): bool = all {
-    canUse(s, e), f.kind.in(Set("tag", "allow", "route")),
+    canUse(s, e), f.kind.in(Set("tag", "allow", "route")), dnsAdmissible(f),
     f.kind == "allow" or (if (f.kind == "tag") holderActive(f.node) else nodeActive(f.node)),
     authorized(e, s, f)
       or (mut("enrollOwnRoute") and f.kind == "route" and fact(f.node).owner == s and hasAct(e, "enrollOwn"))
@@ -266,8 +273,10 @@ module foldv {
     src.in(AREAS) or known(src),
     assertP(s, e, { ...NOFACT, kind: "allow", basis: e, author: s, src: src, dst: dst, gw: true }),
   }
-  action assertRouteP(s: str, e: int, n: int): bool =
-    assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n })
+  action assertRouteP(s: str, e: int, n: int): bool = assertRouteDnsP(s, e, n, "none")
+  // A Route with DNS servers: they never make a flow.
+  action assertRouteDnsP(s: str, e: int, n: int, dns: str): bool =
+    assertP(s, e, { ...NOFACT, kind: "route", basis: e, author: s, node: n, dns: dns })
 
   def entitledOver(s: str, e: int, basis: int): bool =
     (s == ROOT and not(revoked.contains(s)))
@@ -429,7 +438,8 @@ module foldv {
     nondet s = oneOf(ACTORS)
     nondet e = oneOf(erasOf(s))
     nondet i = oneOf(factIds)
-    assertRouteP(s, e, i),
+    nondet dns = oneOf(DNSKINDS)
+    assertRouteDnsP(s, e, i, dns),
     nondet s = oneOf(ACTORS)
     nondet e = oneOf(erasOf(s).union(Set(NOERA)))
     nondet i = oneOf(factIds)

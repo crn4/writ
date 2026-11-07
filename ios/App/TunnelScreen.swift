@@ -183,6 +183,11 @@ struct StatusSection: View {
             if let address = status.address { Field(title: "this phone", value: address) }
             if let ipv4 = status.ipv4 { Field(title: "this phone, IPv4", value: ipv4) }
             if let relay = status.relay { Field(title: "relay", value: "\(relay), \(status.relayRegistered == true ? "registered" : "not registered")") }
+            if status.dns == "gateway", let servers = status.dnsServers {
+                Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", ")), public if silent")
+            } else if status.dns == "server" {
+                Field(title: "DNS", value: "the network's names only")
+            }
             if status.conflicts > 0 { Field(title: "conflicting roots", value: "\(status.conflicts)") }
             Field(title: "memory", value: Self.memory(status))
         }

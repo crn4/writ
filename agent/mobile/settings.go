@@ -35,6 +35,10 @@ type Settings struct {
 	RelayEvery  config.Duration  `json:"relay_register"`
 	RelayWait   config.Duration  `json:"relay_timeout"`
 	RoutesMax   int              `json:"routes_max"`
+	DNSWait     config.Duration  `json:"dns_gateway_wait"`
+	DNSTimeout  config.Duration  `json:"dns_fallback_timeout"`
+	DNSFallback []string         `json:"dns_fallback"`
+	DNSInflight int              `json:"dns_inflight"`
 }
 
 func DefaultSettings() Settings {
@@ -43,7 +47,8 @@ func DefaultSettings() Settings {
 	f.Capacity, f.PerPeer = 1<<12, 1<<10
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
-		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16}
+		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16,
+		DNSWait: config.Duration(time.Second), DNSTimeout: config.Duration(2 * time.Second), DNSFallback: []string{"1.1.1.1", "9.9.9.9"}, DNSInflight: 32}
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -71,7 +76,15 @@ func (s *Settings) fresh() fresh.Params {
 }
 
 func (s *Settings) Validate() error {
-	positive := []config.Duration{s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
+	if len(s.DNSFallback) > 4 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
+		return ErrSettings
+	}
+	for _, f := range s.DNSFallback {
+		if _, err := parseResolver(f); err != nil {
+			return ErrSettings
+		}
+	}
+	positive := []config.Duration{s.DNSWait, s.DNSTimeout, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {

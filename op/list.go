@@ -37,6 +37,7 @@ const (
 	elemPubKey
 	elemAnchor
 	elemValidator
+	elemAddress
 )
 
 type List struct {
@@ -55,6 +56,7 @@ type (
 	PubKeys    struct{ List }
 	Anchors    struct{ List }
 	Validators struct{ List }
+	Addresses  struct{ List }
 )
 
 func (l List) Len() int {
@@ -145,6 +147,9 @@ func decodeElem(d *codec.Decoder, lim *Limits, e elem) error {
 	case elemValidator:
 		var v ValidatorKey
 		return v.decode(d, lim)
+	case elemAddress:
+		var v Address
+		return v.decode(d, lim)
 	}
 	return ErrValue
 }
@@ -172,6 +177,7 @@ func (c *Cursor) EraRef() (v EraRef)             { _ = v.decode(&c.d, &unlimited
 func (c *Cursor) PubKey() (v PubKey)             { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) Anchor() (v Anchor)             { _ = v.decode(&c.d, &unlimited); return }
 func (c *Cursor) ValidatorKey() (v ValidatorKey) { _ = v.decode(&c.d, &unlimited); return }
+func (c *Cursor) Address() (v Address)           { _ = v.decode(&c.d, &unlimited); return }
 
 type appender interface {
 	Append(dst []byte) []byte
@@ -257,4 +263,12 @@ func NewAnchors(items ...Anchor) (Anchors, error) {
 func NewValidators(items ...ValidatorKey) (Validators, error) {
 	l, err := build(elemValidator, set, items)
 	return Validators{l}, err
+}
+
+func NewAddresses(items ...Address) (Addresses, error) {
+	l, err := build(elemAddress, set, items)
+	if err == nil && l.n > MaxDNS {
+		err = ErrTooLong
+	}
+	return Addresses{l}, err
 }

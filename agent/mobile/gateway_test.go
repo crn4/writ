@@ -158,6 +158,11 @@ func startRelay(t *testing.T, c *anchortest.Cluster, gen string) *relayd.Relay {
 }
 
 func startGateway(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Keys, via netip.AddrPort, addrs []netip.Addr) *run.Agent {
+	a, _ := startGatewayNet(t, c, gen, k, via, addrs)
+	return a
+}
+
+func startGatewayNet(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Keys, via netip.AddrPort, addrs []netip.Addr) (*run.Agent, *netstack.Net) {
 	sock, err := os.MkdirTemp("", "wg")
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +205,7 @@ func startGateway(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Keys,
 		cancel()
 		<-done
 	})
-	return a
+	return a, tnet
 }
 
 func (p *phone) reach(to netip.Addr, wait time.Duration) bool {

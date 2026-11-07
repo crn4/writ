@@ -83,6 +83,13 @@ func prefixOf(p op.Prefix) string {
 	return netip.PrefixFrom(a, int(p.Bits)).String()
 }
 
+func addrOf(a op.Address) netip.Addr {
+	if a.Size == 4 {
+		return netip.AddrFrom4([4]byte(a.Addr[:4]))
+	}
+	return netip.AddrFrom16(a.Addr)
+}
+
 func (e *Env) prefixesOf(ps op.Prefixes) string {
 	return e.list(ps.Len(), func(c *op.Cursor) string { return prefixOf(c.Prefix()) }, ps.List)
 }
@@ -166,6 +173,9 @@ func (e *Env) describe(d *draft.Draft) string {
 			line("allow %s -> %s ports %s prefixes %s", e.tagOf(f.Source), e.tagOf(f.Destination), e.portsOf(f.Ports), e.prefixesOf(f.Prefixes))
 		case op.FactRoute:
 			line("route %s via %s", e.prefixesOf(f.Prefixes), e.factRefOf(f.Node))
+			if f.DNS.Len() > 0 {
+				line("dns %s", e.list(f.DNS.Len(), func(c *op.Cursor) string { return addrOf(c.Address()).String() }, f.DNS.List))
+			}
 		}
 	case op.KindRetract:
 		line("facts %s", e.list(body.Retract.Facts.Len(), func(c *op.Cursor) string { return e.factRefOf(c.FactRef()) }, body.Retract.Facts.List))

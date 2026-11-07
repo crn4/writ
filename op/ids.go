@@ -12,6 +12,7 @@ const (
 	KeyIDSize        = sha256.Size
 	WireGuardKeySize = 32
 	X25519           = sig.Alg(3)
+	MaxDNS           = 4
 )
 
 var (

@@ -28,6 +28,7 @@ Deterministic CBOR (RFC 8949 §4.2.1), restricted to: unsigned integers, byte st
 | `AreaItem` | `[Path, subtree]` | `subtree` = true covers the path and every path below it |
 | `Owner` | `[0, SubjectID]` or `[1, Path]` | personal or infrastructure ownership |
 | `Prefix` | `[address, bits]` | address bytes(4) with `bits` ≤ 32, or bytes(16) with `bits` ≤ 128 and not IPv4-mapped; host bits zero |
+| `Address` | bytes(4) or bytes(16) | an IPv4 or IPv6 address; bytes(16) is not IPv4-mapped |
 | `PortRange` | `[proto, low, high]` | `proto` 6 or 17 with 1 ≤ `low` ≤ `high` ≤ 65535; any other `proto` ≤ 255 with `low` = `high` = 0 |
 | `Cap` | `[action, [AreaItem] set]` | action 1 `grant`, 2 `enroll`, 3 `enroll-own`, 5 `rule`, 6 `route`, 7 `route-own`, 8 `pool` (4 is not assigned and is rejected); the area is empty for `route-own` and non-empty for every other action |
 
@@ -75,6 +76,7 @@ Replace = [node FactRef, transfer]
 Fact    = [0, node FactRef, Path]                                         node tag
         | [1, source Tag, destination Tag, [PortRange]+ set, [Prefix] set]  Allow
         | [2, node FactRef, [Prefix]+ set]                                Route
+        | [2, node FactRef, [Prefix]+ set, dns [Address]+ set]            Route with DNS servers
 Anchor  = [validator bytes(32), freshness PubKey]
 ```
 
@@ -82,6 +84,7 @@ Anchor  = [validator bytes(32), freshness PubKey]
 - `enroll`: `ipv4` is `null` for a node without IPv4. The node is introduced at index 0 and its tags at 1…n in `tags` order.
 - `assert` introduces one fact at index 0.
 - `pool` introduces the pool at index 0 and its tags at 1…n in `tags` order; `memberLimit` ≥ 1.
+- A Route without DNS servers has three elements; with them, four, and the list holds 1–4 addresses. A decoder rejects an empty list and more than 4 before reading them. The DNS servers do not change what a Route permits; the fold admits a Route only if every server lies inside one of its own prefixes and outside the network's, reserved and unroutable addresses (`architecture.md`).
 - An Allow names exactly one source tag and one destination tag; a user tag appears only here. Its `[Prefix]` is non-empty only when the destination is a gateway.
 - Within one operation the parts apply in order, each checked against the state after the previous one: `adopt` — eras, then facts, each in list order; `enroll` — the replaced node's removal, the node, then its tags.
 

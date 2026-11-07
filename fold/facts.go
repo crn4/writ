@@ -144,6 +144,9 @@ func (f *Fold) assert(x *ctx, b *op.Fact) error {
 	if b.Kind == op.FactRoute && authz.ReservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {
 		return ErrReserved
 	}
+	if b.Kind == op.FactRoute && !authz.RouteDNS(b.Prefixes, b.DNS, f.s.Params().NetworkPrefix) {
+		return ErrDNS
+	}
 	if !f.rules.Fits(x.era, x.t, authz.Need{Facts: 1}) {
 		return ErrLimit
 	}
@@ -152,7 +155,7 @@ func (f *Fold) assert(x *ctx, b *op.Fact) error {
 	case op.FactTag:
 		id = f.s.AddTag(base, node, b.Tag)
 	case op.FactRoute:
-		id = f.s.AddRoute(base, node, b.Prefixes)
+		id = f.s.AddRoute(base, node, b.Prefixes, b.DNS)
 	default:
 		src, dst := f.rules.SubjectOf(b.Source), f.rules.SubjectOf(b.Destination)
 		id = f.s.AddAllow(base, b, src, dst)
