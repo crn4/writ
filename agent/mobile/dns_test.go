@@ -205,8 +205,8 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	var macName string
 	within(t, 30*time.Second, "the phone fresh with the Allow", func() bool {
 		st := core.Status()
-		if st.Fresh && st.Up && st.Height >= uint64(allowedAt) && len(st.Candidates) == 1 {
-			macName = st.Candidates[0].Name
+		if st.Fresh && st.Up && st.Height >= uint64(allowedAt) && len(st.Gateways) == 1 {
+			macName = st.Gateways[0].Name
 			return true
 		}
 		return false
@@ -224,7 +224,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		t.Fatal("the gateway's DNS asked without a choice")
 	}
 
-	p.choose(t, dir, macHex, "198.51.100.0/24")
+	p.choose(t, dir, macHex)
 	within(t, 15*time.Second, "the gateway's DNS chosen", func() bool {
 		st := core.Status()
 		return st.DNS == "gateway" && len(st.DNSServers) == 1 && st.DNSServers[0] == "198.51.100.7"

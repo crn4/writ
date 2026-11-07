@@ -1,13 +1,8 @@
 import Foundation
 import Security
 
-struct ChosenRoute: Codable, Hashable {
-    let gateway: String
-    let prefix: String
-}
-
-struct RouteFile: Codable {
-    let routes: [ChosenRoute]
+struct GatewayFile: Codable {
+    let gateways: [String]
 }
 
 enum Store {
@@ -42,18 +37,18 @@ enum Store {
         try package.write(to: packageFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    static func routesFile() throws -> URL {
-        try directory().appendingPathComponent("routes.json")
+    static func gatewaysFile() throws -> URL {
+        try directory().appendingPathComponent("gateways.json")
     }
 
-    static func saveRoutes(_ routes: [ChosenRoute]) throws {
-        let data = try JSONEncoder().encode(RouteFile(routes: routes))
-        try data.write(to: routesFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    static func saveGateways(_ gateways: [String]) throws {
+        let data = try JSONEncoder().encode(GatewayFile(gateways: gateways))
+        try data.write(to: gatewaysFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    static func removeRoutes() throws {
+    static func removeGateways() throws {
         do {
-            try FileManager.default.removeItem(at: routesFile())
+            try FileManager.default.removeItem(at: gatewaysFile())
         } catch CocoaError.fileNoSuchFile {
         }
     }

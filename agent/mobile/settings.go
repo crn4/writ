@@ -35,6 +35,7 @@ type Settings struct {
 	RelayEvery  config.Duration  `json:"relay_register"`
 	RelayWait   config.Duration  `json:"relay_timeout"`
 	RoutesMax   int              `json:"routes_max"`
+	ReloadWait  config.Duration  `json:"reload_timeout"`
 	DNSWait     config.Duration  `json:"dns_gateway_wait"`
 	DNSTimeout  config.Duration  `json:"dns_fallback_timeout"`
 	DNSFallback []string         `json:"dns_fallback"`
@@ -47,7 +48,7 @@ func DefaultSettings() Settings {
 	f.Capacity, f.PerPeer = 1<<12, 1<<10
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
-		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16,
+		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
 		DNSWait: config.Duration(time.Second), DNSTimeout: config.Duration(2 * time.Second), DNSFallback: []string{"1.1.1.1", "9.9.9.9"}, DNSInflight: 32}
 }
 
@@ -92,7 +93,7 @@ func (s *Settings) Validate() error {
 		}
 	}
 	if s.fresh().Validate() != nil || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
-		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
+		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.ReloadWait <= 0 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
 		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 {
 		return ErrSettings
 	}

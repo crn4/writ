@@ -92,7 +92,7 @@ struct KeysScreen: View {
                 return !(s == .disconnected || (s == .invalid && !m.isEnabled))
             }
             if busy { throw CoreError("turn the tunnel off first") }
-            try Store.removeRoutes()
+            try Store.removeGateways()
             try Store.replaceKeys(Core.generateKeys())
             load()
         } catch {

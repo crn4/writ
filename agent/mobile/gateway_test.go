@@ -219,9 +219,9 @@ func (p *phone) reach(to netip.Addr, wait time.Duration) bool {
 	return err == nil && string(b) == "grafana"
 }
 
-func (p *phone) choose(t *testing.T, dir string, pairs ...string) {
+func (p *phone) choose(t *testing.T, dir string, gateways ...string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, RoutesFile), []byte(routesJSON(pairs...)), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON(gateways...)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.core.Reload(); err != nil {
@@ -312,11 +312,11 @@ func TestPhoneThroughOwnGateway(t *testing.T) {
 
 	within(t, 30*time.Second, "the phone fresh with the Allow", func() bool {
 		st := core.Status()
-		return st.Fresh && st.Up && st.Height >= uint64(allowedAt) && st.IPv4 == phoneV4.String() && len(st.Candidates) == 1
+		return st.Fresh && st.Up && st.Height >= uint64(allowedAt) && st.IPv4 == phoneV4.String() && len(st.Gateways) == 1
 	})
 	st := core.Status()
-	if cand := st.Candidates[0]; cand.Gateway != macHex || cand.Prefix != "198.51.100.0/24" || cand.State != "in force" || !strings.HasPrefix(cand.Name, "mac.") ||
-		len(st.Routes) != 0 || st.Registered || st.Relay != px.addr().String() {
+	if g := st.Gateways[0]; g.Gateway != macHex || g.On || g.Blocked != "" || len(g.Prefixes) != 1 || g.Prefixes[0].Prefix != "198.51.100.0/24" || g.Prefixes[0].State != "in force" ||
+		!strings.HasPrefix(g.Name, "mac.") || len(st.Routes) != 0 || st.Registered || st.Relay != px.addr().String() {
 		t.Fatalf("before a choice: %+v", st)
 	}
 	never(t, 2*time.Second, "a gateway reached without a choice", func() bool { return p.reach(target, 300*time.Millisecond) })
@@ -324,7 +324,10 @@ func TestPhoneThroughOwnGateway(t *testing.T) {
 		t.Fatalf("the phone sent %d relay frames and %d other datagrams to the relay without a choice", n, m)
 	}
 
-	p.choose(t, dir, macHex, "198.51.100.0/24")
+	p.choose(t, dir, macHex)
+	if st := core.Status(); len(st.Routes) != 1 || st.Routes[0].Prefix != "198.51.100.0/24" || !st.Gateways[0].On {
+		t.Fatalf("the routes right after the reload: %+v", st)
+	}
 	took := within(t, 15*time.Second, "the host behind the gateway", func() bool { return p.reach(target, 500*time.Millisecond) })
 	t.Logf("the host behind the gateway reached %v after the choice", took)
 	st = core.Status()
@@ -338,14 +341,21 @@ func TestPhoneThroughOwnGateway(t *testing.T) {
 		t.Fatal("the gateway itself was reached through an Allow to the prefixes behind it")
 	}
 
-	p.choose(t, dir, macHex, "198.51.100.0/24", macHex, "203.0.113.0/24")
-	within(t, 5*time.Second, "the state of a prefix without a Route", func() bool {
+	more, _ := me.issue(op.KindAssert, func(b *op.Body) {
+		b.Assert = op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: macRef, Prefixes: must(op.NewPrefixes(pfx("203.0.113.0/24")))}}
+	})
+	within(t, ttl, "a prefix the gateway published later, without a new choice", func() bool {
 		rs := core.Status().Routes
-		return len(rs) == 2 && rs[1].Prefix == "203.0.113.0/24" && rs[1].State == "no Route in force"
+		return len(rs) == 2 && rs[1].Prefix == "203.0.113.0/24" && rs[1].State == "no Allow to the prefix"
 	})
 	if p.reach(noRoute, time.Second) || !p.reach(target, time.Second) {
-		t.Fatal("a prefix without a Route was reached, or the chosen one lost")
+		t.Fatal("a prefix without an Allow was reached, or the chosen one lost")
 	}
+	me.issue(op.KindRetract, func(b *op.Body) { b.Retract = op.Retract{Facts: must(op.NewFactRefs(more))} })
+	within(t, ttl, "the retracted Route dropped", func() bool {
+		st := core.Status()
+		return len(st.Routes) == 1 && st.Routes[0].Prefix == "198.51.100.0/24" && len(st.Gateways[0].Prefixes) == 1
+	})
 
 	p.choose(t, dir)
 	within(t, 5*time.Second, "the cut after the choice was removed", func() bool { return !p.reach(target, 300*time.Millisecond) })
@@ -356,7 +366,7 @@ func TestPhoneThroughOwnGateway(t *testing.T) {
 		t.Fatal("registered without a choice")
 	}
 
-	p.choose(t, dir, macHex, "198.51.100.0/24")
+	p.choose(t, dir, macHex)
 	within(t, 15*time.Second, "the host again", func() bool { return p.reach(target, 500*time.Millisecond) })
 	_, retracted := me.issue(op.KindRetract, func(b *op.Body) { b.Retract = op.Retract{Facts: must(op.NewFactRefs(allow))} })
 	took = within(t, ttl, "the cut after the Retract", func() bool { return !p.reach(target, 300*time.Millisecond) })

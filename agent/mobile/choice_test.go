@@ -3,7 +3,6 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -26,23 +25,22 @@ import (
 
 const gwHex = "0101010101010101010101010101010101010101010101010101010101010101"
 
-func routesJSON(pairs ...string) string {
-	var b strings.Builder
-	b.WriteString(`{"routes": [`)
-	for i := 0; i < len(pairs); i += 2 {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		fmt.Fprintf(&b, `{"gateway": %q, "prefix": %q}`, pairs[i], pairs[i+1])
+func gatewaysJSON(ids ...string) string {
+	b, _ := json.Marshal(gatewayFile{Gateways: ids})
+	return string(b)
+}
+
+func prefixes(ss ...string) []op.Prefix {
+	out := make([]op.Prefix, len(ss))
+	for i, s := range ss {
+		out[i] = must(routes.ParsePrefix(s))
 	}
-	b.WriteString("]}")
-	return b.String()
+	return out
 }
 
 func TestChoiceFile(t *testing.T) {
-	network := params.ULA{0xfd, 1, 2, 3, 4, 5}
 	dir := t.TempDir()
-	path := filepath.Join(dir, RoutesFile)
+	path := filepath.Join(dir, GatewaysFile)
 	other := strings.Repeat("02", 32)
 	for _, tc := range []struct {
 		name string
@@ -51,23 +49,18 @@ func TestChoiceFile(t *testing.T) {
 		err  error
 	}{
 		{"no file", "", nil, nil},
-		{"no routes", `{"routes": []}`, nil, nil},
-		{"two prefixes through one gateway", routesJSON(gwHex, "10.14.0.175/32", gwHex, "172.24.0.0/14"), []string{"10.14.0.175/32", "172.24.0.0/14"}, nil},
-		{"two gateways", routesJSON(gwHex, "10.14.0.0/24", other, "10.15.0.0/24"), []string{"10.14.0.0/24", "10.15.0.0/24"}, nil},
-		{"an IPv6 prefix", routesJSON(gwHex, "2001:db8::/32"), nil, ErrRoutes},
-		{"exit", routesJSON(gwHex, "0.0.0.0/0", gwHex, "::/0"), nil, ErrRoutes},
-		{"an IPv4 default", routesJSON(gwHex, "0.0.0.0/0"), nil, dataplane.ErrChoice},
-		{"overlapping prefixes", routesJSON(gwHex, "10.0.0.0/8", other, "10.14.0.0/24"), nil, dataplane.ErrChoice},
-		{"client addresses", routesJSON(gwHex, "100.64.0.0/16"), nil, dataplane.ErrChoice},
-		{"loopback", routesJSON(gwHex, "127.0.0.1/32"), nil, dataplane.ErrChoice},
-		{"link-local", routesJSON(gwHex, "169.254.0.0/16"), nil, dataplane.ErrChoice},
-		{"multicast", routesJSON(gwHex, "224.0.0.0/4"), nil, dataplane.ErrChoice},
-		{"the network's addresses", routesJSON(gwHex, "fd01:203:405::/64"), nil, dataplane.ErrChoice},
-		{"a prefix with host bits", routesJSON(gwHex, "10.14.0.1/24"), nil, dataplane.ErrChoice},
-		{"a short gateway", routesJSON("0101", "10.14.0.0/24"), nil, routes.ErrFile},
-		{"an unknown field", `{"routes": [], "exit": true}`, nil, routes.ErrFile},
-		{"a second value", `{"routes": []} {}`, nil, routes.ErrFile},
-		{"too large", `{"routes": []}` + strings.Repeat(" ", maxRoutesFile), nil, routes.ErrFile},
+		{"no gateways", `{"gateways": []}`, nil, nil},
+		{"one gateway", gatewaysJSON(gwHex), []string{gwHex}, nil},
+		{"two gateways sorted", gatewaysJSON(other, gwHex), []string{gwHex, other}, nil},
+		{"a gateway twice", gatewaysJSON(gwHex, gwHex), []string{gwHex}, nil},
+		{"the zero key", gatewaysJSON(strings.Repeat("00", 32)), nil, ErrGateways},
+		{"a short gateway", gatewaysJSON("0101"), nil, ErrGateways},
+		{"not hex", gatewaysJSON(strings.Repeat("zz", 32)), nil, ErrGateways},
+		{"the pair format", `{"routes": [{"gateway": "` + gwHex + `", "prefix": "10.0.0.0/8"}]}`, nil, ErrGateways},
+		{"an unknown field", `{"gateways": [], "exit": true}`, nil, ErrGateways},
+		{"a second value", `{"gateways": []} {}`, nil, ErrGateways},
+		{"more than the limit", gatewaysJSON(gwHex, other, strings.Repeat("03", 32), strings.Repeat("04", 32), strings.Repeat("05", 32)), nil, ErrGateways},
+		{"too large", `{"gateways": []}` + strings.Repeat(" ", maxGatewaysFile), nil, ErrGateways},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			os.Remove(path)
@@ -76,7 +69,7 @@ func TestChoiceFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			list, err := readChoice(path, network, 4)
+			list, err := readChoice(path, 4)
 			if tc.err != nil {
 				if !errors.Is(err, tc.err) || list != nil {
 					t.Fatalf("%v %v, want %v", list, err, tc.err)
@@ -87,24 +80,18 @@ func TestChoiceFile(t *testing.T) {
 				t.Fatalf("%v %v", list, err)
 			}
 			for i := range list {
-				if prefixString(list[i].Prefix) != tc.want[i] {
+				if keyString(list[i]) != tc.want[i] {
 					t.Fatalf("%v", list)
 				}
 			}
 		})
 	}
-	if err := os.WriteFile(path, []byte(routesJSON(gwHex, "10.1.0.0/16", gwHex, "10.2.0.0/16", gwHex, "10.3.0.0/16", gwHex, "10.4.0.0/16", gwHex, "10.5.0.0/16")), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := readChoice(path, network, 4); !errors.Is(err, dataplane.ErrChoice) {
-		t.Fatalf("more than the limit: %v", err)
-	}
 }
 
 func TestChoiceReload(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, RoutesFile)
-	c := newChoices(path, params.ULA{0xfd}, 4)
+	path := filepath.Join(dir, GatewaysFile)
+	c := newChoices(path, params.ULA{0xfd}, 4, nil, op.KeyID{9})
 	write := func(body string) {
 		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -113,36 +100,182 @@ func TestChoiceReload(t *testing.T) {
 	if err := c.load(); err != nil {
 		t.Fatal(err)
 	}
-	if list, gen := c.Choice(); list != nil || gen != 0 || c.failure() != "" {
-		t.Fatalf("no file: %v %d", list, gen)
+	if f := c.file.Load(); f.gateways != nil || f.gen != 0 || c.failure() != "" {
+		t.Fatalf("no file: %+v", f)
 	}
-	write(routesJSON(gwHex, "10.14.0.0/24"))
+	write(gatewaysJSON(gwHex))
 	if err := c.load(); err != nil {
 		t.Fatal(err)
 	}
-	first, gen := c.Choice()
-	if len(first) != 1 || gen != 1 {
-		t.Fatalf("one route: %v %d", first, gen)
+	first := c.file.Load()
+	if len(first.gateways) != 1 || first.gen != 1 {
+		t.Fatalf("one gateway: %+v", first)
 	}
-	if err := c.load(); err != nil {
-		t.Fatal(err)
+	if err := c.load(); err != nil || c.file.Load() != first {
+		t.Fatalf("the same file replaced the choice: %v", err)
 	}
-	if _, again := c.Choice(); again != gen {
-		t.Fatalf("the same file moved the generation to %d", again)
+	write(`{"routes": []}`)
+	if err := c.load(); !errors.Is(err, ErrGateways) || c.failure() == "" {
+		t.Fatalf("an old route file: %v", err)
 	}
-	write(routesJSON(gwHex, "2001:db8::/32"))
-	if err := c.load(); !errors.Is(err, ErrRoutes) || c.failure() == "" {
-		t.Fatalf("an IPv6 route: %v", err)
-	}
-	if list, kept := c.Choice(); len(list) != 1 || list[0] != first[0] || kept != gen {
-		t.Fatalf("a refused file replaced the choice: %v %d", list, kept)
+	if c.file.Load() != first {
+		t.Fatal("a refused file replaced the choice")
 	}
 	os.Remove(path)
 	if err := c.load(); err != nil || c.failure() != "" {
 		t.Fatal(err)
 	}
-	if list, now := c.Choice(); list != nil || now != gen+1 {
-		t.Fatalf("a removed file: %v %d", list, now)
+	if f := c.file.Load(); f.gateways != nil || f.gen != 2 {
+		t.Fatalf("a removed file: %+v", f)
+	}
+}
+
+func TestWidest(t *testing.T) {
+	for _, tc := range []struct {
+		in, want []string
+	}{
+		{nil, nil},
+		{[]string{"10.14.0.0/24"}, []string{"10.14.0.0/24"}},
+		{[]string{"172.24.0.0/14", "10.14.0.0/24"}, []string{"10.14.0.0/24", "172.24.0.0/14"}},
+		{[]string{"10.1.0.0/16", "10.0.5.0/24", "10.0.0.0/8", "10.0.0.0/16"}, []string{"10.0.0.0/8"}},
+		{[]string{"10.0.0.7/32", "10.0.0.0/24", "10.0.1.0/24"}, []string{"10.0.0.0/24", "10.0.1.0/24"}},
+	} {
+		got := widest(prefixes(tc.in...))
+		if len(got) != len(tc.want) {
+			t.Fatalf("%v: %v", tc.in, got)
+		}
+		for i := range got {
+			if prefixString(got[i]) != tc.want[i] {
+				t.Fatalf("%v: %v", tc.in, got)
+			}
+		}
+	}
+}
+
+func TestMerge(t *testing.T) {
+	ula := params.ULA{0xfd, 1, 2, 3, 4, 5}
+	a, b, c := op.KeyID{1}, op.KeyID{2}, op.KeyID{3}
+	type pair struct {
+		gw     op.KeyID
+		prefix string
+	}
+	for _, tc := range []struct {
+		name  string
+		on    []offer
+		max   int
+		want  []pair
+		clash []pair
+		err   error
+	}{
+		{"nothing chosen", nil, 4, nil, nil, nil},
+		{"a gateway without Routes", []offer{{a, nil}}, 4, nil, nil, nil},
+		{"every prefix of one gateway", []offer{{a, prefixes("10.14.0.0/24", "172.24.0.0/14")}}, 4,
+			[]pair{{a, "10.14.0.0/24"}, {a, "172.24.0.0/14"}}, nil, nil},
+		{"two disjoint gateways", []offer{{a, prefixes("10.14.0.0/24")}, {b, prefixes("10.15.0.0/24")}}, 4,
+			[]pair{{a, "10.14.0.0/24"}, {b, "10.15.0.0/24"}}, nil, nil},
+		{"an overlap drops both sides, keeps the rest", []offer{{a, prefixes("10.0.0.0/8", "192.168.1.0/24")}, {b, prefixes("10.14.0.0/24", "172.24.0.0/14")}, {c, prefixes("198.51.100.0/24")}}, 8,
+			[]pair{{a, "192.168.1.0/24"}, {b, "172.24.0.0/14"}, {c, "198.51.100.0/24"}}, []pair{{a, "10.0.0.0/8"}, {b, "10.14.0.0/24"}}, nil},
+		{"the same prefix through two gateways", []offer{{a, prefixes("10.14.0.0/24")}, {b, prefixes("10.14.0.0/24")}}, 4,
+			nil, []pair{{a, "10.14.0.0/24"}, {b, "10.14.0.0/24"}}, nil},
+		{"exactly the limit", []offer{{a, prefixes("10.1.0.0/16", "10.2.0.0/16")}, {b, prefixes("10.3.0.0/16", "10.4.0.0/16")}}, 4,
+			[]pair{{a, "10.1.0.0/16"}, {a, "10.2.0.0/16"}, {b, "10.3.0.0/16"}, {b, "10.4.0.0/16"}}, nil, nil},
+		{"over the limit uses none", []offer{{a, prefixes("10.1.0.0/16", "10.2.0.0/16", "10.3.0.0/16")}, {b, prefixes("10.4.0.0/16", "10.5.0.0/16")}}, 4,
+			nil, nil, ErrTooMany},
+		{"a prefix the core refuses uses none", []offer{{a, prefixes("10.0.0.0/8", "127.0.0.0/8")}}, 4, nil, nil, dataplane.ErrChoice},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := merge(ula, tc.on, tc.max)
+			same := func(got []dataplane.Choice, want []pair) bool {
+				if len(got) != len(want) {
+					return false
+				}
+				for i := range got {
+					if got[i].Gateway != want[i].gw || prefixString(got[i].Prefix) != want[i].prefix {
+						return false
+					}
+				}
+				return true
+			}
+			var dropped []dataplane.Choice
+			for i := range tc.on {
+				for _, p := range tc.on[i].prefixes {
+					if _, ok := clash(tc.on, i, &p); ok {
+						dropped = append(dropped, dataplane.Choice{Gateway: tc.on[i].gateway, Prefix: p})
+					}
+				}
+			}
+			if !same(e.list, tc.want) || !same(dropped, tc.clash) || !errors.Is(e.err, tc.err) || (tc.err == nil) != (e.err == nil) {
+				t.Fatalf("list %v clash %v err %v", e.list, dropped, e.err)
+			}
+			if e.err == nil && dataplane.CheckChoice(ula, e.list, tc.max) != nil {
+				t.Fatalf("a merged choice the core refuses: %v", e.list)
+			}
+		})
+	}
+}
+
+func TestGatewayStates(t *testing.T) {
+	ula := params.ULA{0xfd, 1, 2, 3, 4, 5}
+	a, b, c := op.KeyID{1}, op.KeyID{2}, op.KeyID{3}
+	names := []named{{a, "mac.me.user.writ.internal"}, {b, ""}, {c, "pc.me.user.writ.internal"}}
+	e := merge(ula, []offer{{a, prefixes("10.0.0.0/8", "192.168.1.0/24")}, {b, prefixes("10.14.0.0/24")}}, 4)
+	v := &view{chosen: e.list, states: []dataplane.ChoiceState{dataplane.ChoiceNoAllow}, names: names}
+	for _, tc := range []struct {
+		gw   int
+		p    string
+		want string
+	}{
+		{0, "10.0.0.0/8", "overlaps 10.14.0.0/24 through " + keyString(b)[:16] + "; through neither"},
+		{0, "192.168.1.0/24", "no Allow to the prefix"},
+		{1, "10.14.0.0/24", "overlaps 10.0.0.0/8 through mac.me.user.writ.internal; through neither"},
+	} {
+		p := must(routes.ParsePrefix(tc.p))
+		if got := v.chosenState(nil, e, tc.gw, &p, 4); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.p, got, tc.want)
+		}
+	}
+	over := merge(ula, []offer{{a, prefixes("10.1.0.0/16", "10.2.0.0/16", "10.3.0.0/16")}}, 2)
+	p := must(routes.ParsePrefix("10.1.0.0/16"))
+	if got := (&view{names: names}).chosenState(nil, over, 0, &p, 2); got != "not used: more than 2 prefixes in all" {
+		t.Errorf("over the limit: %q", got)
+	}
+	for _, tc := range []struct {
+		name string
+		ps   []string
+		max  int
+		want string
+	}{
+		{"disjoint", []string{"172.24.0.0/14"}, 8, ""},
+		{"inside a chosen prefix", []string{"172.24.0.0/14", "10.200.0.0/16"}, 8, "10.200.0.0/16 overlaps 10.0.0.0/8 through mac.me.user.writ.internal"},
+		{"around a chosen prefix", []string{"192.168.0.0/16"}, 8, "192.168.0.0/16 overlaps 192.168.1.0/24 through mac.me.user.writ.internal"},
+		{"over the limit", []string{"172.24.0.0/14", "172.16.0.0/14"}, 4, "more than 4 prefixes in all"},
+	} {
+		if got := v.blocked(nil, e, prefixes(tc.ps...), tc.max); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestStatusRoutes(t *testing.T) {
+	ula := params.ULA{0xfd, 1, 2, 3, 4, 5}
+	a, b := op.KeyID{1}, op.KeyID{2}
+	e := merge(ula, []offer{{a, prefixes("10.14.0.0/24", "10.15.0.0/24")}}, 4)
+	var v *view
+	got, gws := v.status(e, []op.KeyID{a, b})
+	if len(got) != 2 || got[0].State != pending || got[0].Prefix != "10.14.0.0/24" || got[0].Gateway != keyString(a) ||
+		len(gws) != 2 || !gws[0].On || len(gws[0].Prefixes) != 2 || gws[0].Prefixes[1].State != pending || !gws[1].On || len(gws[1].Prefixes) != 0 {
+		t.Fatalf("before a plan: %+v %+v", got, gws)
+	}
+	v = &view{chosen: e.list[:1], states: []dataplane.ChoiceState{dataplane.ChoiceNoAllow}, names: []named{{a, "mac.me.user.writ.internal"}},
+		gateways: []Gateway{{Gateway: keyString(a), On: true}, {Gateway: keyString(b), Blocked: "x"}}}
+	got, gws = v.status(e, []op.KeyID{b})
+	if got[0].State != "no Allow to the prefix" || got[0].Name != "mac.me.user.writ.internal" || got[1].State != pending ||
+		len(gws) != 2 || gws[0].On || !gws[1].On || !v.gateways[0].On || v.gateways[1].On {
+		t.Fatalf("after the file changed: %+v %+v", got, gws)
+	}
+	c := op.KeyID{3}
+	if _, gws = v.status(&expansion{}, []op.KeyID{c}); len(gws) != 3 || gws[2].Gateway != keyString(c) || !gws[2].On {
+		t.Fatalf("a chosen gateway the plan has not seen: %+v", gws)
 	}
 }
 
@@ -186,41 +319,6 @@ func TestGatewaysThroughTheRelay(t *testing.T) {
 	}
 }
 
-func TestPendingRoutes(t *testing.T) {
-	gw := op.KeyID{1}
-	choice := []dataplane.Choice{{Gateway: gw, Prefix: must(routes.ParsePrefix("10.14.0.0/24"))}}
-	var v *view
-	got, cands := v.status(choice)
-	if len(got) != 1 || got[0].State != pending || got[0].Prefix != "10.14.0.0/24" || got[0].Gateway != strings.Repeat("01", 1)+strings.Repeat("00", 31) || cands != nil {
-		t.Fatalf("%+v %+v", got, cands)
-	}
-	v = &view{chosen: choice, states: []dataplane.ChoiceState{dataplane.ChoiceNoAllow}, names: []named{{gw, "mac.me.user.writ.internal"}},
-		candidates: []Route{{Gateway: "x", Prefix: "10.14.0.0/24", State: "in force"}}}
-	got, cands = v.status(append(choice, dataplane.Choice{Gateway: gw, Prefix: must(routes.ParsePrefix("10.15.0.0/24"))}))
-	if got[0].State != "no Allow to the prefix" || got[0].Name != "mac.me.user.writ.internal" || got[1].State != pending || len(cands) != 1 {
-		t.Fatalf("%+v %+v", got, cands)
-	}
-}
-
-func TestCandidateOverlap(t *testing.T) {
-	gw, other := op.KeyID{1}, op.KeyID{2}
-	chosen := []dataplane.Choice{{Gateway: gw, Prefix: must(routes.ParsePrefix("10.14.0.0/24"))}}
-	for _, tc := range []struct {
-		pair dataplane.Choice
-		want bool
-	}{
-		{dataplane.Choice{Gateway: gw, Prefix: must(routes.ParsePrefix("10.14.0.0/24"))}, false},
-		{dataplane.Choice{Gateway: other, Prefix: must(routes.ParsePrefix("10.14.0.0/24"))}, true},
-		{dataplane.Choice{Gateway: other, Prefix: must(routes.ParsePrefix("10.0.0.0/8"))}, true},
-		{dataplane.Choice{Gateway: gw, Prefix: must(routes.ParsePrefix("10.14.0.7/32"))}, true},
-		{dataplane.Choice{Gateway: other, Prefix: must(routes.ParsePrefix("10.15.0.0/24"))}, false},
-	} {
-		if got := overlapsChosen(chosen, &tc.pair); got != tc.want {
-			t.Errorf("%v: %v, want %v", tc.pair, got, tc.want)
-		}
-	}
-}
-
 func withRelay(t *testing.T, raw []byte, via netip.AddrPort) []byte {
 	t.Helper()
 	var b bundle.Bundle
@@ -257,7 +355,7 @@ func TestStartStopWithRoutes(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, RoutesFile), []byte(routesJSON(gwHex, "10.14.0.0/24")), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON(gwHex)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	info, err := Inspect(b, k)
@@ -273,16 +371,16 @@ func TestStartStopWithRoutes(t *testing.T) {
 		}
 		time.Sleep(200 * time.Millisecond)
 		st := c.Status()
-		if !st.Running || st.Relay != at.String() || st.Registered || st.IPv4 != "" || len(st.Routes) != 1 || st.Routes[0].State != pending || st.RoutesError != "" {
+		if !st.Running || st.Relay != at.String() || st.Registered || st.IPv4 != "" || len(st.Routes) != 0 || len(st.Gateways) != 1 || !st.Gateways[0].On || st.RoutesError != "" {
 			t.Fatalf("status %+v", st)
 		}
-		if err := os.WriteFile(filepath.Join(dir, RoutesFile), []byte(routesJSON(gwHex, "fd00::/8")), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON("0101")), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := c.Reload(); err == nil || c.Status().RoutesError == "" || len(c.Status().Routes) != 1 {
+		if err := c.Reload(); err == nil || c.Status().RoutesError == "" || len(c.Status().Gateways) != 1 {
 			t.Fatalf("a refused reload: %v %+v", err, c.Status())
 		}
-		if err := os.WriteFile(filepath.Join(dir, RoutesFile), []byte(routesJSON(gwHex, "10.14.0.0/24")), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON(gwHex)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.Reload(); err != nil {
@@ -308,3 +406,88 @@ func TestStartStopWithRoutes(t *testing.T) {
 		t.Fatalf("%d goroutines after stop, %d before\n%s", n, before, buf[:runtime.Stack(buf, true)])
 	}
 }
+
+func TestChoiceCachedWithoutAllocations(t *testing.T) {
+	g := testGenesis(t)
+	l, err := openLedger(filepath.Join(t.TempDir(), ledgerDir), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON(gwHex)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := newChoices(filepath.Join(dir, GatewaysFile), g.Params.NetworkPrefix, 4, l, op.KeyID{9})
+	if err := c.load(); err != nil {
+		t.Fatal(err)
+	}
+	list, gen := c.Choice()
+	if list != nil || gen != 1 {
+		t.Fatalf("an unknown gateway: %v %d", list, gen)
+	}
+	if n := testing.AllocsPerRun(100, func() { c.Choice() }); n != 0 {
+		t.Fatalf("%v allocations per cached choice", n)
+	}
+	if _, again := c.Choice(); again != gen {
+		t.Fatalf("an unchanged table and file moved the generation to %d", again)
+	}
+	if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.load(); err != nil {
+		t.Fatal(err)
+	}
+	if _, next := c.Choice(); next != gen+1 {
+		t.Fatalf("a changed file kept the generation %d", next)
+	}
+}
+
+func TestOwnGateway(t *testing.T) {
+	g := testGenesis(t)
+	l, err := openLedger(filepath.Join(t.TempDir(), ledgerDir), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := l.State()
+	me, other := s.AddSubject(pubOf(ptr(seeded(t, "me"))), []byte("me")), s.AddSubject(pubOf(ptr(seeded(t, "other"))), []byte("other"))
+	era := s.AddEra(state.Era{RefAuthor: state.NoKey, RefCounter: 1, Subject: me, Issuer: state.NoEra, NodeLimit: 8, DeviceLimit: 8, FactLimit: 8, Term: g.Time + params.Day}, nil)
+	n := uint64(0)
+	node := func(name string, owner *state.KID) op.KeyID {
+		n++
+		k := pubOf(ptr(seeded(t, name)))
+		wg := [op.WireGuardKeySize]byte{byte(n), 7}
+		spec := state.NodeSpec{Key: k, KeyID: k.ID(), WireGuard: wg, WireGuardID: op.WireGuardID(&wg), Name: []byte(name)}
+		if owner != nil {
+			spec.Personal, spec.Subject = true, *owner
+		} else {
+			spec.Area = path("servers")
+		}
+		s.AddNode(state.Fact{RefAuthor: me, RefCounter: n, Basis: era, Author: me}, &spec)
+		return k.ID()
+	}
+	phone, mac, theirs, server, router := node("phone", &me), node("mac", &me), node("theirs", &other), node("server", nil), node("router", nil)
+	for _, tc := range []struct {
+		name     string
+		self, gw op.KeyID
+		want     bool
+	}{
+		{"the owner's other personal device", phone, mac, true},
+		{"the phone itself", phone, phone, false},
+		{"another subject's personal device", phone, theirs, false},
+		{"a device in an area", phone, server, false},
+		{"a subject's key", phone, s.Key(me).ID, false},
+		{"an unknown key", phone, op.KeyID{9}, false},
+		{"a phone in an area", server, mac, false},
+		{"a phone and a gateway in an area", server, router, false},
+		{"an unknown phone", op.KeyID{9}, mac, false},
+	} {
+		if _, got := ownGateway(s, tc.self, tc.gw); got != tc.want {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+		if !tc.want && offered(s, l.Chain().Table(), g.Params.NetworkPrefix, tc.self, tc.gw) != nil {
+			t.Errorf("%s: prefixes offered", tc.name)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

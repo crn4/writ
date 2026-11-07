@@ -80,7 +80,7 @@ func liveRun(t *testing.T, dir string) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(data, RoutesFile))
+	os.Remove(filepath.Join(data, GatewaysFile))
 	addr := address(t, b, k)
 	v4 := netip.MustParseAddr(os.Getenv("PHONE_IPV4"))
 	gw, target, other := os.Getenv("PHONE_GATEWAY"), os.Getenv("PHONE_TARGET"), os.Getenv("PHONE_OTHER")
@@ -108,8 +108,8 @@ func liveRun(t *testing.T, dir string) {
 	}
 	liveLog("fresh after %v: %s", time.Since(begin).Round(time.Millisecond), liveStatus(c))
 	host := func(a string) string { return net.JoinHostPort(a, "3000") }
-	choose := func(pairs ...string) {
-		if err := os.WriteFile(filepath.Join(data, RoutesFile), []byte(routesJSON(pairs...)), 0o600); err != nil {
+	choose := func(gateways ...string) {
+		if err := os.WriteFile(filepath.Join(data, GatewaysFile), []byte(gatewaysJSON(gateways...)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := c.Reload(); err != nil {
@@ -134,7 +134,7 @@ func liveRun(t *testing.T, dir string) {
 	if st := c.Status(); st.Registered {
 		t.Errorf("registered without a choice: %s", liveStatus(c))
 	}
-	choose(gw, target+"/32", gw, other+"/32")
+	choose(gw)
 	try("chosen: the host behind the gateway through the relay", target, true, 30*time.Second)
 	liveLog("chosen: %s", liveStatus(c))
 	try("chosen: a host on the Route outside the Allow", other, false, 6*time.Second)
@@ -146,7 +146,7 @@ func liveRun(t *testing.T, dir string) {
 	try("choice removed: the host behind the gateway", target, false, 10*time.Second)
 	time.Sleep(3 * time.Second)
 	liveLog("choice removed: %s", liveStatus(c))
-	choose(gw, target+"/32")
+	choose(gw)
 	try("chosen again", target, true, 30*time.Second)
 	if hold, err := time.ParseDuration(os.Getenv("PHONE_HOLD")); err == nil {
 		liveLog("holding %v with the choice", hold)

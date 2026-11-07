@@ -163,10 +163,11 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		return nil, err
 	}
 	c.ipv4.Store(ownIPv4(c.l.State(), c.node.ID()))
-	c.choice = newChoices(filepath.Join(dir, RoutesFile), n.Genesis.Params.NetworkPrefix, set.RoutesMax)
+	c.choice = newChoices(filepath.Join(dir, GatewaysFile), n.Genesis.Params.NetworkPrefix, set.RoutesMax, c.l, c.node.ID())
 	if err := c.choice.load(); err != nil {
-		c.log.Warn("the chosen routes are not used", "err", err)
+		c.log.Warn("the chosen gateways are not used", "err", err)
 	}
+	c.choice.Choice()
 	if err = c.assemble(open, bind, clk, k); err != nil {
 		return nil, err
 	}
@@ -311,6 +312,16 @@ func (c *Core) Reload() error {
 		return ErrStopped
 	}
 	err := c.choice.load()
+	select {
+	case <-c.done:
+		return err
+	default:
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(c.set.ReloadWait))
+	defer cancel()
+	if e := c.d.Do(ctx, func() { c.choice.Choice() }); e != nil {
+		c.log.Warn("the chosen gateways wait for the next plan", "err", e)
+	}
 	c.d.Wake()
 	return err
 }
@@ -461,7 +472,8 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	}
 	i.ipv4.Store(&v4)
 	choice, _ := i.choice.Choice()
-	i.view.Store(newView(s, tbl, c, choice))
+	e, _ := i.choice.current()
+	i.view.Store(newView(s, tbl, c, e, i.choice.max))
 	i.res.table.Store(dns.Build(s, c, i.ttl))
 	if err := i.t.Apply(c, p); err != nil {
 		i.res.up.Store(nil)
@@ -520,34 +532,34 @@ func (i *installer) Stale() {
 }
 
 type Status struct {
-	Running     bool     `json:"running"`
-	Error       string   `json:"error,omitempty"`
-	Fresh       bool     `json:"fresh"`
-	Up          bool     `json:"up"`
-	Peers       int      `json:"peers"`
-	Height      uint64   `json:"height"`
-	Trusted     int64    `json:"trusted_height"`
-	TrustedHash string   `json:"trusted_hash,omitempty"`
-	Standing    string   `json:"standing"`
-	Refusal     string   `json:"refusal,omitempty"`
-	Conflicts   uint64   `json:"conflicts"`
-	Node        string   `json:"node"`
-	WireGuard   string   `json:"wireguard"`
-	Address     string   `json:"address"`
-	Server      string   `json:"server"`
-	IPv4        string   `json:"ipv4,omitempty"`
-	Relay       string   `json:"relay,omitempty"`
-	Registered  bool     `json:"relay_registered"`
-	Routes      []Route  `json:"routes"`
-	Candidates  []Route  `json:"candidates"`
-	RoutesError string   `json:"routes_error,omitempty"`
-	DNS         string   `json:"dns"`
-	DNSAddress  string   `json:"dns_address"`
-	DNSServers  []string `json:"dns_servers,omitempty"`
-	Heap        uint64   `json:"heap_bytes"`
-	Memory      uint64   `json:"go_memory_bytes"`
-	Goroutines  uint64   `json:"goroutines"`
-	Log         []string `json:"log"`
+	Running     bool      `json:"running"`
+	Error       string    `json:"error,omitempty"`
+	Fresh       bool      `json:"fresh"`
+	Up          bool      `json:"up"`
+	Peers       int       `json:"peers"`
+	Height      uint64    `json:"height"`
+	Trusted     int64     `json:"trusted_height"`
+	TrustedHash string    `json:"trusted_hash,omitempty"`
+	Standing    string    `json:"standing"`
+	Refusal     string    `json:"refusal,omitempty"`
+	Conflicts   uint64    `json:"conflicts"`
+	Node        string    `json:"node"`
+	WireGuard   string    `json:"wireguard"`
+	Address     string    `json:"address"`
+	Server      string    `json:"server"`
+	IPv4        string    `json:"ipv4,omitempty"`
+	Relay       string    `json:"relay,omitempty"`
+	Registered  bool      `json:"relay_registered"`
+	Routes      []Route   `json:"routes"`
+	Gateways    []Gateway `json:"gateways"`
+	RoutesError string    `json:"routes_error,omitempty"`
+	DNS         string    `json:"dns"`
+	DNSAddress  string    `json:"dns_address"`
+	DNSServers  []string  `json:"dns_servers,omitempty"`
+	Heap        uint64    `json:"heap_bytes"`
+	Memory      uint64    `json:"go_memory_bytes"`
+	Goroutines  uint64    `json:"goroutines"`
+	Log         []string  `json:"log"`
 }
 
 var standings = [...]string{follow.Pending: "pending", follow.Trusted: "trusted", follow.Refused: "refused"}
@@ -580,9 +592,11 @@ func (c *Core) Status() Status {
 	if c.net.Relay.IsValid() {
 		st.Relay, st.Registered = c.net.Relay.String(), c.registered.Load() && len(c.ends.relayed()) > 0
 	}
-	choice, _ := c.choice.Choice()
-	st.Routes, st.Candidates = c.view.Load().status(choice)
-	st.RoutesError = c.choice.failure()
+	e, file := c.choice.current()
+	st.Routes, st.Gateways = c.view.Load().status(e, file)
+	if st.RoutesError = c.choice.failure(); st.RoutesError == "" && e.err != nil {
+		st.RoutesError = e.err.Error()
+	}
 	st.DNS, st.DNSServers = c.res.mode()
 	st.DNSAddress = VirtualDNS(c.net.Genesis.Params.NetworkPrefix).String()
 	st.Heap, st.Memory, st.Goroutines = Memory()

@@ -139,6 +139,7 @@ func TestSettings(t *testing.T) {
 		{"a relay timeout as long as the registration interval", `{"relay_register": "5s", "relay_timeout": "5s"}`, false},
 		{"no routes", `{"routes_max": 0}`, false},
 		{"too many routes", `{"routes_max": 257}`, false},
+		{"no reload timeout", `{"reload_timeout": "0s"}`, false},
 		{"a fallback resolver with a port", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "dns_fallback": ["127.0.0.1:5353", "2606:4700:4700::1111"]}`, true},
 		{"no fallback resolver", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "dns_fallback": []}`, true},
 		{"a fallback resolver by name", `{"dns_fallback": ["one.one.one.one"]}`, false},

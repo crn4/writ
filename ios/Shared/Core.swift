@@ -35,6 +35,19 @@ struct RouteEntry: Decodable, Hashable {
     let state: String
 }
 
+struct PrefixEntry: Decodable, Hashable {
+    let prefix: String
+    let state: String
+}
+
+struct GatewayEntry: Decodable, Hashable {
+    let gateway: String
+    let name: String?
+    let on: Bool
+    let blocked: String?
+    let prefixes: [PrefixEntry]?
+}
+
 struct CoreStatus: Decodable {
     let running: Bool
     let error: String?
@@ -51,7 +64,7 @@ struct CoreStatus: Decodable {
     let relay: String?
     let relayRegistered: Bool?
     let routes: [RouteEntry]?
-    let candidates: [RouteEntry]?
+    let gateways: [GatewayEntry]?
     let routesError: String?
     let dns: String?
     let dnsAddress: String?

@@ -56,10 +56,10 @@ final class TunnelControl: ObservableObject {
         }
     }
 
-    func choose(_ routes: [ChosenRoute]) async {
+    func choose(_ gateways: [String]) async {
         error = nil
         do {
-            try Store.saveRoutes(routes)
+            try Store.saveGateways(gateways)
         } catch {
             self.error = error.localizedDescription
             return
@@ -105,7 +105,7 @@ struct TunnelScreen: View {
                     }
                 }
                 if let status = control.status {
-                    RoutesSection(status: status) { routes in Task { await control.choose(routes) } }
+                    RoutesSection(status: status) { gateways in Task { await control.choose(gateways) } }
                     StatusSection(status: status)
                 }
                 if let error = control.error { Text(error).foregroundStyle(.red) }
@@ -135,27 +135,37 @@ struct TunnelScreen: View {
 
 struct RoutesSection: View {
     let status: CoreStatus
-    let choose: ([ChosenRoute]) -> Void
+    let choose: ([String]) -> Void
 
-    private var chosen: [ChosenRoute] { (status.routes ?? []).map { ChosenRoute(gateway: $0.gateway, prefix: $0.prefix) } }
-
-    private var rows: [RouteEntry] {
-        let chosenRows = status.routes ?? []
-        let offered = (status.candidates ?? []).filter { c in !chosenRows.contains { $0.gateway == c.gateway && $0.prefix == c.prefix } }
-        return chosenRows + offered
-    }
+    private var gateways: [GatewayEntry] { status.gateways ?? [] }
+    private var chosen: [String] { gateways.filter(\.on).map(\.gateway) }
 
     var body: some View {
-        if !rows.isEmpty || status.routesError != nil {
+        if !gateways.isEmpty || status.routesError != nil {
             Section("Networks behind your devices") {
-                ForEach(rows, id: \.self) { row in
-                    let pair = ChosenRoute(gateway: row.gateway, prefix: row.prefix)
-                    Toggle(isOn: Binding(get: { chosen.contains(pair) }, set: { on in
-                        choose(on ? chosen + [pair] : chosen.filter { $0 != pair })
+                ForEach(gateways, id: \.gateway) { gw in
+                    let name = gw.name ?? String(gw.gateway.prefix(16))
+                    let prefixes = gw.prefixes ?? []
+                    Toggle(isOn: Binding(get: { gw.on }, set: { on in
+                        choose(on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway })
                     })) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(row.prefix).font(.system(.body, design: .monospaced))
-                            Text("\(row.name ?? String(row.gateway.prefix(16))): \(row.state)").font(.caption).foregroundStyle(.secondary)
+                            Text("Through \(name)")
+                            if !gw.on, let blocked = gw.blocked {
+                                Text("Unavailable: \(blocked)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .disabled(!gw.on && gw.blocked != nil)
+                    DisclosureGroup(prefixes.count == 1 ? "1 network" : "\(prefixes.count) networks") {
+                        if prefixes.isEmpty {
+                            Text("no Routes in force").font(.caption).foregroundStyle(.secondary)
+                        }
+                        ForEach(prefixes, id: \.self) { p in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(p.prefix).font(.system(.body, design: .monospaced))
+                                Text(p.state).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
