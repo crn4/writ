@@ -584,7 +584,7 @@ def generate(work):
 def copy_tree(work, src=None):
     src = src or SRC
     for d in ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix"):
+              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext"):
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
