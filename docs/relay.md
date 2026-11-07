@@ -1,6 +1,6 @@
 # writ relay
 
-`writ-relay run [-config FILE]` (default `/etc/writ/relay.json`) forwards WireGuard packets between nodes that cannot reach each other directly. Relays are run by anchors, as a process separate from the validator with its own light client and fold of the chain (`agent/chain`), so relayed traffic shares neither CPU nor memory with consensus. It forwards only while its own freshness check passes, exactly like an agent; a stale relay answers nothing, and sessions opened before resume when it is fresh again, if no node in them left force meanwhile.
+`writ-relay run [-config FILE]` (default `/etc/writ/relay.json`) forwards WireGuard packets between nodes that cannot reach each other directly. Relays are run by anchors, as a process separate from the validator with its own follower and fold of the chain (`agent/chain`), so relayed traffic shares neither CPU nor memory with consensus. It forwards only while its own freshness check passes, exactly like an agent; a stale relay answers nothing, and sessions opened before resume when it is fresh again, if no node in them left force meanwhile.
 
 ## Wire format (package `relay`)
 
