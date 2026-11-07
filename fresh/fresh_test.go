@@ -204,6 +204,9 @@ func (w *world) check() {
 	if !w.faulty && !w.badClock && w.firstOK && w.n.nonced && !w.n.failed && !fresh {
 		w.t.Fatalf("an honest node with an honest clock is stale after a passed round at %d", w.now)
 	}
+	if !w.faulty && !w.badClock && w.firstOK && w.n.nonced && w.n.saved.Boot == w.boot && w.n.failed {
+		w.t.Fatalf("an honest node with an honest clock failed a round on the saved round's boot at %d", w.now)
+	}
 }
 
 func (w *world) steps(k int, step func()) {
@@ -478,6 +481,98 @@ func TestScenarios(t *testing.T) {
 			w.cycle(w.halt)
 			w.cycle(w.halt)
 		}, false},
+		{"restart within one block", func(w *world) {
+			w.restart()
+			w.round(false)
+			if !w.fresh() || w.n.failed || !w.n.saved.Checked || w.n.freshUntil != w.clock()+ttl {
+				t.Fatalf("not fresh for TTL on the saved head after a restart: until %d", w.n.freshUntil)
+			}
+		}, true},
+		{"restart within slack on a halted chain", func(w *world) {
+			w.steps(slack/unit, w.halt)
+			w.restart()
+			w.round(false)
+			if !w.fresh() || w.n.failed || w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("not fresh until the saved round's TTL on the saved head within slack: until %d", w.n.freshUntil)
+			}
+		}, true},
+		{"restart within slack late in a halt after a block time trail", func(w *world) {
+			w.steps(3, w.stall)
+			w.honest(0)
+			w.steps(2, w.stall)
+			w.round(false)
+			w.stall()
+			w.honest(0)
+			w.steps(4, w.stall)
+			w.round(false)
+			w.honest(0)
+			w.steps(5, w.halt)
+			w.round(false)
+			w.check()
+			w.steps(slack/unit, w.halt)
+			w.restart()
+			w.round(false)
+			w.check()
+			if !w.fresh() || w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("the saved head renewed freshness past the saved round's TTL: until %d", w.n.freshUntil)
+			}
+			w.steps((half-slack)/unit, w.halt)
+			w.round(false)
+			w.check()
+			w.steps(half/unit-1, w.halt)
+			w.round(false)
+			w.check()
+			w.halt()
+		}, false},
+		{"restart past slack on a halted chain", func(w *world) {
+			w.steps(slack/unit+1, w.halt)
+			w.restart()
+			w.round(false)
+			if w.fresh() || !w.n.failed || !w.timeBad {
+				t.Fatal("the saved head passed past slack")
+			}
+		}, false},
+		{"restart loop in a halt", func(w *world) {
+			for range 20 {
+				w.halt()
+				w.restart()
+				w.round(false)
+				w.check()
+			}
+		}, false},
+		{"reboot within one block", func(w *world) {
+			w.reboot()
+			w.round(false)
+			w.check()
+			if w.fresh() || !w.n.failed {
+				t.Fatal("the saved head passed after a reboot")
+			}
+			w.honest(0)
+			w.round(false)
+			if !w.fresh() || !w.n.saved.Wall {
+				t.Fatal("not fresh on the next block after a reboot")
+			}
+		}, true},
+		{"restart within one block after the wall grant", func(w *world) {
+			w.honest(0)
+			w.rebootRound()
+			w.restart()
+			w.round(false)
+			if !w.fresh() || w.n.saved.Checked || w.n.freshUntil != w.n.saved.Clock+ttl {
+				t.Fatalf("not fresh until the wall-checked round's TTL: until %d", w.n.freshUntil)
+			}
+		}, true},
+		{"restart within one block after two reboots", func(w *world) {
+			w.honest(0)
+			w.rebootRound()
+			w.honest(0)
+			w.rebootRound()
+			w.restart()
+			w.round(false)
+			if w.fresh() || !w.n.failed || w.n.saved.Wall {
+				t.Fatal("fresh on the saved head of an unchecked round without a wall grant")
+			}
+		}, false},
 		{"denied", func(w *world) {
 			for range 4 {
 				w.steps(half/unit, w.honest0)
@@ -539,6 +634,43 @@ func TestWallCheck(t *testing.T) {
 			}
 			if !n.Round(c.head, true, 3, BootID{2}, c.wall) || n.Fresh(3, BootID{2}) != c.fresh {
 				t.Fatalf("fresh = %v", n.Fresh(3, BootID{2}))
+			}
+		})
+	}
+}
+
+func TestSameHead(t *testing.T) {
+	saved := Saved{OK: true, Head: Head{Height: 5, Time: 1000}, Clock: 7, Boot: BootID{1}, Checked: true}
+	for _, c := range []struct {
+		name  string
+		head  Head
+		clock uint64
+		boot  BootID
+		left  uint64
+	}{
+		{"the saved head at once", Head{5, 1000}, 7, BootID{1}, ttl},
+		{"the saved head within slack", Head{5, 1000}, 7 + slack, BootID{1}, ttl - slack},
+		{"the saved head past slack", Head{5, 1000}, 8 + slack, BootID{1}, 0},
+		{"the saved height with a later time", Head{5, 1001}, 7, BootID{1}, 0},
+		{"the saved height with an earlier time", Head{5, 999}, 7, BootID{1}, 0},
+		{"a lower head", Head{4, 1000}, 7, BootID{1}, 0},
+		{"the saved head on another boot", Head{5, 1000}, 7, BootID{2}, 0},
+		{"the saved head with the clock behind the saved round", Head{5, 1000}, 6, BootID{1}, 0},
+		{"the next head", Head{6, 1000}, 7 + slack, BootID{1}, ttl},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n, err := New(Params{TTL: ttl, Slack: slack}, saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n.Round(c.head, true, c.clock, c.boot, c.head.Time) != (c.left > 0) {
+				t.Fatalf("pass = %v", c.left == 0)
+			}
+			if n.Saved() != saved {
+				t.Fatalf("a round within TTL/2 replaced the saved round: %+v", n.Saved())
+			}
+			if left := n.Left(c.clock, c.boot); left != c.left {
+				t.Fatalf("%d left, want %d", left, c.left)
 			}
 		})
 	}
