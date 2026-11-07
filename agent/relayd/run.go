@@ -26,7 +26,6 @@ func (s source) Plan() (*nodes.Directory, error) {
 }
 
 type Relay struct {
-	ch   *chain.Chain
 	srv  *Server
 	conn *net.UDPConn
 	d    *daemon.Daemon[*nodes.Directory]
@@ -44,12 +43,10 @@ func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
 	sc := Config{ChainID: ch.ChainID, Epoch: time.Duration(rc.Epoch), Session: time.Duration(rc.Session), MaxPacket: rc.MaxPacket,
 		NodeRate: rc.NodeRate, NodeBytes: rc.NodeBytes, HelloRate: rc.HelloRate, RegisterRate: rc.RegisterRate}
 	if _, err := rand.Read(sc.Secret[:]); err != nil {
-		ch.Close()
 		return nil, err
 	}
-	r := &Relay{ch: ch}
+	r := &Relay{}
 	if r.srv, err = New(sc); err != nil {
-		ch.Close()
 		return nil, err
 	}
 	ua, err := net.ResolveUDPAddr("udp", rc.Listen)
@@ -57,14 +54,12 @@ func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
 		r.conn, err = net.ListenUDP("udp", ua)
 	}
 	if err != nil {
-		ch.Close()
 		return nil, err
 	}
 	lp := cfg.Loop
 	if r.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		daemon.Source[*nodes.Directory](source{ch.Ledger}), ch, ch.Gate, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
 		r.conn.Close()
-		ch.Close()
 		return nil, err
 	}
 	return r, nil
@@ -80,6 +75,5 @@ func (r *Relay) Run(ctx context.Context) error {
 	err := r.d.Run(ctx)
 	r.conn.Close()
 	<-done
-	r.ch.Close()
 	return err
 }

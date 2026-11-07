@@ -28,7 +28,7 @@ func (c *testChain) trust(h int64) Trust {
 
 func (c *testChain) pinned(t *testing.T, l *ledger.Ledger, root Trust, now func() time.Time, sources ...Through) *Pinned {
 	t.Helper()
-	p, err := NewPinned(l, root, sources, now, trust)
+	p, err := NewPinned(l, root, sources, now, trust, drift)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +117,26 @@ func TestPinnedRoot(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPinnedHeadsWithinTheDrift(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	clock := c.now()
+	p := c.pinned(t, l, c.trust(c.top), func() time.Time { return clock }, &source{c: c})
+	if _, err := c.fresh(t, p, c.top); err != nil {
+		t.Fatal(err)
+	}
+	at := c.top - 1
+	clock = c.headers[at].Time.Add(-drift)
+	if h, err := c.fresh(t, p, at); err != nil || h.Height != uint64(at) {
+		t.Fatalf("a lagging head as far ahead of the clock as the drift: %+v %v", h, err)
+	}
+	clock = clock.Add(-time.Second)
+	if _, err := c.fresh(t, p, at); !errors.Is(err, ErrSource) || Fatal(err) {
+		t.Fatalf("a lagging head ahead of the clock by more than the drift: %v", err)
+	}
+	standing(t, p, Trusted, nil)
 }
 
 func TestPinnedRefusalSticks(t *testing.T) {
@@ -426,14 +446,16 @@ func TestPinnedConfig(t *testing.T) {
 		sources []Through
 		now     func() time.Time
 		trust   time.Duration
+		drift   time.Duration
 	}{
-		{"no ledger", nil, Trust{Height: 1}, s, time.Now, trust},
-		{"no trusted height", l, Trust{}, s, time.Now, trust},
-		{"no sources", l, Trust{Height: 1}, nil, time.Now, trust},
-		{"no clock", l, Trust{Height: 1}, s, nil, trust},
-		{"no trusting period", l, Trust{Height: 1}, s, time.Now, 0},
+		{"no ledger", nil, Trust{Height: 1}, s, time.Now, trust, drift},
+		{"no trusted height", l, Trust{}, s, time.Now, trust, drift},
+		{"no sources", l, Trust{Height: 1}, nil, time.Now, trust, drift},
+		{"no clock", l, Trust{Height: 1}, s, nil, trust, drift},
+		{"no trusting period", l, Trust{Height: 1}, s, time.Now, 0, drift},
+		{"no clock drift", l, Trust{Height: 1}, s, time.Now, trust, 0},
 	} {
-		if _, err := NewPinned(tc.l, tc.root, tc.sources, tc.now, tc.trust); !errors.Is(err, ErrConfig) {
+		if _, err := NewPinned(tc.l, tc.root, tc.sources, tc.now, tc.trust, tc.drift); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}

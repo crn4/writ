@@ -21,22 +21,33 @@ const (
 )
 
 type delayed struct {
-	c     *testChain
-	src   Source
+	src   Through
 	rtt   time.Duration
-	light int
 	pages int
 }
 
-func (d *delayed) Latest(ctx context.Context, now time.Time) (*block.Header, error) {
-	time.Sleep(time.Duration(d.light) * d.rtt)
-	return d.c.Latest(ctx, now)
-}
-
-func (d *delayed) Blocks(ctx context.Context, from, to int64) (Page, error) {
+func (d *delayed) Through(ctx context.Context, from, to int64) (Page, error) {
 	d.pages++
 	time.Sleep(d.rtt)
-	return d.src.Blocks(ctx, from, to)
+	return d.src.Through(ctx, from, to)
+}
+
+func (d *delayed) Head(context.Context) (int64, error) {
+	time.Sleep(d.rtt)
+	return 0, nil
+}
+
+func reachTop(b *testing.B, p *Pinned, top int64) {
+	for range 1000 {
+		ok, err := p.Climb(ctx, top)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if !ok {
+			return
+		}
+	}
+	b.Fatal("the climb never settles")
 }
 
 func startChain(b *testing.B, empty, ops int) (*testChain, int64) {
@@ -82,9 +93,11 @@ func BenchmarkStart(b *testing.B) {
 			dir := b.TempDir()
 			c.top = at
 			l := c.ledgerIn(dir)
-			if _, err := New(l, c, []Source{&source{c: c}}, c.now, trust).Until(ctx, at, time.Second, time.Millisecond); err != nil {
+			p, err := NewPinned(l, c.trust(1), []Through{&source{c: c}}, c.now, trust, drift)
+			if err != nil {
 				b.Fatal(err)
 			}
+			reachTop(b, p, at)
 			warm[name] = dir
 		}
 		c.top = top
@@ -102,18 +115,18 @@ func BenchmarkStart(b *testing.B) {
 						} else {
 							dir = copyLedger(b, warm[start])
 						}
-						d = &delayed{c: c, src: &source{c: c, max: pageBlocks}, rtt: lat, light: 6}
-						if start == "cold" {
-							d.light = 10
-						}
+						d = &delayed{src: &source{c: c, max: pageBlocks}, rtt: lat}
 						b.StartTimer()
 						l, err := ledger.Open(dir, fold.Ed25519P256{})
 						if err != nil {
 							b.Fatal(err)
 						}
-						if _, err := New(l, d, []Source{d}, c.now, trust).Until(ctx, top, time.Second, time.Millisecond); err != nil {
+						p, err := NewPinned(l, c.trust(1), []Through{d}, c.now, trust, drift)
+						if err != nil {
 							b.Fatal(err)
 						}
+						d.Head(ctx)
+						reachTop(b, p, top)
 						b.StopTimer()
 						if l.Height() != uint64(top) {
 							b.Fatalf("at %d of %d", l.Height(), top)

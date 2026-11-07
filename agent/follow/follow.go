@@ -2,11 +2,9 @@ package follow
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"slices"
 	"time"
 
 	"github.com/crn4/writ/block"
@@ -23,12 +21,6 @@ var (
 	ErrExpired  = errors.New("follow: the trusted header is older than the trusting period")
 )
 
-var emptyData = block.DataHash(nil)
-
-type Headers interface {
-	Latest(ctx context.Context, now time.Time) (*block.Header, error)
-}
-
 type Delivered = block.Record
 
 type Page struct {
@@ -36,26 +28,15 @@ type Page struct {
 	Blocks []Delivered
 }
 
-type Source interface {
-	Blocks(ctx context.Context, from, to int64) (Page, error)
-}
-
-type Follower struct {
+type replay struct {
 	l       *ledger.Ledger
 	catch   *ledger.Ledger
-	headers Headers
-	sources []Source
-	next    int
-	refused []bool
 	now     func() time.Time
 	trust   time.Duration
+	drift   time.Duration
 	chainID []byte
 	sets    [2]validatorCache
-}
-
-func New(l *ledger.Ledger, headers Headers, sources []Source, now func() time.Time, trust time.Duration) *Follower {
-	return &Follower{l: l, headers: headers, sources: sources, next: first(len(sources)), refused: make([]bool, len(sources)), now: now, trust: trust,
-		chainID: bytes.Clone(l.State().Control().ChainID)}
+	head    *block.Validators
 }
 
 func first(n int) int {
@@ -65,120 +46,16 @@ func first(n int) int {
 	return rand.IntN(n)
 }
 
-func (f *Follower) Ledger() *ledger.Ledger { return f.l }
-
 func Fatal(err error) bool {
 	return errors.Is(err, ErrDiverged) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, ErrConflict) || errors.Is(err, ErrExpired) ||
 		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld)
 }
 
-func (f *Follower) Step(ctx context.Context) (bool, error) {
-	top, err := f.headers.Latest(ctx, f.now())
-	if err != nil {
-		return false, err
-	}
-	return f.Reach(ctx, top)
+func (f *replay) ahead(t block.Time) bool {
+	return t.After(timeOf(f.now().Add(f.drift)))
 }
 
-func (f *Follower) Settle(top *block.Header) error {
-	if top.Height <= int64(f.l.Height()) || !settled(f.l, top) {
-		return nil
-	}
-	return f.tick(f.l, top)
-}
-
-func (f *Follower) Reach(ctx context.Context, top *block.Header) (bool, error) {
-	if top.Height <= int64(f.writer().Height()) {
-		return f.promote(top)
-	}
-	if f.catch == nil && settled(f.l, top) {
-		return true, f.tick(f.l, top)
-	}
-	if f.catch == nil && f.now().Sub(time.Unix(int64(f.l.Time()), 0)) > f.trust {
-		c, err := f.l.CatchUp()
-		if err != nil {
-			return false, err
-		}
-		f.catch = c
-	}
-	w := f.writer()
-	if settled(w, top) {
-		if err := f.tick(w, top); err != nil {
-			return false, err
-		}
-		_, err := f.promote(top)
-		return true, err
-	}
-	catching := f.catch != nil
-	for range f.sources {
-		i := f.next
-		n, err := f.page(ctx, f.sources[i], w, top)
-		if err == nil {
-			if !catching {
-				clear(f.refused)
-			}
-			_, err := f.promote(top)
-			return true, err
-		}
-		if Fatal(err) && !(catching && errors.Is(err, ErrDiverged)) {
-			return false, err
-		}
-		f.next = (f.next + 1) % len(f.sources)
-		if catching && (errors.Is(err, ErrWithheld) || errors.Is(err, ErrDiverged)) {
-			c := f.catch
-			f.catch, n = nil, 0
-			if derr := c.Discard(); derr != nil {
-				return false, derr
-			}
-			if errors.Is(err, ErrDiverged) {
-				err = fmt.Errorf("%w: %v", ErrWithheld, err)
-			}
-		}
-		if n > 0 {
-			clear(f.refused)
-		}
-		if errors.Is(err, ErrWithheld) {
-			f.refused[i] = true
-			if !slices.Contains(f.refused, false) {
-				clear(f.refused)
-				return false, fmt.Errorf("%w: %w", ErrDiverged, err)
-			}
-		}
-		if n > 0 || catching {
-			return n > 0, err
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return false, err
-	}
-	return false, ErrBlock
-}
-
-func (f *Follower) writer() *ledger.Ledger {
-	if f.catch != nil {
-		return f.catch
-	}
-	return f.l
-}
-
-func (f *Follower) promote(top *block.Header) (bool, error) {
-	if f.catch == nil || int64(f.catch.Height()) < top.Height {
-		return false, nil
-	}
-	if err := f.l.Promote(f.catch); err != nil {
-		return false, err
-	}
-	f.catch = nil
-	clear(f.refused)
-	return true, nil
-}
-
-func settled(l *ledger.Ledger, top *block.Header) bool {
-	h := l.State().AppHash()
-	return bytes.Equal(top.AppHash, h[:]) && bytes.Equal(top.Data, emptyData[:])
-}
-
-func (f *Follower) tick(l *ledger.Ledger, top *block.Header) error {
+func (f *replay) tick(l *ledger.Ledger, top *block.Header) error {
 	t := top.Time.Seconds
 	if t <= 0 || uint64(t) < l.Time() {
 		return ErrDiverged
@@ -186,41 +63,7 @@ func (f *Follower) tick(l *ledger.Ledger, top *block.Header) error {
 	return l.Tick(uint64(top.Height), uint64(t))
 }
 
-func (f *Follower) page(ctx context.Context, s Source, l *ledger.Ledger, top *block.Header) (int, error) {
-	p, err := s.Blocks(ctx, int64(l.Height()), top.Height)
-	if err != nil {
-		return 0, err
-	}
-	if p.Last > top.Height || p.Last <= int64(l.Height()) {
-		return 0, ErrSource
-	}
-	topHash, ok := top.Hash()
-	if !ok {
-		return 0, ErrSource
-	}
-	n, _, err := f.apply(l, p.Blocks, top, &topHash, p.Last)
-	if err != nil {
-		return n, err
-	}
-	if p.Last < top.Height {
-		if n == 0 {
-			return 0, ErrSource
-		}
-		return n, nil
-	}
-	if int64(l.Height()) == top.Height {
-		return n, nil
-	}
-	if !settled(l, top) {
-		return n, ErrWithheld
-	}
-	if err := f.tick(l, top); err != nil {
-		return n, err
-	}
-	return n + 1, nil
-}
-
-func (f *Follower) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64) (int, block.Time, error) {
+func (f *replay) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64) (int, block.Time, error) {
 	n := 0
 	var prev block.Time
 	err := l.Batch(func() error {
@@ -243,7 +86,7 @@ func (f *Follower) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header
 	return n, prev, err
 }
 
-func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64, prev block.Time) error {
+func (f *replay) check(l *ledger.Ledger, d *Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64, prev block.Time) error {
 	h, c := &d.Header, &d.Commit
 	k := h.Height
 	if k <= int64(l.Height()) || k > last {
@@ -257,6 +100,9 @@ func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topH
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrSource, err)
 	}
+	if k == top.Height {
+		f.head = vals
+	}
 	next, ok := f.validators(l, k-1)
 	if !ok || !next.Names(h.NextValidators) {
 		return ErrSource
@@ -268,7 +114,7 @@ func (f *Follower) check(l *ledger.Ledger, d *Delivered, top *block.Header, topH
 		return ErrSource
 	}
 	t := h.Time.Seconds
-	if t <= 0 || uint64(t) < l.Time() || !prev.IsZero() && !h.Time.After(prev) || h.Time.After(top.Time) {
+	if t <= 0 || uint64(t) < l.Time() || !prev.IsZero() && !h.Time.After(prev) || h.Time.After(top.Time) || f.ahead(h.Time) {
 		return ErrSource
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
@@ -282,7 +128,7 @@ type validatorCache struct {
 	set  *block.Validators
 }
 
-func (f *Follower) validators(l *ledger.Ledger, after int64) (*block.Validators, bool) {
+func (f *replay) validators(l *ledger.Ledger, after int64) (*block.Validators, bool) {
 	anchors, ok := anchorsAfter(l, after)
 	if !ok {
 		return nil, false

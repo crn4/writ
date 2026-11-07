@@ -21,6 +21,7 @@ type Settings struct {
 	Filter      config.Filter    `json:"filter"`
 	Loop        config.Loop      `json:"loop"`
 	TrustPeriod config.Duration  `json:"trust_period"`
+	ClockDrift  config.Duration  `json:"clock_drift"`
 	Blocks      config.Duration  `json:"blocks_timeout"`
 	Check       config.Duration  `json:"header_check_timeout"`
 	MaxAnswer   int64            `json:"max_answer"`
@@ -46,7 +47,7 @@ func DefaultSettings() Settings {
 	d := config.Default()
 	f := d.Filter
 	f.Capacity, f.PerPeer = 1<<12, 1<<10
-	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, Blocks: d.Light.Timeout,
+	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, ClockDrift: d.Light.ClockDrift, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
 		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
 		DNSWait: config.Duration(time.Second), DNSTimeout: config.Duration(2 * time.Second), DNSFallback: []string{"1.1.1.1", "9.9.9.9"}, DNSInflight: 32}
@@ -85,7 +86,7 @@ func (s *Settings) Validate() error {
 			return ErrSettings
 		}
 	}
-	positive := []config.Duration{s.DNSWait, s.DNSTimeout, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
+	positive := []config.Duration{s.DNSWait, s.DNSTimeout, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {

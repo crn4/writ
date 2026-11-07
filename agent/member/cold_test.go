@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/crn4/writ/access"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/state"
@@ -113,7 +112,7 @@ func TestColdReplayTable(t *testing.T) {
 	}
 	src := &coldSource{c: c}
 	now := func() time.Time { return c.topTime }
-	if _, err := follow.New(l, src, []follow.Source{src}, now, coldTrust).Until(context.Background(), c.top.Height, time.Second, time.Millisecond); err != nil {
+	if err := src.follow(context.Background(), l, now); err != nil {
 		t.Fatal(err)
 	}
 	warm, err := ledger.Open(dir, fold.Ed25519P256{})

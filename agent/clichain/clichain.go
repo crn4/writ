@@ -4,16 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"time"
 
-	cmtlight "github.com/cometbft/cometbft/light"
-
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/follow/light"
-	"github.com/crn4/writ/anchor/cmtblock"
-	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/ledger"
 )
@@ -27,25 +23,35 @@ func New() *Chain {
 	return &Chain{Light: config.Default().Light, Now: time.Now}
 }
 
+func client(k *cli.Link) *http.Client {
+	return &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}
+}
+
 func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.Head, error) {
 	height := int64(l.Height()) + 1
+	hc := client(k)
 	var errs []error
 	for _, u := range k.RPC {
-		r, err := light.NewRPC(u, k.Timeout, k.MaxAnswer, k.TLS, nil)
+		b, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
 		if err != nil {
 			return cli.Head{}, err
 		}
-		sh, err := r.Commit(ctx, height)
+		p, err := b.Through(ctx, height-1, height)
+		if err == nil && (p.Last != height || len(p.Blocks) != 1) {
+			err = follow.ErrSource
+		}
 		if err == nil {
-			err = light.Root(l, sh, c.Now(), k.TrustPeriod, time.Duration(c.Light.ClockDrift))
+			d := &p.Blocks[0]
+			err = follow.RootBlock(l, &d.Header, &d.Commit, c.Now(), k.TrustPeriod, time.Duration(c.Light.ClockDrift))
+			if err == nil {
+				hash, ok := d.Header.Hash()
+				if !ok {
+					return cli.Head{}, follow.ErrSource
+				}
+				return cli.Head{Height: uint64(height), Hash: hash, Time: uint64(d.Header.Time.Seconds)}, nil
+			}
 		}
 		switch {
-		case err == nil:
-			h, err := cmtblock.Header(sh.Header)
-			if err != nil {
-				return cli.Head{}, err
-			}
-			return head(&h), nil
 		case errors.Is(err, follow.ErrOld):
 			return cli.Head{}, fmt.Errorf("%w; set one with writ chain trust HEIGHT:HASH", err)
 		case errors.Is(err, follow.ErrDiverged):
@@ -58,44 +64,65 @@ func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.He
 
 func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need uint64) (cli.Head, error) {
 	lc := c.Light
-	lt, err := light.New(light.Config{ChainID: string(l.State().Control().ChainID), TrustHeight: int64(k.TrustHeight),
-		TrustHash: k.TrustHash[:], TrustPeriod: k.TrustPeriod, ClockDrift: time.Duration(lc.ClockDrift), BlockLag: time.Duration(lc.BlockLag),
-		Timeout: k.Timeout, MaxAnswer: k.MaxAnswer, Stall: time.Duration(lc.Stall), WitnessWait: time.Duration(lc.WitnessWait),
-		Slow: time.Duration(lc.Slow), WitnessTimeout: time.Duration(lc.WitnessTimeout), Bench: time.Duration(lc.Bench),
-		BenchMax: time.Duration(lc.BenchMax), Dir: k.Store, RPC: k.RPC, TLS: k.TLS})
-	if err != nil {
-		return cli.Head{}, classify(err)
-	}
-	defer lt.Close()
-	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}
-	sources := make([]follow.Source, 0, len(k.RPC))
+	hc := client(k)
+	sources := make([]follow.Through, 0, len(k.RPC))
+	tips := make([]follow.Tip, 0, len(k.RPC))
 	for _, u := range k.RPC {
 		s, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
 		if err != nil {
 			return cli.Head{}, err
 		}
-		sources = append(sources, s)
+		t, err := follow.NewHTTPTip(u, hc, lc.MaxStatus)
+		if err != nil {
+			return cli.Head{}, err
+		}
+		sources, tips = append(sources, s), append(tips, t)
 	}
-	top, err := follow.New(l, lt, sources, c.Now, k.TrustPeriod).Until(ctx, int64(need), k.Timeout, k.Poll)
+	if need > 1<<62 {
+		return cli.Head{}, follow.ErrBlock
+	}
+	root := follow.Trust{Height: int64(k.TrustHeight), Hash: k.TrustHash}
+	saved, err := follow.LoadSaved(k.Head)
+	var have *follow.Saved
+	switch {
+	case err == nil:
+		have = &saved
+	case errors.Is(err, fs.ErrNotExist):
+		saved = follow.Saved{Root: root}
+	case errors.Is(err, follow.ErrSaved):
+		saved, have = follow.Saved{}, &follow.Saved{}
+	default:
+		return cli.Head{}, err
+	}
+	if err := follow.Bound(l, root, have); err != nil {
+		return cli.Head{}, fmt.Errorf("%w (the home is at block %d): set a later one with writ chain trust HEIGHT:HASH, or remove chain/ and run writ chain init", err, l.Height())
+	}
+	p, err := follow.NewPinned(l, root, sources, c.Now, k.TrustPeriod, time.Duration(lc.ClockDrift))
+	if err != nil {
+		return cli.Head{}, err
+	}
+	p.SetWitness(time.Duration(lc.HeadTimeout))
+	if saved.Root == root {
+		p.Resume(saved.Head)
+	}
+	top, err := p.Until(ctx, tips, int64(need), k.Timeout, k.Poll, time.Duration(lc.HeadTimeout))
 	if err != nil {
 		return cli.Head{}, classify(err)
 	}
-	return head(top), nil
+	if next := p.Saved(saved); next != saved {
+		if err := follow.SaveSaved(k.Head, next); err != nil {
+			return cli.Head{}, err
+		}
+	}
+	return cli.Head{Height: uint64(top.Height), Hash: top.Hash, Time: l.Time()}, nil
 }
 
 func classify(err error) error {
-	var expired cmtlight.ErrOldHeaderExpired
 	switch {
-	case errors.As(err, &expired):
+	case errors.Is(err, follow.ErrOld), errors.Is(err, follow.ErrExpired):
 		return fmt.Errorf("%w; set a recent trusted block with writ chain trust HEIGHT:HASH", err)
-	case light.Fatal(err):
+	case follow.Fatal(err):
 		return err
 	}
 	return fmt.Errorf("%w: %w", cli.ErrUnreachable, err)
-}
-
-func head(h *block.Header) cli.Head {
-	out := cli.Head{Height: uint64(h.Height), Time: uint64(h.Time.Seconds)}
-	out.Hash, _ = h.Hash()
-	return out
 }

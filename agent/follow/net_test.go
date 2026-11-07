@@ -29,8 +29,10 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
-		panic(err)
+	if anchorBin = os.Getenv("WRIT_ANCHOR_BIN"); anchorBin == "" {
+		if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
+			panic(err)
+		}
 	}
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -78,7 +80,7 @@ func TestPinnedOneAnchor(t *testing.T) {
 
 	forged := root
 	forged.Hash[0] ^= 1
-	refused, err := NewPinned(netLedger(t, c, t.TempDir()), forged, []Through{blocks}, time.Now, time.Hour)
+	refused, err := NewPinned(netLedger(t, c, t.TempDir()), forged, []Through{blocks}, time.Now, time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +98,7 @@ func TestPinnedOneAnchor(t *testing.T) {
 		}
 		return g.Now()
 	}
-	p, err := NewPinned(l, root, []Through{blocks}, now, time.Hour)
+	p, err := NewPinned(l, root, []Through{blocks}, now, time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +159,7 @@ func TestPinnedOneAnchor(t *testing.T) {
 	if reopened.Height() != 0 {
 		t.Fatal("a fresh ledger is not empty")
 	}
-	again, err := NewPinned(reopened, Trust{Height: int64(l.Height()), Hash: hashAt(t, c, int64(l.Height()))}, []Through{blocks}, time.Now, time.Hour)
+	again, err := NewPinned(reopened, Trust{Height: int64(l.Height()), Hash: hashAt(t, c, int64(l.Height()))}, []Through{blocks}, time.Now, time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

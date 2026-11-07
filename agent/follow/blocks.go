@@ -32,10 +32,6 @@ func NewHTTPBlocks(url string, client *http.Client, timeout time.Duration, maxAn
 	return &HTTPBlocks{url: url + "/blocks", client: client, timeout: timeout, max: maxAnswer}, nil
 }
 
-func (b *HTTPBlocks) Blocks(ctx context.Context, from, to int64) (Page, error) {
-	return b.fetch(ctx, from, to, false)
-}
-
 func (b *HTTPBlocks) Through(ctx context.Context, from, to int64) (Page, error) {
 	p, err := b.fetch(ctx, from, to, true)
 	if err != nil {

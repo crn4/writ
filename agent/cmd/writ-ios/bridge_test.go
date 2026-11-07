@@ -156,7 +156,7 @@ func TestBridge(t *testing.T) {
 var (
 	iosAllowed = []string{"github.com/crn4/writ/", "filippo.io/edwards25519", "github.com/hdevalence/ed25519consensus", "github.com/oasisprotocol/curve25519-voi",
 		"golang.org/x/crypto/", "golang.org/x/sys/", "golang.org/x/net/", "golang.zx2c4.com/wireguard/"}
-	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto", "/agent/follow/light", "/agent/run", "gvisor"}
+	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto", "/agent/run", "gvisor"}
 )
 
 func iosEnv(t *testing.T) []string {

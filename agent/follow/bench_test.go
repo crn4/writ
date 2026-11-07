@@ -1,27 +1,32 @@
 package follow
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func BenchmarkTick(b *testing.B) {
 	c := newTestChain(b, 4)
 	c.next(c.grant())
 	c.quiet(b.N + 1)
 	top := c.top
-	c.top = 1
 	l := c.ledger()
-	f := c.follower(l, &source{c: c})
-	if ok, err := f.Step(ctx); !ok || err != nil {
+	if err := l.ApplyAt(1, c.txs[1], uint64(c.headers[1].Time.Unix())); err != nil {
+		b.Fatal(err)
+	}
+	h, ok := c.head(1).Hash()
+	if !ok {
+		b.Fatal("no hash")
+	}
+	p, err := NewPinned(l, Trust{Height: 1, Hash: h}, []Through{&source{c: c}}, func() time.Time { return c.headers[top].Time }, trust, drift)
+	if err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
-	for range b.N {
-		c.top++
-		if ok, err := f.Step(ctx); !ok || err != nil {
+	for i := range b.N {
+		if ok, err := p.Climb(ctx, int64(i)+2); !ok || err != nil {
 			b.Fatal(err)
 		}
-	}
-	if c.top > top {
-		b.Fatal("past the chain")
 	}
 }

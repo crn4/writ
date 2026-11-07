@@ -2,7 +2,6 @@ package follow
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"time"
 
@@ -41,62 +40,4 @@ func RootBlock(l *ledger.Ledger, h *block.Header, c *block.Commit, now time.Time
 
 func timeOf(t time.Time) block.Time {
 	return block.Time{Seconds: t.Unix(), Nanos: uint32(t.Nanosecond())}
-}
-
-func (f *Follower) Until(ctx context.Context, need int64, wait, poll time.Duration) (*block.Header, error) {
-	wctx, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
-	var top *block.Header
-	var waited error
-wait:
-	for {
-		lb, err := f.headers.Latest(wctx, f.now())
-		switch {
-		case err == nil:
-			if top = lb; top.Height >= need {
-				break wait
-			}
-		case Fatal(err):
-			return nil, err
-		default:
-			waited = err
-		}
-		select {
-		case <-wctx.Done():
-			break wait
-		case <-time.After(poll):
-		}
-	}
-	if top == nil {
-		return nil, waited
-	}
-	if err := f.reachAll(ctx, top); err != nil {
-		return nil, err
-	}
-	if top.Height < need {
-		return nil, ErrBlock
-	}
-	return top, nil
-}
-
-func (f *Follower) reachAll(ctx context.Context, top *block.Header) error {
-	failed, best := 0, f.writer().Height()
-	for int64(f.l.Height()) < top.Height {
-		ok, err := f.Reach(ctx, top)
-		if h := max(f.writer().Height(), f.l.Height()); h > best {
-			failed, best = 0, h
-		}
-		switch {
-		case err != nil && Fatal(err):
-			return err
-		case err == nil && !ok:
-			return ErrBlock
-		case err == nil:
-		default:
-			if failed++; failed >= len(f.sources) || errors.Is(err, ErrBlock) {
-				return err
-			}
-		}
-	}
-	return nil
 }

@@ -204,7 +204,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	if err != nil {
 		return err
 	}
-	if c.pinned, err = follow.NewPinned(c.l, c.root.trust, []follow.Through{blocks}, now, time.Duration(s.TrustPeriod)); err != nil {
+	if c.pinned, err = follow.NewPinned(c.l, c.root.trust, []follow.Through{blocks}, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
 		return err
 	}
 	c.pinned.SetLog(c.log)

@@ -18,7 +18,6 @@ import (
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/reflex"
@@ -120,35 +119,36 @@ func (a *agent) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rpcs []string
 	var endpoints []gate.Endpoint
-	var sources []follow.Source
+	var sources []follow.Through
+	var tips []follow.Tip
 	for i := range 4 {
-		rpcs = append(rpcs, c.URL(i))
+		hc := &http.Client{Transport: &http.Transport{TLSClientConfig: c.TLS()}}
 		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
-		s, err := follow.NewHTTPBlocks(c.URL(i), &http.Client{Transport: &http.Transport{TLSClientConfig: c.TLS()}}, 5*time.Second, 64<<20)
+		s, err := follow.NewHTTPBlocks(c.URL(i), hc, 5*time.Second, 64<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
-		sources = append(sources, s)
-	}
-	headers, err := light.New(light.Config{ChainID: anchortest.ChainID, TrustHeight: 2, TrustHash: c.BlockHash(0, 2),
-		TrustPeriod: time.Hour, ClockDrift: 10 * time.Second, BlockLag: 2 * time.Second, Timeout: 5 * time.Second, MaxAnswer: 64 << 20, Stall: 30 * time.Second, WitnessWait: 300 * time.Millisecond, Slow: time.Second, WitnessTimeout: 2 * time.Second, Bench: 10 * time.Second, BenchMax: 5 * time.Minute,
-		Dir: filepath.Join(a.dir, "light"), RPC: rpcs, TLS: c.TLS()})
-	if err != nil {
-		t.Fatal(err)
+		tip, err := follow.NewHTTPTip(c.URL(i), hc, 64<<10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources, tips = append(sources, s), append(tips, tip)
 	}
 	var g *gate.Gate
-	var f *follow.Follower
 	now := func() time.Time {
 		if g == nil {
 			return time.Now()
 		}
 		return g.Now()
 	}
-	f = follow.New(l, headers, sources, now, time.Hour)
+	p, err := follow.NewPinned(l, follow.Trust{Height: 2, Hash: [32]byte(c.BlockHash(0, 2))}, sources, now, time.Hour, 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := climber{p: p, tips: tips}
 	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: fp, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, headers.HeaderCheck(now, f.Settle), osClock{}, time.Now)
+		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, p.HeaderCheck(5*time.Second), osClock{}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,8 +195,24 @@ func (a *agent) start() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.net, a.cancel, a.done = tnet, cancel, make(chan error, 1)
-	a.closer = []func(){tn.Close, func() { headers.Close() }}
+	a.closer = []func(){tn.Close}
 	go func() { a.done <- d.Run(ctx) }()
+}
+
+type climber struct {
+	p    *follow.Pinned
+	tips []follow.Tip
+}
+
+func (c climber) Step(ctx context.Context) (bool, error) {
+	if st, err := c.p.Standing(); st == follow.Refused {
+		return false, err
+	}
+	h, err := follow.Target(ctx, c.tips, 2*time.Second)
+	if err != nil {
+		return false, err
+	}
+	return c.p.Climb(ctx, h)
 }
 
 func (a *agent) stop() {

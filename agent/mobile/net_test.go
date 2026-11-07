@@ -276,7 +276,7 @@ func (n *network) startServer() {
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
 	cfg.Anchors = []config.Anchor{{URL: n.c.URL(0)}}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(n.c.BlockHash(0, 2))
-	cfg.Light.BlockLag, cfg.Light.Stall, cfg.Light.ClockDrift = config.Duration(2*time.Second), config.Duration(30*time.Second), config.Duration(10*time.Second)
+	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(ttl), config.Duration(3*time.Second), config.Duration(2*time.Second)
 	cfg.Filter.Capacity, cfg.Filter.PerPeer = 1<<14, 1<<12
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)

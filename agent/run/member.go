@@ -13,7 +13,6 @@ import (
 	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
-	"github.com/crn4/writ/agent/follow/light"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/agent/reach"
@@ -33,7 +32,7 @@ var (
 
 type Member struct {
 	plane
-	light  *light.Light
+	chain  *chain.Chain
 	fresh  func() bool
 	tun    *tunnel.Tunnel
 	bind   *reflex.Bind
@@ -63,14 +62,12 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		return nil, err
 	}
 	if !bytes.Equal(ch.ChainID, d.ChainID) {
-		ch.Close()
 		return nil, member.ErrChain
 	}
-	m := &Member{plane: plane{log: log, parent: parent}, light: ch.Light, fresh: ch.Gate.Fresh,
+	m := &Member{plane: plane{log: log, parent: parent}, chain: ch, fresh: ch.Gate.Fresh,
 		addr: netip.AddrFrom16(dataplane.MemberAddress(ch.Genesis.Params.NetworkPrefix, d.Pool.Bytes, d.Member.Bytes))}
 	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
-		ch.Close()
 		return nil, err
 	}
 	mc := cfg.Member
@@ -79,7 +76,6 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 	m.bind = memberBind(bind, cfg.Tunnel.MTU)
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
 	if m.tun, err = tunnel.New(td, m.bind, tc, flt, book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
-		ch.Close()
 		return nil, err
 	}
 	if m.src, err = member.NewSource(ch.Ledger, d, ch.Gate.Now, book, uint32(time.Duration(cfg.DNS.TTL)/time.Second)); err != nil {
@@ -134,7 +130,7 @@ func (m *Member) snapshot(ctx context.Context) (member.Snapshot, bool, error) {
 			}
 			return
 		}
-		if snap.Height, snap.Hash, err = m.light.Trusted(); err == nil {
+		if snap.Height, snap.Hash, err = m.chain.Trusted(); err == nil {
 			ok = true
 		}
 	}); e != nil {
@@ -165,7 +161,6 @@ func (m *Member) close() {
 	if m.tun != nil {
 		m.tun.Close()
 	}
-	m.light.Close()
 }
 
 func (m *Member) Run(ctx context.Context) error {

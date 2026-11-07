@@ -8,8 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"testing"
@@ -21,41 +19,11 @@ import (
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/ledger"
-	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/params"
 )
 
 const trust = 30 * 24 * time.Hour
 
-func run(t *testing.T, f *Follower) error {
-	t.Helper()
-	failed := 0
-	for range 1000 {
-		ok, err := f.Step(ctx)
-		switch {
-		case Fatal(err):
-			return err
-		case err != nil && !ok:
-			if failed++; failed > 4 {
-				return err
-			}
-		case err == nil && !ok:
-			return nil
-		default:
-			failed = 0
-		}
-	}
-	t.Fatal("the follower never settles")
-	return nil
-}
-
 func (c *testChain) now() time.Time { return time.Unix(int64(c.ref.Time()), 0) }
-
-func (c *testChain) follower(l *ledger.Ledger, sources ...Source) *Follower {
-	f := New(l, c, sources, c.now, trust)
-	f.next = 0
-	return f
-}
 
 func (c *testChain) same(t *testing.T, l *ledger.Ledger) {
 	t.Helper()
@@ -82,43 +50,81 @@ func busyChain(t testing.TB) *testChain {
 	return c
 }
 
-func TestFollowsSparseBlocks(t *testing.T) {
-	c := busyChain(t)
+func (c *testChain) rooted(t *testing.T) *ledger.Ledger {
+	t.Helper()
 	l := c.ledger()
+	if err := l.ApplyAt(1, c.txs[1], uint64(c.headers[1].Time.Unix())); err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+func (c *testChain) climber(t *testing.T, l *ledger.Ledger, sources ...Through) *Pinned {
+	t.Helper()
+	return c.pinned(t, l, c.trust(1), c.now, sources...)
+}
+
+func climb(t *testing.T, p *Pinned, to int64) error {
+	t.Helper()
+	failed := 0
+	for range 1000 {
+		ok, err := p.Climb(ctx, to)
+		switch {
+		case Fatal(err):
+			return err
+		case err != nil && !ok:
+			if failed++; failed > 4 {
+				return err
+			}
+		case err == nil && !ok:
+			return nil
+		default:
+			failed = 0
+		}
+	}
+	t.Fatal("the climb never settles")
+	return nil
+}
+
+func TestClimbsSparseBlocks(t *testing.T) {
+	c := busyChain(t)
+	l := c.rooted(t)
 	s := &source{c: c}
-	if err := run(t, c.follower(l, s)); err != nil {
+	p := c.climber(t, l, s)
+	standing(t, p, Trusted, nil)
+	if err := climb(t, p, c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
 	if s.calls != 1 {
 		t.Fatalf("%d requests for one page", s.calls)
 	}
-	if in, ok := l.Included(op.KeyID{}, 1); !ok || in.Height != 1 || in.Time != start {
-		t.Fatalf("the first operation: %+v %v", in, ok)
+	if last := p.Last(); last != c.trust(c.top) {
+		t.Fatalf("the last head %d, want %d", last.Height, c.top)
 	}
 }
 
-func TestQuietChainTicks(t *testing.T) {
+func TestQuietChainClimbsInOneRequest(t *testing.T) {
 	c := newTestChain(t, 4)
 	c.next(c.grant())
 	c.quiet(100)
-	l := c.ledger()
+	l := c.rooted(t)
 	s := &source{c: c}
-	f := c.follower(l, s)
-	if err := run(t, f); err != nil {
+	p := c.climber(t, l, s)
+	if err := climb(t, p, c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
 	calls := s.calls
 	c.quiet(50)
-	if ok, err := f.Step(ctx); !ok || err != nil {
+	if ok, err := p.Climb(ctx, c.top); !ok || err != nil {
 		t.Fatalf("a quiet stretch: %v %v", ok, err)
 	}
 	c.same(t, l)
-	if s.calls != calls {
-		t.Fatal("a quiet stretch asked for blocks")
+	if s.calls != calls+1 {
+		t.Fatalf("%d requests for a quiet stretch", s.calls-calls)
 	}
-	if ok, err := f.Step(ctx); ok || err != nil {
+	if ok, err := p.Climb(ctx, c.top); ok || err != nil || s.calls != calls+1 {
 		t.Fatalf("at the head: %v %v", ok, err)
 	}
 }
@@ -128,48 +134,50 @@ func TestNonEmptyHead(t *testing.T) {
 	c.next(c.grant())
 	c.quiet(3)
 	c.next(c.grant())
-	l := c.ledger()
+	l := c.rooted(t)
 	withhold := func(p *cmtPage) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
-	if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() != 1 {
+	if err := climb(t, c.climber(t, l, &source{c: c, edit: withhold}), c.top); err == nil || Fatal(err) || l.Height() != 1 {
 		t.Fatalf("the head's block withheld: %v at %d", err, l.Height())
 	}
-	f := c.follower(l, &source{c: c})
-	if err := f.Settle(c.head(c.top)); err != nil || l.Height() != 1 {
-		t.Fatalf("a head with transactions settled: %v at %d", err, l.Height())
-	}
-	if err := run(t, f); err != nil {
+	if err := climb(t, c.climber(t, l, &source{c: c}), c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
 }
 
-func TestFollowsInPages(t *testing.T) {
+func TestClimbsInPages(t *testing.T) {
 	c := newTestChain(t, 4)
 	for range 7 {
 		c.next(c.grant())
 		c.quiet(2)
 	}
-	l := c.ledger()
+	l := c.rooted(t)
 	s := &source{c: c, max: 2}
-	if err := run(t, c.follower(l, s)); err != nil {
+	if err := climb(t, c.climber(t, l, s), c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
 	if s.calls != 4 {
-		t.Fatalf("%d pages of two for seven blocks", s.calls)
+		t.Fatalf("%d pages of two for six blocks and the head", s.calls)
 	}
 }
 
 func TestLaggingHeadIsIgnored(t *testing.T) {
 	c := busyChain(t)
-	l := c.ledger()
-	f := c.follower(l, &source{c: c})
-	if err := run(t, f); err != nil {
+	l := c.rooted(t)
+	s := &source{c: c}
+	p := c.climber(t, l, s)
+	if err := climb(t, p, c.top); err != nil {
 		t.Fatal(err)
 	}
-	c.top -= 3
-	if ok, err := f.Step(ctx); ok || err != nil || l.Height() != uint64(c.top+3) {
+	calls := s.calls
+	if ok, err := p.Climb(ctx, c.top-3); ok || err != nil || l.Height() != uint64(c.top) || s.calls != calls {
 		t.Fatalf("a head below the ledger: %v %v at %d", ok, err, l.Height())
+	}
+	for _, h := range []int64{0, -1, 1<<62 + 1} {
+		if ok, err := p.Climb(ctx, h); ok || !errors.Is(err, ErrBlock) {
+			t.Fatalf("height %d: %v %v", h, ok, err)
+		}
 	}
 }
 
@@ -183,17 +191,28 @@ func opBlocks(c *testChain) []int64 {
 	return out
 }
 
+func find(p *cmtPage, h int64) *cmtDelivered {
+	for i := range p.Blocks {
+		if p.Blocks[i].Header.Height == h {
+			return &p.Blocks[i]
+		}
+	}
+	return nil
+}
+
 func TestRefusesBadBlocks(t *testing.T) {
 	c := busyChain(t)
 	ops := opBlocks(c)
 	foreign := newTestChain(t, 4)
-	for range ops[2] {
+	for range ops[3] {
 		foreign.next()
 	}
-	below := func(p *cmtPage) {
-		if p.Blocks[0].Header.Height == ops[2] {
-			h := ops[1]
-			p.Blocks = append([]cmtDelivered{{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]}}, p.Blocks...)
+	resign := func(b *cmtDelivered) { b.Commit = c.sign(&b.Header, set(c.after[max(b.Header.Height-2, 0)])) }
+	at := func(h int64, edit func(p *cmtPage, b *cmtDelivered)) func(*cmtPage) {
+		return func(p *cmtPage) {
+			if b := find(p, h); b != nil {
+				edit(p, b)
+			}
 		}
 	}
 	for _, tc := range []struct {
@@ -201,71 +220,89 @@ func TestRefusesBadBlocks(t *testing.T) {
 		max  int
 		edit func(*cmtPage)
 	}{
-		{"transactions swapped", 0, func(p *cmtPage) { p.Blocks[1].Txs = p.Blocks[2].Txs }},
-		{"a transaction dropped", 0, func(p *cmtPage) { p.Blocks[1].Txs = nil }},
-		{"time moved", 0, func(p *cmtPage) { p.Blocks[1].Header.Time = p.Blocks[1].Header.Time.Add(time.Second) }},
-		{"the commit of another block", 0, func(p *cmtPage) { p.Blocks[1].Commit = p.Blocks[2].Commit }},
-		{"signed by another chain's anchors", 0, func(p *cmtPage) {
-			p.Blocks[2].Commit = foreign.sign(&p.Blocks[2].Header, set(foreign.after[0]))
-		}},
-		{"a header naming another anchor set", 0, func(p *cmtPage) {
-			b := &p.Blocks[2]
+		{"transactions swapped", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) { b.Txs = c.txs[ops[3]] })},
+		{"a transaction dropped", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) { b.Txs = nil })},
+		{"time moved", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) { b.Header.Time = b.Header.Time.Add(time.Second) })},
+		{"the commit of another block", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) { b.Commit = c.commits[ops[3]] })},
+		{"the head without its commit", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) {
+			b.Commit = cloneCommit(b.Commit)
+			b.Commit.BlockID.Hash = nil
+		})},
+		{"the head with the commit of another block", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) { b.Commit = c.commits[c.top-1] })},
+		{"the head signed by two thirds or less", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) {
+			b.Commit = cloneCommit(b.Commit)
+			for i := range b.Commit.Signatures[:len(b.Commit.Signatures)/3+1] {
+				b.Commit.Signatures[i] = types.NewCommitSigAbsent()
+			}
+		})},
+		{"signed by another chain's anchors", 0, at(ops[3], func(_ *cmtPage, b *cmtDelivered) {
+			b.Commit = foreign.sign(&b.Header, set(foreign.after[0]))
+		})},
+		{"the head signed by another chain's anchors", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) {
+			b.Commit = foreign.sign(&b.Header, set(foreign.after[0]))
+		})},
+		{"the head signed by an anchor set from before a change", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) {
+			b.Commit = c.sign(&b.Header, set(c.after[0]))
+		})},
+		{"a header naming another anchor set", 0, at(ops[3], func(_ *cmtPage, b *cmtDelivered) {
 			b.Header.ValidatorsHash = set(foreign.after[0]).Hash()
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
-		}},
-		{"a header naming another next set", 0, func(p *cmtPage) {
-			b := &p.Blocks[2]
+			resign(b)
+		})},
+		{"a header naming another next set", 0, at(ops[3], func(_ *cmtPage, b *cmtDelivered) {
 			b.Header.NextValidatorsHash = set(foreign.after[0]).Hash()
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
-		}},
-		{"another chain id", 0, func(p *cmtPage) {
-			b := &p.Blocks[1]
+			resign(b)
+		})},
+		{"another chain id", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) {
 			b.Header.ChainID = "writ-other"
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+			resign(b)
+		})},
+		{"a block below the asked range", 2, func(p *cmtPage) {
+			if len(p.Blocks) > 0 && p.Blocks[0].Header.Height > ops[1] {
+				h := ops[1]
+				p.Blocks = append([]cmtDelivered{{Header: c.headers[h], Commit: c.commits[h], Txs: c.txs[h]}}, p.Blocks...)
+			}
 		}},
-		{"a block below the asked range", 2, below},
-		{"a block above the page", 0, func(p *cmtPage) { p.Last = p.Blocks[1].Header.Height - 1 }},
+		{"a block above the page", 0, at(ops[2], func(p *cmtPage, b *cmtDelivered) { p.Last = b.Header.Height - 1 })},
 		{"the page beyond the head", 0, func(p *cmtPage) { p.Last = c.top + 1 }},
-		{"an empty page short of the head", 0, func(p *cmtPage) { p.Blocks, p.Last = nil, ops[0] }},
-		{"another head block", 0, func(p *cmtPage) {
-			b := &p.Blocks[len(p.Blocks)-1]
+		{"an empty page short of the head", 0, func(p *cmtPage) { p.Blocks, p.Last = nil, ops[1] }},
+		{"a block claiming the head's height early", 0, at(ops[len(ops)-1], func(_ *cmtPage, b *cmtDelivered) {
 			top := &c.headers[c.top]
 			b.Header.Height, b.Header.Time, b.Header.ValidatorsHash, b.Header.NextValidatorsHash = c.top, top.Time, top.ValidatorsHash, top.NextValidatorsHash
-			b.Commit = c.sign(&b.Header, set(c.after[c.top-2]))
-		}},
-		{"time before the ledger", 0, func(p *cmtPage) {
-			b := &p.Blocks[1]
-			b.Header.Time = p.Blocks[0].Header.Time
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
-		}},
-		{"time before the ledger's", 0, func(p *cmtPage) {
-			b := &p.Blocks[1]
-			b.Header.Time = p.Blocks[0].Header.Time.Add(-time.Second)
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
-		}},
-		{"the first block's time before the ledger's", 0, func(p *cmtPage) {
-			b := &p.Blocks[0]
-			b.Header.Time = time.Unix(start-1, 0).UTC()
-			b.Commit = c.sign(&b.Header, set(c.after[max(b.Header.Height-2, 0)]))
-		}},
-		{"time past the head", 0, func(p *cmtPage) {
-			b := &p.Blocks[1]
+			resign(b)
+		})},
+		{"time before the block before", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) {
+			b.Header.Time = c.headers[ops[1]].Time.Add(-time.Second)
+			resign(b)
+		})},
+		{"time before the ledger's", 0, at(ops[1], func(_ *cmtPage, b *cmtDelivered) {
+			b.Header.Time = c.headers[1].Time.Add(-time.Second)
+			resign(b)
+		})},
+		{"time past the head", 0, at(ops[2], func(_ *cmtPage, b *cmtDelivered) {
 			b.Header.Time = c.headers[c.top].Time.Add(time.Second)
-			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
-		}},
+			resign(b)
+		})},
+		{"the head ahead of the clock by more than the drift", 0, at(c.top, func(_ *cmtPage, b *cmtDelivered) {
+			b.Header.Time = c.now().Add(drift + time.Second)
+			resign(b)
+		})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := c.ledger()
-			bad := &source{c: c, edit: tc.edit, max: tc.max}
-			f := c.follower(l, bad)
-			ok, err := f.Step(ctx)
+			l := c.rooted(t)
+			bad := &source{c: c, edit: tc.edit, max: tc.max, whole: true}
+			p := c.climber(t, l, bad)
+			ok, err := p.Climb(ctx, c.top)
 			for i := 0; ok && err == nil && i < 8; i++ {
-				ok, err = f.Step(ctx)
+				ok, err = p.Climb(ctx, c.top)
 			}
 			if Fatal(err) || err == nil || l.Height() >= uint64(c.top) {
 				t.Fatalf("a lying source alone: %v %v at %d", ok, err, l.Height())
 			}
-			if err := run(t, c.follower(l, bad, &source{c: c})); err != nil {
+			standing(t, p, Trusted, nil)
+			if p.Last().Height == c.top {
+				t.Fatal("a refused head is the last one")
+			}
+			if err := climb(t, c.climber(t, l, bad, &source{c: c}), c.top); err != nil {
 				t.Fatalf("with an honest source: %v", err)
 			}
 			c.same(t, l)
@@ -273,17 +310,75 @@ func TestRefusesBadBlocks(t *testing.T) {
 	}
 }
 
+func TestTimeRisesWithinAPage(t *testing.T) {
+	c := busyChain(t)
+	ops := opBlocks(c)
+	same := func(p *cmtPage) {
+		if b := find(p, ops[2]); b != nil {
+			b.Header.Time = c.headers[ops[1]].Time
+			b.Commit = c.sign(&b.Header, set(c.after[b.Header.Height-2]))
+		}
+	}
+	l := c.rooted(t)
+	p := c.climber(t, l, &source{c: c})
+	n, _, err := p.f.through(ctx, &source{c: c, edit: same}, l, &Trust{Height: c.top}, aimOpen)
+	if n != 1 || !errors.Is(err, ErrSource) || l.Height() != uint64(ops[1]) {
+		t.Fatalf("a block with the time of the block before it: %d %v at %d", n, err, l.Height())
+	}
+}
+
+func TestClimbFromBelowTheRoot(t *testing.T) {
+	c := busyChain(t)
+	l := c.ledger()
+	p := c.pinned(t, l, c.trust(13), c.now, &source{c: c})
+	if ok, err := p.Climb(ctx, c.top); !ok || err != nil {
+		t.Fatalf("through the trusted block to the head: %v %v", ok, err)
+	}
+	standing(t, p, Trusted, nil)
+	c.same(t, l)
+	other := c.trust(13)
+	other.Hash[0] ^= 1
+	l = c.ledger()
+	p = c.pinned(t, l, other, c.now, &source{c: c})
+	if _, err := p.Climb(ctx, c.top); !errors.Is(err, ErrRoot) {
+		t.Fatalf("another trusted block: %v", err)
+	}
+	standing(t, p, Refused, ErrRoot)
+	untouched(t, l)
+}
+
+func TestHeadWithinTheDrift(t *testing.T) {
+	c := busyChain(t)
+	l := c.rooted(t)
+	clock := c.now().Add(-drift)
+	p, err := NewPinned(l, c.trust(1), []Through{&source{c: c}}, func() time.Time { return clock }, trust, drift)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := climb(t, p, c.top); err != nil {
+		t.Fatalf("the head as far ahead of the clock as the drift: %v", err)
+	}
+	c.same(t, l)
+	clock = c.now().Add(-drift - time.Second)
+	c.quiet(1)
+	if _, err := p.Climb(ctx, c.top); !errors.Is(err, ErrSource) || Fatal(err) {
+		t.Fatalf("the head ahead of the clock by more than the drift: %v", err)
+	}
+}
+
 func TestUnsignedStateIsNotWithholding(t *testing.T) {
 	c := busyChain(t)
-	edit := func(p *cmtPage) {
-		b := &p.Blocks[1]
-		b.Header.AppHash = bytes.Repeat([]byte{7}, 32)
-		b.Commit = cloneCommit(b.Commit)
-		b.Commit.BlockID.Hash = b.Header.Hash()
-	}
-	_, err := c.follower(c.ledger(), &source{c: c, edit: edit}).Step(ctx)
-	if !errors.Is(err, ErrSource) || !errors.Is(err, block.ErrSignature) || errors.Is(err, ErrWithheld) {
-		t.Fatalf("a header its commit does not sign, with another state: %v", err)
+	for _, at := range []int{1, -1} {
+		edit := func(p *cmtPage) {
+			b := &p.Blocks[(at+len(p.Blocks))%len(p.Blocks)]
+			b.Header.AppHash = bytes.Repeat([]byte{7}, 32)
+			b.Commit = cloneCommit(b.Commit)
+			b.Commit.BlockID.Hash = b.Header.Hash()
+		}
+		_, err := c.climber(t, c.rooted(t), &source{c: c, edit: edit}).Climb(ctx, c.top)
+		if !errors.Is(err, ErrSource) || !errors.Is(err, block.ErrSignature) || errors.Is(err, ErrWithheld) {
+			t.Fatalf("block %d: a header its commit does not sign, with another state: %v", at, err)
+		}
 	}
 }
 
@@ -296,17 +391,15 @@ func TestAppliedBlocksAreRefused(t *testing.T) {
 		if at == top-1 {
 			again = at
 		}
-		c.top = at
-		l := c.ledger()
-		if err := run(t, c.follower(l, &source{c: c})); err != nil || l.Height() != uint64(at) {
+		l := c.rooted(t)
+		p := c.climber(t, l, &source{c: c})
+		if err := climb(t, p, at); err != nil || l.Height() != uint64(at) {
 			t.Fatalf("up to %d: %v at %d", at, err, l.Height())
 		}
-		c.top = top
 		edit := func(p *cmtPage) {
 			p.Blocks = append([]cmtDelivered{{Header: c.headers[again], Commit: c.commits[again], Txs: c.txs[again]}}, p.Blocks...)
 		}
-		f := c.follower(l)
-		n, err := f.page(ctx, &source{c: c, edit: edit}, l, c.head(top))
+		n, _, err := p.f.through(ctx, &source{c: c, edit: edit}, l, &Trust{Height: top}, aimOpen)
 		if n != 0 || !errors.Is(err, ErrSource) || Fatal(err) || errors.Is(err, ErrWithheld) || l.Height() != uint64(at) {
 			t.Fatalf("block %d again at %d: %v at %d", again, at, err, l.Height())
 		}
@@ -323,8 +416,8 @@ func TestBlocksWithinOneSecond(t *testing.T) {
 	if c.headers[2].Time.Unix() != c.headers[3].Time.Unix() {
 		t.Fatal("the test chain must have two blocks with transactions in one second")
 	}
-	l := c.ledger()
-	if ok, err := c.follower(l, &source{c: c}).Step(ctx); !ok || err != nil {
+	l := c.rooted(t)
+	if ok, err := c.climber(t, l, &source{c: c}).Climb(ctx, c.top); !ok || err != nil {
 		t.Fatalf("one page: %v %v", ok, err)
 	}
 	c.same(t, l)
@@ -333,46 +426,46 @@ func TestBlocksWithinOneSecond(t *testing.T) {
 func TestWithheldBlocks(t *testing.T) {
 	c := busyChain(t)
 	ops := opBlocks(c)
-	for _, at := range []int64{ops[0], ops[2], ops[len(ops)-1]} {
+	for _, at := range []int64{ops[1], ops[2], ops[len(ops)-1]} {
 		t.Run(fmt.Sprint(at), func(t *testing.T) {
 			withhold := func(p *cmtPage) {
 				p.Blocks = slices.DeleteFunc(p.Blocks, func(d cmtDelivered) bool { return d.Header.Height == at })
 			}
-			l := c.ledger()
-			if slices.Equal(c.after[at], c.after[at-1]) {
-				if err := run(t, c.follower(l, &source{c: c, edit: withhold})); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
-					t.Fatalf("withheld by the only source: %v at %d", err, l.Height())
-				}
-			} else {
-				err := run(t, c.follower(l, &source{c: c, edit: withhold}))
-				if !errors.Is(err, ErrBlock) || Fatal(err) || l.Height() >= uint64(at) {
+			l := c.rooted(t)
+			if !slices.Equal(c.after[at], c.after[at-1]) {
+				err := climb(t, c.climber(t, l, &source{c: c, edit: withhold}), c.top)
+				if err == nil || Fatal(err) || l.Height() >= uint64(at) {
 					t.Fatalf("an anchor set change withheld by the only source: %v at %d", err, l.Height())
 				}
-				if err := run(t, c.follower(l, &source{c: c, edit: withhold}, &source{c: c})); err != nil {
+				if err := climb(t, c.climber(t, l, &source{c: c, edit: withhold}, &source{c: c}), c.top); err != nil {
 					t.Fatal(err)
 				}
 				c.same(t, l)
 				return
 			}
-			l = c.ledger()
-			f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
+			p := c.climber(t, l, &source{c: c, edit: withhold})
+			if err := climb(t, p, c.top); !errors.Is(err, ErrDiverged) || l.Height() >= uint64(at) {
+				t.Fatalf("withheld by the only source: %v at %d", err, l.Height())
+			}
+			standing(t, p, Refused, ErrDiverged)
+			l = c.rooted(t)
+			p = c.climber(t, l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
 			for range 6 {
-				if _, err := f.Step(ctx); Fatal(err) {
+				if _, err := p.Climb(ctx, c.top); Fatal(err) {
 					t.Fatalf("an unreachable source counted as agreeing: %v", err)
 				}
 			}
-			f = c.follower(l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold})
-			if _, err := f.Step(ctx); !errors.Is(err, ErrDiverged) {
+			p = c.climber(t, l, &source{c: c, edit: withhold}, &source{c: c, edit: withhold})
+			if _, err := p.Climb(ctx, c.top); !errors.Is(err, ErrDiverged) {
 				t.Fatalf("withheld by both: %v", err)
 			}
-			f = c.follower(l, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
-			if _, err := f.Step(ctx); !errors.Is(err, ErrBlock) || Fatal(err) {
-				t.Fatalf("withheld by one, the other down: %v", err)
+			p = c.climber(t, l, &source{c: c, edit: withhold}, &source{c: c, err: errors.New("down")})
+			for range 2 {
+				if _, err := p.Climb(ctx, c.top); err == nil || Fatal(err) {
+					t.Fatalf("withheld by one, the other down: %v", err)
+				}
 			}
-			if _, err := f.Step(ctx); Fatal(err) {
-				t.Fatalf("withheld by one, the other down, again: %v", err)
-			}
-			if err := run(t, c.follower(l, &source{c: c, edit: withhold}, &source{c: c})); err != nil {
+			if err := climb(t, c.climber(t, l, &source{c: c, edit: withhold}, &source{c: c}), c.top); err != nil {
 				t.Fatal(err)
 			}
 			c.same(t, l)
@@ -383,17 +476,17 @@ func TestWithheldBlocks(t *testing.T) {
 func TestKeepsBlocksBeforeABadOne(t *testing.T) {
 	c := busyChain(t)
 	ops := opBlocks(c)
-	l := c.ledger()
+	l := c.rooted(t)
 	bad := &source{c: c, edit: func(p *cmtPage) {
-		if len(p.Blocks) > 2 {
-			p.Blocks[2].Txs = nil
+		if b := find(p, ops[3]); b != nil {
+			b.Txs = nil
 		}
 	}}
-	ok, err := c.follower(l, bad).Step(ctx)
-	if !ok || !errors.Is(err, ErrSource) || l.Height() != uint64(ops[1]) {
+	ok, err := c.climber(t, l, bad).Climb(ctx, c.top)
+	if !ok || !errors.Is(err, ErrSource) || l.Height() != uint64(ops[2]) {
 		t.Fatalf("a bad third block: %v %v at %d", ok, err, l.Height())
 	}
-	if err := run(t, c.follower(l, &source{c: c})); err != nil {
+	if err := climb(t, c.climber(t, l, &source{c: c}), c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
@@ -401,13 +494,13 @@ func TestKeepsBlocksBeforeABadOne(t *testing.T) {
 
 func TestUnreachableSourcesRotate(t *testing.T) {
 	c := busyChain(t)
-	l := c.ledger()
+	l := c.rooted(t)
 	down := &source{c: c, err: errors.New("down")}
-	if ok, err := c.follower(l, down).Step(ctx); ok || !errors.Is(err, ErrBlock) || Fatal(err) {
+	if ok, err := c.climber(t, l, down).Climb(ctx, c.top); ok || err == nil || Fatal(err) {
 		t.Fatalf("the only source down: %v %v", ok, err)
 	}
 	good := &source{c: c}
-	if err := run(t, c.follower(l, down, good)); err != nil {
+	if err := climb(t, c.climber(t, l, down, good), c.top); err != nil {
 		t.Fatal(err)
 	}
 	c.same(t, l)
@@ -415,203 +508,173 @@ func TestUnreachableSourcesRotate(t *testing.T) {
 
 type stuck struct{}
 
-func (stuck) Blocks(ctx context.Context, _, _ int64) (Page, error) {
+func (stuck) Through(ctx context.Context, _, _ int64) (Page, error) {
 	<-ctx.Done()
 	return Page{}, ctx.Err()
 }
 
-func TestStepTimeoutIsNotAMissingBlock(t *testing.T) {
+func TestClimbTimeoutIsNotAMissingBlock(t *testing.T) {
 	c := busyChain(t)
-	l := c.ledger()
+	l := c.rooted(t)
 	sctx, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer cancel()
-	if ok, err := c.follower(l, stuck{}, stuck{}).Step(sctx); ok || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBlock) || Fatal(err) {
-		t.Fatalf("a step that ran out of time: %v %v", ok, err)
+	p := c.climber(t, l, stuck{}, stuck{})
+	if ok, err := p.Climb(sctx, c.top); ok || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBlock) || Fatal(err) {
+		t.Fatalf("a climb that ran out of time: %v %v", ok, err)
 	}
+	standing(t, p, Trusted, nil)
 }
 
-func TestSettle(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.quiet(2)
-	l := c.ledger()
-	if err := run(t, c.follower(l, &source{c: c})); err != nil {
-		t.Fatal(err)
+func TestClimbAsksASecondSource(t *testing.T) {
+	c := busyChain(t)
+	edit := func(sign bool) func(*cmtPage) {
+		return func(p *cmtPage) {
+			for i := range p.Blocks {
+				if d := &p.Blocks[i]; d.Header.Height == c.top {
+					d.Header.LastResultsHash = bytes.Repeat([]byte{7}, 32)
+					if sign {
+						d.Commit = c.sign(&d.Header, set(c.after[c.top-2]))
+					}
+				}
+			}
+		}
 	}
-	f := c.follower(l)
-	c.quiet(3)
-	if err := f.Settle(c.head(c.top)); err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name    string
+		witness *source
+		want    error
+	}{
+		{"the same head", &source{c: c}, nil},
+		{"a witness down", &source{c: c, err: errors.New("down")}, nil},
+		{"another head it does not sign", &source{c: c, edit: edit(false)}, nil},
+		{"another signed head", &source{c: c, edit: edit(true)}, ErrConflict},
+		{"a signed block of another height", &source{c: c, edit: func(p *cmtPage) {
+			for i := range p.Blocks {
+				if d := &p.Blocks[i]; d.Header.Height == c.top {
+					d.Header = c.headers[c.top-1]
+					d.Commit = c.sign(&d.Header, set(c.after[c.top-2]))
+				}
+			}
+		}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := c.rooted(t)
+			p := c.climber(t, l, &source{c: c}, tc.witness)
+			_, err := p.Climb(ctx, c.top)
+			if !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) {
+				t.Fatalf("%v, want %v", err, tc.want)
+			}
+			if tc.witness.calls != 1 || tc.witness.err == nil && (len(tc.witness.asked) != 1 || tc.witness.asked[0] != c.top) {
+				t.Fatalf("the witness was asked %d times for %v", tc.witness.calls, tc.witness.asked)
+			}
+			if tc.want != nil {
+				standing(t, p, Refused, tc.want)
+				if p.Last().Height == c.top {
+					t.Fatal("a disputed head is the last one")
+				}
+				return
+			}
+			standing(t, p, Trusted, nil)
+			c.same(t, l)
+		})
+	}
+	l := c.rooted(t)
+	p := c.climber(t, l, &source{c: c}, stuck{})
+	p.SetWitness(20 * time.Millisecond)
+	start := time.Now()
+	bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if ok, err := p.Climb(bounded, c.top); !ok || err != nil || time.Since(start) > time.Second {
+		t.Fatalf("a witness that never answers: %v %v after %v", ok, err, time.Since(start))
 	}
 	c.same(t, l)
-	if err := f.Settle(c.head(c.top - 1)); err != nil || l.Height() != uint64(c.top) {
-		t.Fatalf("an older header: %v at %d", err, l.Height())
-	}
-	at := l.Height()
-	c.next(c.grant())
-	c.quiet(2)
-	if err := f.Settle(c.head(c.top)); err != nil || l.Height() != at {
-		t.Fatalf("a header past an operation: %v at %d", err, l.Height())
+	alone := &source{c: c}
+	if err := climb(t, c.climber(t, c.rooted(t), alone), c.top); err != nil || len(alone.asked) != 1 {
+		t.Fatalf("a single source is asked again: %v %v", err, alone.asked)
 	}
 }
 
-func TestCatchUpPastTheTrustPeriod(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.next(c.grant())
-	c.quiet(3)
-	dir := c.t.TempDir()
-	l := c.ledgerIn(dir)
-	withhold := func(p *cmtPage) { p.Blocks = p.Blocks[:len(p.Blocks)-1] }
-	f := c.follower(l, &source{c: c, edit: withhold}, &source{c: c})
-	if ok, err := f.Step(ctx); ok || !errors.Is(err, ErrWithheld) || Fatal(err) {
-		t.Fatalf("a withholding source: %v %v", ok, err)
+func TestResume(t *testing.T) {
+	c := busyChain(t)
+	at := int64(20)
+	if len(c.txs[at]) == 0 {
+		t.Fatal("the chain changed")
 	}
-	if l.Height() != 0 {
-		t.Fatalf("the catch-up wrote the live ledger: %d", l.Height())
-	}
-	if _, err := os.Stat(filepath.Join(dir, ledger.CatchUpFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the failed catch-up file is left: %v", err)
-	}
-	if err := run(t, f); err != nil {
+	l := c.rooted(t)
+	if err := climb(t, c.climber(t, l, &source{c: c}), at); err != nil {
 		t.Fatal(err)
 	}
-	c.same(t, l)
-	if _, ok := l.Included(op.KeyID{}, 1); ok {
-		t.Fatal("an operation from a catch-up has a known inclusion")
-	}
-	if err := l.Tick(uint64(c.top)+1, l.Time()+1); err != nil {
-		t.Fatalf("the promoted ledger is not writable: %v", err)
-	}
-}
-
-func TestCatchUpSurvivesOneLyingSource(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.next(c.grant())
-	c.quiet(2)
-	l := c.ledger()
-	f := c.follower(l, &source{c: c, err: fmt.Errorf("%w: a forged block", ErrDiverged)}, &source{c: c})
-	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); err != nil {
-		t.Fatalf("one lying source in a catch-up: %v", err)
-	}
-	c.same(t, l)
-	l = c.ledger()
-	f = c.follower(l, &source{c: c, err: fmt.Errorf("%w: a forged block", ErrDiverged)})
-	if _, err := f.Until(ctx, 0, time.Second, time.Millisecond); !Fatal(err) || l.Height() != 0 {
-		t.Fatalf("every source lying in a catch-up: %v at %d", err, l.Height())
-	}
-}
-
-func TestCatchUpTwoCollidingSourcesTerminate(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.next(c.grant())
-	c.next(c.grant())
-	c.next(c.grant())
-	c.quiet(2)
-	l := c.ledger()
-	withholds := &source{c: c, max: 2, edit: func(p *cmtPage) { p.Blocks, p.Last = nil, c.top }}
-	halfBad := &source{c: c, max: 2, edit: func(p *cmtPage) {
-		if len(p.Blocks) > 1 {
-			p.Blocks[1].Header.Time = c.headers[c.top].Time.Add(time.Second)
-		}
-	}}
-	f := c.follower(l, withholds, halfBad)
-	done := make(chan error, 1)
-	go func() {
-		_, err := f.Until(ctx, 0, time.Second, time.Millisecond)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err == nil || l.Height() != 0 {
-			t.Fatalf("two colluding sources: %v at %d", err, l.Height())
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatalf("still running after 3 s: %d withholding and %d half-bad calls", withholds.calls, halfBad.calls)
+	head := c.trust(at)
+	other := head
+	other.Hash[0] ^= 1
+	for _, tc := range []struct {
+		name string
+		l    *ledger.Ledger
+		root Trust
+		t    Trust
+		ok   bool
+	}{
+		{"the ledger's head", l, c.trust(1), head, true},
+		{"another height", l, c.trust(1), c.trust(at - 1), false},
+		{"no height", c.ledger(), c.trust(1), Trust{}, false},
+		{"a ledger below its trusted block", c.rooted(t), c.trust(at), c.trust(1), false},
+		{"another hash at the head", l, c.trust(1), other, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &source{c: c}
+			p := c.pinned(t, tc.l, tc.root, c.now, s)
+			if got := p.Resume(tc.t); got != tc.ok {
+				t.Fatalf("resumed %v", got)
+			}
+			if !tc.ok {
+				return
+			}
+			if p.Resume(tc.t) {
+				t.Fatal("resumed twice")
+			}
+			h, err := c.fresh(t, p, at)
+			if tc.t == head {
+				if err != nil || h.Time != uint64(c.headers[at].Time.Unix()) || s.calls != 0 {
+					t.Fatalf("the resumed head: %+v %v after %d calls", h, err, s.calls)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("the honest head against a resumed other hash")
+			}
+		})
 	}
 }
 
-func TestCatchUpOverPages(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	for range 4 {
-		c.next(c.grant())
-		c.quiet(1)
+func TestFirstSourceIsRandom(t *testing.T) {
+	c := busyChain(t)
+	sources := []*source{{c: c}, {c: c}, {c: c}, {c: c}}
+	all := make([]Through, len(sources))
+	for i, s := range sources {
+		all[i] = s
 	}
-	l := c.ledger()
-	s := &source{c: c, max: 1, err: nil}
-	f := c.follower(l, s)
-	for range 4 {
-		if ok, err := f.Step(ctx); !ok || err != nil {
-			t.Fatalf("a page of the catch-up: %v %v", ok, err)
+	firsts := make([]int, len(sources))
+	for range 100 {
+		l := c.rooted(t)
+		p, err := NewPinned(l, c.trust(1), all[:1], c.now, trust, drift)
+		if err != nil || p.next != 0 {
+			t.Fatal("a single source is not the first")
 		}
-		if l.Height() != 0 {
-			t.Fatalf("the live ledger moved before the head: %d", l.Height())
+		if p, err = NewPinned(l, c.trust(1), all, c.now, trust, drift); err != nil {
+			t.Fatal(err)
 		}
-		if err := f.Settle(c.head(c.top)); err != nil || l.Height() != 0 {
-			t.Fatalf("a freshness head during a catch-up: %v at %d", err, l.Height())
+		first := p.next
+		before := sources[first].calls
+		if ok, err := p.Climb(ctx, c.top); !ok || err != nil || sources[first].calls != before+1 {
+			t.Fatalf("a climb from source %d: %v %v", first, ok, err)
 		}
+		firsts[first]++
 	}
-	s.err = errors.New("down")
-	if _, err := f.Step(ctx); err == nil || Fatal(err) {
-		t.Fatalf("an unreachable source during a catch-up: %v", err)
-	}
-	s.err = nil
-	if err := run(t, f); err != nil {
-		t.Fatal(err)
-	}
-	c.same(t, l)
-	if s.calls != 6 {
-		t.Fatalf("%d requests: a transient error restarted the catch-up", s.calls)
-	}
-}
-
-func TestCatchUpIgnoresUnsignedHeaders(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	for range 4 {
-		c.next(c.grant())
-		c.quiet(1)
-	}
-	l := c.ledger()
-	s := &source{c: c, max: 1}
-	f := c.follower(l, s)
-	for range 2 {
-		if ok, err := f.Step(ctx); !ok || err != nil {
-			t.Fatalf("a page of the catch-up: %v %v", ok, err)
+	for i, n := range firsts {
+		if n == 0 {
+			t.Fatalf("source %d never came first in 100 climbs", i)
 		}
 	}
-	if f.catch == nil {
-		t.Fatal("no catch-up")
-	}
-	at := f.catch.Height()
-	s.edit = func(p *cmtPage) {
-		b := &p.Blocks[0]
-		b.Header.AppHash = bytes.Repeat([]byte{7}, 32)
-		b.Commit = cloneCommit(b.Commit)
-		b.Commit.BlockID.Hash = b.Header.Hash()
-	}
-	for range 3 {
-		_, err := f.Step(ctx)
-		if !errors.Is(err, ErrSource) || !errors.Is(err, block.ErrSignature) || errors.Is(err, ErrWithheld) || Fatal(err) {
-			t.Fatalf("an unsigned header with another state: %v", err)
-		}
-		if f.catch == nil || f.catch.Height() != at || slices.Contains(f.refused, true) {
-			t.Fatal("an unsigned header restarted the catch-up or counted as withholding")
-		}
-	}
-	s.edit = nil
-	if err := run(t, f); err != nil {
-		t.Fatal(err)
-	}
-	c.same(t, l)
 }
 
 func cloneCommit(c *types.Commit) *types.Commit {
@@ -619,92 +682,6 @@ func cloneCommit(c *types.Commit) *types.Commit {
 	out.BlockID.Hash = bytes.Clone(c.BlockID.Hash)
 	out.Signatures = slices.Clone(c.Signatures)
 	return &out
-}
-
-func TestCatchUpPromoteIsRetried(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.next(c.grant())
-	c.next(c.grant())
-	c.quiet(1)
-	dir := t.TempDir()
-	l := c.ledgerIn(dir)
-	f := c.follower(l, &source{c: c, max: 1})
-	if ok, err := f.Step(ctx); !ok || err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(dir, 0o700)
-	var err error
-	for range 4 {
-		if _, err = f.Step(ctx); err != nil {
-			break
-		}
-	}
-	if err == nil || Fatal(err) || l.Height() != 0 {
-		t.Fatalf("a promote that cannot write: %v at %d", err, l.Height())
-	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := f.Step(ctx); !ok || err != nil {
-		t.Fatalf("a retried promote: %v %v", ok, err)
-	}
-	c.same(t, l)
-}
-
-func TestQuietOldLedgerTicksWithoutACatchUp(t *testing.T) {
-	c := newTestChain(t, 4)
-	c.next(c.grant())
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.quiet(2)
-	dir := t.TempDir()
-	l := c.ledgerIn(dir)
-	if err := l.ApplyAt(1, c.txs[1], uint64(c.headers[1].Time.Unix())); err != nil {
-		t.Fatal(err)
-	}
-	before, err := os.Stat(filepath.Join(dir, ledger.BlocksFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := run(t, c.follower(l)); err != nil {
-		t.Fatal(err)
-	}
-	c.same(t, l)
-	after, err := os.Stat(filepath.Join(dir, ledger.BlocksFile))
-	if err != nil || !os.SameFile(before, after) {
-		t.Fatalf("a quiet head was reached through a catch-up: %v", err)
-	}
-}
-
-func TestCatchUpRefusesHistoryForgedWithOldKeys(t *testing.T) {
-	c := newTestChain(t, 7)
-	c.next(c.grant())
-	c.next(c.anchorSet("a", "h"))
-	c.quiet(2)
-	c.nextAt(int64(c.ref.Time()) + 40*int64(params.Day))
-	c.quiet(2)
-	forged := func(p *cmtPage) {
-		h := c.headers[2]
-		txs := [][]byte{c.grant()}
-		h.DataHash = types.Txs(txsOf(txs)).Hash()
-		p.Blocks[1] = cmtDelivered{Header: h, Commit: c.sign(&h, set(c.after[0])), Txs: txs}
-	}
-	l := c.ledger()
-	f := c.follower(l, &source{c: c, edit: forged}, &source{c: c})
-	if _, err := f.Step(ctx); !errors.Is(err, ErrWithheld) || Fatal(err) {
-		t.Fatalf("a history forged with an old key: %v", err)
-	}
-	if l.Height() != 0 {
-		t.Fatalf("the forged history reached the live ledger: %d", l.Height())
-	}
-	if err := run(t, f); err != nil {
-		t.Fatal(err)
-	}
-	c.same(t, l)
 }
 
 func TestDecodePage(t *testing.T) {
@@ -798,7 +775,7 @@ func TestHTTPBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, answer = http.StatusOK, body
-	got, err := hb.Blocks(ctx, 0, c.top)
+	got, err := hb.fetch(ctx, 0, c.top, false)
 	if err != nil || got.Last != p.Last || len(got.Blocks) != busy {
 		t.Fatalf("a page: %v", err)
 	}
@@ -832,11 +809,11 @@ func TestHTTPBlocks(t *testing.T) {
 		{"garbage", http.StatusOK, []byte{0xff}},
 	} {
 		status, answer = tc.status, tc.answer
-		if _, err := hb.Blocks(ctx, 0, c.top); err == nil || Fatal(err) {
+		if _, err := hb.fetch(ctx, 0, c.top, false); err == nil || Fatal(err) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	if _, err := hb.Blocks(ctx, 5, 5); err == nil {
+	if _, err := hb.fetch(ctx, 5, 5, false); err == nil {
 		t.Fatal("an empty range was asked")
 	}
 	if _, err := NewHTTPBlocks(srv.URL, nil, time.Second, 1); err == nil {
@@ -899,38 +876,5 @@ func TestDecodePageBoundsAllocation(t *testing.T) {
 		if a := after.TotalAlloc - before.TotalAlloc; a > uint64(8*len(page)) {
 			t.Fatalf("%s: %d bytes allocated for a page of %d", shape, a, len(page))
 		}
-	}
-}
-
-func TestFirstSourceIsRandom(t *testing.T) {
-	c := busyChain(t)
-	sources := []*source{{c: c}, {c: c}, {c: c}, {c: c}}
-	all := make([]Source, len(sources))
-	for i, s := range sources {
-		all[i] = s
-	}
-	for range 100 {
-		before := 0
-		for _, s := range sources {
-			before += s.calls
-		}
-		if ok, err := New(c.ledger(), c, all, c.now, trust).Step(ctx); !ok || err != nil {
-			t.Fatalf("a step: %v %v", ok, err)
-		}
-		after := 0
-		for _, s := range sources {
-			after += s.calls
-		}
-		if after != before+1 {
-			t.Fatalf("%d requests for one page", after-before)
-		}
-	}
-	for i, s := range sources {
-		if s.calls == 0 {
-			t.Fatalf("source %d never came first in 100 followers", i)
-		}
-	}
-	if New(c.ledger(), c, all[:1], c.now, trust).next != 0 {
-		t.Fatal("a single source is not the first")
 	}
 }

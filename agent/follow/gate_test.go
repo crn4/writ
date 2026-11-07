@@ -18,7 +18,8 @@ var (
 		"github.com/oasisprotocol/curve25519-voi",
 		"golang.org/x/crypto/",
 	}
-	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto", "/agent/follow/light"}
+	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto"}
+	binaries  = []string{"../cmd/writ-agent", "../cmd/writ", "../cmd/writ-relay"}
 )
 
 func iosTool(t *testing.T, args ...string) string {
@@ -59,4 +60,31 @@ func TestIOSBuildGate(t *testing.T) {
 		t.Fatalf("go list named %d packages", seen)
 	}
 	iosTool(t, append([]string{"build", "-o", os.DevNull}, iosPackages...)...)
+}
+
+func TestBinariesWithoutComet(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the go tool")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	for _, goos := range []string{"linux", "darwin"} {
+		cmd := exec.CommandContext(ctx, "go", append([]string{"list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}"}, binaries...)...)
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOFLAGS=-p=4")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go list: %v\n%s", err, out)
+		}
+		deps := strings.Fields(string(out))
+		if len(deps) < len(binaries) {
+			t.Fatalf("%s: go list named %d packages", goos, len(deps))
+		}
+		for _, p := range deps {
+			for _, banned := range iosBanned {
+				if strings.Contains(p, banned) {
+					t.Errorf("%s: the agent, the CLI or the relay depends on %s", goos, p)
+				}
+			}
+		}
+	}
 }
