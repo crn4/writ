@@ -49,6 +49,7 @@ type blockStore interface {
 type blockIndex struct {
 	cfg     BlocksConfig
 	store   blockStore
+	scan    sync.Mutex
 	mu      sync.Mutex
 	scanned int64
 	heights []int64
@@ -59,6 +60,8 @@ func newBlockIndex(cfg BlocksConfig, store blockStore) *blockIndex {
 }
 
 func (x *blockIndex) extend(top int64) {
+	x.scan.Lock()
+	defer x.scan.Unlock()
 	x.mu.Lock()
 	from := x.scanned
 	x.mu.Unlock()

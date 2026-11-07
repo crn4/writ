@@ -33,6 +33,7 @@ type Testnet struct {
 	CommitMS    int64
 	Snapshots   int64
 	Keep        int
+	SourceConns int
 	ids         []p2p.ID
 }
 
@@ -168,6 +169,9 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	nc.Reflect = tn.Reflect(i)
 	nc.LocalPeers = true
 	nc.EmptyBlocksSeconds = tn.EmptyBlocks
+	if tn.SourceConns > 0 {
+		nc.ServiceSourceConns = tn.SourceConns
+	}
 	if tn.CommitMS > 0 {
 		nc.CommitTimeoutMS = tn.CommitMS
 	}

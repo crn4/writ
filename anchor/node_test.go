@@ -36,6 +36,29 @@ func TestAnchorWithoutFreshnessKeyRefuses(t *testing.T) {
 	}
 }
 
+func TestTestnetSourceConns(t *testing.T) {
+	root := key(t, "root")
+	for _, c := range []struct {
+		name        string
+		sourceConns int
+		want        int
+	}{
+		{"default", 0, 16},
+		{"a shared host", 64, 64},
+	} {
+		g := genesis.Genesis{ChainID: chainID, Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1,
+			RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}
+		tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: 41000, SourceConns: c.sourceConns}
+		if err := tn.Generate(&g); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadNodeConfig(tn.Home(0))
+		if err != nil || cfg.ServiceSourceConns != c.want || cfg.ServiceMaxConns != 64 {
+			t.Errorf("%s: %d of %d, %v", c.name, cfg.ServiceSourceConns, cfg.ServiceMaxConns, err)
+		}
+	}
+}
+
 func TestRelativeTestnetDirRefused(t *testing.T) {
 	g := genesis.Genesis{ChainID: chainID, Time: 1}
 	if err := (&Testnet{Dir: "net", Anchors: 1}).Generate(&g); err != ErrConfig {

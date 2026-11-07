@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -244,4 +246,60 @@ func TestBlocksHTTP(t *testing.T) {
 func unlimited() *int {
 	n := 1 << 40
 	return &n
+}
+
+type countingBlocks struct {
+	*fakeBlocks
+	callers int
+	started *atomic.Int32
+	loads   []atomic.Int32
+}
+
+func (c *countingBlocks) LoadBlockMeta(h int64) *types.BlockMeta {
+	if c.loads[h].Add(1) == 1 && h == 1 {
+		for c.started.Load() < int32(c.callers) {
+			runtime.Gosched()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return c.fakeBlocks.LoadBlockMeta(h)
+}
+
+func TestBlocksIndexScansEachHeightOnce(t *testing.T) {
+	const top = 40
+	for _, c := range []struct {
+		name    string
+		callers int
+		call    func(*blockIndex) error
+	}{
+		{"extend", 8, func(x *blockIndex) error { x.extend(top); return nil }},
+		{"answer", 8, func(x *blockIndex) error { _, err := x.answer(0, top-1, false); return err }},
+		{"answer with its head", 6, func(x *blockIndex) error { _, err := x.answer(0, top-1, true); return err }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := &countingBlocks{fakeBlocks: newFakeBlocks(map[int64]int{3: 1, 17: 2, 30: 1}, top), callers: c.callers,
+				started: &atomic.Int32{}, loads: make([]atomic.Int32, top+2)}
+			x := newBlockIndex(DefaultBlocksConfig(), store)
+			errs := make(chan error, c.callers)
+			for range c.callers {
+				go func() {
+					store.started.Add(1)
+					errs <- c.call(x)
+				}()
+			}
+			for range c.callers {
+				if err := <-errs; err != nil {
+					t.Fatal(err)
+				}
+			}
+			for h := int64(1); h <= top; h++ {
+				if n := store.loads[h].Load(); n != 1 {
+					t.Fatalf("height %d scanned %d times", h, n)
+				}
+			}
+			if !slices.Equal(x.heights, []int64{3, 17, 30}) || x.scanned != top {
+				t.Fatalf("index %v up to %d", x.heights, x.scanned)
+			}
+		})
+	}
 }

@@ -71,6 +71,32 @@ func TestServiceConfig(t *testing.T) {
 	}
 }
 
+func TestServiceConnsConfig(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		total, perSource int
+		want             bool
+	}{
+		{"defaults", 64, 16, true},
+		{"one connection", 1, 1, true},
+		{"per source as large as the total", 16, 16, true},
+		{"per source above the total", 8, 9, false},
+		{"no connections", 0, 0, false},
+		{"no connections per source", 64, 0, false},
+		{"negative total", -1, 1, false},
+		{"negative per source", 64, -1, false},
+	} {
+		cfg := DefaultNodeConfig(t.TempDir())
+		if c.name == "defaults" && (cfg.ServiceMaxConns != c.total || cfg.ServiceSourceConns != c.perSource) {
+			t.Fatalf("defaults %d %d", cfg.ServiceMaxConns, cfg.ServiceSourceConns)
+		}
+		cfg.ServiceMaxConns, cfg.ServiceSourceConns = c.total, c.perSource
+		if err := cfg.Validate(); (err == nil) != c.want {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 func TestRPCProxyAllowsOnlyListedMethods(t *testing.T) {
 	var got []string
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

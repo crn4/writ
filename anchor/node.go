@@ -55,6 +55,8 @@ type NodeConfig struct {
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
 	LogLevel           LogLevel       `json:"log_level"`
 	ServiceTimeoutMS   int64          `json:"service_timeout_ms"`
+	ServiceMaxConns    int            `json:"service_max_conns"`
+	ServiceSourceConns int            `json:"service_max_conns_per_source"`
 	TLSLifetimeHours   int64          `json:"tls_lifetime_hours"`
 	TLSRenewHours      int64          `json:"tls_renew_hours"`
 	RPCMethods         []string       `json:"rpc_methods"`
@@ -67,12 +69,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		EmptyBlocksSeconds: 10, HurryBlocks: 3, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		EmptyBlocksSeconds: 10, HurryBlocks: 3, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
@@ -236,7 +238,7 @@ func (n *Node) start() error {
 	n.stop = make(chan struct{})
 	go n.rotate()
 	go n.index.extend(n.Comet.BlockStore().Height())
-	n.srv = serve(tls.NewListener(l, anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond)
+	n.srv = serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond)
 	return nil
 }
 

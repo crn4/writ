@@ -117,7 +117,7 @@ func generate(t testing.TB, bin string, n int, host string, base int, root op.Pu
 	t.Helper()
 	now := uint64(time.Now().Unix())
 	g := genesis.Genesis{ChainID: ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(root)}}
-	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: commitMS, EmptyBlocks: emptyBlocks}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: commitMS, EmptyBlocks: emptyBlocks, SourceConns: 64}
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
