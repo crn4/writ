@@ -61,15 +61,17 @@ module freshness {
   def dueAt(x: int): bool = x >= lastNonce + HALF or (not(mut("dueIgnoresCap")) and not(lastFailed) and freshUntil >= 0 and x < freshUntil and x + HALF >= freshUntil)
   def due: bool = lastNonce < 0 or dueAt(c)
   def sameClock: bool = ref.ok and ref.boot == boot and (not(mut("restartIsReboot")) or ref.proc == proc)
-  def heightOk: bool = mut("noHeightCheck") or not(ref.ok) or h > ref.h
-  def timeOk: bool = mut("noTimeCheck") or not(sameClock) or bt >= ref.t + (c - ref.c) - eps
+  def sameHead: bool = h == ref.h and bt == ref.t and not(mut("noSameHead")) and (sameClock or mut("sameHeadAnyBoot"))
+  def heightOk: bool = mut("noHeightCheck") or not(ref.ok) or h > ref.h or sameHead
+  def timeOk: bool = mut("noTimeCheck") or not(sameClock) or (mut("sameHeadNoTime") and sameHead) or bt >= ref.t + (c - ref.c) - eps
   def replaces: bool = not(sameClock) or mut("alwaysReplace") or c >= ref.c + HALF
   def wallFirst: bool = not(sameClock) and (mut("wallAfterWall") or not(ref.ok) or ref.checked)
   def wallSame: bool = sameClock and not(ref.checked) and not(mut("noSameBootWall")) and (mut("sameWallAnyBoot") or ref.elig)
   def wallOk: bool = mut("noWallCheck") or (bt >= now + clockErr - eps and (not(ref.ok) or bt >= ref.t))
   def walls: bool = not(mut("noWallPath")) and (wallFirst or wallSame) and wallOk
   def grants: bool = if (not(sameClock)) mut("rebootGrants") or walls else if (replaces) true else ref.checked or walls
-  def until: int = if (sameClock and not(replaces) and not(ref.checked) and not(mut("sameWallNoCap"))) ref.c + TTL else c + TTL
+  def capped: bool = (not(ref.checked) and not(mut("sameWallNoCap"))) or (sameHead and not(mut("sameHeadNoCap")))
+  def until: int = if (sameClock and not(replaces) and capped) ref.c + TTL else c + TTL
   def projected: int = ref.t + (c - ref.c)
   def wallNow: int = if (ref.ok and ref.t > now + clockErr) ref.t else now + clockErr
   def lcNow: int = if (sameClock and c >= ref.c and (ref.checked or mut("nowFromUnchecked"))) projected
@@ -175,12 +177,13 @@ module freshness {
   val invHonestTime: bool = not(faulty) implies not(failedTime)
   val invHonestFresh: bool = (not(faulty) and lastNonce >= 0 and not(lastFailed) and not(due) and c >= 2 * HALF) implies fresh
   val invHonestFirst: bool = (not(faulty) and not(badClock) and firstOk and lastNonce >= 0 and not(lastFailed)) implies fresh
+  val invHonestRetry: bool = (not(faulty) and not(badClock) and firstOk and lastNonce >= 0 and ref.boot == boot) implies not(lastFailed)
   val invChecked: bool = fresh implies (ref.checked or (byWall and ref.elig))
   val invWallHonest: bool = (wallAt >= 0 and not(wallBad)) implies wallAge <= EPS + TOL
   val invWallFrozen: bool = (wallAt >= 0 and bt == wallBt and fresh) implies now < wallAt + TTL
   val invLive: bool = (not(aheadBad) and not(behindBad) and liveAt >= 0 and now >= max2(liveAt, startAt) + 2 * HALF + 2) implies fresh
   val inv: bool = invStall and invCrawl and invHalt and invChecked and invHonestTime and invHonestFresh
-    and invHonestFirst and invWallHonest and invWallFrozen and invLive
+    and invHonestFirst and invHonestRetry and invWallHonest and invWallFrozen and invLive
   def max2(a: int, b: int): int = if (a > b) a else b
 
   action honestN(k: int): bool = k.reps(_ => honestLag(0))
@@ -204,7 +207,7 @@ module freshness {
     .then(honestLag(0)).then(restart).then(round(false))
   run pRestartInStallBack = pStart.then(skew(-MAXERR)).then(stallN(HALF)).then(restart).then(round(false))
   run pRestartInHalt = pStart.then(haltTick).then(restart).then(round(false))
-    .then(haltN(HALF)).then(round(false)).then(haltTick).then(haltTick)
+    .then(haltN(HALF - 1)).then(round(false)).then(haltTick).then(haltTick)
   run pHalt = pStart.then(halted(3))
   run pHaltBack = pStart.then(honestN(2)).then(haltN(HALF - 2)).then(round(false)).then(halted(2))
     .then(skew(-MAXERR)).then(rebootRound)
@@ -224,6 +227,14 @@ module freshness {
   run pRebootLoopRestart = pRebootInStallBack.then(stalled(2)).then(stallBlock).then(rebootRound)
     .then(stallBlock).then(restart).then(round(false))
   run pRebootAhead = pStart.then(honestLag(0)).then(skew(EPS + 1)).then(rebootRound)
+  run pRestartSameBlock = pStart.then(restart).then(round(false))
+  run pRestartLoopInHalt = pStart.then(20.reps(_ => haltTick.then(restart).then(round(false))))
+  run pBlockTrail = pStart
+    .then(stallN(3)).then(honestLag(0)).then(stallN(2)).then(round(false))
+    .then(stallBlock).then(honestLag(0)).then(stallN(4)).then(round(false))
+  run pHaltLate = pBlockTrail.then(honestLag(0)).then(haltN(5)).then(round(false))
+  run pRestartInLateHalt = pHaltLate.then(haltN(EPS)).then(restart).then(round(false))
+    .then(haltN(HALF - EPS)).then(round(false)).then(haltN(HALF - 1))
 }
 
 module cleanf {
@@ -280,6 +291,22 @@ module cleanf {
     .then(stallBlock).then(honestLag(0)).then(honestLag(0)).then(round(false))
     .then(honest(1)).expect(fresh and inv)
   run restartInHaltTest = pRestartInHalt.expect(inv)
+  run restartSameBlockTest = pRestartSameBlock.expect(fresh and not(lastFailed) and ref.checked and freshUntil == c + TTL and inv)
+  run restartSameHeadWithinSlackTest = pStart.then(haltN(EPS)).then(restart).then(round(false))
+    .expect(fresh and not(lastFailed) and freshUntil == ref.c + TTL and inv)
+    .then(haltN(HALF - EPS)).expect(due and c == ref.c + HALF and inv)
+  run haltLateTest = pHaltLate.expect(fresh and ref.checked and ref.c == 25 and haltAt == 20 and inv)
+  run restartInLateHaltTest = pRestartInLateHalt.expect(fresh and freshUntil == ref.c + TTL and now == 36 and inv)
+    .then(round(false)).then(haltTick).expect(not(fresh) and now < haltAt + HALF + TTL and inv)
+  run restartSameHeadPastSlackTest = pStart.then(haltN(EPS + 1)).then(restart).then(round(false))
+    .expect(not(fresh) and lastFailed and failedTime and inv)
+  run restartLoopInHaltTest = pRestartLoopInHalt.expect(not(fresh) and inv)
+  run rebootSameHeadTest = pStart.then(reboot).then(round(false)).expect(not(fresh) and lastFailed and inv)
+    .then(honestLag(0)).then(round(false)).expect(fresh and ref.wall and inv)
+  run restartSameHeadAfterWallTest = pReboot.then(restart).then(round(false))
+    .expect(fresh and not(ref.checked) and freshUntil == ref.c + TTL and inv)
+  run restartSameHeadUncheckedTest = pReboot.then(honestLag(0)).then(rebootRound).then(restart).then(round(false))
+    .expect(not(fresh) and lastFailed and not(ref.elig) and inv)
 }
 module mNoTimeCheck {
   import freshness(MUTANTS = Set("noTimeCheck")).*
@@ -349,6 +376,23 @@ module mSameWallAnyBoot {
 module mNowWallOnly {
   import freshness(MUTANTS = Set("nowWallOnly")).*
   run caughtTest = pRebootBehindDrift.expect(not(invLive))
+}
+module mNoSameHead {
+  import freshness(MUTANTS = Set("noSameHead")).*
+  run caughtTest = pRestartSameBlock.expect(not(invHonestRetry))
+}
+module mSameHeadAnyBoot {
+  import freshness(MUTANTS = Set("sameHeadAnyBoot")).*
+  run caughtTest = pRebootInHaltBack.expect(fresh)
+}
+module mSameHeadNoTime {
+  import freshness(MUTANTS = Set("sameHeadNoTime")).*
+  run caughtTest = pStart.then(halted(4)).expect(not(invHalt))
+}
+module mSameHeadNoCap {
+  import freshness(MUTANTS = Set("sameHeadNoCap")).*
+  run caughtTest = pHaltLate.then(haltN(EPS)).then(restart).then(round(false))
+    .then(haltN(HALF)).then(round(false)).then(haltN(HALF - 1)).expect(not(invHalt))
 }
 module mDueIgnoresCap {
   import freshness(MUTANTS = Set("dueIgnoresCap")).*

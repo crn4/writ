@@ -96,13 +96,17 @@ func (n *Node) timeOK(h Head, clock uint64, boot BootID) bool {
 	return h.Time+n.p.Slack >= n.saved.Head.Time+(clock-n.saved.Clock)
 }
 
+func (n *Node) heightOK(h Head, boot BootID) bool {
+	return !n.saved.OK || h.Height > n.saved.Head.Height || h == n.saved.Head && n.sameClock(boot)
+}
+
 func (n *Node) wallOK(h Head, wall uint64) bool {
 	return (!n.saved.OK || h.Time >= n.saved.Head.Time) && h.Time+n.p.Slack >= wall
 }
 
 func (n *Node) Round(h Head, quorum bool, clock uint64, boot BootID, wall uint64) bool {
 	n.lastNonce, n.nonced = clock, true
-	pass := quorum && (!n.saved.OK || h.Height > n.saved.Head.Height) && n.timeOK(h, clock, boot)
+	pass := quorum && n.heightOK(h, boot) && n.timeOK(h, clock, boot)
 	n.failed = !pass
 	if !pass {
 		return false
@@ -113,7 +117,7 @@ func (n *Node) Round(h Head, quorum bool, clock uint64, boot BootID, wall uint64
 	byWall := (first || same && !n.saved.Checked && n.saved.Wall) && n.wallOK(h, wall)
 	grants := same && (replaces || n.saved.Checked) || byWall
 	until := clock + n.p.TTL
-	if same && !replaces && !n.saved.Checked {
+	if same && !replaces && (!n.saved.Checked || h == n.saved.Head) {
 		until = n.saved.Clock + n.p.TTL
 	}
 	if replaces {

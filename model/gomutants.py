@@ -313,7 +313,12 @@ MUTANTS = {
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
     "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
     "freshNoTimeCheck": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "")],
-    "freshNoHeightCheck": [("fresh/fresh.go", "(!n.saved.OK || h.Height > n.saved.Head.Height)", "true")],
+    "freshNoHeightCheck": [("fresh/fresh.go", "\treturn !n.saved.OK || h.Height > n.saved.Head.Height || h == n.saved.Head && n.sameClock(boot)\n", "\treturn true\n")],
+    "freshNoSameHead": [("fresh/fresh.go", " || h == n.saved.Head && n.sameClock(boot)\n", "\n")],
+    "freshSameHeadAnyBoot": [("fresh/fresh.go", "h == n.saved.Head && n.sameClock(boot)", "h == n.saved.Head")],
+    "freshSameHeightAnyTime": [("fresh/fresh.go", "h == n.saved.Head && n.sameClock(boot)", "h.Height == n.saved.Head.Height && n.sameClock(boot)")],
+    "freshSameHeadNoCap": [("fresh/fresh.go", "(!n.saved.Checked || h == n.saved.Head)", "!n.saved.Checked")],
+    "freshSameHeadNoTime": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "&& (h == n.saved.Head || n.timeOK(h, clock, boot))")],
     "freshDenyPasses": [("fresh/fresh.go", "pass := quorum && ", "pass := ")],
     "freshNoWallPath": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked) || byWall", "grants := same && (replaces || n.saved.Checked) || byWall && false")],
     "freshNoWallCheck": [("fresh/fresh.go", " && h.Time+n.p.Slack >= wall\n", "\n")],
@@ -542,7 +547,8 @@ PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAny
 PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses",
                                                 "freshNoWallPath", "freshNoWallCheck", "freshWallAfterWall", "freshWallBeforeSaved",
                                                 "freshNoSameBootWall", "freshSameWallAnyBoot", "freshSameWallNoCap", "freshNoWallRetry",
-                                                "freshWallAlwaysEligible", "freshSavedDropsWall", "freshDueIgnoresCap")})
+                                                "freshWallAlwaysEligible", "freshSavedDropsWall", "freshDueIgnoresCap",
+                                                "freshNoSameHead", "freshSameHeadAnyBoot", "freshSameHeightAnyTime", "freshSameHeadNoTime", "freshSameHeadNoCap")})
 PACKAGES["gateNoWall"] = "agent/gate:Test.*"
 PACKAGES["gateGrantsUnsaved"] = "agent/gate:Test.*"
 PACKAGES["gateNowUnchecked"] = "agent/gate:Test.*"
