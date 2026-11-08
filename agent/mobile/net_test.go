@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,6 +43,7 @@ import (
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -419,7 +421,10 @@ func TestPhone(t *testing.T) {
 	if st := p.core.Status(); st.Running {
 		t.Fatalf("a stopped core runs: %+v", st)
 	}
-	saved := must(decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile)))))
+	saved, _, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if saved.trust.Height <= 2 {
 		t.Fatalf("the trusted head was not kept: %d", saved.trust.Height)
 	}
@@ -678,5 +683,78 @@ func TestPhoneRefusesForgedHistory(t *testing.T) {
 			}
 			t.Logf("status: fresh %v, up %v, height %d, standing %s %s, error %q", st.Fresh, st.Up, st.Height, st.Standing, st.Refusal, st.Error)
 		})
+	}
+}
+
+func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	n := newNetwork(t)
+	url := n.c.URL(0)
+	pkgAt := func(h int64) []byte {
+		return makeBundle(t, &n.c.G, url, []genesis.Key{n.c.G.Anchors[0].Freshness}, uint64(h), [32]byte(n.c.BlockHash(0, h)), n.srvKeys.NodePublic(),
+			netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort), "server.t1.writ.internal")
+	}
+	short := strings.Replace(settings, `"memory_limit"`, `"trust_period": "25s", "memory_limit"`, 1)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(short), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(b []byte) *phone {
+		p := &phone{t: t, addr: address(t, b, n.phone)}
+		c, err := start(dir, b, n.phone, netTUN(&p.addr, &p.net), conn.NewStdNetBind(), system{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.core = c
+		return p
+	}
+	reach := func(p *phone, limit time.Duration) bool {
+		for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			if p.get(n.srvAddr, 300*time.Millisecond) {
+				return true
+			}
+		}
+		return false
+	}
+	newLedger := func(p *phone) bool {
+		return slices.ContainsFunc(p.core.Status().Log, func(l string) bool { return strings.Contains(l, "a new ledger") })
+	}
+	old := pkgAt(n.c.Height(0) - 1)
+	p := run(old)
+	if !reach(p, 15*time.Second) {
+		t.Fatal("no access on the first start")
+	}
+	p.core.Stop()
+	before, err := os.ReadFile(filepath.Join(dir, ledgerDir, ledger.BlocksFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Second)
+	p = run(old)
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && p.core.Status().Standing != "refused"; time.Sleep(200 * time.Millisecond) {
+	}
+	if st := p.core.Status(); st.Standing != "refused" || !strings.Contains(st.Refusal, "trusting period") {
+		t.Fatalf("the old package after the trusting period: %s %q", st.Standing, st.Refusal)
+	}
+	p.core.Stop()
+	h := n.c.Height(0) - 1
+	p = run(pkgAt(h))
+	if !reach(p, 20*time.Second) || newLedger(p) {
+		t.Fatalf("a newer package after the trusting period: no access or a new ledger: %+v", p.core.Status())
+	}
+	p.core.Stop()
+	after, err := os.ReadFile(filepath.Join(dir, ledgerDir, ledger.BlocksFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, rootFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _, err := decodeRoot(b)
+	if err != nil || r.trust.Height < h || !bytes.HasPrefix(after, before) {
+		t.Fatalf("root %d (package %d) %v, ledger kept %v", r.trust.Height, h, err, bytes.HasPrefix(after, before))
 	}
 }

@@ -94,6 +94,7 @@ type Core struct {
 	pins       []fresh.Anchor
 	anchors    atomic.Pointer[[]fresh.Anchor]
 	root       root
+	trust      follow.Trust
 	head       atomic.Pointer[follow.Trust]
 	force      atomic.Bool
 	stopped    atomic.Bool
@@ -151,17 +152,27 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		return nil, err
 	}
 	if fresh {
-		c.log.Info("a new ledger for this network package and these keys", "trusted", r.trust.Height)
+		c.log.Info("a new ledger for this network package and these keys", "trusted", n.TrustHeight)
 	}
 	c.root = r
 	if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		return nil, err
 	}
+	if unverified(&r, c.l.Height()) {
+		c.log.Info("the ledger has no verified head yet; replaying it", "height", c.l.Height())
+		if err = os.RemoveAll(filepath.Join(dir, ledgerDir)); err != nil {
+			return nil, err
+		}
+		if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+			return nil, err
+		}
+	}
 	if cut := c.l.Cut(); cut > 0 {
 		c.log.Warn("the ledger's last record was torn and is cut", "bytes", cut, "height", c.l.Height())
 	}
-	if int64(c.l.Height()) == r.trust.Height {
-		c.head.Store(&r.trust)
+	c.trust = trustFor(n, r.trust, c.l.Height())
+	if int64(c.l.Height()) == c.trust.Height {
+		c.head.Store(&c.trust)
 	}
 	if err = c.publish(); err != nil {
 		return nil, err
@@ -208,7 +219,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	if err != nil {
 		return err
 	}
-	if c.pinned, err = follow.NewPinned(c.l, c.root.trust, []follow.Through{blocks}, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
+	if c.pinned, err = follow.NewPinned(c.l, c.trust, []follow.Through{blocks}, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
 		return err
 	}
 	c.pinned.SetLog(c.log)

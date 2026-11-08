@@ -57,6 +57,36 @@ final class TunnelControl: ObservableObject {
         manager?.connection.stopVPNTunnel()
     }
 
+    func startOver() async {
+        error = nil
+        guard manager != nil else {
+            error = "the VPN settings are not loaded; reopen the app and try again"
+            return
+        }
+        stop()
+        var stopped = false
+        for _ in 0..<50 {
+            let s = manager?.connection.status ?? .invalid
+            if s == .disconnected || s == .invalid {
+                stopped = true
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        guard stopped else {
+            error = "the VPN did not turn off; try again"
+            return
+        }
+        do {
+            try Core.reset(dir: Store.directory())
+            failure = nil
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        await start()
+    }
+
     var running: Bool {
         switch state {
         case .connected, .connecting, .reasserting: return true
@@ -211,12 +241,12 @@ struct PhoneSummary: Equatable {
         }
         if s.standing == "pending" || (!s.fresh && s.lastRound == 0) {
             (tone, title, detail) = (.busy, "Connecting…", "First check of the network")
-            problem = Problem(tone: .busy, title: "Catching up with the network", body: "Access starts after the first successful check. Usually about 2.5 minutes.", fix: nil)
+            problem = Problem(tone: .busy, title: "Catching up with the network", body: "Access starts after the first successful check. Usually about 2.5 minutes. If it never ends, paste a newer network package, or use Start over in Details.", fix: nil)
             return
         }
         if !s.fresh {
             (tone, title, detail) = (.warn, "Paused: out of date", Self.checked(s, now: now))
-            problem = Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now.", fix: nil)
+            problem = Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now. If it stays paused for long, Start over is in Details.", fix: nil)
             return
         }
         if !s.up {
@@ -233,10 +263,15 @@ struct PhoneSummary: Equatable {
                            body: "This iPhone was offline longer than the network allows, so it can't check the network on its own any more. On the Mac run writ chain bundle and paste the new package; the keys stay the same.",
                            fix: "Paste a new network package")
         }
-        if reason.contains("refused") {
-            return Problem(tone: .error, title: "Start over", body: "The ledger was refused (\(reason)). Paste a new network package.", fix: "Paste a new network package")
+        if reason.contains("another block at the trusted height") {
+            return Problem(tone: .error, title: "The package doesn't match the network",
+                           body: "Its trusted block is not on the network's chain. Make a new package on the Mac with writ chain bundle and paste it; this iPhone's history is kept. If a new package does not help, the network was rebuilt: use Start over in Details.",
+                           fix: "Paste a new network package")
         }
-        return Problem(tone: .error, title: "Stopped", body: reason, fix: nil)
+        if reason.contains("refused") {
+            return Problem(tone: .error, title: "Start over", body: "This iPhone's copy of the network's history was refused (\(reason)). Start over replays it from the beginning; the keys and the package stay.", fix: ProblemBanner.startOver)
+        }
+        return Problem(tone: .error, title: "Stopped", body: reason + " If this repeats, Start over replays the network's history on this iPhone; the keys and the package stay.", fix: ProblemBanner.startOver)
     }
 
     static func checked(_ s: CoreStatus, now: Int64) -> String {
@@ -364,12 +399,24 @@ struct StateRow: View {
 }
 
 struct ProblemBanner: View {
+    static let startOver = "Start over…"
+
     let problem: Problem
+    @EnvironmentObject private var control: TunnelControl
+    @State private var confirming = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             StateRow(tone: problem.tone, title: problem.title, detail: problem.body)
-            if let fix = problem.fix {
+            if problem.fix == Self.startOver {
+                Button(Self.startOver) { confirming = true }
+                    .fontWeight(.semibold)
+                    .confirmationDialog("Replay the network's history on this iPhone?", isPresented: $confirming, titleVisibility: .visible) {
+                        Button("Start over", role: .destructive) { Task { await control.startOver() } }
+                    } message: {
+                        Text("The VPN turns off, this iPhone's copy of the history is removed and replayed from the beginning. The keys and the network package stay.")
+                    }
+            } else if let fix = problem.fix {
                 NavigationLink(fix, value: Route.package)
                     .fontWeight(.semibold)
             }
@@ -696,6 +743,9 @@ struct DetailsScreen: View {
                 Section { Text("Shown while the VPN is on.").foregroundStyle(.secondary) }
             }
             AboutSection(status: control.status)
+            Section {
+                ProblemBanner(problem: Problem(tone: .off, title: "Start over", body: "Removes this iPhone's copy of the network's history and replays it from the beginning. The keys and the network package stay.", fix: ProblemBanner.startOver))
+            }
             if let log = control.status?.log, !log.isEmpty {
                 Section("Log") {
                     Text(log.suffix(20).joined(separator: "\n")).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)

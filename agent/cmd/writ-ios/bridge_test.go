@@ -116,6 +116,12 @@ func TestBridge(t *testing.T) {
 		t.Fatalf("status %s %v", raw, err)
 	}
 	<-done
+	if err := reset(dir); !errors.Is(err, errRunning) {
+		t.Fatalf("a reset while the core runs: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "root")); err != nil {
+		t.Fatalf("a refused reset removed the root: %v", err)
+	}
 	if err := reload(); err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +140,17 @@ func TestBridge(t *testing.T) {
 	pathChanged()
 	if raw, err := status(); err != nil || json.Unmarshal(raw, &st) != nil || st.Running {
 		t.Fatalf("status after stop %s %v", raw, err)
+	}
+	if err := reset(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"root", "ledger"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Fatalf("reset kept %s", f)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, mobile.GatewaysFile)); err != nil {
+		t.Fatalf("reset removed the chosen gateways: %v", err)
 	}
 	if err := start(dir, b, k, open); err != nil {
 		t.Fatal(err)
@@ -214,7 +231,7 @@ func TestIOSArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"WritFree", "WritKeys", "WritPublic", "WritInspect", "WritDescribe", "WritSign", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus"} {
+	for _, f := range []string{"WritFree", "WritKeys", "WritPublic", "WritInspect", "WritDescribe", "WritSign", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus", "WritReset"} {
 		if !strings.Contains(string(h), f+"(") {
 			t.Errorf("the header has no %s", f)
 		}
@@ -254,6 +271,6 @@ func TestIOSArchive(t *testing.T) {
 const (
 	maxLinked = 12 << 20
 	linkStub  = `#include "writ.h"
-int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritReload(&o, &n); WritStop(); return 0; }
+int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritReload(&o, &n); WritStop(); WritReset(0, &o, &n); return 0; }
 `
 )

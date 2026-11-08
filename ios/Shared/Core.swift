@@ -131,6 +131,10 @@ enum Core {
     }
 
     static func stop() { WritStop() }
+
+    static func reset(dir: URL) throws {
+        _ = try call { out, n in dir.path.withCString { WritReset(UnsafeMutablePointer(mutating: $0), out, n) } }
+    }
     static func wake() { WritWake() }
     static func pathChanged() { WritPathChanged() }
 

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/dataplane"
@@ -195,7 +197,7 @@ func TestStartingOver(t *testing.T) {
 	}
 	dir := t.TempDir()
 	r, fresh, err := prepare(dir, n, pk)
-	if err != nil || !fresh || r.trust.Height != 5 || r.trust.Hash != [32]byte{1} {
+	if err != nil || !fresh || r.trust != (follow.Trust{}) {
 		t.Fatalf("first: %+v %v %v", r, fresh, err)
 	}
 	if _, err := openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
@@ -221,7 +223,6 @@ func TestStartingOver(t *testing.T) {
 		t.Fatal("the same network and keys started over")
 	}
 	other, _ := keys.Parse(newKeys(t))
-	newer, _ := bundle.Parse(offline(t, 6))
 	wg := *pk
 	wg.WireGuard[1] ^= 1
 	for _, tc := range []struct {
@@ -232,9 +233,8 @@ func TestStartingOver(t *testing.T) {
 	}{
 		{"other keys", n, other, nil},
 		{"another WireGuard key", n, &wg, nil},
-		{"another trusted block", newer, pk, nil},
 		{"a damaged root file", n, pk, []byte("damaged")},
-		{"a root file of another version", n, pk, append([]byte{0x84, 2}, head.append(nil)[2:]...)},
+		{"a root file of another version", n, pk, append([]byte{0x84, 3}, head.append(nil)[2:]...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, _, err := prepare(dir, n, pk); err != nil {
@@ -250,7 +250,7 @@ func TestStartingOver(t *testing.T) {
 				}
 			}
 			r, fresh, err := prepare(dir, tc.n, tc.k)
-			if err != nil || !fresh || r.trust.Height != int64(tc.n.TrustHeight) {
+			if err != nil || !fresh || r.trust != (follow.Trust{}) {
 				t.Fatalf("%+v %v %v", r, fresh, err)
 			}
 			if _, err := os.Stat(marker); err == nil {
@@ -264,6 +264,145 @@ func TestStartingOver(t *testing.T) {
 				t.Fatalf("the new root was not saved: %v %v", fresh, err)
 			}
 		})
+	}
+}
+
+func TestPackageNeverRewritesTheRoot(t *testing.T) {
+	pk, err := keys.Parse(newKeys(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := testGenesis(t)
+	fr, srv := seeded(t, "freshness"), seeded(t, "server")
+	at := func(h uint64, hash [32]byte) *bundle.Network {
+		n, err := bundle.Parse(makeBundle(t, g, "https://127.0.0.1:1", []genesis.Key{genesis.KeyOf(pubOf(&fr))}, h, hash, pubOf(&srv),
+			netip.MustParseAddrPort("127.0.0.1:51820"), "server.infra.writ.internal"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	dir := t.TempDir()
+	marker := filepath.Join(dir, freshFile)
+	start := func(n *bundle.Network) (root, bool) {
+		t.Helper()
+		r, fresh, err := prepare(dir, n, pk)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, fresh
+	}
+	first, fresh := start(at(5, [32]byte{1}))
+	if !fresh {
+		t.Fatal("a new directory was not fresh")
+	}
+	if _, err := openLedger(filepath.Join(dir, ledgerDir), g); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		n    *bundle.Network
+	}{
+		{"a far higher trusted block", at(1<<40, [32]byte{7})},
+		{"a higher trusted block", at(7, [32]byte{7})},
+		{"the same height, another hash", at(5, [32]byte{2})},
+		{"a lower trusted block", at(3, [32]byte{3})},
+	} {
+		r, fresh := start(c.n)
+		if fresh || r != first {
+			t.Fatalf("%s: %+v fresh %v, want %+v", c.name, r, fresh, first)
+		}
+		if _, err := os.Stat(marker); err != nil {
+			t.Fatalf("%s: the saved freshness round was wiped", c.name)
+		}
+		if _, ok := ledgerHeight(t, dir); !ok {
+			t.Fatalf("%s: the ledger was wiped", c.name)
+		}
+	}
+	n := at(5, [32]byte{1})
+	gj, err := genesis.Marshal(&n.Genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := sha256.New()
+	h.Write([]byte("writ/phone-ledger\x00"))
+	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(gj))))
+	h.Write(gj)
+	h.Write(binary.BigEndian.AppendUint64(nil, 5))
+	h.Write([]byte{1, 31: 0})
+	id := pk.NodePublic().ID()
+	h.Write(id[:])
+	wg := pk.WireGuardPublic()
+	h.Write(wg[:])
+	old := root{trust: follow.Trust{Height: 9, Hash: [32]byte{9}}}
+	h.Sum(old.identity[:0])
+	b := old.append(nil)
+	b[1] = legacyRoot
+	if err := os.WriteFile(filepath.Join(dir, rootFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, fresh := start(n)
+	if fresh || r.trust != (follow.Trust{}) || r.identity != first.identity {
+		t.Fatalf("a first-version root file: %+v fresh %v", r, fresh)
+	}
+	b, err = os.ReadFile(filepath.Join(dir, rootFile))
+	if err != nil || b[1] != rootVersion {
+		t.Fatalf("the root file was not rewritten in the current version: %x %v", b, err)
+	}
+	b[1] = legacyRoot
+	if err := os.WriteFile(filepath.Join(dir, rootFile), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, fresh := start(n); !fresh {
+		t.Fatal("a first-version root file under the new identity was kept")
+	}
+	if err := Reset(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ledgerHeight(t, dir); ok {
+		t.Fatal("Reset kept the ledger")
+	}
+	if _, fresh := start(n); !fresh {
+		t.Fatal("after Reset the root was kept")
+	}
+}
+
+func TestTrustFor(t *testing.T) {
+	saved := follow.Trust{Height: 5, Hash: [32]byte{5}}
+	pkg := func(h uint64, hash byte) *bundle.Network {
+		return &bundle.Network{TrustHeight: h, TrustHash: [32]byte{hash}}
+	}
+	for _, c := range []struct {
+		name   string
+		n      *bundle.Network
+		ledger uint64
+		want   follow.Trust
+	}{
+		{"above the saved block and the ledger", pkg(10, 10), 5, follow.Trust{Height: 10, Hash: [32]byte{10}}},
+		{"above both, the ledger past the saved block", pkg(7, 7), 6, follow.Trust{Height: 7, Hash: [32]byte{7}}},
+		{"at the ledger's height", pkg(10, 10), 10, saved},
+		{"below the ledger", pkg(10, 10), 12, saved},
+		{"the saved height, another hash", pkg(5, 6), 3, saved},
+		{"below the saved block", pkg(4, 4), 3, saved},
+	} {
+		if got := trustFor(c.n, saved, c.ledger); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		name   string
+		n      *bundle.Network
+		ledger uint64
+	}{
+		{"no verified block yet, a new ledger", pkg(5, 5), 0},
+		{"no verified block yet, a ledger past the package", pkg(5, 5), 9},
+	} {
+		if got, want := trustFor(c.n, follow.Trust{}, c.ledger), (follow.Trust{Height: 5, Hash: [32]byte{5}}); got != want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, want)
+		}
 	}
 }
 
@@ -464,4 +603,108 @@ func TestStartStopOffline(t *testing.T) {
 	if _, err := start(dir, b, k, failing, conn.NewDefaultBind(), system{}); !errors.Is(err, ErrSettings) || opened {
 		t.Fatalf("invalid settings: %v", err)
 	}
+}
+
+func TestBogusFirstPackageDoesNotStick(t *testing.T) {
+	pk, err := keys.Parse(newKeys(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := testGenesis(t)
+	fr, srv := seeded(t, "freshness"), seeded(t, "server")
+	at := func(h uint64, hash [32]byte) *bundle.Network {
+		n, err := bundle.Parse(makeBundle(t, g, "https://127.0.0.1:1", []genesis.Key{genesis.KeyOf(pubOf(&fr))}, h, hash, pubOf(&srv),
+			netip.MustParseAddrPort("127.0.0.1:51820"), "server.infra.writ.internal"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	working := at(5, [32]byte{1})
+	for _, bogus := range []*bundle.Network{at(1<<40, [32]byte{0xee}), at(50, [32]byte{0xab})} {
+		dir := t.TempDir()
+		if _, fresh, err := prepare(dir, bogus, pk); err != nil || !fresh {
+			t.Fatal(fresh, err)
+		}
+		l, err := openLedger(filepath.Join(dir, ledgerDir), g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, fresh, err := prepare(dir, working, pk)
+		if err != nil || fresh {
+			t.Fatal(fresh, err)
+		}
+		if got := trustFor(working, r.trust, l.Height()); got.Height != 5 || got.Hash != ([32]byte{1}) {
+			t.Fatalf("after a bogus first package %d the working package is not used: %+v", bogus.TrustHeight, got)
+		}
+	}
+}
+
+func TestDecodeRoot(t *testing.T) {
+	good := root{identity: [32]byte{1}, trust: follow.Trust{Height: 7, Hash: [32]byte{7}}}
+	empty := root{identity: [32]byte{1}}
+	with := func(r root, version byte) []byte {
+		b := r.append(nil)
+		b[1] = version
+		return b
+	}
+	for _, c := range []struct {
+		name    string
+		b       []byte
+		want    root
+		version uint64
+		ok      bool
+	}{
+		{"current", with(good, rootVersion), good, rootVersion, true},
+		{"current, no verified block", with(empty, rootVersion), empty, rootVersion, true},
+		{"first version", with(good, legacyRoot), good, legacyRoot, true},
+		{"first version, no block", with(empty, legacyRoot), root{}, 0, false},
+		{"no block but a hash", with(root{identity: [32]byte{1}, trust: follow.Trust{Hash: [32]byte{2}}}, rootVersion), root{}, 0, false},
+		{"an unknown version", with(good, 3), root{}, 0, false},
+		{"a trailing byte", append(with(good, rootVersion), 0), root{}, 0, false},
+		{"cut short", with(good, rootVersion)[:20], root{}, 0, false},
+		{"empty", nil, root{}, 0, false},
+	} {
+		r, v, err := decodeRoot(c.b)
+		if (err == nil) != c.ok || c.ok && (r != c.want || v != c.version) {
+			t.Errorf("%s: %+v %d %v", c.name, r, v, err)
+		}
+	}
+}
+
+func TestUnverified(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		trust  follow.Trust
+		ledger uint64
+		want   bool
+	}{
+		{"a new ledger", follow.Trust{}, 0, false},
+		{"a ledger past the genesis with no verified head", follow.Trust{}, 7, true},
+		{"a verified head", follow.Trust{Height: 5, Hash: [32]byte{5}}, 7, false},
+	} {
+		if got := unverified(&root{trust: c.trust}, c.ledger); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func FuzzDecodeRoot(f *testing.F) {
+	r := root{identity: [32]byte{1}, trust: follow.Trust{Height: 7, Hash: [32]byte{7}}}
+	f.Add(r.append(nil))
+	f.Add((&root{identity: [32]byte{1}}).append(nil))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		r, v, err := decodeRoot(b)
+		if err != nil {
+			return
+		}
+		if v != rootVersion && v != legacyRoot || r.trust.Height < 0 || r.trust.Height == 0 && (v == legacyRoot || r.trust.Hash != [32]byte{}) {
+			t.Fatalf("accepted %+v version %d", r, v)
+		}
+		out := r.append(nil)
+		out[1] = byte(v)
+		if string(out) != string(b) {
+			t.Fatalf("not canonical: %x from %x", out, b)
+		}
+	})
 }

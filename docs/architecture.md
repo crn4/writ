@@ -1,4 +1,4 @@
-# Private WireGuard network: distributed ordering, decentralized authority (2.64)
+# Private WireGuard network: distributed ordering, decentralized authority (2.65)
 
 Ordering of changes is held by several permanent anchors through CometBFT BFT consensus; rights are checked by cryptography on every node. This is not full decentralization: changes are possible while more than 2/3 of the anchors are working. Authority is decentralized — neither the anchors nor any other server can grant access, and fewer than a third of the anchors can neither forge nor fork the history.
 
@@ -271,7 +271,7 @@ The code is a transcription of the model; the model's traces are table tests of 
 
 ## Light nodes
 
-A phone is not a CometBFT node. It verifies blocks with the same follower as the agent (`follow.Pinned`, no CometBFT code): in v1 it replays the blocks with transactions from the genesis of its network package on the first start of the package (`docs/agent.md`, Phone), checks each against the anchor set of its replayed state and the DataHash of its header, and applies them itself; starting from a snapshot, checked as any node would (chunks against AppHash, the signed operations behind its records in force), is design, not in v1. No one can forge a right for a light node; hiding a narrowing from it requires signatures of more than 2/3 of one anchor set. Memory: the state and one entry per operation applied after its trusted block, with the applied blocks on disk, read whole at each start (with a snapshot: the state, the operations behind its checked records and the tail).
+A phone is not a CometBFT node. It verifies blocks with the same follower as the agent (`follow.Pinned`, no CometBFT code): in v1 it replays the blocks with transactions from the genesis of its network package on the first start for that network and its keys, and after an explicit Start over; a later package never removes its ledger (`docs/agent.md`, Phone), checks each against the anchor set of its replayed state and the DataHash of its header, and applies them itself; starting from a snapshot, checked as any node would (chunks against AppHash, the signed operations behind its records in force), is design, not in v1. No one can forge a right for a light node; hiding a narrowing from it requires signatures of more than 2/3 of one anchor set. Memory: the state and one entry per operation applied after its trusted block, with the applied blocks on disk, read whole at each start (with a snapshot: the state, the operations behind its checked records and the tail).
 
 ## Performance
 

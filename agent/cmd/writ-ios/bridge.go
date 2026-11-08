@@ -83,6 +83,15 @@ func openFD(fd int) (tun.Device, error) {
 	return tun.CreateTUNFromFile(os.NewFile(uintptr(own), "/dev/tun"), 0)
 }
 
+func reset(dir string) error {
+	mu.Lock()
+	defer mu.Unlock()
+	if core != nil {
+		return errRunning
+	}
+	return mobile.Reset(dir)
+}
+
 func stop() {
 	mu.Lock()
 	defer mu.Unlock()

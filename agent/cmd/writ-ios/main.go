@@ -114,6 +114,14 @@ func WritStart(dir *C.char, bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8
 //export WritStop
 func WritStop() { stop() }
 
+//export WritReset
+func WritReset(dir *C.char, out **C.uint8_t, outLen *C.size_t) C.int32_t {
+	if dir == nil {
+		return refused(out, outLen)
+	}
+	return reply(out, outLen, nil, reset(C.GoString(dir)))
+}
+
 //export WritWake
 func WritWake() { wake() }
 

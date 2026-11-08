@@ -1896,7 +1896,21 @@ PACKAGES.update({name: "agent/follow:Test(Climbs(SparseBlocks|InPages)|Climb(Tim
 PACKAGES["followFirstSourceFixed"] = "agent/follow:TestFirstSourceIsRandom"
 
 PHONE_MUTANTS = {
-    "phoneKeepsForeignLedger": [("agent/mobile/root.go", "if r, err := decodeRoot(b); err == nil && r.identity == id {", "if r, err := decodeRoot(b); err == nil {")],
+    "phoneKeepsForeignLedger": [("agent/mobile/root.go", "\treturn err == nil && id == r.identity\n", "\treturn err == nil || id == r.identity\n")],
+    "phoneLowerTrustTaken": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight >= uint64(saved.Height) {")],
+    "phoneNewTrustIgnored": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif false {")],
+    "phoneTrustBelowLedger": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif saved.Height == 0 || n.TrustHeight > uint64(saved.Height) {")],
+    "phonePackageWritesRoot": [("agent/mobile/root.go", "\t\tif v == rootVersion {\n\t\t\treturn r, false, nil\n\t\t}\n", "\t\tr.trust = trustFor(n, r.trust, 0)\n")],
+    "phonePackageNotToFollower": [("agent/mobile/mobile.go", "follow.NewPinned(c.l, c.trust, ", "follow.NewPinned(c.l, c.root.trust, ")],
+    "phonePackageIgnoredAtStart": [("agent/mobile/mobile.go", "\tc.trust = trustFor(n, r.trust, c.l.Height())\n", "\tc.trust = r.trust\n\tif c.trust.Height == 0 {\n\t\tc.trust = follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}\n\t}\n")],
+    "phoneFreshRootTakesPackage": [("agent/mobile/root.go", "\tr := root{identity: id}\n", "\tr := root{identity: id, trust: follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}}\n")],
+    "phoneNoUnverifiedRoot": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger", "\tif n.TrustHeight > ledger")],
+    "phoneUnverifiedKept": [("agent/mobile/root.go", "return r.trust.Height == 0 && ledger > 0 }", "return false }")],
+    "phoneLegacyKeepsBlock": [("agent/mobile/root.go", "\t\tr.identity, r.trust = id, follow.Trust{}\n", "\t\tr.identity = id\n")],
+    "phoneRootZeroLegacy": [("agent/mobile/root.go", "h == 0 && v == legacyRoot || ", "")],
+    "phoneRootZeroWithHash": [("agent/mobile/root.go", " || h == 0 && r.trust.Hash != [32]byte{}", "")],
+    "phoneLegacyAsCurrent": [("agent/mobile/root.go", "identityOf(n, k, version == legacyRoot)", "identityOf(n, k, false)")],
+    "phoneIdentityWithTrust": [("agent/mobile/root.go", "\tif legacy {\n", "\tif true {\n")],
     "phoneIdentityNoWireGuard": [("agent/mobile/root.go", "\th.Write(wg[:])\n", "\t_ = wg\n")],
     "phoneSignsAnyNode": [("agent/mobile/enrol.go", " || o.Body.Enroll.Node.ID() != k.NodePublic().ID() ||", " ||")],
     "phoneSignsAnyWireGuard": [("agent/mobile/enrol.go", " ||\n\t\to.Body.Enroll.WireGuard != k.WireGuardPublic() {", " {")],
@@ -1916,7 +1930,9 @@ PHONE_MUTANTS = {
     "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn errNoHead", "\tif false {\n\t\treturn errNoHead")],
 }
 MUTANTS.update(PHONE_MUTANTS)
-PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:TestStartingOver", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
+PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*" for name in ("phoneLowerTrustTaken", "phoneNewTrustIgnored", "phoneLegacyAsCurrent", "phoneIdentityWithTrust", "phoneTrustBelowLedger", "phonePackageWritesRoot", "phoneFreshRootTakesPackage", "phoneNoUnverifiedRoot", "phoneUnverifiedKept", "phoneLegacyKeepsBlock", "phoneRootZeroLegacy", "phoneRootZeroWithHash")})
+PACKAGES.update({name: "agent/mobile:TestPhoneBackAfterTheTrustingPeriod" for name in ("phonePackageNotToFollower", "phonePackageIgnoredAtStart")})
+PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
                  "phoneSignsAnyNode": "agent/mobile:TestSign", "phoneSignsAnyWireGuard": "agent/mobile:TestSign", "phoneSignsAnyChain": "agent/mobile:TestSign",
                  "phoneEndpointAnyPeer": "agent/mobile:TestEndpointOnlyForTheServer", "phoneAnswerUnbounded": "agent/mobile:TestSettings",
                  "phoneWakeKeepsTunnel": "agent/mobile:TestPhone", "phoneNoRoundRetry": "agent/mobile:TestRoundRetry", "phoneServerAnyPeer": "agent/mobile:TestServerKeyByNode", "bundleTrailingSlash": "./bundle/", "phoneForgetsHead": "agent/mobile:TestPhone",

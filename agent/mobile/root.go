@@ -22,7 +22,8 @@ const (
 	rootFile    = "root"
 	freshFile   = "fresh"
 	ledgerDir   = "ledger"
-	rootVersion = 1
+	rootVersion = 2
+	legacyRoot  = 1
 	identityTag = "writ/phone-ledger\x00"
 )
 
@@ -34,6 +35,10 @@ type root struct {
 }
 
 func identity(n *bundle.Network, k *keys.Keys) ([32]byte, error) {
+	return identityOf(n, k, false)
+}
+
+func identityOf(n *bundle.Network, k *keys.Keys, legacy bool) ([32]byte, error) {
 	g, err := genesis.Marshal(&n.Genesis)
 	if err != nil {
 		return [32]byte{}, err
@@ -42,8 +47,10 @@ func identity(n *bundle.Network, k *keys.Keys) ([32]byte, error) {
 	h.Write([]byte(identityTag))
 	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(g))))
 	h.Write(g)
-	h.Write(binary.BigEndian.AppendUint64(nil, n.TrustHeight))
-	h.Write(n.TrustHash[:])
+	if legacy {
+		h.Write(binary.BigEndian.AppendUint64(nil, n.TrustHeight))
+		h.Write(n.TrustHash[:])
+	}
 	id := k.NodePublic().ID()
 	h.Write(id[:])
 	wg := k.WireGuardPublic()
@@ -61,22 +68,22 @@ func (r *root) append(dst []byte) []byte {
 	return codec.AppendBytes(dst, r.trust.Hash[:])
 }
 
-func decodeRoot(b []byte) (root, error) {
+func decodeRoot(b []byte) (root, uint64, error) {
 	var r root
 	d := codec.NewDecoder(b)
 	if d.ArrayOf(4) != nil {
-		return r, errRoot
+		return r, 0, errRoot
 	}
 	v, err := d.Uint()
-	if err != nil || v != rootVersion || d.FixedBytes(r.identity[:]) != nil {
-		return r, errRoot
+	if err != nil || v != rootVersion && v != legacyRoot || d.FixedBytes(r.identity[:]) != nil {
+		return r, 0, errRoot
 	}
 	h, err := d.Uint()
-	if err != nil || h == 0 || h > 1<<62 || d.FixedBytes(r.trust.Hash[:]) != nil || d.Done() != nil {
-		return r, errRoot
+	if err != nil || h == 0 && v == legacyRoot || h > 1<<62 || d.FixedBytes(r.trust.Hash[:]) != nil || d.Done() != nil || h == 0 && r.trust.Hash != [32]byte{} {
+		return r, 0, errRoot
 	}
 	r.trust.Height = int64(h)
-	return r, nil
+	return r, v, nil
 }
 
 func saveRoot(dir string, r *root) error {
@@ -123,18 +130,37 @@ func prepare(dir string, n *bundle.Network, k *keys.Keys) (root, bool, error) {
 		return root{}, false, err
 	}
 	b, err := os.ReadFile(filepath.Join(dir, rootFile))
-	if err == nil {
-		if r, err := decodeRoot(b); err == nil && r.identity == id {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return root{}, false, err
+	}
+	if r, v, err := decodeRoot(b); err == nil && sameIdentity(&r, n, k, v) {
+		if v == rootVersion {
 			return r, false, nil
 		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return root{}, false, err
+		r.identity, r.trust = id, follow.Trust{}
+		return r, false, saveRoot(dir, &r)
 	}
 	if err := wipe(dir); err != nil {
 		return root{}, false, err
 	}
-	r := root{identity: id, trust: follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}}
+	r := root{identity: id}
 	return r, true, saveRoot(dir, &r)
+}
+
+func Reset(dir string) error { return wipe(dir) }
+
+func unverified(r *root, ledger uint64) bool { return r.trust.Height == 0 && ledger > 0 }
+
+func trustFor(n *bundle.Network, saved follow.Trust, ledger uint64) follow.Trust {
+	if saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {
+		return follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}
+	}
+	return saved
+}
+
+func sameIdentity(r *root, n *bundle.Network, k *keys.Keys, version uint64) bool {
+	id, err := identityOf(n, k, version == legacyRoot)
+	return err == nil && id == r.identity
 }
 
 func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
