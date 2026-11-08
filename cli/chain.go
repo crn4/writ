@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/chain"
@@ -25,6 +26,7 @@ import (
 	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regenfile"
+	"github.com/crn4/writ/tint"
 )
 
 const (
@@ -480,7 +482,7 @@ func (e *Env) submit() error {
 		author := p.d.Op.Author
 		ref := e.nameOf(author) + ":" + p.name
 		if first, ok := failed[author]; ok && !p.d.Op.Kind.IsRevoke() {
-			fmt.Fprintf(e.Out, "  %s not sent: %s was rejected\n", ref, first)
+			fmt.Fprintf(e.Out, "  %s %s: %s was rejected\n", ref, e.Paint.Paint(tint.Bad, "not sent"), first)
 			continue
 		}
 		tx, err := p.d.AppendEnvelope(nil, int(threshold))
@@ -498,7 +500,7 @@ func (e *Env) submit() error {
 			if reason == "" {
 				reason = res.Log
 			}
-			fmt.Fprintf(e.Out, "  %s rejected: %s\n", ref, reason)
+			fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "rejected"), printable(reason))
 			if !p.d.Op.Kind.IsRevoke() {
 				failed[author] = ref
 			}
@@ -522,9 +524,9 @@ func (e *Env) submit() error {
 			fmt.Fprintf(e.Out, "  %s is not in the verified chain up to block %d; it stays queued\n", ref, l.Height())
 			continue
 		case at > 0:
-			fmt.Fprintf(e.Out, "  %s applied in block %d\n", ref, at)
+			fmt.Fprintf(e.Out, "  %s %s in block %d\n", ref, e.Paint.Paint(tint.Good, "applied"), at)
 		default:
-			fmt.Fprintf(e.Out, "  %s applied\n", ref)
+			fmt.Fprintf(e.Out, "  %s %s\n", ref, e.Paint.Paint(tint.Good, "applied"))
 		}
 		if err := q.Done(p.d.Op.Author, p.name); err != nil {
 			return err
@@ -557,4 +559,13 @@ func (e *Env) applied(l *ledger.Ledger, o *op.Op) (uint64, bool) {
 	}
 	in, ok := l.Included(o.Author, o.Counter)
 	return in.Height, ok
+}
+
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
 }

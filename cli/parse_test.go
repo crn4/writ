@@ -143,3 +143,17 @@ func TestCLIRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintable(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"fold: limit exceeded", "fold: limit exceeded"},
+		{"\x1b[2J\x1b]0;owned\x07gone", "?[2J?]0;owned?gone"},
+		{"line\nbreak\ttab", "line?break?tab"},
+		{"ключ отозван", "ключ отозван"},
+		{"", ""},
+	} {
+		if got := printable(c.in); got != c.want {
+			t.Errorf("%q: %q, want %q", c.in, got, c.want)
+		}
+	}
+}

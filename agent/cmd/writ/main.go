@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"golang.org/x/term"
@@ -15,16 +16,37 @@ import (
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/config"
 	"github.com/crn4/writ/keyfile"
+	"github.com/crn4/writ/tint"
 )
 
 func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "writ:", err)
+	mode, args := colorMode(os.Args[1:])
+	if err := run(mode, args); err != nil {
+		d, _ := tint.Choose(mode, term.IsTerminal(int(os.Stderr.Fd())), os.Getenv)
+		fmt.Fprintln(os.Stderr, tint.New(d).Paint(tint.Bad, "writ:"), err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func colorMode(args []string) (string, []string) {
+	if len(args) == 0 {
+		return "auto", args
+	}
+	flag := strings.TrimPrefix(strings.TrimPrefix(args[0], "-"), "-")
+	switch {
+	case args[0] != flag && strings.HasPrefix(flag, "color="):
+		return strings.TrimPrefix(flag, "color="), args[1:]
+	case args[0] != flag && flag == "color" && len(args) > 1:
+		return args[1], args[2:]
+	}
+	return "auto", args
+}
+
+func run(mode string, args []string) error {
+	depth, err := tint.Choose(mode, term.IsTerminal(int(os.Stdout.Fd())), os.Getenv)
+	if err != nil {
+		return err
+	}
 	home := os.Getenv("WRIT_HOME")
 	if home == "" {
 		h, err := os.UserHomeDir()
@@ -46,8 +68,9 @@ func run() error {
 		Chain:      clichain.New(),
 		In:         os.Stdin,
 		System:     newSystem(),
+		Paint:      tint.New(depth),
 	}
-	err = cli.Run(e, os.Args[1:])
+	err = cli.Run(e, args)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%w: the file is already there and was kept", err)
 	}

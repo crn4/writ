@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/state"
+	"github.com/crn4/writ/tint"
 )
 
 const opUsage = `writ op grant -as NAME [-era REF] -subject NAME -label L -caps CAPS -limit N [-facts N] -term DUR
@@ -162,9 +163,9 @@ func (e *Env) printSlots(d *draft.Draft, l *ledger.Ledger) {
 		fmt.Fprintf(e.Out, "  root signatures %d of %d\n", len(d.RootSigs()), threshold)
 	}
 	for i, id := range d.Slots() {
-		mark := "missing"
+		mark := e.Paint.Paint(tint.Warn, "missing")
 		if d.Signed(i) {
-			mark = "signed"
+			mark = e.Paint.Paint(tint.Good, "signed")
 		}
 		fmt.Fprintf(e.Out, "  %-16s %s\n", e.nameOf(id), mark)
 	}
@@ -549,8 +550,8 @@ func (b *builder) showOrphans(eras op.EraRefs, facts op.FactRefs) error {
 		fmt.Fprintf(b.e.Out, "adopt %s by %s (%s): introduced %s, orphan since %s, removed at %s\n",
 			what, b.e.refString(o.Author, o.Counter), string(o.Subject), intro, optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt))
 		if b.e.recent(o) {
-			fmt.Fprintf(b.e.Out, "  issued less than %s before its author's subject was revoked: check whom and when it was issued\n",
-				time.Duration(b.e.Config.RecentIssue)*time.Second)
+			warning := fmt.Sprintf("issued less than %s before its author's subject was revoked", time.Duration(b.e.Config.RecentIssue)*time.Second)
+			fmt.Fprintf(b.e.Out, "  %s: check whom and when it was issued\n", b.e.Paint.Paint(tint.Bad, warning))
 		}
 		if !o.Era && o.Kind == state.FactNode {
 			fmt.Fprintf(b.e.Out, "  node key %x: match the node by its key and enrollment time, not by its name\n", o.Node[:8])

@@ -10,6 +10,7 @@ import (
 
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/tint"
 )
 
 func TestHandoverInOneBlock(t *testing.T) {
@@ -244,6 +245,78 @@ func TestRecentIssueCountsFromTheRevocationThatOrphaned(t *testing.T) {
 	if line == "" || strings.Contains(line, "shortly before the revocation") {
 		t.Fatalf("a node issued an hour before its issuer's revocation, adopted, and orphaned again eight days later:\n%s", out)
 	}
+}
+
+func TestColouredStatusesKeepTheirWords(t *testing.T) {
+	s := newShell(t, "a", "b", "n1", "u")
+	both := func(cmd string) string {
+		t.Helper()
+		s.e.Paint = tint.Painter{}
+		plain := s.run(cmd)
+		s.e.Paint = tint.New(tint.Basic)
+		coloured := s.run(cmd)
+		s.e.Paint = tint.Painter{}
+		if strip(coloured) != plain || strings.Contains(plain, "\x1b[") {
+			t.Fatalf("%s: colour changed the words or leaked into plain output:\n%s\n%s", cmd, plain, strip(coloured))
+		}
+		return coloured
+	}
+	has := func(out string, code, word string) {
+		t.Helper()
+		if !strings.Contains(out, code+word+"\x1b[0m") {
+			t.Fatalf("%q is not painted %q:\n%q", word, code, out)
+		}
+	}
+	green, yellow, red, dim := "\x1b[32m", "\x1b[33m", "\x1b[31m", "\x1b[2m"
+	s.grant("root", "", "a", adminCaps, 2, "30d")
+	s.grant("root", "", "b", adminCaps, 2, "30d")
+	s.e.Paint = tint.New(tint.Basic)
+	out := s.block("dev block")
+	s.e.Paint = tint.Painter{}
+	has(out, green, "applied")
+	s.enroll("a", "root:1", "n1", "t1", "")
+	s.block("dev block")
+	ref := s.op("grant -as a -era root:1 -subject u -label u -caps enroll-own:t1/* -limit 1 -term 5d", "a")
+	q := both("queue")
+	has(q, green, "signed")
+	has(q, yellow, "missing")
+	has(q, yellow, "waits for signatures")
+	s.run("sign " + ref + " -key u")
+	s.block("dev block")
+	s.run("dev tick 1h")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	s.block("dev block")
+	show := both("dev show")
+	if !strings.Contains(show, red+"revoked at ") {
+		t.Fatalf("revoked is not red:\n%q", show)
+	}
+	has(show, green, "active")
+	has(show, yellow, "orphan")
+	has(both("dev orphans"), red, "issued shortly before the revocation")
+	s.e.Paint = tint.New(tint.Basic)
+	adopt := s.run("op adopt -as b -era root:2 -facts a:1.0")
+	s.e.Paint = tint.Painter{}
+	has(adopt, red, "issued less than 168h0m0s before its author's subject was revoked")
+	if !strings.Contains(strip(adopt), "issued less than 168h0m0s before its author's subject was revoked: check whom and when it was issued") {
+		t.Fatalf("the warning's words:\n%s", strip(adopt))
+	}
+	s.run("queue drop b:1")
+	s.run("dev tick 30d")
+	has(both("dev show"), dim, "dead")
+}
+
+func strip(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == 0x1b {
+			for i < len(s) && s[i] != 'm' {
+				i++
+			}
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func TestUnnamedKeyPrintsAsAReference(t *testing.T) {

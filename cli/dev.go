@@ -15,6 +15,7 @@ import (
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/state"
+	"github.com/crn4/writ/tint"
 )
 
 func (e *Env) dev(args []string) error {
@@ -58,7 +59,7 @@ func (e *Env) dev(args []string) error {
 			}
 			mark := ""
 			if e.recent(&o) {
-				mark = ", issued shortly before the revocation"
+				mark = ", " + e.Paint.Paint(tint.Bad, "issued shortly before the revocation")
 			}
 			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s%s\n", what, e.refString(o.Author, o.Counter),
 				string(o.Subject), optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt), mark)
@@ -165,7 +166,7 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pen
 			case err != nil:
 				note(a, name, "unreadable: %v", err)
 			case !d.Complete(int(threshold)):
-				note(a, name, "waits for signatures")
+				note(a, name, "%s", e.Paint.Paint(tint.Warn, "waits for signatures"))
 			default:
 				out = append(out, pending{d, name})
 			}
@@ -195,7 +196,7 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pen
 				break
 			}
 			if !d.Complete(int(threshold)) {
-				note(a, name, "waits for signatures")
+				note(a, name, "%s", e.Paint.Paint(tint.Warn, "waits for signatures"))
 				break
 			}
 			out = append(out, pending{d, name})
@@ -238,11 +239,11 @@ func (e *Env) block(after uint64, submit bool) error {
 		author := p.d.Op.Author
 		ref := e.nameOf(author) + ":" + p.name
 		if first, ok := failed[author]; ok && !p.d.Op.Kind.IsRevoke() {
-			fmt.Fprintf(e.Out, "  %s not applied: %s was rejected\n", ref, first)
+			fmt.Fprintf(e.Out, "  %s %s: %s was rejected\n", ref, e.Paint.Paint(tint.Bad, "not applied"), first)
 			continue
 		}
 		if errs[i] != nil {
-			fmt.Fprintf(e.Out, "  %s rejected: %v\n", ref, errs[i])
+			fmt.Fprintf(e.Out, "  %s %s: %v\n", ref, e.Paint.Paint(tint.Bad, "rejected"), errs[i])
 			if !p.d.Op.Kind.IsRevoke() {
 				failed[author] = ref
 				if errors.Is(errs[i], fold.ErrDaily) {
@@ -253,7 +254,7 @@ func (e *Env) block(after uint64, submit bool) error {
 			}
 			continue
 		}
-		fmt.Fprintf(e.Out, "  %s applied\n", ref)
+		fmt.Fprintf(e.Out, "  %s %s\n", ref, e.Paint.Paint(tint.Good, "applied"))
 		if err := q.Done(author, p.name); err != nil {
 			return err
 		}
@@ -420,21 +421,21 @@ func (e *Env) show() error {
 	for k := range state.KID(s.Keys()) {
 		key := s.Key(k)
 		if key.Role == state.RoleSubject {
-			status := "active"
+			status := e.Paint.Paint(tint.Good, "active")
 			if key.RevokedAt != 0 {
-				status = "revoked at " + optext.Stamp(key.RevokedAt)
+				status = e.Paint.Paint(tint.Bad, "revoked at "+optext.Stamp(key.RevokedAt))
 			}
 			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(key.ID), status)
 		}
 	}
 	for x := range state.EID(s.Eras()) {
 		era := s.Era(x)
-		status := "alive"
+		status := e.Paint.Paint(tint.Good, "alive")
 		switch {
 		case s.EraOrphan(x, t):
-			status = "orphan"
+			status = e.Paint.Paint(tint.Warn, "orphan")
 		case !s.Alive(x, t):
-			status = "dead"
+			status = e.Paint.Paint(tint.Muted, "dead")
 		}
 		issuer := "root"
 		if era.Issuer != state.NoEra {
@@ -455,21 +456,28 @@ func (e *Env) show() error {
 		case state.FactPool:
 			detail = fmt.Sprintf(" key %s members %d", e.nameOf(s.Key(s.Pool(f).Key).ID), s.Pool(f).MemberLimit)
 		}
-		fmt.Fprintf(e.Out, "%s %s%s %s\n", kindName(fact.Kind), e.factString(s, f), detail, factStatus(s, f, t))
+		fmt.Fprintf(e.Out, "%s %s%s %s\n", kindName(fact.Kind), e.factString(s, f), detail, e.paintStatus(factStatus(s, f, t)))
 	}
 	return nil
 }
 
-func factStatus(s *state.State, f state.FID, t uint64) string {
+type status struct {
+	word string
+	role tint.Role
+}
+
+func (e *Env) paintStatus(s status) string { return e.Paint.Paint(s.role, s.word) }
+
+func factStatus(s *state.State, f state.FID, t uint64) status {
 	switch {
 	case s.FactInForce(f, t):
-		return "in force"
+		return status{"in force", tint.Good}
 	case s.FactOrphan(f, t):
-		return "orphan"
+		return status{"orphan", tint.Warn}
 	case s.Fact(f).GoneAt == 0:
-		return "not in force"
+		return status{"not in force", tint.Muted}
 	}
-	return "gone"
+	return status{"gone", tint.Muted}
 }
 
 func (e *Env) factString(s *state.State, f state.FID) string {
@@ -527,7 +535,7 @@ func (e *Env) pools() error {
 			shown = strings.Join(tags[f], ",")
 		}
 		fmt.Fprintf(e.Out, "pool %s key %s id %x area %s tags %s members %d %s\n", e.factString(s, f), e.nameOf(id), id[:],
-			optext.Path(s.PoolArea(f)), shown, p.MemberLimit, factStatus(s, f, t))
+			optext.Path(s.PoolArea(f)), shown, p.MemberLimit, e.paintStatus(factStatus(s, f, t)))
 	}
 	return nil
 }

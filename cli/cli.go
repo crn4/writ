@@ -18,6 +18,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/tint"
 )
 
 var (
@@ -34,10 +35,12 @@ type Env struct {
 	Chain      Follower
 	In         io.Reader
 	System     System
+	Paint      tint.Painter
 	names      map[op.KeyID]string
 }
 
-const usage = `writ key new NAME [-alg ed25519|p256] | key show NAME | key list
+const usage = `writ [--color=auto|always|never] COMMAND …
+writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL] [-time UNIX]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
 writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show

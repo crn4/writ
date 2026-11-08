@@ -2,6 +2,8 @@
 
 The CLI keeps keys, builds operations, collects their signatures offline and, until the anchors exist, applies them to a local chain. `config.json` is read from `$WRIT_HOME` (default `~/.writ`); `keys/`, `queue/` and `dev/` live under `home` from the config, which defaults to `$WRIT_HOME` and must be absolute.
 
+Colour: `writ --color=auto|always|never …` or `--color MODE` (the first argument, one dash also works; default `auto`). Colour marks statuses only, and the word stays the same: signed / missing / waits for signatures, active / revoked, alive / orphan / dead, in force / orphan / not in force / gone (in `dev show` and `pool list`), applied / not applied / rejected / not sent, the recent-issue warning and the `writ:` of an error. `auto` colours only when the output is a terminal, `NO_COLOR` is unset or empty, and `TERM` is set and not `dumb`; `always` colours even into a pipe and with `NO_COLOR` set. The depth follows the terminal: 24-bit when `COLORTERM` is `truecolor` or `24bit`, 256 colours when `TERM` names `256color`, else the 16 basic ones (muted words are dimmed there).
+
 ## Config
 
 `config.json` is optional; unknown fields and trailing data are refused.
