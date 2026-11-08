@@ -63,6 +63,7 @@ type NodeConfig struct {
 	MaxRPCBody         int64          `json:"max_rpc_body"`
 	Endpoints          EndpointConfig `json:"endpoints"`
 	Blocks             BlocksConfig   `json:"blocks"`
+	Mailbox            MailboxConfig  `json:"mailbox"`
 	StateSync          *StateSync     `json:"state_sync,omitempty"`
 }
 
@@ -70,7 +71,7 @@ func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
 		EmptyBlocksSeconds: 10, HurryBlocks: 3, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
-		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig()}
+		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
@@ -86,6 +87,9 @@ func (c *NodeConfig) Validate() error {
 	if err := c.Blocks.Validate(); err != nil {
 		return err
 	}
+	if err := c.Mailbox.Validate(c.ServiceTimeoutMS, c.ServiceMaxConns); err != nil {
+		return err
+	}
 	return c.App.Validate()
 }
 
@@ -96,6 +100,7 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
 	m.HandleFunc("POST /blocks", n.index.serve)
+	n.boxes.routes(m)
 	m.Handle("/", n.rpc)
 	return m
 }
@@ -177,6 +182,7 @@ type Node struct {
 	resp  *responder
 	ends  *endpoints
 	index *blockIndex
+	boxes *mailboxes
 	refl  *reflector
 }
 
@@ -324,6 +330,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		}
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
 		nd.index = newBlockIndex(c.Blocks, n.BlockStore())
+		nd.boxes = newMailboxes(n.GenesisDoc().ChainID, c.Mailbox, &app.view, nd.ends.recent)
 		if nd.rpc, err = rpcProxy(c.RPC, c.RPCMethods, c.MaxRPCBody); err != nil {
 			return nil, err
 		}

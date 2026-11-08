@@ -3,6 +3,7 @@ package invite
 import (
 	"crypto/ecdh"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/crn4/writ/draft"
@@ -120,7 +121,7 @@ func (h *Host) Offer(bundle []byte, d *draft.Draft) ([]byte, error) {
 	h.d = d
 	h.box = h.s.seal(labelOffer, plain)
 	h.step = hostOffered
-	return h.box, nil
+	return slices.Clone(h.box), nil
 }
 
 func (h *Host) Check(code string) (string, error) {
@@ -138,8 +139,11 @@ func (h *Host) Signature(msg []byte) error {
 	if err := h.live(hostConfirmed); err != nil {
 		return err
 	}
+	if len(msg) != sig.SignatureSize+chacha20poly1305.Overhead {
+		return h.fail(ErrMessage)
+	}
 	plain, err := h.s.open(labelSign, msg)
-	if err != nil || len(plain) != sig.SignatureSize {
+	if err != nil {
 		return h.fail(ErrMessage)
 	}
 	var s sig.Signature

@@ -2,7 +2,7 @@
 
 An owner adds a new device without copying keys, packages or drafts by hand. The owner runs `writ invite` on a Mac and shows the new device an invitation. The device and the Mac then exchange four sealed messages through a mailbox on the anchor. The owner types a code from the device into the Mac, and a code from the Mac into the device. The Mac signs the Enroll last.
 
-This document describes the protocol in package `invite`. The mailbox, the CLI and the device sides are described with their commands.
+This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`; the CLI and the device sides are described with their commands.
 
 ## What each party learns
 
@@ -24,6 +24,13 @@ The invitation is a string: `writ1:` followed by base64url (no padding) of a can
 It carries no secret and no network package, and it is not a URL. A device reads it from its own camera or from stdin, never from a link.
 
 The mailbox ID is `SHA-256("writ/invite-mailbox\0" ‖ E_M)`.
+
+## The mailbox
+
+- The Mac opens a box on the anchor under the mailbox ID, signed with its subject key, and receives a token. Only the Mac can then write A and N, read R and S, or cancel.
+- The device writes R and S and reads A and N. It needs no credential: the box ID comes from the invitation, and everything in the box is sealed.
+- A second, different R closes the box. This is a tripwire only; the Mac also accepts just one R.
+- The client package `invite/mailbox` reaches the box over TLS pinned to the anchor key named in the invitation. It follows no redirects. A read that times out or is answered 429 is retried at most once a second until the caller gives up.
 
 ## Session keys
 

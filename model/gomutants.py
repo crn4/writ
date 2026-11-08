@@ -2134,6 +2134,39 @@ PACKAGES.update({name: "./invite/" for name in INVITE_MUTANTS})
 PACKAGES["draftAddUnverified"] = "./draft/"
 PACKAGES["chainURLForceQuery"] = "./invite/"
 
+MAILBOX_MUTANTS = {
+    "mailboxAnyRole": [("anchor/mailbox.go", "if k.Dead || k.Role != state.RoleSubject && k.Role != state.RoleRoot {", "if k.Dead {")],
+    "mailboxDeadKey": [("anchor/mailbox.go", "if k.Dead || k.Role != state.RoleSubject && k.Role != state.RoleRoot {", "if k.Role != state.RoleSubject && k.Role != state.RoleRoot {")],
+    "mailboxNoRecent": [("anchor/mailbox.go", "if !m.recent(o.Height, &o.HeaderHash) {", "if false {")],
+    "mailboxNoSig": [("anchor/mailbox.go", "if !o.Verify(key, m.chainID) {", "if _ = key; false {")],
+    "mailboxAnyExpiry": [("anchor/mailbox.go", " || exp.Sub(now) > invite.Lifetime+time.Minute", "")],
+    "mailboxTakeover": [("anchor/mailbox.go", "if b, ok := m.boxes[o.Mailbox]; ok && b.owner != id {", "if false {")],
+    "mailboxManyPerOwner": [("anchor/mailbox.go", "\t\tif b.owner == id {\n\t\t\tm.dropLocked(bid, b)\n\t\t}\n", "\t\t_, _ = bid, b\n")],
+    "mailboxNoLimit": [("anchor/mailbox.go", "if len(m.boxes) >= m.cfg.MaxBoxes {", "if false {")],
+    "mailboxHostNoToken": [("anchor/mailbox.go", "if p.Side == invite.HostSide && !hostToken(b, &p.Slot) {", "if false {")],
+    "mailboxGuestRewrite": [("anchor/mailbox.go", "\tcase *cur != nil && p.Side == invite.GuestSide:\n\t\tm.dropLocked(p.Mailbox, b)\n\t\treturn ErrNoBox\n", "")],
+    "mailboxNoOrder": [("anchor/mailbox.go", "\tcase *cur != nil, p.Index > 0 && b.slots[p.Side][p.Index-1] == nil:", "\tcase *cur != nil:")],
+    "mailboxReadNoToken": [("anchor/mailbox.go", "if s.Side == invite.GuestSide && !hostToken(b, &s) {", "if false {")],
+    "mailboxNoWaitLimit": [("anchor/mailbox.go", "if old == nil && m.waits >= m.cfg.MaxWaits {", "if false {")],
+    "mailboxNoKick": [("anchor/mailbox.go", "\t\t\t\tclose(old)\n\t\t\t} else {", "\t\t\t\t_ = old\n\t\t\t} else {")],
+    "mailboxCloseNoToken": [("anchor/mailbox.go", "\tif !hostToken(b, &s) {\n\t\treturn ErrToken\n\t}\n\tm.dropLocked(s.Mailbox, b)", "\tm.dropLocked(s.Mailbox, b)")],
+    "mailboxExpiredLive": [("anchor/mailbox.go", "\tif b.closed || !now.Before(b.expires) {\n\t\tm.dropLocked(id, b)\n\t\treturn nil, ErrNoBox", "\tif b.closed {\n\t\tm.dropLocked(id, b)\n\t\treturn nil, ErrNoBox")],
+    "mailboxWaitFollowsTheID": [("anchor/mailbox.go", "\t\tif mine != nil && mine.closed {\n\t\t\tm.mu.Unlock()\n\t\t\treturn nil, ErrNoBox\n\t\t}\n", "")],
+    "mailboxReplacementCapped": [("anchor/mailbox.go", "if old == nil && m.waits >= m.cfg.MaxWaits {", "if m.waits >= m.cfg.MaxWaits {")],
+    "mailboxReplacedCountsTwice": [("anchor/mailbox.go", "\t\t\t\tmine.waiting[reader] = nil\n\t\t\t\tm.waits--\n\t\t\t}", "\t\t\t\tmine.waiting[reader] = nil\n\t\t\t}\n\t\t\tm.waits--")],
+    "mailboxWaitsUseAll": [("anchor/mailbox.go", " || c.MaxWaits >= serviceConns", "")],
+    "mailboxCloseWakesNoOne": [("anchor/mailbox.go", "\tb.closed = true\n\tclose(b.changed)\n\tb.changed = make(chan struct{})\n", "\tb.closed = true\n")],
+}
+MUTANTS.update(MAILBOX_MUTANTS)
+PACKAGES.update({name: "anchor:TestMailbox.*" for name in MAILBOX_MUTANTS})
+CLIENT_MUTANTS = {
+    "clientFollowsRedirects": [("invite/mailbox/mailbox.go", ", CheckRedirect: refuseRedirect}}", "}}")],
+    "clientTimeoutFatal": [("invite/mailbox/mailbox.go", "errors.As(err, &ne) && ne.Timeout():", "errors.As(err, &ne) && ne == nil:")],
+    "clientBusyFatal": [("invite/mailbox/mailbox.go", " && code != http.StatusTooManyRequests", "")],
+}
+MUTANTS.update(CLIENT_MUTANTS)
+PACKAGES.update({name: "./invite/mailbox/" for name in CLIENT_MUTANTS})
+
 
 def stale():
     out = []

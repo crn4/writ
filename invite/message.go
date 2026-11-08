@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	MaxMessage = 256 << 10
+	MaxMessage = 64 << 10
 	maxRequest = 512
+	maxNotice  = 64
 )
 
 type Platform uint8

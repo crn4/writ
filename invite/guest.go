@@ -67,7 +67,7 @@ func NewGuest(t Ticket, req Request, now func() time.Time, rand io.Reader) (*Gue
 	}
 	g := &Guest{ticket: t, req: req, s: s, now: now}
 	g.hello = appendHello(nil, pub, s.seal(labelRequest, req.append(nil)))
-	return g, g.hello, nil
+	return g, slices.Clone(g.hello), nil
 }
 
 func (g *Guest) live(want guestStep) error {
@@ -183,6 +183,9 @@ func (g *Guest) Sign(k *sig.PrivateKey, rand io.Reader) ([]byte, error) {
 func (g *Guest) Notice(msg []byte) (Notice, error) {
 	if g.step == guestClosed {
 		return Notice{}, ErrClosed
+	}
+	if len(msg) > maxNotice {
+		return Notice{}, g.fail(ErrMessage)
 	}
 	plain, err := g.s.open(labelNotice, msg)
 	if err != nil {

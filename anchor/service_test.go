@@ -78,7 +78,8 @@ func TestServiceConnsConfig(t *testing.T) {
 		want             bool
 	}{
 		{"defaults", 64, 16, true},
-		{"one connection", 1, 1, true},
+		{"two connections", 2, 2, true},
+		{"one connection leaves no room beside a waiting read", 1, 1, false},
 		{"per source as large as the total", 16, 16, true},
 		{"per source above the total", 8, 9, false},
 		{"no connections", 0, 0, false},
@@ -91,6 +92,7 @@ func TestServiceConnsConfig(t *testing.T) {
 			t.Fatalf("defaults %d %d", cfg.ServiceMaxConns, cfg.ServiceSourceConns)
 		}
 		cfg.ServiceMaxConns, cfg.ServiceSourceConns = c.total, c.perSource
+		cfg.Mailbox.MaxWaits = 1
 		if err := cfg.Validate(); (err == nil) != c.want {
 			t.Errorf("%s: %v", c.name, err)
 		}

@@ -58,16 +58,17 @@ func (c *EndpointConfig) Validate() error {
 }
 
 type directory struct {
-	chain *fold.Chain
+	chain   *fold.Chain
+	signers []signer
 	*nodes.Directory
 }
 
 func buildDirectory(s *state.State, c *fold.Chain, old *directory) *directory {
 	tb := c.Table()
 	if old != nil && old.chain == c && old.Table.Generation() == tb.Generation() {
-		return &directory{chain: c, Directory: old.With(tb)}
+		return &directory{chain: c, signers: signersOf(s), Directory: old.With(tb)}
 	}
-	return &directory{chain: c, Directory: nodes.Build(s, tb)}
+	return &directory{chain: c, signers: signersOf(s), Directory: nodes.Build(s, tb)}
 }
 
 type heads interface {
