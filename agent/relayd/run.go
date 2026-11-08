@@ -41,7 +41,8 @@ func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
 	}
 	rc := cfg.Relay
 	sc := Config{ChainID: ch.ChainID, Epoch: time.Duration(rc.Epoch), Session: time.Duration(rc.Session), MaxPacket: rc.MaxPacket,
-		NodeRate: rc.NodeRate, NodeBytes: rc.NodeBytes, HelloRate: rc.HelloRate, RegisterRate: rc.RegisterRate}
+		NodeRate: rc.NodeRate, NodeBytes: rc.NodeBytes, HelloRate: rc.HelloRate, RegisterRate: rc.RegisterRate,
+		Buckets: rc.Buckets, SourceShare: rc.SourceShare, SourceFloor: rc.SourceFloor}
 	if _, err := rand.Read(sc.Secret[:]); err != nil {
 		return nil, err
 	}

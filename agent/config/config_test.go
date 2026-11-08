@@ -379,3 +379,35 @@ func TestLoadMember(t *testing.T) {
 		t.Fatalf("a node without keepalive: %v", err)
 	}
 }
+
+func TestRelayLimits(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(*Relay)
+		ok   bool
+	}{
+		{"defaults", func(*Relay) {}, true},
+		{"a hello rate below 1", func(r *Relay) { r.Relay.HelloRate, r.Relay.Buckets, r.Relay.SourceFloor = 0.5, 1, 0.1 }, false},
+		{"a hello rate of 1", func(r *Relay) { r.Relay.HelloRate, r.Relay.Buckets, r.Relay.SourceFloor = 1, 1, 0.1 }, true},
+		{"a registration rate below 1", func(r *Relay) { r.Relay.RegisterRate, r.Relay.SourceShare = 0.5, 1 }, false},
+		{"a node packet rate below 1", func(r *Relay) { r.Relay.NodeRate = 0.5 }, false},
+		{"a registration share below one per second", func(r *Relay) { r.Relay.RegisterRate, r.Relay.SourceShare = 15, 1.0/16 }, false},
+		{"no buckets", func(r *Relay) { r.Relay.Buckets = 0 }, false},
+		{"too many buckets", func(r *Relay) { r.Relay.Buckets, r.Relay.SourceFloor = 1<<16+1, 0.01 }, false},
+		{"the most buckets", func(r *Relay) { r.Relay.Buckets, r.Relay.SourceFloor = 1<<16, 0.1 }, true},
+		{"no share", func(r *Relay) { r.Relay.SourceShare = 0 }, false},
+		{"a share above the whole", func(r *Relay) { r.Relay.SourceShare = 1.5 }, false},
+		{"the whole rate as a share", func(r *Relay) { r.Relay.SourceShare = 1 }, true},
+		{"no floor", func(r *Relay) { r.Relay.SourceFloor = 0 }, false},
+		{"floors above four times the hello rate", func(r *Relay) { r.Relay.SourceFloor = 2.5 }, false},
+		{"floors at four times the hello rate", func(r *Relay) { r.Relay.SourceFloor = float64(4*2000) / 4096 }, true},
+	} {
+		r := DefaultRelay()
+		r.Genesis, r.Dir, r.Anchors = "/etc/writ/genesis.json", "/var/lib/writ-relay", []Anchor{{URL: "https://10.0.0.1:26660"}}
+		r.Light.TrustHeight, r.Light.TrustHash = 1, strings.Repeat("ab", 32)
+		c.edit(&r)
+		if err := r.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}

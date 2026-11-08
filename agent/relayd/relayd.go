@@ -29,12 +29,16 @@ type Config struct {
 	NodeBytes    float64
 	HelloRate    float64
 	RegisterRate float64
+	Buckets      int
+	SourceShare  float64
+	SourceFloor  float64
 	Now          func() time.Time
 }
 
 func (c *Config) valid() bool {
-	return c.Epoch > 0 && c.Session > 0 && c.MaxPacket >= relay.MinPacket && c.NodeRate > 0 && c.NodeBytes >= float64(c.MaxPacket) &&
-		c.HelloRate > 0 && c.RegisterRate > 0
+	return c.Epoch > 0 && c.Session > 0 && c.MaxPacket >= relay.MinPacket && c.NodeRate >= 1 && c.NodeBytes >= float64(c.MaxPacket) &&
+		c.HelloRate >= 1 && c.RegisterRate >= 1 && c.Buckets >= 1 && c.Buckets <= 1<<16 &&
+		c.SourceShare > 0 && c.SourceShare <= 1 && c.RegisterRate*c.SourceShare >= 1 && c.SourceFloor > 0 && float64(c.Buckets)*c.SourceFloor <= 4*c.HelloRate
 }
 
 type bucket struct {
@@ -52,6 +56,24 @@ func (b *bucket) take(now time.Time, rate, burst, n float64) bool {
 	return true
 }
 
+type limit struct {
+	all   bucket
+	share []bucket
+	floor []bucket
+}
+
+func (l *limit) hello(now time.Time, i int, rate, floor float64) bool {
+	return l.all.take(now, rate, rate, 1) || l.floor[i].take(now, floor, 1, 1)
+}
+
+func (l *limit) register(now time.Time, i int, rate, share float64) bool {
+	return l.share[i].take(now, rate*share, max(rate*share, 1), 1) && l.all.take(now, rate, rate, 1)
+}
+
+func (s *Server) limits() {
+	s.hellos, s.regs = limit{floor: make([]bucket, s.cfg.Buckets)}, limit{share: make([]bucket, s.cfg.Buckets)}
+}
+
 type session struct {
 	id      op.KeyID
 	addr    netip.AddrPort
@@ -66,8 +88,9 @@ type Server struct {
 	gen      uint64
 	sessions []session
 	byAddr   map[netip.AddrPort]state.FID
-	hellos   bucket
-	regs     bucket
+	hellos   limit
+	regs     limit
+	spread   [32]byte
 	start    time.Time
 	mac      hash.Hash
 	sum      [sha256.Size]byte
@@ -81,7 +104,12 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Server{cfg: cfg, start: cfg.Now(), byAddr: map[netip.AddrPort]state.FID{}, mac: hmac.New(sha256.New, cfg.Secret[:]), msg: make([]byte, 0, 512)}, nil
+	s := &Server{cfg: cfg, start: cfg.Now(), byAddr: map[netip.AddrPort]state.FID{}, mac: hmac.New(sha256.New, cfg.Secret[:]), msg: make([]byte, 0, 512)}
+	s.limits()
+	m := hmac.New(sha256.New, cfg.Secret[:])
+	m.Write([]byte("writ/relay-buckets"))
+	m.Sum(s.spread[:0])
+	return s, nil
 }
 
 func (s *Server) Apply(d *nodes.Directory) (int, error) {
@@ -102,6 +130,22 @@ func (s *Server) nonce(from netip.AddrPort, epoch int64) relay.Nonce {
 	s.mac.Reset()
 	s.mac.Write(b[:])
 	return relay.Nonce(s.mac.Sum(s.sum[:0])[:relay.NonceSize])
+}
+
+func (s *Server) bucket(from netip.AddrPort) int {
+	var in [32 + 1 + 6]byte
+	copy(in[:], s.spread[:])
+	if ip := from.Addr(); ip.Is4() {
+		v := ip.As4()
+		in[32] = 4
+		copy(in[33:], v[:])
+	} else {
+		v := ip.As16()
+		in[32] = 6
+		copy(in[33:], v[:6])
+	}
+	sum := sha256.Sum256(in[:])
+	return int(binary.LittleEndian.Uint64(sum[:]) % uint64(s.cfg.Buckets))
 }
 
 func (s *Server) epoch(now time.Time) int64 { return int64(now.Sub(s.start) / s.cfg.Epoch) }
@@ -144,7 +188,7 @@ func (s *Server) Handle(b []byte, from netip.AddrPort, out []byte) ([]byte, neti
 	case relay.IsData(b):
 		return s.data(d, b, from, now)
 	case relay.IsHello(b):
-		if !s.hellos.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {
+		if !s.hellos.hello(now, s.bucket(from), s.cfg.HelloRate, s.cfg.SourceFloor) {
 			return nil, netip.AddrPort{}
 		}
 		n := s.nonce(from, s.epoch(now))
@@ -170,7 +214,7 @@ func (s *Server) register(d *nodes.Directory, b []byte, from netip.AddrPort, now
 	if !hmac.Equal(r.Nonce[:], cur[:]) && !hmac.Equal(r.Nonce[:], prev[:]) {
 		return nil, netip.AddrPort{}
 	}
-	if !s.regs.take(now, s.cfg.RegisterRate, s.cfg.RegisterRate, 1) {
+	if !s.regs.register(now, s.bucket(from), s.cfg.RegisterRate, s.cfg.SourceShare) {
 		return nil, netip.AddrPort{}
 	}
 	if !r.Verify(&n.Key, s.cfg.ChainID, s.msg) {

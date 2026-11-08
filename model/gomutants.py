@@ -230,12 +230,21 @@ MUTANTS = {
     "relaydNoReview": [("agent/relayd/relayd.go", "\t\t\tif !d.Table.InForce(state.FID(f)) {\n\t\t\t\ts.drop(state.FID(f))", "\t\t\tif false {\n\t\t\t\ts.drop(state.FID(f))")],
     "relaydKeepsTakenAddr": [("agent/relayd/relayd.go", "\tif other, ok := s.byAddr[from]; ok && other != n.Fact {\n\t\ts.drop(other)\n\t}\n", "")],
     "relaydKeepsOldAddr": [("agent/relayd/relayd.go", "\ts.drop(n.Fact)\n\tif ss.bytes.last.IsZero() {", "\tif ss.bytes.last.IsZero() {")],
-    "relaydNoControlRate": [("agent/relayd/relayd.go", "\t\tif !s.hellos.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {", "\t\tif false {")],
-    "relaydNoRegisterRate": [("agent/relayd/relayd.go", "\tif !s.regs.take(now, s.cfg.RegisterRate, s.cfg.RegisterRate, 1) {", "\tif false {")],
-    "relaydSharedBudget": [("agent/relayd/relayd.go", "\t\tif !s.hellos.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {", "\t\tif !s.regs.take(now, s.cfg.HelloRate, s.cfg.HelloRate, 1) {")],
+    "relaydNoControlRate": [("agent/relayd/relayd.go", "\t\tif !s.hellos.hello(now, s.bucket(from), s.cfg.HelloRate, s.cfg.SourceFloor) {", "\t\tif false {")],
+    "relaydNoRegisterRate": [("agent/relayd/relayd.go", "\tif !s.regs.register(now, s.bucket(from), s.cfg.RegisterRate, s.cfg.SourceShare) {", "\tif false {")],
+    "relaydSharedBudget": [("agent/relayd/relayd.go", "\t\tif !s.hellos.hello(now, s.bucket(from), s.cfg.HelloRate, s.cfg.SourceFloor) {", "\t\tif !s.regs.register(now, s.bucket(from), s.cfg.HelloRate, 1) {")],
+    "relaydHelloBucketGate": [("agent/relayd/relayd.go", "\treturn l.all.take(now, rate, rate, 1) || l.floor[i].take(now, floor, 1, 1)", "\treturn l.floor[i].take(now, rate, rate, 1) \u0026\u0026 (l.all.take(now, rate, rate, 1) || l.floor[i].take(now, floor, 1, 1))")],
+    "relaydNoSourceShare": [("agent/relayd/relayd.go", "return l.share[i].take(now, rate*share, max(rate*share, 1), 1) && l.all", "return l.all")],
+    "relaydShareIsWholeRate": [("agent/relayd/relayd.go", "l.share[i].take(now, rate*share, max(rate*share, 1), 1)", "l.share[i].take(now, rate, rate, 1)")],
+    "relaydNoSourceFloor": [("agent/relayd/relayd.go", "\treturn l.all.take(now, rate, rate, 1) || l.floor[i].take(now, floor, 1, 1)", "\treturn l.all.take(now, rate, rate, 1)")],
+    "relaydFloorBurst": [("agent/relayd/relayd.go", "l.floor[i].take(now, floor, 1, 1)", "l.floor[i].take(now, floor, rate, 1)")],
+    "relaydRegisterFloor": [("agent/relayd/relayd.go", "limit{share: make([]bucket, s.cfg.Buckets)}", "limit{share: make([]bucket, s.cfg.Buckets), floor: make([]bucket, s.cfg.Buckets)}"), ("agent/relayd/relayd.go", "return l.share[i].take(now, rate*share, max(rate*share, 1), 1) && l.all.take(now, rate, rate, 1)", "return l.share[i].take(now, rate*share, max(rate*share, 1), 1) && (l.all.take(now, rate, rate, 1) || l.floor[i].take(now, 1, 1, 1))")],
+    "relaydRegsOneBucket": [("agent/relayd/relayd.go", "\tif !s.regs.register(now, s.bucket(from),", "\tif !s.regs.register(now, 0,")],
+    "relaydOneBucket": [("agent/relayd/relayd.go", "\treturn int(binary.LittleEndian.Uint64(sum[:]) % uint64(s.cfg.Buckets))", "\treturn int(binary.LittleEndian.Uint64(sum[:]) % 1)")],
+    "relaydBucketByHost": [("agent/relayd/relayd.go", "\t\tcopy(in[33:], v[:6])\n", "\t\tcopy(in[33:], v[10:])\n")],
     "relaydNoByteRate": [("agent/relayd/relayd.go", " || !ss.bytes.take(now, s.cfg.NodeBytes, s.cfg.NodeBytes, float64(len(p))) {", " || len(p) < 0 {")],
     "relaydRefillsOnMove": [("agent/relayd/relayd.go", "\tif ss.bytes.last.IsZero() {\n\t\tss.packets = bucket", "\tif true {\n\t\tss.packets = bucket")],
-    "relaydRegsBeforeNonce": [("agent/relayd/relayd.go", "\te := s.epoch(now)\n", "\tif !s.regs.take(now, s.cfg.RegisterRate, s.cfg.RegisterRate, 1) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n\te := s.epoch(now)\n")],
+    "relaydRegsBeforeNonce": [("agent/relayd/relayd.go", "\te := s.epoch(now)\n\tcur, prev := s.nonce(from, e), s.nonce(from, e-1)\n\tif !hmac.Equal(r.Nonce[:], cur[:]) && !hmac.Equal(r.Nonce[:], prev[:]) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n\tif !s.regs.register(now, s.bucket(from), s.cfg.RegisterRate, s.cfg.SourceShare) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n", "\tif !s.regs.register(now, s.bucket(from), s.cfg.RegisterRate, s.cfg.SourceShare) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n\te := s.epoch(now)\n\tcur, prev := s.nonce(from, e), s.nonce(from, e-1)\n\tif !hmac.Equal(r.Nonce[:], cur[:]) && !hmac.Equal(r.Nonce[:], prev[:]) {\n\t\treturn nil, netip.AddrPort{}\n\t}\n")],
     "relaydNoUnmap": [("agent/relayd/relayd.go", "\tfrom = netip.AddrPortFrom(from.Addr().Unmap(), from.Port())\n", "")],
     "relaydNoRewrite": [("agent/relayd/relayd.go", "\t*id = ss.id\n", "")],
     "relaydAnyChain": [("agent/relayd/relayd.go", "s.cfg.ChainID, s.msg) {", "nil, s.msg) {")],
@@ -426,7 +435,7 @@ PACKAGES.update({name: "agent" for name in ("daemonNoCatchupGate", "daemonNoFina
 PACKAGES.update({name: "agent" for name in ("tunnelOutboundOpen", "tunnelReceivedOpen", "tunnelKeepsGone", "tunnelStaleKeepsPeers", "tunnelFailOpen", "tunnelAnyEndpoint", "tunnelNoSortCheck")})
 PACKAGES.update({name: "./filter/" for name in ("filterV4Mapped", "filterSweepKeepsQuota", "filterNoPerPeer", "filterEchoAny", "filterNoRecheck", "filterRecheckReverse", "filterOutboundUnchecked", "filterUnsolicitedReply", "filterAnyPeer", "filterNotSelf", "filterStaleKeeps", "filterFragments", "filterReplyOpens")})
 PACKAGES["genesisDefaultPrefix"] = "./genesis/"
-PACKAGES.update({name: "agent/relayd:Test(Forwards|Refuses|Challenge|Session|Review|Rates|Hello|Mapped|NoAllocs).*" for name in ("relaydRegsBeforeNonce", "relaydNoRegisterRate", "relaydSharedBudget", "relaydNoByteRate", "relaydRefillsOnMove", "relaydNoUnmap", "relaydNoLinked", "relaydAnyNonce", "relaydOldNonce", "relaydNoVerify", "relaydNoExpiry", "relaydNoPacketRate", "relaydNoReview", "relaydKeepsTakenAddr", "relaydKeepsOldAddr", "relaydNoControlRate", "relaydNoRewrite", "relaydAnyChain")})
+PACKAGES.update({name: "agent/relayd:Test(Forwards|Refuses|Challenge|Session|Review|Rates|Hello|Mapped|NoAllocs|Registrations|Floor|Spoofed).*" for name in ("relaydRegsBeforeNonce", "relaydNoRegisterRate", "relaydSharedBudget", "relaydNoByteRate", "relaydRefillsOnMove", "relaydNoUnmap", "relaydNoLinked", "relaydAnyNonce", "relaydOldNonce", "relaydNoVerify", "relaydNoExpiry", "relaydNoPacketRate", "relaydNoReview", "relaydKeepsTakenAddr", "relaydKeepsOldAddr", "relaydNoControlRate", "relaydNoRewrite", "relaydAnyChain", "relaydNoSourceShare", "relaydNoSourceFloor", "relaydOneBucket", "relaydBucketByHost", "relaydShareIsWholeRate", "relaydFloorBurst", "relaydRegisterFloor", "relaydRegsOneBucket", "relaydHelloBucketGate")})
 PACKAGES.update({name: "./relay/" for name in ("relayAnySize", "relayAnyType", "relayNoMax", "relayNoMin", "relayNoDomain", "relayNoNonce", "relayHelloPadding")})
 PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "reflexRelayOwnMax", "pingNoTime", "reflexRelayAnyVia", "reflexRelayAnySender", "reflexRelayNoHeader", "reflexRelayKeepsHeader", "reflexPassesJunk", "reflexRegisterAnyAck", "pingAnyTarget", "pingNoVerify", "pingNoRate")})
@@ -515,10 +524,26 @@ def generate(work):
     return open(out).read(), ""
 
 
+TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint")
+NOT_COPIED = ("model", "private", "ios", "macos", "bench", "docs", "assets")
+
+
+def uncopied(src=None):
+    src = src or ROOT
+    out = []
+    for d in sorted(os.listdir(src)):
+        p = os.path.join(src, d)
+        if d.startswith(".") or d in TREE or d in NOT_COPIED or not os.path.isdir(p):
+            continue
+        if any(f.endswith(".go") for _, _, fs in os.walk(p) for f in fs):
+            out.append(d)
+    return out
+
+
 def copy_tree(work, src=None):
     src = src or SRC
-    for d in ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-              "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext"):
+    for d in TREE:
         shutil.copytree(os.path.join(src, d), os.path.join(work, d))
     os.makedirs(os.path.join(work, "model"))
     for f in ("fold.qnt", "difftest.sh", "package.json"):
@@ -682,7 +707,7 @@ DNS_MUTANTS = {
     'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
     'runNoListen': [('agent/run/run.go', '\t\tinst.listen = p.listenAndCheck\n', '')],
     'runNoListenCheck': [('agent/run/run.go', '\tp.listenDNS()\n\tp.checkDNS()\n', '\tp.listenDNS()\n')],
-    'planNoNames': [('agent/daemon/ledger.go', '\treturn Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self), choice', '\treturn Plan{c, tbl, nil, tbl.Routes(c.Self), choice')],
+    'planNoNames': [('agent/daemon/ledger.go', 'Names: dns.Build(st, c, s.ttl), Routes:', 'Names: nil, Routes:')],
     'paramsNameUnchecked': [('params/params.go', ', !p.NetworkName.Valid():', ':')],
     'genesisDefaultName': [('genesis/genesis.go', '\tg.Params.NetworkName = params.Label{}\n', '')],
     'configDNSTTLUnchecked': [('agent/config/config.go', 'c.DNS.TTL < Duration(time.Second), ', '')],
@@ -1922,10 +1947,10 @@ STATUS_MUTANTS = {
     "gateLastRoundPassed": [("agent/gate/gate.go", "time.Unix(int64(wall), 0), passed", "time.Unix(int64(wall), 0), true")],
     "daemonFollowErrSticky": [("agent/daemon/daemon.go", "\t\td.errs[0] = err\n", "\t\tif err != nil {\n\t\t\td.errs[0] = err\n\t\t}\n")],
     "daemonRoundErrSticky": [("agent/daemon/daemon.go", "\t\tif d.errs[1] = err; err != nil {", "\t\tif err != nil {\n\t\t\td.errs[1] = err")],
-    "publicPeersByKey": [("agent/run/public.go", "\tslices.SortStableFunc(out, func(a, b statusd.Peer) int { return strings.Compare(a.Name, b.Name) })\n", "")],
-    "publicRelayedAny": [("agent/run/public.go", "out[j].Relayed = strings.HasPrefix(stats[i].Endpoint, relay.TargetPrefix)", "out[j].Relayed = stats[i].Endpoint != \"\" && relay.TargetPrefix != \"\"")],
-    "publicUnknownPeer": [("agent/run/public.go", "\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif !stats", "\t\t_ = ok\n\t\tif !stats")],
-    "publicNameAnyAddress": [("agent/run/public.go", "\tif i, ok := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); ok {",
+    "publicPeersByKey": [("agent/statusd/peers.go", "\tslices.SortStableFunc(peers, order)\n", "\tslices.SortStableFunc(peers[:0], order)\n")],
+    "publicRelayedAny": [("agent/peerview/peerview.go", "out[j].Relayed = strings.HasPrefix(stats[i].Endpoint, relay.TargetPrefix)", "out[j].Relayed = strings.HasPrefix(stats[i].Endpoint, \"\") && relay.TargetPrefix != \"\"")],
+    "publicUnknownPeer": [("agent/peerview/peerview.go", "\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tif !stats", "\t\t_ = ok\n\t\tif !stats")],
+    "publicNameAnyAddress": [("agent/peerview/peerview.go", "\tif i, ok := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); ok {",
                               "\tif i, _ := slices.BinarySearchFunc(names, v6, func(n named, k [16]byte) int { return bytes.Compare(n.v6[:], k[:]) }); i < len(names) {")],
     "publicDNSAsksParent": [("agent/run/run.go", "\treturn dnsStates[p.dns.Load()]\n}", "\tp.checkDNS()\n\treturn dnsStates[p.dns.Load()]\n}")],
     "dnsNamesNil": [("dns/table.go", "\t\tif t == nil {\n\t\t\treturn\n\t\t}\n\t\tfor i := range t.entries {", "\t\tfor i := range t.entries {")],
@@ -1936,8 +1961,8 @@ PACKAGES.update({name: "agent/statusd:Test.*" for name in STATUS_MUTANTS if name
 PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "agent/cmd/writ-agent:TestStatusFile",
                  "freshLeftOtherBoot": "agent/gate:TestLeftAndLastRound", "gateLastRoundPassed": "agent/gate:TestLeftAndLastRound",
                  "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
-                 "publicPeersByKey": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicRelayedAny": "agent/run:Test(PeerStatus|NameOf|NewView)",
-                 "publicUnknownPeer": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicNameAnyAddress": "agent/run:Test(PeerStatus|NameOf|NewView)", "publicDNSAsksParent": "agent/run:TestDNSStateIsReadNotAsked",
+                 "publicPeersByKey": "agent/statusd:TestJudge.*", "publicRelayedAny": "agent/peerview:Test.*",
+                 "publicUnknownPeer": "agent/peerview:Test.*", "publicNameAnyAddress": "agent/peerview:Test.*", "publicDNSAsksParent": "agent/run:TestDNSStateIsReadNotAsked",
                  "dnsNamesNil": "dns:TestNames", "dnsNamesNoStop": "dns:TestNames"})
 
 MAC_GATEWAY_MUTANTS = {
@@ -2076,10 +2101,13 @@ def stale():
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
+        missing = uncopied()
+        for d in missing:
+            print(f"{d}: a Go directory the mutant runs do not copy (add it to TREE or NOT_COPIED)")
         for name, f, n in bad:
             print(f"{name}: pattern found {n} times in {f}")
         print(f"{len(MUTANTS) - len({b[0] for b in bad})} of {len(MUTANTS)} mutants apply")
-        sys.exit(1 if bad else 0)
+        sys.exit(1 if bad or missing else 0)
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv

@@ -154,7 +154,7 @@ func newRig(t testing.TB) *rig {
 	r := &rig{world: newWorld(t), at: t0, out: make([]byte, 0, relay.Size)}
 	r.c, r.v = peer{&r.cli, ap("198.51.100.1:51820")}, peer{&r.srv, ap("203.0.113.2:40000")}
 	cfg := Config{ChainID: []byte(chainID), Epoch: 30 * time.Second, Session: 2 * time.Minute, MaxPacket: 1500, NodeRate: 100, NodeBytes: 100 * 1500,
-		HelloRate: 1000, RegisterRate: 1000, Now: func() time.Time { return r.at }}
+		HelloRate: 1000, RegisterRate: 1000, Buckets: 64, SourceShare: 1, SourceFloor: 1, Now: func() time.Time { return r.at }}
 	copy(cfg.Secret[:], "secret")
 	r.s = must(New(cfg))
 	if _, err := r.s.Apply(r.directory()); err != nil {
@@ -401,12 +401,33 @@ func TestRates(t *testing.T) {
 	if b, _ := r.send(again, &r.srv, 1488); b != nil {
 		t.Fatal("losing the address to another node refilled the budget")
 	}
-	r.s.cfg.HelloRate, r.s.hellos = 1, bucket{}
+	r.s.cfg.HelloRate = 1
+	r.s.limits()
 	if b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out); b == nil {
 		t.Fatal("the first hello refused")
 	}
+	if b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out); b == nil {
+		t.Fatal("the bucket's floor refused")
+	}
 	if b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out); b != nil {
-		t.Fatal("hellos above the rate answered")
+		t.Fatal("hellos above the rate and the floor answered")
+	}
+}
+
+func TestSpoofedBucketLeavesTheGlobalRate(t *testing.T) {
+	r := newRig(t)
+	r.s.cfg.HelloRate = 10
+	r.s.limits()
+	for i := range 10 {
+		r.s.Handle(relay.AppendHello(nil), netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 5, 0, byte(i)}), 9), r.out)
+	}
+	r.at = r.at.Add(50 * time.Millisecond)
+	for i := range 10 {
+		r.s.Handle(relay.AppendHello(nil), netip.AddrPortFrom(r.c.addr.Addr(), uint16(i)), r.out)
+	}
+	r.at = r.at.Add(60 * time.Millisecond)
+	if b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out); b == nil {
+		t.Fatal("hellos spoofed in a node's address kept it from a global token")
 	}
 }
 
@@ -415,17 +436,142 @@ func TestHelloFloodLeavesRegistrations(t *testing.T) {
 	n := r.challenge(r.c.addr)
 	for i := range 5000 {
 		r.s.Handle(relay.AppendHello(nil), netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i)), r.out)
-		r.s.Handle(r.registration(&r.stranger, relay.Nonce{byte(i)}), netip.AddrPortFrom(netip.MustParseAddr("192.0.2.2"), uint16(i)), r.out)
-		r.s.Handle(r.registration(&r.far, relay.Nonce{byte(i)}), netip.AddrPortFrom(netip.MustParseAddr("192.0.2.3"), uint16(i)), r.out)
+		r.s.Handle(r.registration(&r.stranger, relay.Nonce{byte(i)}), netip.AddrPortFrom(r.c.addr.Addr(), uint16(i)), r.out)
+		r.s.Handle(r.registration(&r.far, relay.Nonce{byte(i)}), netip.AddrPortFrom(r.c.addr.Addr(), uint16(i)), r.out)
 	}
 	if b, _ := r.s.Handle(r.registration(&r.cli, n), r.c.addr, r.out); b == nil {
 		t.Fatal("a flood of hellos and unanswerable registrations blocked a registration")
 	}
 	r.at = r.at.Add(time.Second)
-	r.s.cfg.RegisterRate, r.s.regs = 1, bucket{}
+	r.s.cfg.RegisterRate = 1
+	r.s.limits()
 	r.register(r.v)
 	if r.register(r.v) {
 		t.Fatal("registrations above the rate accepted")
+	}
+}
+
+func TestHelloFloodLeavesNewNodes(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		flood func(i int) netip.AddrPort
+	}{
+		{"one source", func(i int) netip.AddrPort { return netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), uint16(i)) }},
+		{"one IPv6 /48", func(i int) netip.AddrPort {
+			return netip.AddrPortFrom(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 1, 6: byte(i), 14: byte(i >> 8), 15: byte(i)}), 1)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newRig(t)
+			r.s.cfg.HelloRate = 50
+			r.s.limits()
+			answered := 0
+			for second := range 5 {
+				for i := range 2000 {
+					r.s.Handle(relay.AppendHello(nil), c.flood(second*2000+i), r.out)
+				}
+				b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out)
+				if n, ok := relay.ParseChallenge(b); ok {
+					if b, _ := r.s.Handle(r.registration(&r.cli, n), r.c.addr, r.out); b != nil {
+						answered++
+					}
+				}
+				r.at = r.at.Add(time.Second)
+			}
+			if answered == 0 {
+				t.Fatal("a flood of hellos kept a new node from registering for 5 s")
+			}
+		})
+	}
+}
+
+func TestRegistrationsStayWithinTheGlobalRate(t *testing.T) {
+	r := newRig(t)
+	r.s.cfg.RegisterRate, r.s.cfg.SourceShare = 20, 1.0/16
+	r.s.limits()
+	accepted := 0
+	for i := range 400 {
+		from := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 7, byte(i >> 8), byte(i)}), 9)
+		n := r.challenge(from)
+		if b, _ := r.s.Handle(r.registration(&r.cli, n), from, r.out); b != nil {
+			accepted++
+		}
+	}
+	if accepted > 20 {
+		t.Fatalf("%d registrations from 400 sources within one second, the global rate is 20", accepted)
+	}
+	if accepted == 0 {
+		t.Fatal("no registration accepted")
+	}
+	r.at = r.at.Add(time.Minute)
+	r.s.limits()
+	flooder := netip.AddrPortFrom(netip.MustParseAddr("192.0.2.9"), 9)
+	n := r.s.nonce(flooder, r.s.epoch(r.at))
+	for range 200 {
+		r.s.Handle(r.registration(&r.far, n), flooder, r.out)
+	}
+	if b, _ := r.s.Handle(r.registration(&r.cli, r.challenge(r.c.addr)), r.c.addr, r.out); b == nil {
+		t.Fatal("one source's registrations took every other source's turn")
+	}
+}
+
+func TestFloorUnderASpreadFlood(t *testing.T) {
+	r := newRig(t)
+	r.s.cfg.HelloRate = 50
+	r.s.limits()
+	own := r.s.bucket(r.c.addr)
+	var flood []netip.AddrPort
+	for i := 0; len(flood) < 60 && i < 1000; i++ {
+		a := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 6, byte(i >> 8), byte(i)}), 9)
+		if r.s.bucket(a) != own {
+			flood = append(flood, a)
+		}
+	}
+	if len(flood) < 60 {
+		t.Fatal("every address falls into the honest node's bucket")
+	}
+	answered := 0
+	for range 5 {
+		for range 10 {
+			for _, a := range flood {
+				r.s.Handle(relay.AppendHello(nil), a, r.out)
+			}
+		}
+		if b, _ := r.s.Handle(relay.AppendHello(nil), r.c.addr, r.out); b != nil {
+			answered++
+		}
+		r.at = r.at.Add(time.Second)
+	}
+	if answered < 4 {
+		t.Fatalf("a source outside the flooded buckets got %d of 5 hellos answered once the global rate was spent", answered)
+	}
+}
+
+func TestHelloCeiling(t *testing.T) {
+	r := newRig(t)
+	r.s.cfg.HelloRate = 100
+	r.s.limits()
+	answered := 0
+	for i := range 20000 {
+		from := netip.AddrPortFrom(netip.AddrFrom4([4]byte{10, 8, byte(i >> 8), byte(i)}), 9)
+		if b, _ := r.s.Handle(relay.AppendHello(nil), from, r.out); b != nil {
+			answered++
+		}
+	}
+	if limit := 100 + 64*1; answered > limit {
+		t.Fatalf("%d hellos answered in one second, more than the rate and every bucket's floor (%d)", answered, limit)
+	}
+	from := netip.AddrPortFrom(netip.MustParseAddr("192.0.2.1"), 1)
+	one := 0
+	r.at = r.at.Add(time.Second)
+	r.s.limits()
+	for range 1000 {
+		if b, _ := r.s.Handle(relay.AppendHello(nil), from, r.out); b != nil {
+			one++
+		}
+	}
+	if one > 100+1 {
+		t.Fatalf("one source got %d hellos answered, more than the rate and its floor", one)
 	}
 }
 
