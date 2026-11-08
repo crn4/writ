@@ -123,6 +123,7 @@ type Status struct {
 	Timeout    Duration `json:"timeout"`
 	Write      Duration `json:"write"`
 	Refresh    Duration `json:"refresh"`
+	Online     Duration `json:"online"`
 }
 
 type DNS struct {
@@ -231,7 +232,7 @@ func Default() Config {
 		Endpoints: Endpoints{Interval: Duration(time.Minute), Gap: Duration(1500 * time.Millisecond), Timeout: Duration(5 * time.Second), Probe: Duration(time.Second), Switch: Duration(10 * time.Second), Session: Duration(200 * time.Second), Direct: Duration(time.Minute), Keepalive: Duration(20 * time.Second), Settle: Duration(500 * time.Millisecond), PingWindow: Duration(2 * time.Minute), PongRate: 50, Discover: true, MaxAnswer: 1 << 20, MaxTargets: 256,
 			Skip: []string{"lo", "docker", "br-", "veth", "virbr", "vmnet", "vboxnet", "utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec", "ppp", "awdl", "llw", "anpi", "bridge", "gif", "stf"}},
 		Control: Control{MaxClients: 16},
-		Status:  Status{Socket: RunDir + "writ-agent/status.sock", MaxClients: 4, Timeout: Duration(2 * time.Second), Write: Duration(200 * time.Millisecond), Refresh: Duration(time.Second)},
+		Status:  Status{Socket: RunDir + "writ-agent/status.sock", MaxClients: 4, Timeout: Duration(2 * time.Second), Write: Duration(200 * time.Millisecond), Refresh: Duration(time.Second), Online: Duration(3 * time.Minute)},
 		DNS: DNS{Enabled: true, Port: 53, TTL: Duration(5 * time.Second), TCPClients: 16, TCPIdle: Duration(10 * time.Second), Refresh: Duration(30 * time.Second),
 			BusTimeout: Duration(2 * time.Second), Bus: "/run/dbus/system_bus_socket", Resolvers: "/etc/resolver", Loopback: "127.0.0.1:54", Pause: Duration(10 * time.Millisecond)},
 		Privsep: Privsep{Timeout: Duration(5 * time.Second)},
@@ -370,7 +371,7 @@ func (g *Gateway) valid(goos string) bool {
 }
 
 func (s *Status) valid() bool {
-	return s.Socket == "" || filepath.Clean(s.Socket) == s.Socket && filepath.Dir(filepath.Dir(s.Socket)) == filepath.Clean(RunDir) && s.MaxClients >= 1 && s.MaxClients <= 64 && s.Timeout > 0 && s.Write > 0 && s.Write <= s.Timeout && s.Refresh > 0
+	return s.Socket == "" || filepath.Clean(s.Socket) == s.Socket && filepath.Dir(filepath.Dir(s.Socket)) == filepath.Clean(RunDir) && s.MaxClients >= 1 && s.MaxClients <= 64 && s.Timeout > 0 && s.Write > 0 && s.Write <= s.Timeout && s.Refresh > 0 && s.Online >= Duration(time.Second) && s.Online%Duration(time.Second) == 0
 }
 
 func (p *Pool) valid() bool {

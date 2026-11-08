@@ -17,12 +17,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/agent/buildinfo"
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/reflex"
+	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
@@ -82,6 +85,7 @@ type Core struct {
 	res        *resolver
 	tap        *tap
 	view       atomic.Pointer[view]
+	devices    atomic.Pointer[peerview.View]
 	ipv4       atomic.Pointer[netip.Addr]
 	kick       chan struct{}
 	registered atomic.Bool
@@ -245,7 +249,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		return err
 	}
 	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.net.Relay, bind: c.bind, choice: c.choice,
-		view: &c.view, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
+		view: &c.view, peers: &c.devices, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		src, stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}, inst, flt, c.log); err != nil {
@@ -442,6 +446,7 @@ type installer struct {
 	bind   *reflex.Bind
 	choice *choices
 	view   *atomic.Pointer[view]
+	peers  *atomic.Pointer[peerview.View]
 	ipv4   *atomic.Pointer[netip.Addr]
 	kick   func()
 	mu     *sync.Mutex
@@ -474,7 +479,9 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	choice, _ := i.choice.Choice()
 	e, _ := i.choice.current()
 	i.view.Store(newView(s, tbl, c, e, i.choice.max))
-	i.res.table.Store(dns.Build(s, c, i.ttl))
+	table := dns.Build(s, c, i.ttl)
+	i.res.table.Store(table)
+	i.peers.Store(peerview.New(c, table, s.Control().AppVersion))
 	if err := i.t.Apply(c, p); err != nil {
 		i.res.up.Store(nil)
 		i.ends.gateways.Store(nil)
@@ -532,34 +539,40 @@ func (i *installer) Stale() {
 }
 
 type Status struct {
-	Running     bool      `json:"running"`
-	Error       string    `json:"error,omitempty"`
-	Fresh       bool      `json:"fresh"`
-	Up          bool      `json:"up"`
-	Peers       int       `json:"peers"`
-	Height      uint64    `json:"height"`
-	Trusted     int64     `json:"trusted_height"`
-	TrustedHash string    `json:"trusted_hash,omitempty"`
-	Standing    string    `json:"standing"`
-	Refusal     string    `json:"refusal,omitempty"`
-	Conflicts   uint64    `json:"conflicts"`
-	Node        string    `json:"node"`
-	WireGuard   string    `json:"wireguard"`
-	Address     string    `json:"address"`
-	Server      string    `json:"server"`
-	IPv4        string    `json:"ipv4,omitempty"`
-	Relay       string    `json:"relay,omitempty"`
-	Registered  bool      `json:"relay_registered"`
-	Routes      []Route   `json:"routes"`
-	Gateways    []Gateway `json:"gateways"`
-	RoutesError string    `json:"routes_error,omitempty"`
-	DNS         string    `json:"dns"`
-	DNSAddress  string    `json:"dns_address"`
-	DNSServers  []string  `json:"dns_servers,omitempty"`
-	Heap        uint64    `json:"heap_bytes"`
-	Memory      uint64    `json:"go_memory_bytes"`
-	Goroutines  uint64    `json:"goroutines"`
-	Log         []string  `json:"log"`
+	Running     bool           `json:"running"`
+	Error       string         `json:"error,omitempty"`
+	Fresh       bool           `json:"fresh"`
+	Up          bool           `json:"up"`
+	Peers       int            `json:"peers"`
+	Devices     []statusd.Peer `json:"devices"`
+	FreshLeft   int64          `json:"fresh_left"`
+	LastRound   int64          `json:"last_round"`
+	RoundOK     bool           `json:"round_ok"`
+	Version     string         `json:"version"`
+	Protocol    uint64         `json:"protocol"`
+	Height      uint64         `json:"height"`
+	Trusted     int64          `json:"trusted_height"`
+	TrustedHash string         `json:"trusted_hash,omitempty"`
+	Standing    string         `json:"standing"`
+	Refusal     string         `json:"refusal,omitempty"`
+	Conflicts   uint64         `json:"conflicts"`
+	Node        string         `json:"node"`
+	WireGuard   string         `json:"wireguard"`
+	Address     string         `json:"address"`
+	Server      string         `json:"server"`
+	IPv4        string         `json:"ipv4,omitempty"`
+	Relay       string         `json:"relay,omitempty"`
+	Registered  bool           `json:"relay_registered"`
+	Routes      []Route        `json:"routes"`
+	Gateways    []Gateway      `json:"gateways"`
+	RoutesError string         `json:"routes_error,omitempty"`
+	DNS         string         `json:"dns"`
+	DNSAddress  string         `json:"dns_address"`
+	DNSServers  []string       `json:"dns_servers,omitempty"`
+	Heap        uint64         `json:"heap_bytes"`
+	Memory      uint64         `json:"go_memory_bytes"`
+	Goroutines  uint64         `json:"goroutines"`
+	Log         []string       `json:"log"`
 }
 
 var standings = [...]string{follow.Pending: "pending", follow.Trusted: "trusted", follow.Refused: "refused"}
@@ -599,6 +612,18 @@ func (c *Core) Status() Status {
 	}
 	st.DNS, st.DNSServers = c.res.mode()
 	st.DNSAddress = VirtualDNS(c.net.Genesis.Params.NetworkPrefix).String()
+	st.Version, st.FreshLeft = buildinfo.Revision(), int64(c.gate.Left().Seconds())
+	if at, ok := c.gate.LastRound(); !at.IsZero() {
+		st.LastRound, st.RoundOK = at.Unix(), ok
+	}
+	st.Devices = []statusd.Peer{}
+	if v := c.devices.Load(); v != nil {
+		st.Protocol = v.Protocol
+		if ds.Up {
+			stats, _ := c.tun.Stats(nil)
+			st.Devices = v.Peers(stats, time.Now(), time.Duration(c.set.Online))
+		}
+	}
 	st.Heap, st.Memory, st.Goroutines = Memory()
 	return st
 }

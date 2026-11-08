@@ -38,6 +38,7 @@ type Status struct {
 	RoundOK   bool   `json:"round_ok"`
 	Up        bool   `json:"up"`
 	Height    uint64 `json:"height"`
+	Protocol  uint64 `json:"protocol"`
 	DNS       string `json:"dns"`
 	Error     string `json:"error"`
 	Peers     []Peer `json:"peers"`
@@ -49,6 +50,7 @@ type Peer struct {
 	IPv4      string `json:"ipv4"`
 	Handshake int64  `json:"handshake"`
 	Relayed   bool   `json:"relayed"`
+	State     string `json:"state"`
 }
 
 type Source interface {

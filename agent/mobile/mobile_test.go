@@ -149,6 +149,9 @@ func TestSettings(t *testing.T) {
 		{"no gateway wait", `{"dns_gateway_wait": "0s"}`, false},
 		{"no fallback timeout", `{"dns_fallback_timeout": "0s"}`, false},
 		{"no DNS queries in flight", `{"dns_inflight": 0}`, false},
+		{"an online threshold", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "online": "90s"}`, true},
+		{"no online threshold", `{"online": "0s"}`, false},
+		{"an online threshold in parts of a second", `{"online": "1500ms"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {

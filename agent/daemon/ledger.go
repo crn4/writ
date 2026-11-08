@@ -60,12 +60,13 @@ func (s *Ledger) Generation() uint64 {
 }
 
 type Plan struct {
-	Config *dataplane.Config
-	Policy filter.Policy
-	Names  *dns.Table
-	Routes []op.Prefix
-	Choice []dataplane.Choice
-	Chosen []dataplane.ChoiceState
+	Config   *dataplane.Config
+	Policy   filter.Policy
+	Names    *dns.Table
+	Routes   []op.Prefix
+	Choice   []dataplane.Choice
+	Chosen   []dataplane.ChoiceState
+	Protocol uint64
 }
 
 type Installer interface {
@@ -94,5 +95,5 @@ func (s *Ledger) Plan() (Plan, error) {
 	if s.members != nil {
 		c = s.members.Attach(members.View{State: st, Table: tbl, Self: self, Base: c})
 	}
-	return Plan{c, tbl, dns.Build(st, c, s.ttl), tbl.Routes(c.Self), choice, c.Explain(st, tbl, choice)}, nil
+	return Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Routes: tbl.Routes(c.Self), Choice: choice, Chosen: c.Explain(st, tbl, choice), Protocol: st.Control().AppVersion}, nil
 }

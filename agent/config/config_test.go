@@ -197,6 +197,8 @@ func TestLoadRefuses(t *testing.T) {
 		{"no status timeout", `"tunnel": {`, `"status": {"timeout": "0s"}, "tunnel": {`},
 		{"no status refresh", `"tunnel": {`, `"status": {"refresh": "0s"}, "tunnel": {`},
 		{"no status write time", `"tunnel": {`, `"status": {"write": "0s"}, "tunnel": {`},
+		{"no online threshold", `"tunnel": {`, `"status": {"online": "0s"}, "tunnel": {`},
+		{"an online threshold in parts of a second", `"tunnel": {`, `"status": {"online": "90500ms"}, "tunnel": {`},
 		{"a status write longer than the answer", `"tunnel": {`, `"status": {"timeout": "1s", "write": "2s"}, "tunnel": {`},
 		{"trailing data", "\n}", "\n} {}"},
 	} {
@@ -219,7 +221,7 @@ func TestStatusSocket(t *testing.T) {
 		{"another directory below run", `"status": {"socket": "` + RunDir + `writ/s.sock"}, `, RunDir + "writ/s.sock"},
 	} {
 		cfg, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, c.field+`"tunnel": {`, 1)))
-		if err != nil || cfg.Status.Socket != c.want || cfg.Status.MaxClients != 4 || time.Duration(cfg.Status.Timeout) != 2*time.Second || time.Duration(cfg.Status.Write) != 200*time.Millisecond || cfg.Status.User != "" || time.Duration(cfg.Status.Refresh) != time.Second {
+		if err != nil || cfg.Status.Socket != c.want || cfg.Status.MaxClients != 4 || time.Duration(cfg.Status.Timeout) != 2*time.Second || time.Duration(cfg.Status.Write) != 200*time.Millisecond || cfg.Status.User != "" || time.Duration(cfg.Status.Refresh) != time.Second || time.Duration(cfg.Status.Online) != 3*time.Minute {
 			t.Fatalf("%s: %+v %v", c.name, cfg.Status, err)
 		}
 	}

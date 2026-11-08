@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/routes"
+	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/genesis"
@@ -223,6 +225,16 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	if corpAsked.Load() != 0 {
 		t.Fatal("the gateway's DNS asked without a choice")
 	}
+	st := core.Status()
+	if st.Version == "" || st.LastRound == 0 || !st.RoundOK || st.FreshLeft <= 0 {
+		t.Fatalf("version and round: %q %d %v %d", st.Version, st.LastRound, st.RoundOK, st.FreshLeft)
+	}
+	device := func(state string) func(statusd.Peer) bool {
+		return func(d statusd.Peer) bool { return d.Name == macName && d.IPv6 == macV6.String() && d.State == state }
+	}
+	if len(st.Devices) != st.Peers || !slices.ContainsFunc(st.Devices, device(statusd.Never)) {
+		t.Fatalf("the gateway among the devices, without a handshake before any traffic to it: %+v", st.Devices)
+	}
 
 	p.choose(t, dir, macHex)
 	within(t, 15*time.Second, "the gateway's DNS chosen", func() bool {
@@ -233,6 +245,9 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		a, ok := p.lookup(virtual, "corp.example", dnsmessage.TypeA, 2*time.Second)
 		return ok && a.addr.String() == "10.20.30.40"
 	})
+	if st := core.Status(); !slices.ContainsFunc(st.Devices, device(statusd.Online)) {
+		t.Fatalf("the gateway online after a name through it: %+v", st.Devices)
+	}
 	t.Logf("a name resolved through the gateway's DNS %v after its servers were chosen", took)
 	asked := publicAsked.Load()
 	if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError || publicAsked.Load() != asked {

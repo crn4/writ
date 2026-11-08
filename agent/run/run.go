@@ -29,6 +29,7 @@ import (
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/netwatch"
+	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/routes"
@@ -90,7 +91,7 @@ type Agent struct {
 	peers   *peerWatch
 	gate    *gate.Gate
 	network string
-	view    atomic.Pointer[view]
+	view    atomic.Pointer[peerview.View]
 	status  *statusd.Server
 }
 
@@ -113,7 +114,7 @@ type addressed struct {
 	listen  func()
 	names   func(*dns.Table)
 	routes  func([]op.Prefix)
-	view    func(c *dataplane.Config, names *dns.Table)
+	view    func(c *dataplane.Config, names *dns.Table, protocol uint64)
 	chosen  func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
 	refused func()
 	peers   *peerWatch
@@ -155,7 +156,7 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 		t.peers.see(c.Peers)
 	}
 	if err == nil && t.view != nil {
-		t.view(c, v.Names)
+		t.view(c, v.Names, v.Protocol)
 	}
 	return n, err
 }

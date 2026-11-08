@@ -103,7 +103,7 @@ func (s *Source) Plan() (daemon.Plan, error) {
 	}
 	c = s.book.Restrict(c)
 	st, tbl := s.l.State(), s.l.Chain().Table()
-	return daemon.Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl)}, nil
+	return daemon.Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Protocol: st.Control().AppVersion}, nil
 }
 
 func (s *Source) Targets() ([]Target, error) {
