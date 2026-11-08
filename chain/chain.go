@@ -29,7 +29,7 @@ type Client struct {
 
 func ValidURL(addr string) bool {
 	u, err := url.Parse(addr)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" &&
 		(u.Path == "" || u.Path == "/")
 }
 

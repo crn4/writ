@@ -14,13 +14,14 @@ import (
 const version = 1
 
 var (
-	ErrFormat   = errors.New("draft: malformed draft")
-	ErrSlots    = errors.New("draft: signer slots do not match the operation")
-	ErrNotSlot  = errors.New("draft: the key signs no slot of this operation")
-	ErrSigned   = errors.New("draft: already signed by this key")
-	ErrRootOnly = errors.New("draft: root signatures only for a root operation")
-	ErrMissing  = errors.New("draft: signatures missing")
-	ErrEnough   = errors.New("draft: the root threshold is already signed")
+	ErrFormat    = errors.New("draft: malformed draft")
+	ErrSlots     = errors.New("draft: signer slots do not match the operation")
+	ErrNotSlot   = errors.New("draft: the key signs no slot of this operation")
+	ErrSigned    = errors.New("draft: already signed by this key")
+	ErrRootOnly  = errors.New("draft: root signatures only for a root operation")
+	ErrMissing   = errors.New("draft: signatures missing")
+	ErrEnough    = errors.New("draft: the root threshold is already signed")
+	ErrSignature = errors.New("draft: the signature does not verify")
 )
 
 type Draft struct {
@@ -215,4 +216,24 @@ func Decode(b []byte, lim *op.Limits) (*Draft, error) {
 		return nil, ErrFormat
 	}
 	return d, nil
+}
+
+func (d *Draft) Add(key op.PubKey, s *sig.Signature) error {
+	i := slices.Index(d.slots, key.ID())
+	if i < 0 {
+		return ErrNotSlot
+	}
+	if d.sigs[i] != nil {
+		return ErrSigned
+	}
+	pub, err := sig.ParsePublicKey(key.Alg, key.Bytes)
+	if err != nil {
+		return err
+	}
+	if !pub.Verify(d.Message(), s) {
+		return ErrSignature
+	}
+	c := *s
+	d.sigs[i] = &c
+	return nil
 }

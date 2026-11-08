@@ -296,3 +296,59 @@ func TestDecodeRejectsUnorderedRoot(t *testing.T) {
 		t.Fatal("complete must need exactly the threshold of root signatures")
 	}
 }
+
+func TestAddChecksTheSignature(t *testing.T) {
+	w := newWorld(t, 1, 1)
+	admin, member, stranger := key(t), key(t), key(t)
+	g := grantOp(t, op.KeyID{}, 1, pub(t, &admin), "admin")
+	d, err := New(&g, op.KeyID{}, &w.lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SignRoot(&w.roots[0], 0, 1, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Sign(&admin, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.submit(d, 1); err != nil {
+		t.Fatal(err)
+	}
+	o := grantOp(t, pub(t, &admin).ID(), 1, pub(t, &member), "member")
+	o.HasEra, o.Era = true, op.EraRef{Counter: 1}
+	if d, err = New(&o, op.KeyID{}, &w.lim); err != nil {
+		t.Fatal(err)
+	}
+	good, err := member.Sign(rand.Reader, d.Message())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := stranger.Sign(rand.Reader, d.Message())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bent := good
+	bent[0] ^= 1
+	for _, tc := range []struct {
+		name string
+		key  op.PubKey
+		sig  sig.Signature
+		want error
+	}{
+		{"not a slot", pub(t, &stranger), other, ErrNotSlot},
+		{"another key's signature", pub(t, &member), other, ErrSignature},
+		{"a bent signature", pub(t, &member), bent, ErrSignature},
+		{"the member", pub(t, &member), good, nil},
+		{"the member twice", pub(t, &member), good, ErrSigned},
+	} {
+		if err := d.Add(tc.key, &tc.sig); err != tc.want {
+			t.Fatalf("%s: got %v, want %v", tc.name, err, tc.want)
+		}
+	}
+	if _, err := d.Sign(&admin, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.submit(w.pass(d), 1); err != nil {
+		t.Fatalf("the fold rejects a draft with an added signature: %v", err)
+	}
+}

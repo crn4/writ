@@ -525,7 +525,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint")
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "docs", "assets")
 
 
@@ -2099,6 +2099,40 @@ LIMIT_MUTANTS = {
 MUTANTS.update(LIMIT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(LimitListener.*|SourceOf|LimitedServiceRefusesOverTheLimit)" for name in LIMIT_MUTANTS if name.startswith("limit")})
 PACKAGES.update({"serviceUnlimited": "anchor:TestServiceLimitsConnectionsPerSource", "serviceConnsUnchecked": "anchor:TestServiceConnsConfig"})
+
+INVITE_MUTANTS = {
+    "inviteNoCommit": [("invite/guest.go", "if err != nil || commit(&g.ticket.Host, &o.nonce) != g.ticket.Commit {", "if err != nil {")],
+    "inviteCodeHasOffer": [("invite/guest.go", "return g.s.code(labelCode, g.hello, g.nonce[:])", "return g.s.code(labelCode, g.hello, g.nonce[:], g.box)"),
+                           ("invite/host.go", "if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:])) {", "if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:], h.box)) {")],
+    "inviteSignWithoutConfirm": [("invite/guest.go", "if err := g.live(guestConfirmed); err != nil {\n\t\treturn nil, err", "if err := g.live(guestOffered); err != nil {\n\t\treturn nil, err")],
+    "inviteWrongCodeKeepsOpen": [("invite/host.go", "\t\treturn \"\", h.fail(ErrCode)", "\t\treturn \"\", ErrCode")],
+    "inviteSecondRequest": [("invite/host.go", "\tif h.step != want {\n\t\th.Close()", "\tif h.step != want && want != hostWaiting {\n\t\th.Close()")],
+    "inviteAnyNode": [("invite/guest.go", "\t\te.Node.Alg == g.req.Node.Alg && bytes.Equal(e.Node.Bytes, g.req.Node.Bytes) &&\n", "")],
+    "inviteReplaceSigned": [("invite/guest.go", " && !e.HasReplace", "")],
+    "inviteAnyName": [("invite/guest.go", " && bytes.Equal(e.Name, g.req.Name)", "")],
+    "inviteAnyAnchor": [("invite/guest.go", "\treturn slices.ContainsFunc(n.Keys,", "\treturn len(n.Keys) > 0 || slices.ContainsFunc(n.Keys,")],
+    "inviteNoExpiry": [("invite/host.go", "\tif uint64(h.now().Unix()) >= h.ticket.Expires {", "\tif false {")],
+    "inviteOneLabel": [("invite/session.go", "return a.Seal(nil, nonce[:], plain, []byte(label))", "return a.Seal(nil, nonce[:], plain, nil)"),
+                       ("invite/session.go", "plain, err := a.Open(nil, nonce[:], box, []byte(label))", "plain, err := a.Open(nil, nonce[:], box, nil)"),
+                       ("invite/session.go", "k, err := hkdf.Expand(sha256.New, s.prk, label, chacha20poly1305.KeySize)", "k, err := hkdf.Expand(sha256.New, s.prk, \"\", chacha20poly1305.KeySize)")],
+    "inviteNameUnchecked": [("invite/message.go", "return err == nil && codec.ValidLabel(r.Name) && ", "return err == nil && ")],
+    "inviteCodeNoNonce": [("invite/guest.go", "return g.s.code(labelCode, g.hello, g.nonce[:])", "return g.s.code(labelCode, g.hello)"),
+                          ("invite/host.go", "if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:])) {", "if !sameCode(code, h.s.code(labelCode, h.hello)) {")],
+    "inviteLowOrderIgnored": [("invite/session.go", "\tshared, err := priv.ECDH(pub)\n\tif err != nil {\n\t\treturn nil, ErrMessage\n\t}\n", "\tshared, _ := priv.ECDH(pub)\n\tif shared == nil {\n\t\tshared = make([]byte, 32)\n\t}\n")],
+    "inviteConfirmIsCode": [("invite/host.go", "return h.s.code(labelConfirm, h.hello, h.nonce[:], h.box), nil", "return h.s.code(labelCode, h.hello, h.nonce[:]), nil"),
+                            ("invite/guest.go", "if !sameCode(code, g.s.code(labelConfirm, g.hello, g.nonce[:], g.box)) {", "if !sameCode(code, g.s.code(labelCode, g.hello, g.nonce[:])) {")],
+    "inviteNoticeKeepsOpen": [("invite/host.go", "\tdefer h.Close()\n", "")],
+    "inviteAnyLifetime": [("invite/host.go", " || expires.Sub(t) > Lifetime", "")],
+    "inviteURLSlash": [("invite/ticket.go", " || strings.HasSuffix(s, \"/\")", "")],
+    "inviteURLAnyByte": [("invite/ticket.go", "\t\tif s[i] <= ' ' || s[i] >= 0x7f {", "\t\tif false {")],
+    "inviteConfirmShares": [("invite/guest.go", "x.Decode(slices.Clone(g.raw), &lim)", "x.Decode(g.raw, &lim)")],
+    "chainURLForceQuery": [("chain/chain.go", " && !u.ForceQuery", "")],
+    "draftAddUnverified": [("draft/draft.go", "\tif !pub.Verify(d.Message(), s) {\n\t\treturn ErrSignature\n\t}\n", "\t_ = pub\n")],
+}
+MUTANTS.update(INVITE_MUTANTS)
+PACKAGES.update({name: "./invite/" for name in INVITE_MUTANTS})
+PACKAGES["draftAddUnverified"] = "./draft/"
+PACKAGES["chainURLForceQuery"] = "./invite/"
 
 
 def stale():

@@ -1,0 +1,61 @@
+# Inviting a device
+
+An owner adds a new device without copying keys, packages or drafts by hand. The owner runs `writ invite` on a Mac and shows the new device an invitation. The device and the Mac then exchange four sealed messages through a mailbox on the anchor. The owner types a code from the device into the Mac, and a code from the Mac into the device. The Mac signs the Enroll last.
+
+This document describes the protocol in package `invite`. The mailbox, the CLI and the device sides are described with their commands.
+
+## What each party learns
+
+- **A holder of the invitation who has neither the device nor the Mac.** Learns the network's chain ID and the anchor's address. If that holder plays the device, the Mac's code check fails and the invitation closes.
+- **The anchor and the network.** See the mailbox ID (a hash of the Mac's one-time key), the sizes and times of the messages, and the device's IP address. They can delay or drop messages, which is a matter of availability only.
+- **Someone who replaces the invitation on its way to the device** (clipboard, terminal multiplexer, jump host). Can run a session with the device and another with the Mac. To pass, the code the device shows must equal the code the Mac expects. Neither code depends on anything the attacker can choose after seeing the other side's randomness, so one attempt succeeds with probability 10⁻⁶. The device also signs only after the owner types the Mac's second code into it, so an attacker who controls only the device's session gets no signature.
+
+## The invitation
+
+The invitation is a string: `writ1:` followed by base64url (no padding) of a canonical array. Its fields:
+- version;
+- chain ID;
+- the anchor's https URL, with a port and no path;
+- the anchor's freshness key, which pins the anchor's TLS (`anchortls`);
+- `E_M`, the Mac's one-time X25519 public key;
+- `c = SHA-256("writ/invite-commit\0" ‖ E_M ‖ N_M)[:16]`, a commitment to the Mac's 32-byte nonce `N_M`;
+- the expiry time, in Unix seconds, at most 5 minutes after the Mac creates the invitation.
+
+It carries no secret and no network package, and it is not a URL. A device reads it from its own camera or from stdin, never from a link.
+
+The mailbox ID is `SHA-256("writ/invite-mailbox\0" ‖ E_M)`.
+
+## Session keys
+
+- The device creates a one-time X25519 key `e_D`, once per invitation.
+- `PRK = HKDF-Extract(SHA-256, X25519(e_D, E_M), "writ/invite\0" ‖ SHA-256(canonical array of the invitation) ‖ E_M ‖ e_D)`.
+- An all-zero shared secret (a low-order point) ends the session.
+- Each message has its own key, `HKDF-Expand(PRK, label, 32)`, for the labels `request`, `offer`, `signature` and `notice`.
+- Each message is sealed with ChaCha20-Poly1305, nonce 0 and the label as associated data. Each key seals exactly one message.
+
+## Messages
+
+1. **R, device → Mac.** `[e_D, seal(request, [node key, WireGuard key, name, platform])]`.
+   - The name must be a label (`a–z`, `0–9`, `-`, at most 63 bytes), and the platform is linux, macos or ios. Either side therefore prints them without escaping.
+2. **A, Mac → device.** `seal(offer, [N_M, network package, Enroll operation bytes])`.
+   - The device checks that `N_M` matches `c`.
+   - The device exposes the package and the operation only after the owner's second code is confirmed, so nothing from an unconfirmed session is saved or trusted.
+   - It checks the package: the same chain ID, the same anchor URL, and the anchor key among the package's keys.
+   - It checks the operation: canonical bytes, kind Enroll, this chain ID, its own node and WireGuard keys, its own name and no Replace.
+   - The device shows a code only after these checks pass.
+3. **Codes.**
+   - Device code: `HKDF-Expand(PRK, "code" ‖ SHA-256(R) ‖ SHA-256(N_M), 8)`, read as a big-endian unsigned 64-bit number, `mod 10⁶`, printed as 6 digits.
+   - The owner types it into the Mac, and the Mac allows one attempt.
+   - The Mac then shows its second code, made the same way from `"confirm" ‖ SHA-256(R) ‖ SHA-256(N_M) ‖ SHA-256(A)`. The owner types it into the device, which also allows one attempt.
+   - A is not part of the device code. The device sees A from an attacker who already knows everything else, so including A would let that attacker search A for a match.
+4. **S, device → Mac.** `seal(signature, node signature over the operation)`.
+   - The Mac checks the signature against the node key from R, over its own copy of the operation, and adds it to the draft. It checks the operation again on its verified head, and signs last.
+5. **N, Mac → device.** `seal(notice, [added | refused | cancelled, height])`. The height is above zero exactly when the outcome is added, and added comes only after a valid S.
+   - The device shows N but does not rely on it. It confirms the enrollment from its own verified chain.
+
+## Rules on each side
+
+- **The Mac accepts exactly one R per invitation.**
+- **The device sends exactly one R per invitation.** `invite.Guest` cannot know whether an invitation was used before, so this rule belongs to each device front end: one `Guest` per scan or paste of the owner's, no automatic retry, and a used invitation refused until it expires. Each retry would give someone who replaced the invitation another 10⁻⁶ chance.
+- **Any error ends the invitation for good on that side.** That includes a wrong code, a message out of order, a message that does not open, an expired invitation or a cancel.
+- **These rules do not depend on the anchor.** `invite.Host` and `invite.Guest` enforce them within one session.
