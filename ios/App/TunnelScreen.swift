@@ -1,5 +1,6 @@
 import NetworkExtension
 import SwiftUI
+import UIKit
 
 @MainActor
 final class TunnelControl: ObservableObject {
@@ -8,9 +9,13 @@ final class TunnelControl: ObservableObject {
     @Published private(set) var state: NEVPNStatus = .invalid
     @Published private(set) var status: CoreStatus?
     @Published var error: String?
+    @Published private(set) var failure: String?
+    @Published private(set) var starting = false
+    @Published private(set) var configured = false
     private var manager: NETunnelProviderManager?
 
     func load() async {
+        configured = ((try? Store.loadKeys()) ?? nil) != nil && ((try? Store.loadPackage()) ?? nil) != nil
         do {
             manager = try await NETunnelProviderManager.loadAllFromPreferences().first
             state = manager?.connection.status ?? .invalid
@@ -21,10 +26,14 @@ final class TunnelControl: ObservableObject {
     }
 
     func start() async {
+        guard !starting else { return }
+        starting = true
+        defer { starting = false }
         error = nil
+        failure = nil
         do {
             guard try Store.loadPackage() != nil, try Store.loadKeys() != nil else {
-                throw CoreError("create keys and save a network package first")
+                throw CoreError("create keys and save a network package first (Advanced)")
             }
             let manager = self.manager ?? NETunnelProviderManager()
             let proto = NETunnelProviderProtocol()
@@ -48,11 +57,18 @@ final class TunnelControl: ObservableObject {
         manager?.connection.stopVPNTunnel()
     }
 
+    var running: Bool {
+        switch state {
+        case .connected, .connecting, .reasserting: return true
+        default: return starting
+        }
+    }
+
     private func fetchLastError() async {
         do {
             try await manager?.connection.fetchLastDisconnectError()
         } catch {
-            self.error = error.localizedDescription
+            failure = error.localizedDescription
         }
     }
 
@@ -88,140 +104,537 @@ final class TunnelControl: ObservableObject {
     }
 }
 
-struct TunnelScreen: View {
-    @StateObject private var control = TunnelControl()
+enum Route: Hashable {
+    case devices, gateways, details, advanced, keys, package, sign
 
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Field(title: "VPN", value: Self.name(control.state))
-                    switch control.state {
-                    case .connected, .connecting, .reasserting:
-                        Button("Turn off") { control.stop() }
-                        Button("Refresh now") { Task { await control.poll("round") } }
-                    default:
-                        Button("Turn on") { Task { await control.start() } }
-                    }
-                }
-                if let status = control.status {
-                    RoutesSection(status: status) { gateways in Task { await control.choose(gateways) } }
-                    StatusSection(status: status)
-                }
-                if let error = control.error { Text(error).foregroundStyle(.red) }
-            }
-            .navigationTitle("Tunnel")
-            .task {
-                await control.load()
-                while !Task.isCancelled {
-                    await control.poll()
-                    try? await Task.sleep(for: .seconds(2))
-                }
-            }
-        }
-    }
-
-    static func name(_ state: NEVPNStatus) -> String {
-        switch state {
-        case .connected: "on"
-        case .connecting: "connecting"
-        case .disconnecting: "disconnecting"
-        case .reasserting: "reconnecting"
-        case .disconnected: "off"
-        default: "not configured"
+    @ViewBuilder var screen: some View {
+        switch self {
+        case .devices: DevicesScreen()
+        case .gateways: AllGatewaysScreen()
+        case .details: DetailsScreen()
+        case .advanced: AdvancedScreen()
+        case .keys: KeysScreen()
+        case .package: PackageScreen()
+        case .sign: SignScreen()
         }
     }
 }
 
-struct RoutesSection: View {
-    let status: CoreStatus
-    let choose: ([String]) -> Void
+enum Words {
+    static func age(_ seconds: Int64) -> String {
+        switch seconds {
+        case ..<0: return "0 s"
+        case ..<60: return "\(seconds) s"
+        case ..<3600: return "\(seconds / 60) min"
+        case ..<86400: return "\(seconds / 3600) h"
+        default: return "\(seconds / 86400) d"
+        }
+    }
 
-    private var gateways: [GatewayEntry] { status.gateways ?? [] }
+    static func ago(_ seconds: Int64) -> String { age(seconds) + " ago" }
+
+    static func clock(_ seconds: Int64) -> String {
+        let s = max(seconds, 0)
+        return String(format: "%lld:%02lld", s / 60, s % 60)
+    }
+}
+
+enum Tone {
+    case ok, busy, warn, error, off
+
+    var symbol: String {
+        switch self {
+        case .ok: return "checkmark.circle.fill"
+        case .busy: return "arrow.triangle.2.circlepath"
+        case .warn: return "clock"
+        case .error: return "exclamationmark.triangle.fill"
+        case .off: return "slash.circle"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .ok: return .green
+        case .busy: return .accentColor
+        case .warn: return .orange
+        case .error: return .red
+        case .off: return .secondary
+        }
+    }
+}
+
+struct Problem: Equatable {
+    let tone: Tone
+    let title: String
+    let body: String
+    let fix: String?
+}
+
+struct PhoneSummary: Equatable {
+    let tone: Tone
+    let title: String
+    let detail: String
+    let problem: Problem?
+
+    init(vpn: NEVPNStatus, status s: CoreStatus?, now: Int64, failure: String? = nil, configured: Bool = true) {
+        switch vpn {
+        case .connecting, .reasserting:
+            (tone, title, detail, problem) = (.busy, "Connecting…", "Starting the tunnel", nil)
+            return
+        case .disconnecting:
+            (tone, title, detail, problem) = (.busy, "Turning off…", "", nil)
+            return
+        case .connected:
+            break
+        case .invalid where !configured:
+            (tone, title, detail, problem) = (.off, "Not set up", "Set up this iPhone in Advanced", nil)
+            return
+        default:
+            (tone, title, detail) = (.off, "Off", "Turn on to reach your devices")
+            problem = failure.map(Self.stopped)
+            return
+        }
+        guard let s else {
+            (tone, title, detail, problem) = (.busy, "Connecting…", "Waiting for the tunnel", nil)
+            return
+        }
+        if s.standing == "refused" || s.error != nil {
+            let p = Self.stopped(s.standing == "refused" ? "ledger refused: " + (s.refusal ?? "unknown") : s.error ?? "")
+            (tone, title, detail, problem) = (.error, p.title, "Not connected", p)
+            return
+        }
+        if !s.running {
+            (tone, title, detail, problem) = (.error, "Stopped", "Not connected", nil)
+            return
+        }
+        if s.standing == "pending" || (!s.fresh && s.lastRound == 0) {
+            (tone, title, detail) = (.busy, "Connecting…", "First check of the network")
+            problem = Problem(tone: .busy, title: "Catching up with the network", body: "Access starts after the first successful check. Usually about 2.5 minutes.", fix: nil)
+            return
+        }
+        if !s.fresh {
+            (tone, title, detail) = (.warn, "Paused: out of date", Self.checked(s, now: now))
+            problem = Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now.", fix: nil)
+            return
+        }
+        if !s.up {
+            (tone, title, detail) = (.warn, "Not in the network", "Up to date, but this iPhone has no place in the network")
+            problem = nil
+            return
+        }
+        (tone, title, detail, problem) = (.ok, "Connected", Self.checked(s, now: now), nil)
+    }
+
+    static func stopped(_ reason: String) -> Problem {
+        if reason.contains("trusting period") {
+            return Problem(tone: .error, title: "Trust expired",
+                           body: "This iPhone was offline longer than the network allows, so it can't check the network on its own any more. On the Mac run writ chain bundle and paste the new package; the keys stay the same.",
+                           fix: "Paste a new network package")
+        }
+        if reason.contains("refused") {
+            return Problem(tone: .error, title: "Start over", body: "The ledger was refused (\(reason)). Paste a new network package.", fix: "Paste a new network package")
+        }
+        return Problem(tone: .error, title: "Stopped", body: reason, fix: nil)
+    }
+
+    static func checked(_ s: CoreStatus, now: Int64) -> String {
+        guard let at = s.lastRound, at > 0 else { return "Not checked yet" }
+        if s.roundOk == false { return "Last check failed \(Words.ago(now - at)) · retrying" }
+        return s.fresh ? "Up to date · checked \(Words.ago(now - at))" : "Last check \(Words.ago(now - at))"
+    }
+}
+
+enum Contact: String, CaseIterable {
+    case online, offline, never
+
+    static func of(_ d: DeviceEntry) -> Contact { Contact(rawValue: d.state) ?? (d.handshake == 0 ? .never : .offline) }
+
+    var symbol: String {
+        switch self {
+        case .online: return "circle.fill"
+        case .offline: return "circle"
+        case .never: return "circle.dotted"
+        }
+    }
+
+    var section: String {
+        switch self {
+        case .online: return "Recent contact"
+        case .offline: return "Earlier"
+        case .never: return "No contact yet"
+        }
+    }
+
+    func line(_ d: DeviceEntry, now: Int64) -> String {
+        let path = d.relayed ? "via relay" : "direct"
+        switch self {
+        case .online: return "Contact \(Words.ago(now - d.handshake)) · \(path)"
+        case .offline: return "Last contact \(Words.ago(now - d.handshake))"
+        case .never: return "No contact yet"
+        }
+    }
+}
+
+extension DeviceEntry {
+    var shortName: String {
+        let n = name.split(separator: ".").first.map(String.init) ?? ""
+        return n.isEmpty ? ipv6 : n
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || [name, ipv6, ipv4].contains { $0.lowercased().contains(q) }
+    }
+}
+
+struct HomeScreen: View {
+    static let shortDevices = 4
+    static let shortGateways = 3
+    static let explain = "The iPhone talks to a device only while you use it, so this shows recent contact, not whether the device is on."
+
+    @EnvironmentObject private var control: TunnelControl
+    @State private var network = ""
+
+    var body: some View {
+        let now = Int64(Date().timeIntervalSince1970)
+        let summary = PhoneSummary(vpn: control.state, status: control.status, now: now, failure: control.failure, configured: control.configured)
+        List {
+            Section {
+                Toggle(isOn: Binding(get: { control.running }, set: { on in
+                    if on { Task { await control.start() } } else { control.stop() }
+                })) {
+                    Text("VPN").fontWeight(.semibold)
+                }
+                StateRow(tone: summary.tone, title: summary.title, detail: summary.detail)
+            }
+            if let p = summary.problem {
+                Section { ProblemBanner(problem: p) }
+            }
+            if let error = control.error {
+                Section { ProblemBanner(problem: Problem(tone: .error, title: "Couldn't do that", body: error, fix: nil)) }
+            }
+            if let s = control.status, summary.tone == .ok || summary.tone == .warn {
+                GatewaySections(status: s, limit: Self.shortGateways)
+                DeviceSection(devices: s.devices ?? [], now: now)
+            }
+            Section {
+                NavigationLink(value: Route.details) {
+                    Label("Details", systemImage: "info.circle")
+                }
+                NavigationLink(value: Route.advanced) {
+                    Label("Advanced", systemImage: "key")
+                }
+            } footer: {
+                Text("Details: block, address, relay, DNS, version. Advanced: keys, network package, signing drafts.")
+            }
+        }
+        .navigationTitle("writ")
+        .navigationSubtitle(network.isEmpty ? "" : "Network \(network)")
+        .onAppear {
+            loadNetwork()
+            Task { await control.load() }
+        }
+    }
+
+    private func loadNetwork() {
+        let keys = (try? Store.loadKeys()) ?? Data()
+        network = ((try? Store.loadPackage()).flatMap { $0 }).flatMap { try? Core.inspect($0, keys: keys).network } ?? ""
+    }
+}
+
+struct StateRow: View {
+    let tone: Tone
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: tone.symbol).foregroundStyle(tone.color).font(.title3).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.semibold)
+                if !detail.isEmpty {
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ProblemBanner: View {
+    let problem: Problem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            StateRow(tone: problem.tone, title: problem.title, detail: problem.body)
+            if let fix = problem.fix {
+                NavigationLink(fix, value: Route.package)
+                    .fontWeight(.semibold)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct GatewaySections: View {
+    let status: CoreStatus
+    let limit: Int
+    @EnvironmentObject private var control: TunnelControl
+
+    private var gateways: [GatewayEntry] { (status.gateways ?? []).sorted { $0.on && !$1.on } }
     private var chosen: [String] { gateways.filter(\.on).map(\.gateway) }
 
     var body: some View {
         if !gateways.isEmpty || status.routesError != nil {
-            Section("Networks behind your devices") {
-                ForEach(gateways, id: \.gateway) { gw in
-                    let name = gw.name ?? String(gw.gateway.prefix(16))
-                    let prefixes = gw.prefixes ?? []
-                    Toggle(isOn: Binding(get: { gw.on }, set: { on in
-                        choose(on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway })
-                    })) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Through \(name)")
-                            if !gw.on, let blocked = gw.blocked {
-                                Text("Unavailable: \(blocked)").font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(!gw.on && gw.blocked != nil)
-                    DisclosureGroup(prefixes.count == 1 ? "1 network" : "\(prefixes.count) networks") {
-                        if prefixes.isEmpty {
-                            Text("no Routes in force").font(.caption).foregroundStyle(.secondary)
-                        }
-                        ForEach(prefixes, id: \.self) { p in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.prefix).font(.system(.body, design: .monospaced))
-                                Text(p.state).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
+            Section {
+                ForEach(gateways.prefix(limit), id: \.gateway) { gw in
+                    GatewayRow(gw: gw, chosen: chosen)
                 }
-                if !chosen.isEmpty, status.ipv4 == nil {
-                    Text("This phone has no IPv4 address in the network yet: the chosen networks go into the tunnel and are dropped there until it has one (enrol it with an IPv4 address).").foregroundStyle(.red)
+                if gateways.count > limit {
+                    NavigationLink("All gateways (\(String(gateways.count)))", value: Route.gateways)
                 }
-                if !chosen.isEmpty, status.relay == nil {
-                    Text("The network package names no relay: make a new one with -relay.").foregroundStyle(.red)
+            } header: {
+                HStack {
+                    Text("Reach networks through")
+                    Spacer()
+                    Text("\(chosen.count) of \(gateways.count) in use")
                 }
-                if let routesError = status.routesError { Text(routesError).foregroundStyle(.red) }
+            }
+            if !chosen.isEmpty, status.ipv4 == nil {
+                Section {
+                    ProblemBanner(problem: Problem(tone: .warn, title: "No IPv4 address yet", body: "These networks are IPv4, but this iPhone has no IPv4 address in writ, so their traffic is dropped. Ask the network owner to give it one.", fix: nil))
+                }
+            }
+            if !chosen.isEmpty, status.relay == nil {
+                Section {
+                    ProblemBanner(problem: Problem(tone: .warn, title: "No relay in the network package", body: "Gateways are reached only through the relay. Make a new package on the Mac with -relay and paste it.", fix: "Paste a new network package"))
+                }
+            }
+            if let e = status.routesError {
+                Section { ProblemBanner(problem: Problem(tone: .error, title: "Routes not used", body: e, fix: nil)) }
             }
         }
     }
 }
 
-struct StatusSection: View {
-    let status: CoreStatus
+struct GatewayRow: View {
+    let gw: GatewayEntry
+    let chosen: [String]
+    @EnvironmentObject private var control: TunnelControl
 
     var body: some View {
-        Section("Status") {
-            Text(Self.verdict(status)).bold()
-            Field(title: "peers", value: "\(status.peers)")
-            Field(title: "height", value: "\(status.height), trusted \(status.trustedHeight)")
-            Field(title: "standing", value: status.standing)
-            if let address = status.address { Field(title: "this phone", value: address) }
-            if let ipv4 = status.ipv4 { Field(title: "this phone, IPv4", value: ipv4) }
-            if let relay = status.relay { Field(title: "relay", value: "\(relay), \(status.relayRegistered == true ? "registered" : "not registered")") }
-            if status.dns == "gateway", let servers = status.dnsServers {
-                Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", ")), public if silent")
-            } else if status.dns == "server" {
-                Field(title: "DNS", value: "the network's names only")
+        let name = gw.name.map { $0.split(separator: ".").first.map(String.init) ?? $0 } ?? String(gw.gateway.prefix(16))
+        let prefixes = gw.prefixes ?? []
+        Toggle(isOn: Binding(get: { gw.on }, set: { on in
+            let next = on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway }
+            Task { await control.choose(next) }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Through \(name)")
+                if !gw.on, let blocked = gw.blocked {
+                    Label("Can't be on: \(blocked)", systemImage: "clock").font(.caption).foregroundStyle(.secondary)
+                } else if prefixes.isEmpty {
+                    Text("Offers no networks now").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(prefixes.map { "\($0.prefix) · \(Self.word($0.state))" }.joined(separator: "\n"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
-            if status.conflicts > 0 { Field(title: "conflicting roots", value: "\(status.conflicts)") }
-            Field(title: "memory", value: Self.memory(status))
         }
-        if let log = status.log, !log.isEmpty {
-            Section("Log") {
-                Text(log.suffix(20).joined(separator: "\n")).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+        .disabled(!gw.on && gw.blocked != nil)
+    }
+
+    static func word(_ state: String) -> String {
+        switch state {
+        case "in force": return "active"
+        case "not checked yet": return "checking…"
+        case "no Route in force": return "no longer offered"
+        case "no Allow to the prefix": return "no access"
+        default: return state
+        }
+    }
+}
+
+struct AllGatewaysScreen: View {
+    @EnvironmentObject private var control: TunnelControl
+
+    var body: some View {
+        List {
+            if let s = control.status {
+                GatewaySections(status: s, limit: .max)
+            }
+        }
+        .navigationTitle("Gateways")
+    }
+}
+
+struct DeviceSection: View {
+    let devices: [DeviceEntry]
+    let now: Int64
+
+    var body: some View {
+        let recent = devices.filter { Contact.of($0) == .online }.count
+        Section {
+            if devices.isEmpty {
+                Text("No devices yet").foregroundStyle(.secondary)
+            }
+            let shown = devices.count <= HomeScreen.shortDevices + 1 ? devices : Array(devices.filter { Contact.of($0) == .online }.prefix(HomeScreen.shortDevices))
+            ForEach(shown, id: \.ipv6) { d in DeviceRow(device: d, now: now) }
+            if shown.count < devices.count {
+                NavigationLink(value: Route.devices) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("All devices (\(devices.count))").foregroundStyle(Color.accentColor).fontWeight(.semibold)
+                        Text("\(recent - shown.count) more with recent contact · \(devices.count - recent) earlier").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } header: {
+            HStack {
+                Text("Devices")
+                Spacer()
+                Text("\(recent) of \(devices.count) recent contact")
+            }
+        } footer: {
+            Text(HomeScreen.explain)
+        }
+    }
+}
+
+struct DeviceRow: View {
+    let device: DeviceEntry
+    let now: Int64
+
+    var body: some View {
+        let c = Contact.of(device)
+        HStack(spacing: 10) {
+            Image(systemName: c.symbol).foregroundStyle(c == .online ? Color.green : Color.secondary).font(.caption).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(device.shortName)
+                Text(c.line(device, now: now)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Copy \(device.ipv6)") { UIPasteboard.general.string = device.ipv6 }
+            if !device.ipv4.isEmpty {
+                Button("Copy \(device.ipv4)") { UIPasteboard.general.string = device.ipv4 }
+            }
+        }
+    }
+}
+
+struct DevicesScreen: View {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "All", recent = "Recent", earlier = "Earlier", relay = "Relay"
+        var id: String { rawValue }
+
+        func keeps(_ d: DeviceEntry) -> Bool {
+            switch self {
+            case .all: return true
+            case .recent: return Contact.of(d) == .online
+            case .earlier: return Contact.of(d) != .online
+            case .relay: return Contact.of(d) == .online && d.relayed
             }
         }
     }
 
-    static func verdict(_ s: CoreStatus) -> String {
-        if s.standing == "refused" {
-            if let refusal = s.refusal, refusal.contains("trusting period") {
-                return "Trust expired, new package needed: run writ chain bundle on the Mac and paste it."
-            }
-            return "Start over: the ledger was refused (\(s.refusal ?? "unknown")). Paste a new network package."
-        }
-        if let error = s.error { return "Stopped: \(error)" }
-        if !s.running { return "Stopped" }
-        if s.standing == "pending" { return "Catching up with the trusted block" }
-        if !s.fresh { return "Not fresh: no access until a freshness round succeeds (about 2.5 min after a start)" }
-        return s.up ? "Fresh, tunnel up" : "Fresh, tunnel not up yet"
+    @EnvironmentObject private var control: TunnelControl
+    @State private var query = ""
+    @State private var filter = Filter.all
+    @State private var folded: [Contact: Bool] = [:]
+
+    private func expanded(_ c: Contact, count: Int) -> Binding<Bool> {
+        Binding(
+            get: { !query.isEmpty || filter != .all || !(folded[c] ?? (c != .online && count > 5)) },
+            set: { on in
+                guard query.isEmpty, filter == .all else { return }
+                folded[c] = !on
+            })
     }
 
+    var body: some View {
+        let now = Int64(Date().timeIntervalSince1970)
+        let devices = control.status?.devices ?? []
+        let kept = devices.filter { filter.keeps($0) && $0.matches(query) }
+        List {
+            Picker("Show", selection: $filter) {
+                ForEach(Filter.allCases) { f in Text("\(f.rawValue) \(devices.filter(f.keeps).count)").tag(f) }
+            }
+            .pickerStyle(.segmented)
+            ForEach(Contact.allCases, id: \.self) { c in
+                let group = kept.filter { Contact.of($0) == c }
+                if !group.isEmpty {
+                    Section(isExpanded: expanded(c, count: group.count)) {
+                        ForEach(group, id: \.ipv6) { d in DeviceRow(device: d, now: now) }
+                    } header: {
+                        Text("\(c.section) · \(group.count)")
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $query, prompt: "Search name or address")
+        .navigationTitle("Devices")
+    }
+}
+
+struct DetailsScreen: View {
+    @EnvironmentObject private var control: TunnelControl
+
+    var body: some View {
+        let now = Int64(Date().timeIntervalSince1970)
+        List {
+            if let s = control.status {
+                Section("Network") {
+                    Field(title: "Block", value: "\(String(s.height)), trusted \(String(s.trustedHeight))")
+                    Field(title: "Last check", value: PhoneSummary.checked(s, now: now))
+                    if s.fresh, let left = s.freshLeft { Field(title: "Stays valid", value: "\(Words.clock(left)) more") }
+                    Field(title: "Standing", value: s.standing)
+                    if let address = s.address { Field(title: "This iPhone", value: address) }
+                    if let ipv4 = s.ipv4 { Field(title: "This iPhone, IPv4", value: ipv4) }
+                    if let relay = s.relay { Field(title: "Relay", value: "\(relay), \(s.relayRegistered == true ? "registered" : "not registered")") }
+                    if s.dns == "gateway", let servers = s.dnsServers {
+                        Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", ")), public if silent")
+                    } else if s.dns == "server" {
+                        Field(title: "DNS", value: "the network's names only")
+                    }
+                    if s.conflicts > 0 { Field(title: "Conflicting roots", value: "\(s.conflicts)") }
+                    Field(title: "Memory", value: StatusWords.memory(s))
+                    Button("Check now") { Task { await control.poll("round") } }
+                }
+            } else {
+                Section { Text("Shown while the VPN is on.").foregroundStyle(.secondary) }
+            }
+            AboutSection(status: control.status)
+            if let log = control.status?.log, !log.isEmpty {
+                Section("Log") {
+                    Text(log.suffix(20).joined(separator: "\n")).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+                }
+            }
+        }
+        .navigationTitle("Details")
+    }
+}
+
+struct AboutSection: View {
+    let status: CoreStatus?
+
+    var lines: [String] {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let app = "writ \(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
+        guard let s = status else { return [app, "Core: shown while the VPN is on"] }
+        return [app, "Core \(s.version ?? "unknown")", "Protocol \(s.protocol.map { String($0) } ?? "unknown")"]
+    }
+
+    var body: some View {
+        Section("About") {
+            ForEach(lines, id: \.self) { Text($0) }
+            Button("Copy version info") { UIPasteboard.general.string = lines.joined(separator: "\n") }
+        }
+    }
+}
+
+enum StatusWords {
     static func memory(_ s: CoreStatus) -> String {
         let mb = { (b: UInt64) in String(format: "%.1f MB", Double(b) / 1_048_576) }
         var parts = ["Go heap \(mb(s.heapBytes))", "Go total \(mb(s.goMemoryBytes))", "\(s.goroutines) goroutines"]

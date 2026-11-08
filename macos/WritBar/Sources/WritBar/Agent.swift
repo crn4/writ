@@ -19,7 +19,12 @@ final class Agent: ObservableObject {
     private var polling = false
     private var answeredAt = Date.distantPast
 
-    var summary: Summary { Summary(reading, loaded: loaded) }
+    private var noSocketSince: Int64?
+
+    var summary: Summary {
+        Summary(reading, loaded: loaded, now: Int64(Date().timeIntervalSince1970), noSocketSince: noSocketSince)
+    }
+    var about: About { About(bundle: Bundle.main.infoDictionary ?? [:], status: status) }
 
     var status: AgentStatus? {
         if case .status(let s) = reading { return s }
@@ -65,6 +70,11 @@ final class Agent: ObservableObject {
                 MainActor.assumeIsolated {
                     let now = Date()
                     if case .status = r { self.answeredAt = now }
+                    if case .noSocket = r, l {
+                        if self.noSocketSince == nil { self.noSocketSince = Int64(now.timeIntervalSince1970) }
+                    } else {
+                        self.noSocketSince = nil
+                    }
                     if r != .busy || now.timeIntervalSince(self.answeredAt) > Self.keepOnBusy { self.reading = r }
                     self.loaded = l
                     self.polling = false

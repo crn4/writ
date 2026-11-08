@@ -4,15 +4,42 @@ import UIKit
 
 @main
 struct WritApp: App {
+    @StateObject private var control = TunnelControl()
+    @Environment(\.scenePhase) private var phase
+
     var body: some Scene {
         WindowGroup {
-            TabView {
-                KeysScreen().tabItem { Label("Keys", systemImage: "key") }
-                PackageScreen().tabItem { Label("Network", systemImage: "shippingbox") }
-                SignScreen().tabItem { Label("Sign", systemImage: "signature") }
-                TunnelScreen().tabItem { Label("Tunnel", systemImage: "network") }
+            NavigationStack {
+                HomeScreen()
+                    .navigationDestination(for: Route.self) { $0.screen }
+            }
+            .environmentObject(control)
+            .onChange(of: phase) { _, now in
+                if now == .active { Task { await control.load() } }
+            }
+            .task {
+                await control.load()
+                while !Task.isCancelled {
+                    await control.poll()
+                    try? await Task.sleep(for: .seconds(2))
+                }
             }
         }
+    }
+}
+
+struct AdvancedScreen: View {
+    var body: some View {
+        List {
+            Section {
+                NavigationLink(value: Route.keys) { Label("Keys", systemImage: "key") }
+                NavigationLink(value: Route.package) { Label("Network package", systemImage: "shippingbox") }
+                NavigationLink(value: Route.sign) { Label("Sign a draft", systemImage: "signature") }
+            } footer: {
+                Text("Setting up by hand: create keys, enrol them on the Mac, paste the network package, then turn the VPN on.")
+            }
+        }
+        .navigationTitle("Advanced")
     }
 }
 
@@ -38,7 +65,7 @@ struct KeysScreen: View {
     @State private var confirming = false
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 if let keys {
                     Section("This phone") {
@@ -107,7 +134,7 @@ struct PackageScreen: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 Section {
                     Button("Paste package (base64)", action: paste)
@@ -186,7 +213,7 @@ struct SignScreen: View {
     @State private var error: String?
 
     var body: some View {
-        NavigationStack {
+        Group {
             List {
                 Button("Paste draft (base64)", action: paste)
                 if let description {

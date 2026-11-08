@@ -58,7 +58,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               !status.running, status.standing != "stopped" else { return }
         ending = true
         watch?.cancel()
-        cancelTunnelWithError(CoreError(status.refusal ?? status.error ?? "the core stopped"))
+        cancelTunnelWithError(CoreError(status.refusal.map { "ledger refused: " + $0 } ?? status.error ?? "the core stopped"))
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {

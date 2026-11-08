@@ -13,13 +13,13 @@ The icon shows the state:
 
 When the agent closes the connection without an answer because it is serving as many callers as it allows, the menu keeps the last answer for up to 30 s.
 
-The menu shows the network, this Mac's name and addresses, each peer with the age of its last handshake and whether it is relayed (its addresses are copied from its submenu), the chain height, how long the node stays fresh, the last freshness round, DNS, the last error and the agent's revision. The status is read every 2 s while the menu is open and every 10 s otherwise.
+The menu starts with the state in words (Connected, Paused: out of date, Trust expired, Connecting, Not in the network, Starting, Not starting, Off, Busy, No answer; the agent exits on an expired trust and launchd restarts it, so its status shows that error only for an instant: Not starting means the daemon is loaded but its status socket has been gone for 30 s, often for that reason, see `sudo tail /var/log/writ-agent.log`) and when the network was last checked. Then the network, this Mac (its addresses are copied from the submenu) and the devices: `X of Y online`, each device with a filled dot, a ring or a dotted ring and the words online · direct or via relay, offline · last seen N ago, or never connected (the agent's `state`; an older agent without it is judged here by the same 3-minute rule). With up to 5 devices the menu lists them all; with more it lists up to 5 online devices, most recent contact first, says how many more are online, and **All devices (N)…** (⌘D) opens a window with search by name or address, the filters All, Online, Offline and Via relay with their counts, and the groups Online, Offline and Never connected, which fold (a group of more than 5 starts folded, except Online). **Details** has the block number, the last check, how long access stays valid, DNS, **Copy error text** when the agent reports an error, and **About**: the app's version, build and revision, the agent's revision, the network and its protocol, and **Copy version info**. The status is read every 2 s while the menu is open and every 10 s otherwise.
 
 **Disconnect…** and **Connect…** run `launchctl bootout system/org.writ.agent` and `launchctl bootstrap system /Library/LaunchDaemons/org.writ.agent.plist` after the system asks for an administrator's password; the app itself runs as the logged-in user and holds no privileges. Disconnecting lasts until the next boot, when launchd loads the daemon again.
 
 ## Build
 
-Needs Xcode (macOS 13 or later):
+Needs Xcode (macOS 15 or later):
 
 ```sh
 macos/WritBar/build.sh      # builds macos/WritBar/build/WritBar.app, signed ad hoc

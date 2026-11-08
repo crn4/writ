@@ -7,6 +7,7 @@ struct AgentStatus: Decodable, Equatable {
         let ipv4: String
         let handshake: Int64
         let relayed: Bool
+        let state: String?
     }
 
     let version: String
@@ -20,6 +21,7 @@ struct AgentStatus: Decodable, Equatable {
     let roundOk: Bool
     let up: Bool
     let height: UInt64
+    let `protocol`: UInt64?
     let dns: String
     let error: String
     let peers: [Peer]

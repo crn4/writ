@@ -48,12 +48,27 @@ struct GatewayEntry: Decodable, Hashable {
     let prefixes: [PrefixEntry]?
 }
 
+struct DeviceEntry: Decodable, Hashable {
+    let name: String
+    let ipv6: String
+    let ipv4: String
+    let handshake: Int64
+    let relayed: Bool
+    let state: String
+}
+
 struct CoreStatus: Decodable {
     let running: Bool
     let error: String?
     let fresh: Bool
     let up: Bool
     let peers: Int
+    let devices: [DeviceEntry]?
+    let freshLeft: Int64?
+    let lastRound: Int64?
+    let roundOk: Bool?
+    let version: String?
+    let `protocol`: UInt64?
     let height: UInt64
     let trustedHeight: Int64
     let standing: String

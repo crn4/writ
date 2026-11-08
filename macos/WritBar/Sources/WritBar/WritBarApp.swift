@@ -12,6 +12,11 @@ struct WritBarApp: App {
                 .accessibilityLabel("writ: \(agent.summary.title)")
         }
         .menuBarExtraStyle(.menu)
+        Window("Devices", id: DevicesWindow.id) {
+            DevicesWindow(agent: agent)
+        }
+        .defaultSize(width: 680, height: 520)
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -40,42 +45,40 @@ enum MenuIcon {
 
 struct StatusMenu: View {
     @ObservedObject var agent: Agent
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        let summary = agent.summary
         let now = Int64(Date().timeIntervalSince1970)
-        Text("writ: \(summary.title)")
+        let summary = agent.summary
+        Section {
+            Label(summary.title, systemImage: summary.symbol)
+            Text(summary.detail)
+            if !summary.explain.isEmpty {
+                Text(summary.explain)
+            }
+        }
         if let s = agent.status {
-            Text("Network: \(s.network)")
+            Text("Network \(s.network)")
             Divider()
-            Text("This Mac: \(s.name.isEmpty ? "no name" : s.name)")
-            AddressItems(ipv6: s.ipv6, ipv4: s.ipv4)
-            Divider()
-            if s.peers.isEmpty {
-                Text("No peers")
-            } else {
-                Text("Peers (\(s.peers.count))")
-                ForEach(s.peers, id: \.ipv6) { p in
-                    Menu("\(p.name.isEmpty ? p.ipv6 : p.name) · \(Format.handshake(p.handshake, now: now))\(p.relayed ? " · relayed" : "")") {
-                        AddressItems(ipv6: p.ipv6, ipv4: p.ipv4)
-                    }
+            Menu("This Mac  \(Device.short(s.name).isEmpty ? "no name" : Device.short(s.name))") {
+                if !s.name.isEmpty {
+                    Text(s.name)
                 }
+                AddressItems(ipv6: s.ipv6, ipv4: s.ipv4)
             }
             Divider()
-            Text("Height \(s.height)")
-            Text(s.fresh ? "Fresh for \(Format.clock(s.freshLeft))" : "Not fresh")
-            if s.lastRound > 0 {
-                Text("Last round \(Format.age(now - s.lastRound)) ago\(s.roundOk ? "" : ", failed")")
+            DeviceItems(list: DeviceList(s.peers, now: now), up: s.up, now: now) {
+                NSApp.activate()
+                openWindow(id: DevicesWindow.id)
             }
-            Text("DNS: \(s.dns)")
-            if !s.error.isEmpty {
-                Text("Error: \(s.error)")
+            Divider()
+            Menu("Details") {
+                DetailItems(status: s, now: now, about: agent.about)
             }
-            if !s.version.isEmpty {
-                Text("Agent \(s.version)")
+        } else {
+            Menu("Details") {
+                AboutMenu(about: agent.about)
             }
-        } else if case .noAnswer(let why) = agent.reading {
-            Text(why)
         }
         if !agent.actionError.isEmpty {
             Text(agent.actionError)
@@ -87,7 +90,72 @@ struct StatusMenu: View {
             Button("Connect…") { agent.turnOn() }
         }
         Toggle("Open at Login", isOn: Binding(get: { agent.startsAtLogin }, set: { agent.setStartsAtLogin($0) }))
-        Button("Quit") { NSApplication.shared.terminate(nil) }
+        Button("Quit writ") { NSApplication.shared.terminate(nil) }
+    }
+}
+
+struct DeviceItems: View {
+    let list: DeviceList
+    let up: Bool
+    let now: Int64
+    let openAll: () -> Void
+
+    var body: some View {
+        if !up {
+            Text("Devices")
+            Text("Shown again when this Mac is connected.")
+        } else if list.all.isEmpty {
+            Text("No devices")
+        } else {
+            Text("Devices · " + list.heading)
+            ForEach(list.menu) { d in
+                Menu {
+                    Text(d.contact(now: now))
+                    AddressItems(ipv6: d.peer.ipv6, ipv4: d.peer.ipv4)
+                } label: {
+                    Label("\(d.name)  \(d.line(now: now))", systemImage: d.state.symbol)
+                }
+            }
+            if list.moreOnline > 0 {
+                Text("\(String(list.moreOnline)) more online")
+            }
+            if list.needsWindow {
+                Button("All devices (\(String(list.all.count)))…", action: openAll)
+                    .keyboardShortcut("d")
+            }
+        }
+    }
+}
+
+struct DetailItems: View {
+    let status: AgentStatus
+    let now: Int64
+    let about: About
+
+    var body: some View {
+        Text("Block \(String(status.height))")
+        Text(Summary.checked(status, now: now))
+        if status.fresh {
+            Text("Stays valid \(Format.clock(status.freshLeft)) more")
+        }
+        Text("DNS \(status.dns)")
+        if !status.error.isEmpty {
+            Button("Copy error text") { Agent.copy(status.error) }
+        }
+        Divider()
+        AboutMenu(about: about)
+    }
+}
+
+struct AboutMenu: View {
+    let about: About
+
+    var body: some View {
+        Menu("About") {
+            ForEach(about.lines, id: \.self) { Text($0) }
+            Divider()
+            Button("Copy version info") { Agent.copy(about.text) }
+        }
     }
 }
 
@@ -101,6 +169,17 @@ struct AddressItems: View {
         }
         if !ipv4.isEmpty {
             Button("Copy \(ipv4)") { Agent.copy(ipv4) }
+        }
+    }
+}
+
+extension Summary {
+    var symbol: String {
+        switch health {
+        case .connected: return "checkmark.circle.fill"
+        case .connecting: return title == "Paused: out of date" ? "clock" : "circle.dashed"
+        case .off: return "slash.circle"
+        case .error: return "exclamationmark.triangle.fill"
         }
     }
 }
