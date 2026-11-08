@@ -106,6 +106,7 @@ final class TunnelControl: ObservableObject {
 
 enum Route: Hashable {
     case devices, gateways, details, advanced, keys, package, sign
+    case gateway(String)
 
     @ViewBuilder var screen: some View {
         switch self {
@@ -116,6 +117,7 @@ enum Route: Hashable {
         case .keys: KeysScreen()
         case .package: PackageScreen()
         case .sign: SignScreen()
+        case .gateway(let id): GatewayScreen(id: id)
         }
     }
 }
@@ -423,25 +425,31 @@ struct GatewayRow: View {
     @EnvironmentObject private var control: TunnelControl
 
     var body: some View {
-        let name = gw.name.map { $0.split(separator: ".").first.map(String.init) ?? $0 } ?? String(gw.gateway.prefix(16))
-        let prefixes = gw.prefixes ?? []
-        Toggle(isOn: Binding(get: { gw.on }, set: { on in
-            let next = on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway }
-            Task { await control.choose(next) }
-        })) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Through \(name)")
-                if !gw.on, let blocked = gw.blocked {
-                    Label("Can't be on: \(blocked)", systemImage: "clock").font(.caption).foregroundStyle(.secondary)
-                } else if prefixes.isEmpty {
-                    Text("Offers no networks now").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text(prefixes.map { "\($0.prefix) · \(Self.word($0.state))" }.joined(separator: "\n"))
-                        .font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: 12) {
+            NavigationLink(value: Route.gateway(gw.gateway)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Through \(Self.name(gw))")
+                    Text(Self.summary(gw)).font(.caption).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            GatewaySwitch(gw: gw, chosen: chosen)
         }
-        .disabled(!gw.on && gw.blocked != nil)
+    }
+
+    static func name(_ gw: GatewayEntry) -> String {
+        gw.name.map { $0.split(separator: ".").first.map(String.init) ?? $0 } ?? String(gw.gateway.prefix(16))
+    }
+
+    static func summary(_ gw: GatewayEntry) -> String {
+        let prefixes = gw.prefixes ?? []
+        if !gw.on, let blocked = gw.blocked { return "Can't be on: \(blocked)" }
+        if prefixes.isEmpty { return "Offers no networks now" }
+        let n = prefixes.count == 1 ? "1 network" : "\(String(prefixes.count)) networks"
+        guard gw.on else { return n }
+        let active = prefixes.filter { $0.state == "in force" }.count
+        if active == prefixes.count { return "\(n) · all active" }
+        return active == 0 ? "\(n) · none active" : "\(String(active)) of \(n) active"
     }
 
     static func word(_ state: String) -> String {
@@ -452,6 +460,88 @@ struct GatewayRow: View {
         case "no Allow to the prefix": return "no access"
         default: return state
         }
+    }
+
+    static func short(_ state: String) -> String {
+        let w = word(state)
+        return w == state ? "not used" : w
+    }
+
+    static func explain(_ state: String, gateway: String) -> String {
+        switch state {
+        case "in force": return "Traffic to it goes through \(gateway)."
+        case "not checked yet": return "Waiting for the next check."
+        case "no Route in force": return "\(gateway) no longer routes it."
+        case "no Allow to the prefix": return "This iPhone may not reach it. The network owner can allow it."
+        default: return ""
+        }
+    }
+}
+
+struct GatewaySwitch: View {
+    let gw: GatewayEntry
+    let chosen: [String]
+    @EnvironmentObject private var control: TunnelControl
+
+    var body: some View {
+        Toggle("Through \(GatewayRow.name(gw))", isOn: Binding(get: { gw.on }, set: { on in
+            let next = on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway }
+            Task { await control.choose(next) }
+        }))
+        .labelsHidden()
+        .disabled(!gw.on && gw.blocked != nil)
+    }
+}
+
+struct GatewayScreen: View {
+    let id: String
+    @EnvironmentObject private var control: TunnelControl
+
+    var body: some View {
+        let gateways = control.status?.gateways ?? []
+        let chosen = gateways.filter(\.on).map(\.gateway)
+        List {
+            if let gw = gateways.first(where: { $0.gateway == id }) {
+                let name = GatewayRow.name(gw)
+                Section {
+                    Toggle(isOn: Binding(get: { gw.on }, set: { on in
+                        let next = on ? chosen + [gw.gateway] : chosen.filter { $0 != gw.gateway }
+                        Task { await control.choose(next) }
+                    })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Use \(name)")
+                            Text(GatewayRow.summary(gw)).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(!gw.on && gw.blocked != nil)
+                } footer: {
+                    Text("When on, traffic to these networks leaves through \(name). Turn it on only where you trust that device.")
+                }
+                Section("Networks") {
+                    if (gw.prefixes ?? []).isEmpty {
+                        Text("\(name) offers no networks now").foregroundStyle(.secondary)
+                    }
+                    ForEach(gw.prefixes ?? [], id: \.self) { p in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(p.prefix).font(.system(.body, design: .monospaced))
+                                Spacer()
+                                Text(GatewayRow.short(p.state)).foregroundStyle(p.state == "in force" ? Color.green : Color.secondary)
+                            }
+                            let why = GatewayRow.explain(p.state, gateway: name)
+                            if p.state != "in force" {
+                                Text(why.isEmpty ? p.state : why).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } else if control.status == nil {
+                Text("Shown while the VPN is connected.").foregroundStyle(.secondary)
+            } else {
+                Text("This gateway is no longer offered.").foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Gateway")
     }
 }
 

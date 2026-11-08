@@ -51,7 +51,7 @@ struct StatusMenu: View {
         let now = Int64(Date().timeIntervalSince1970)
         let summary = agent.summary
         Section {
-            Label(summary.title, systemImage: summary.symbol)
+            Label { Text(summary.title) } icon: { Image(nsImage: Glyph.image(summary.symbol, summary.color)) }
             Text(summary.detail)
             if !summary.explain.isEmpty {
                 Text(summary.explain)
@@ -77,7 +77,7 @@ struct StatusMenu: View {
             }
         } else {
             Menu("Details") {
-                AboutMenu(about: agent.about)
+                AboutItems(about: agent.about)
             }
         }
         if !agent.actionError.isEmpty {
@@ -113,7 +113,7 @@ struct DeviceItems: View {
                     Text(d.contact(now: now))
                     AddressItems(ipv6: d.peer.ipv6, ipv4: d.peer.ipv4)
                 } label: {
-                    Label("\(d.name)  \(d.line(now: now))", systemImage: d.state.symbol)
+                    Label { Text("\(d.name)  \(d.line(now: now))") } icon: { Image(nsImage: Glyph.image(d.state.symbol, d.state.color)) }
                 }
             }
             if list.moreOnline > 0 {
@@ -143,19 +143,16 @@ struct DetailItems: View {
             Button("Copy error text") { Agent.copy(status.error) }
         }
         Divider()
-        AboutMenu(about: about)
+        AboutItems(about: about)
     }
 }
 
-struct AboutMenu: View {
+struct AboutItems: View {
     let about: About
 
     var body: some View {
-        Menu("About") {
-            ForEach(about.lines, id: \.self) { Text($0) }
-            Divider()
-            Button("Copy version info") { Agent.copy(about.text) }
-        }
+        ForEach(about.lines, id: \.self) { Text($0) }
+        Button("Copy version info") { Agent.copy(about.text) }
     }
 }
 
@@ -173,7 +170,41 @@ struct AddressItems: View {
     }
 }
 
+@MainActor
+enum Glyph {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(_ symbol: String, _ color: NSColor) -> NSImage {
+        let key = symbol + color.description
+        if let i = cache[key] { return i }
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .regular).applying(.init(paletteColors: [color]))
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) ?? NSImage()
+        image.isTemplate = false
+        cache[key] = image
+        return image
+    }
+}
+
+extension PeerState {
+    var color: NSColor {
+        switch self {
+        case .online: return .systemGreen
+        case .offline: return .secondaryLabelColor
+        case .never: return .tertiaryLabelColor
+        }
+    }
+}
+
 extension Summary {
+    var color: NSColor {
+        switch health {
+        case .connected: return .systemGreen
+        case .connecting: return .systemOrange
+        case .off: return .secondaryLabelColor
+        case .error: return .systemRed
+        }
+    }
+
     var symbol: String {
         switch health {
         case .connected: return "checkmark.circle.fill"

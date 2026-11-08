@@ -5,7 +5,6 @@ import ServiceManagement
 final class Agent: ObservableObject {
     nonisolated static let label = "org.writ.agent"
     static let plist = "/Library/LaunchDaemons/org.writ.agent.plist"
-    static let openInterval: TimeInterval = 2
     static let closedInterval: TimeInterval = 10
     static let keepOnBusy: TimeInterval = 30
 
@@ -51,8 +50,9 @@ final class Agent: ObservableObject {
 
     private func schedule() {
         timer?.invalidate()
-        let every = menuOpen ? Self.openInterval : Self.closedInterval
-        let t = Timer(timeInterval: every, repeats: true) { [weak self] _ in
+        timer = nil
+        guard !menuOpen else { return }
+        let t = Timer(timeInterval: Self.closedInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
         RunLoop.main.add(t, forMode: .common)
