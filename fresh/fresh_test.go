@@ -772,15 +772,19 @@ func TestParams(t *testing.T) {
 	}
 }
 
+func appendSavedV1(dst []byte, s *Saved) []byte {
+	dst = codec.AppendArray(dst, 6)
+	dst = codec.AppendUint(dst, savedVersion1)
+	dst = codec.AppendUint(dst, s.Head.Height)
+	dst = codec.AppendUint(dst, s.Head.Time)
+	dst = codec.AppendUint(dst, s.Clock)
+	dst = codec.AppendBytes(dst, s.Boot[:])
+	return codec.AppendBool(dst, s.Checked)
+}
+
 func TestSavedFirstVersion(t *testing.T) {
 	s := Saved{OK: true, Head: Head{Height: 9, Time: 1800000000}, Clock: 77, Boot: BootID{1, 2}, Checked: true}
-	b := codec.AppendArray(nil, 6)
-	b = codec.AppendUint(b, savedVersion1)
-	b = codec.AppendUint(b, s.Head.Height)
-	b = codec.AppendUint(b, s.Head.Time)
-	b = codec.AppendUint(b, s.Clock)
-	b = codec.AppendBytes(b, s.Boot[:])
-	b = codec.AppendBool(b, s.Checked)
+	b := appendSavedV1(nil, &s)
 	if got, err := DecodeSaved(b); err != nil || got != s {
 		t.Fatalf("%+v %v", got, err)
 	}

@@ -417,8 +417,9 @@ func TestBlocksWithinOneSecond(t *testing.T) {
 		t.Fatal("the test chain must have two blocks with transactions in one second")
 	}
 	l := c.rooted(t)
-	if ok, err := c.climber(t, l, &source{c: c}).Climb(ctx, c.top); !ok || err != nil {
-		t.Fatalf("one page: %v %v", ok, err)
+	s := &source{c: c}
+	if ok, err := c.climber(t, l, s).Climb(ctx, c.top); !ok || err != nil || s.calls != 1 {
+		t.Fatalf("one page: %v %v after %d requests", ok, err, s.calls)
 	}
 	c.same(t, l)
 }

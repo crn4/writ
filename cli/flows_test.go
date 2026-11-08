@@ -219,6 +219,33 @@ func TestRecentIssueIsHighlighted(t *testing.T) {
 	}
 }
 
+func TestRecentIssueCountsFromTheRevocationThatOrphaned(t *testing.T) {
+	s := newShell(t, "a", "b", "n1")
+	s.grant("root", "", "a", adminCaps, 2, "30d")
+	s.grant("root", "", "b", adminCaps, 2, "30d")
+	s.block("dev block")
+	s.enroll("a", "root:1", "n1", "t1", "")
+	s.block("dev block")
+	s.run("dev tick 1h")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	s.block("dev block")
+	s.op("adopt -as b -era root:2 -facts a:1.0", "b")
+	s.block("dev block")
+	s.run("dev tick 8d")
+	s.op("revoke-subject -as root -subject b", "root-key")
+	s.block("dev block")
+	out := s.run("dev orphans")
+	line := ""
+	for l := range strings.Lines(out) {
+		if strings.Contains(l, "a:1") {
+			line = l
+		}
+	}
+	if line == "" || strings.Contains(line, "shortly before the revocation") {
+		t.Fatalf("a node issued an hour before its issuer's revocation, adopted, and orphaned again eight days later:\n%s", out)
+	}
+}
+
 func TestUnnamedKeyPrintsAsAReference(t *testing.T) {
 	s := newShell(t, "a")
 	var id op.KeyID

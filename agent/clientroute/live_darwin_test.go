@@ -100,7 +100,7 @@ func TestLiveGuardDropsOthersAndPassesTheChild(t *testing.T) {
 		t.Fatalf("the agent's anchor is in use:\n%q", loaded)
 	}
 	st, err := k.Status()
-	if err != nil || !st.Enabled || !st.Hooked {
+	if err != nil || !st.Enabled || !st.Hooked(false) {
 		t.Skipf("pf is not enabled with the system anchors: %+v %v", st, err)
 	}
 	defer k.Clear()

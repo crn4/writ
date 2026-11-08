@@ -383,7 +383,7 @@ MUTANTS = {
     'agentURLName': [('agent/config/config.go', '\ta, err := netip.ParseAddr(u.Hostname())\n\treturn err == nil && !carrierGrade.Contains(a.Unmap())', '\t_ = netip.IPv4Unspecified\n\treturn true')],
     'anchorNoRenew': [('anchor/service.go', 'now.Before(c.Leaf.NotAfter.Add(-time.Duration(n.cfg.TLSRenewHours)*time.Hour))', 'true')],
     'anchorRenewEarly': [('anchor/service.go', 'if c := n.cert.Load(); c != nil && now.Before(', 'if c := n.cert.Load(); false && c != nil && now.Before(')],
-    'anchorPlainService': [('anchor/node.go', 'serve(tls.NewListener(l, anchortls.Server(n.cert.Load)), ', 'serve(l, '), ('anchor/node.go', 'func (n *Node) handler() http.Handler {', 'var _ = anchortls.Server\n\nfunc (n *Node) handler() http.Handler {')],
+    'anchorPlainService': [('anchor/node.go', 'serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), ', 'serve(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), '), ('anchor/node.go', 'func (n *Node) handler() http.Handler {', 'var _ = anchortls.Server\n\nfunc (n *Node) handler() http.Handler {')],
     'proxyAnyMethod': [('anchor/service.go', 'allowed := func(m string) bool { return m != "" && slices.Contains(methods, m) }', 'allowed := func(m string) bool { return m != "" || slices.Contains(methods, m) }')],
     'proxyCaseKey': [('anchor/service.go', 'if strings.EqualFold(k, "method") && (k != "method" || json.Unmarshal(v, &m) != nil) {', 'if k == "method" && json.Unmarshal(v, &m) != nil {')],
     'proxyNoBodyLimit': [('anchor/service.go', 'if err != nil || int64(len(body)) > maxBody || !allowed(callMethod(body)) {', 'if err != nil || !allowed(callMethod(body)) {')],
@@ -2043,6 +2043,21 @@ DNS_MUTANTS = {
 MUTANTS.update(DNS_MUTANTS)
 PACKAGES.update({name: "./op/" for name in ("dnsInPartialByte", "dnsInAnySize", "dnsDecodeEmpty", "dnsDecodeUnbounded", "dnsDecodeMapped")})
 PACKAGES.update({name: "fold:Test(RouteDNS|SnapshotKeepsRouteDNS).*" for name in ("dnsUnchecked", "dnsOutside", "dnsReserved", "dnsUnroutable", "dnsNoNetwork", "dnsUnhashed", "dnsNotStored", "dnsNotRestored")})
+LIMIT_MUTANTS = {
+    "limitNoPerSource": [("anchor/limit.go", "if l.open >= l.total || l.bySource[src] >= l.perSource {", "if l.open >= l.total {")],
+    "limitNoTotal": [("anchor/limit.go", "if l.open >= l.total || l.bySource[src] >= l.perSource {", "if l.bySource[src] >= l.perSource {")],
+    "limitNoRelease": [("anchor/limit.go", "c.once.Do(func() { c.l.release(c.src) })", "c.once.Do(func() {})")],
+    "limitReleaseEveryClose": [("anchor/limit.go", "c.once.Do(func() { c.l.release(c.src) })", "c.l.release(c.src)")],
+    "limitRefusalStopsAccept": [("anchor/limit.go", "\t\tc.Close()\n\t}\n}", "\t\tc.Close()\n\t\treturn nil, net.ErrClosed\n\t}\n}")],
+    "limitV6ByAddress": [("anchor/limit.go", "p, _ := a.Prefix(64)", "p, _ := a.Prefix(128)")],
+    "limitNoUnmap": [("anchor/limit.go", "\ta = a.Unmap()\n", "")],
+    "limitPlainAddrIgnored": [("anchor/limit.go", "\treturn sourceNet(p.Addr())\n", "\t_ = p\n\treturn netip.Addr{}\n")],
+    "serviceUnlimited": [("anchor/node.go", "serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), ", "serve(tls.NewListener(l, ")],
+    "serviceConnsUnchecked": [("anchor/node.go", " || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns", "")],
+}
+MUTANTS.update(LIMIT_MUTANTS)
+PACKAGES.update({name: "anchor:Test(LimitListener.*|SourceOf|LimitedServiceRefusesOverTheLimit)" for name in LIMIT_MUTANTS if name.startswith("limit")})
+PACKAGES.update({"serviceUnlimited": "anchor:TestServiceLimitsConnectionsPerSource", "serviceConnsUnchecked": "anchor:TestServiceConnsConfig"})
 
 
 def stale():

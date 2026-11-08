@@ -326,6 +326,60 @@ func (c *cluster) ask(nonce *fresh.Nonce) []fresh.Response {
 	return out
 }
 
+func TestServiceLimitsConnectionsPerSource(t *testing.T) {
+	c := newCluster(t, 1, 0, 0)
+	c.waitHeight(0, 2)
+	addr := strings.TrimPrefix(c.tn.URL(0), "https://")
+	held := 0
+	for start := time.Now(); time.Since(start) < 15*time.Second; {
+		if held = holdFromOneSource(t, addr, 17); held != 17 {
+			break
+		}
+	}
+	if held != 16 {
+		t.Fatalf("%d of 17 connections from one source held, want 16", held)
+	}
+	client := c.tlsClient(c.freshAnchors())
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		res, err := client.Get(c.tn.URL(0) + "/status")
+		if err == nil {
+			res.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the service does not answer after the held connections closed: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func holdFromOneSource(t *testing.T, addr string, n int) int {
+	t.Helper()
+	var conns []stdnet.Conn
+	defer func() {
+		for _, conn := range conns {
+			conn.Close()
+		}
+	}()
+	for range n {
+		conn, err := stdnet.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, conn)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	held := 0
+	for _, conn := range conns {
+		conn.SetReadDeadline(time.Now().Add(max(time.Until(deadline), 100*time.Millisecond)))
+		if _, err := conn.Read(make([]byte, 1)); isTimeout(err) {
+			held++
+		}
+	}
+	return held
+}
+
 func TestFreshnessRounds(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 3)

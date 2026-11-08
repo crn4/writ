@@ -164,7 +164,7 @@ func FuzzDecode(f *testing.F) {
 		if r, err := DecodeResponse(b); err == nil && string(r.Append(nil)) != string(b) {
 			t.Fatal("response not canonical")
 		}
-		if s, err := DecodeSaved(b); err == nil && string(s.Append(nil)) != string(b) {
+		if s, err := DecodeSaved(b); err == nil && string(s.Append(nil)) != string(b) && (s.Wall || string(appendSavedV1(nil, &s)) != string(b)) {
 			t.Fatal("saved round not canonical")
 		}
 	})

@@ -70,7 +70,7 @@ func sourceOf(a net.Addr) netip.Addr {
 }
 
 func sourceNet(a netip.Addr) netip.Addr {
-	a = a.Unmap().WithZone("")
+	a = a.Unmap()
 	if !a.Is6() {
 		return a
 	}

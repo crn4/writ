@@ -124,7 +124,11 @@ func liveConfig() *config.Config {
 
 func liveSupervise(t *testing.T, uid, gid uint32) error {
 	c := liveConfig()
-	return supervise(c, uid, gid, liveParams(), exe(t), []string{"live-child"}, newParentRoutes(c, uid, livePrefix), &hangup{})
+	status, err := statusFile("", "", false)
+	if err != nil {
+		return err
+	}
+	return supervise(c, uid, gid, liveParams(), exe(t), []string{"live-child"}, newParentRoutes(c, uid, livePrefix), &hangup{}, status)
 }
 
 func liveParams() params.Params {
