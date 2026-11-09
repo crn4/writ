@@ -1,3 +1,4 @@
+import AVFoundation
 import NetworkExtension
 import SwiftUI
 import UIKit
@@ -30,17 +31,56 @@ struct WritApp: App {
 }
 
 struct AdvancedScreen: View {
+    @EnvironmentObject private var control: TunnelControl
+    @State private var confirming = false
+    @State private var error: String?
+
     var body: some View {
         List {
             Section {
-                NavigationLink(value: Route.keys) { Label("Keys", systemImage: "key") }
                 NavigationLink(value: Route.package) { Label("Network package", systemImage: "shippingbox") }
-                NavigationLink(value: Route.sign) { Label("Sign a draft", systemImage: "signature") }
             } footer: {
-                Text("Setting up by hand: create keys, enrol them on the Mac, paste the network package, then turn the VPN on.")
+                Text("Paste a newer package from the Mac when the app asks for one.")
+            }
+            if control.configured {
+                Section {
+                    Button("Leave this network", role: .destructive) { confirming = true }
+                        .disabled(!control.off)
+                } footer: {
+                    if !control.off {
+                        Text("Turn the VPN off first.").foregroundStyle(.red)
+                    } else if let error {
+                        Text(error).foregroundStyle(.red)
+                    } else {
+                        Text("Deletes this iPhone's keys, network package and history. To come back, ask the owner for a new invitation; the owner retires the old entry.")
+                    }
+                }
             }
         }
         .navigationTitle("Advanced")
+        .confirmationDialog("Leave this network?", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Leave", role: .destructive) { Task { await leave() } }
+        } message: {
+            Text("This iPhone's keys are deleted for good.")
+        }
+    }
+
+    private func leave() async {
+        do {
+            if try await tunnelBusy() { throw CoreError("turn the VPN off first") }
+            try Store.leave()
+            error = nil
+            await control.load()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+func tunnelBusy() async throws -> Bool {
+    try await NETunnelProviderManager.loadAllFromPreferences().contains { m in
+        let s = m.connection.status
+        return !(s == .disconnected || (s == .invalid && !m.isEnabled))
     }
 }
 
@@ -58,75 +98,6 @@ struct Field: View {
 
 func pasteboardText() -> Data? {
     UIPasteboard.general.string.map { Data($0.trimmingCharacters(in: .whitespacesAndNewlines).utf8) }
-}
-
-struct KeysScreen: View {
-    @State private var keys: PublicKeys?
-    @State private var error: String?
-    @State private var confirming = false
-
-    var body: some View {
-        Group {
-            List {
-                if let keys {
-                    Section("This phone") {
-                        Field(title: "node", value: keys.node)
-                        Button("Copy node key") { UIPasteboard.general.string = keys.node }
-                        Field(title: "wireguard", value: keys.wireguard)
-                        Button("Copy WireGuard key") { UIPasteboard.general.string = keys.wireguard }
-                    }
-                    Section {
-                        Button("New keys", role: .destructive) { confirming = true }
-                    } footer: {
-                        Text("To enrol this phone again: the old keys are deleted for good, the chosen networks are cleared and the phone is out of the network until the new keys are enrolled. Turn the tunnel off first.")
-                    }
-                } else if error == nil {
-                    Button("Create keys", action: create)
-                }
-                if let error { Text(error).foregroundStyle(.red) }
-            }
-            .navigationTitle("Keys")
-            .onAppear(perform: load)
-            .confirmationDialog("Delete this phone's keys and make new ones?", isPresented: $confirming, titleVisibility: .visible) {
-                Button("Delete and make new keys", role: .destructive) { Task { await renew() } }
-            }
-        }
-    }
-
-    private func load() {
-        do {
-            keys = try Store.loadKeys().map(Core.publicKeys)
-            error = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func create() {
-        do {
-            if try Store.loadKeys() == nil {
-                try Store.saveKeys(Core.generateKeys())
-            }
-            load()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func renew() async {
-        do {
-            let busy = try await NETunnelProviderManager.loadAllFromPreferences().contains { m in
-                let s = m.connection.status
-                return !(s == .disconnected || (s == .invalid && !m.isEnabled))
-            }
-            if busy { throw CoreError("turn the tunnel off first") }
-            try Store.removeGateways()
-            try Store.replaceKeys(Core.generateKeys())
-            load()
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
 }
 
 struct PackageScreen: View {
@@ -148,11 +119,6 @@ struct PackageScreen: View {
                 }
                 if let saved {
                     Section("Saved") { PackageFields(info: saved) }
-                    Section {
-                        Button("Remove network package", role: .destructive) { Task { await remove() } }
-                    } footer: {
-                        Text("For a join that was not added in time: removes only this phone's copy of the package; the keys stay, and an Enroll already in the network stays until the owner retires it. Turn the tunnel off first.")
-                    }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -185,22 +151,9 @@ struct PackageScreen: View {
         }
     }
 
-    private func remove() async {
-        do {
-            let busy = try await NETunnelProviderManager.loadAllFromPreferences().contains { m in
-                let s = m.connection.status
-                return !(s == .disconnected || (s == .invalid && !m.isEnabled))
-            }
-            if busy { throw CoreError("turn the tunnel off first") }
-            try Store.removePackage()
-            saved = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
     private func save(_ raw: Data) {
         do {
+            guard try Store.loadKeys() != nil else { throw CoreError("this iPhone has no keys: join a network with an invitation first") }
             try Store.savePackage(raw)
             pasted = nil
             load()
@@ -226,71 +179,21 @@ struct PackageFields: View {
     }
 }
 
-struct SignScreen: View {
-    @State private var draft: Data?
-    @State private var description: String?
-    @State private var signed = false
-    @State private var error: String?
-
-    var body: some View {
-        Group {
-            List {
-                Button("Paste draft (base64)", action: paste)
-                if let description {
-                    Section("What will be signed") {
-                        Text(description).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
-                        Button("Sign and copy", action: sign)
-                    }
-                }
-                if signed { Text("Signed draft copied: paste it into the draft file on the Mac.") }
-                if let error { Text(error).foregroundStyle(.red) }
-            }
-            .navigationTitle("Sign draft")
-        }
-    }
-
-    private func paste() {
-        error = nil
-        signed = false
-        description = nil
-        draft = pasteboardText()
-        guard let draft else {
-            error = "the clipboard is empty"
-            return
-        }
-        do {
-            guard let package = try Store.loadPackage() else { throw CoreError("save a network package first") }
-            description = try Core.describe(package, draft: draft)
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-
-    private func sign() {
-        do {
-            guard let draft, let package = try Store.loadPackage() else { return }
-            UIPasteboard.general.string = try Store.withKeys { try Core.sign(package, keys: $0, draft: draft) }
-            signed = true
-            description = nil
-            self.draft = nil
-        } catch {
-            self.error = error.localizedDescription
-        }
-    }
-}
-
 enum JoinStep: Equatable {
     case name
     case contacting
-    case code(String)
+    case code(String, String, [String])
     case signing
     case done(String, String)
 }
 
-func deviceLabel(_ text: String) -> String {
+func nameProblem(_ name: String) -> String? {
     let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
-    let label = String(text.lowercased().map { allowed.contains($0) ? $0 : "-" }.prefix(32))
-    return label.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    if name.isEmpty { return "Enter a name." }
+    if name.contains(" ") { return "Spaces are not allowed: use - instead." }
+    if let bad = name.first(where: { !allowed.contains($0) }) { return "“\(bad)” is not allowed: use a–z, 0–9 and -." }
+    if name.utf8.count > 63 { return "At most 63 characters." }
+    return nil
 }
 
 struct JoinScreen: View {
@@ -298,9 +201,9 @@ struct JoinScreen: View {
     @State private var name = "iphone"
     @State private var step = JoinStep.name
     @State private var scanning = false
-    @State private var owner = ""
     @State private var error: String?
     @State private var attempt = 0
+    @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
         List {
@@ -310,38 +213,59 @@ struct JoinScreen: View {
                     TextField("name", text: $name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .onChange(of: name) { _, now in
+                            if now != now.lowercased() { name = now.lowercased() }
+                        }
                 } header: {
                     Text("This iPhone's name in the network")
                 } footer: {
-                    Text("Lowercase letters, digits and dashes. The owner sees it before typing the code.")
+                    if let problem = nameProblem(name) {
+                        Text(problem).foregroundStyle(.red)
+                    } else {
+                        Text("Lowercase letters, digits and dashes. The owner sees it before typing the code.")
+                    }
                 }
                 Section {
-                    Button("Scan the invitation") { scanning = true }
-                        .disabled(name.isEmpty || deviceLabel(name) != name || !DataScannerViewController.isSupported)
+                    Button("Scan the invitation", action: scan)
+                        .disabled(nameProblem(name) != nil || !DataScannerViewController.isSupported)
                     #if targetEnvironment(simulator)
                     Button("Paste the invitation (simulator)") {
                         if let text = UIPasteboard.general.string { begin(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     }
                     #endif
                 } footer: {
-                    Text("On the Mac: writ invite. Each invitation works once.")
+                    if !DataScannerViewController.isSupported {
+                        Text("This iPhone cannot scan codes.").foregroundStyle(.red)
+                    } else if camera == .denied || camera == .restricted {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("writ may not use the camera. Allow it in Settings, then scan again.").foregroundStyle(.red)
+                            Button("Open Settings") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                            }
+                        }
+                    } else {
+                        Text("On the Mac: writ invite. Each invitation works once.")
+                    }
                 }
             case .contacting:
                 Section { ProgressView("Waiting for the owner's computer…") }
                 Section { Button("Cancel", role: .cancel, action: cancel) }
-            case .code(let code):
-                Section("Tell the owner this code") {
-                    Text(code).font(.system(.largeTitle, design: .monospaced)).textSelection(.enabled)
+            case .code(let device, let host, let choices):
+                Section("1. Tell the owner this code") {
+                    Text(device).font(.system(.largeTitle, design: .monospaced)).textSelection(.enabled)
                 }
                 Section {
-                    TextField("code", text: $owner).keyboardType(.numberPad)
-                    Button("Confirm") { confirm(owner) }.disabled(owner.count != 6)
+                    ForEach(choices, id: \.self) { c in
+                        Button { c == host ? confirm(host) : mismatch() } label: {
+                            Text(c).font(.system(.title, design: .monospaced))
+                        }
+                    }
+                    Button("None of these", role: .destructive, action: mismatch)
                 } header: {
-                    Text("The code the owner's computer shows")
+                    Text("2. Tap the code the owner's computer shows")
                 } footer: {
-                    Text("One try: a wrong code ends this invitation.")
+                    Text("One try: a wrong choice ends this invitation. Nothing is signed before the right one.")
                 }
-                Section { Button("Cancel", role: .cancel, action: cancel) }
             case .signing:
                 Section { ProgressView("Signing; waiting for the network…") }
             case .done(let title, let body):
@@ -373,19 +297,55 @@ struct JoinScreen: View {
         attempt += 1
         let mine = attempt
         error = nil
-        owner = ""
         step = .contacting
         UIApplication.shared.isIdleTimerDisabled = true
         let label = name
         Task.detached {
             do {
                 let dir = try Store.directory()
-                let keys = try Store.keysForJoin()
-                let code = try Core.joinStart(dir: dir, ticket: ticket, keys: keys, name: label)
-                await MainActor.run { if mine == attempt { step = .code(code) } }
+                let keys = try Store.newKeysForJoin()
+                let codes = try Core.joinStart(dir: dir, ticket: ticket, keys: keys, name: label)
+                await MainActor.run { if mine == attempt { step = .code(codes.device, codes.host, choices(codes.host)) } }
             } catch {
                 await MainActor.run { if mine == attempt { fail(error) } }
             }
+        }
+    }
+
+    private func choices(_ host: String) -> [String] {
+        var all = [host]
+        while all.count < 3 {
+            let c = String(format: "%06d", Int.random(in: 0..<1_000_000))
+            if !all.contains(c) { all.append(c) }
+        }
+        return all.shuffled()
+    }
+
+    private func mismatch() {
+        guard case .code = step else { return }
+        attempt += 1
+        Core.joinCancel()
+        UIApplication.shared.isIdleTimerDisabled = false
+        error = nil
+        step = .done("Not joined", "The codes did not match, so nothing was signed. Ask the owner for a new invitation.")
+    }
+
+    private func scan() {
+        error = nil
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            camera = .authorized
+            scanning = true
+        case .notDetermined:
+            Task {
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                await MainActor.run {
+                    camera = AVCaptureDevice.authorizationStatus(for: .video)
+                    scanning = granted
+                }
+            }
+        case let other:
+            camera = other
         }
     }
 
@@ -434,7 +394,7 @@ struct JoinScreen: View {
             step = .done("Cancelled", "The owner's computer did not send the Enroll. Nothing is saved.")
         default:
             step = .done(r.outcome == "refused" ? "Refused for now" : "Outcome unknown",
-                         "The network package is saved. Turn the VPN on: if this iPhone is not in the network by \(by), it was not added; then remove the package in Advanced and ask for a new invitation.")
+                         "The network package is saved. Turn the VPN on: if this iPhone is not in the network by \(by), it was not added; then leave the network in Advanced and ask for a new invitation.")
         }
         Task { await control.load() }
     }
@@ -447,11 +407,12 @@ struct Scanner: UIViewControllerRepresentable {
         let v = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])], qualityLevel: .accurate,
                                           isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
         v.delegate = context.coordinator
-        try? v.startScanning()
         return v
     }
 
-    func updateUIViewController(_ v: DataScannerViewController, context: Context) {}
+    func updateUIViewController(_ v: DataScannerViewController, context: Context) {
+        if !v.isScanning && !context.coordinator.done { try? v.startScanning() }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator(found) }
 

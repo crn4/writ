@@ -26,6 +26,11 @@ var (
 var errJoining = errors.New("writ: a join is already in progress")
 var errNoJoin = errors.New("writ: no join is waiting for the owner's code")
 
+type joinCodes struct {
+	Device string `json:"device"`
+	Host   string `json:"host"`
+}
+
 type joinState struct {
 	cancel     context.CancelFunc
 	j          *mobile.Joining
@@ -62,7 +67,7 @@ func joinStart(dir, ticket string, keys []byte, name string) ([]byte, error) {
 		return nil, err
 	}
 	st.j = j
-	return []byte(code), nil
+	return json.Marshal(joinCodes{Device: code, Host: j.HostCode()})
 }
 
 func joinConfirm(code string) ([]byte, error) {
@@ -104,14 +109,6 @@ func joinCancel() {
 
 func generate() ([]byte, error) { return mobile.Generate() }
 
-func public(keys []byte) ([]byte, error) {
-	p, err := mobile.PublicKeys(keys)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(p)
-}
-
 func inspect(bundle, keys []byte) ([]byte, error) {
 	info, err := mobile.Inspect(bundle, keys)
 	if err != nil {
@@ -119,13 +116,6 @@ func inspect(bundle, keys []byte) ([]byte, error) {
 	}
 	return json.Marshal(info)
 }
-
-func describe(bundle, draft []byte) ([]byte, error) {
-	s, err := mobile.Describe(bundle, draft)
-	return []byte(s), err
-}
-
-func sign(bundle, keys, draft []byte) ([]byte, error) { return mobile.Sign(bundle, keys, draft) }
 
 func startFD(dir string, bundle, keys []byte, fd int) error {
 	return start(dir, bundle, keys, func(int) (tun.Device, error) { return openFD(fd) })

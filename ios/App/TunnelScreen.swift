@@ -33,7 +33,7 @@ final class TunnelControl: ObservableObject {
         failure = nil
         do {
             guard try Store.loadPackage() != nil, try Store.loadKeys() != nil else {
-                throw CoreError("create keys and save a network package first (Advanced)")
+                throw CoreError("join a network first")
             }
             let manager = self.manager ?? NETunnelProviderManager()
             let proto = NETunnelProviderProtocol()
@@ -87,6 +87,8 @@ final class TunnelControl: ObservableObject {
         await start()
     }
 
+    var off: Bool { !starting && (state == .disconnected || state == .invalid) }
+
     var running: Bool {
         switch state {
         case .connected, .connecting, .reasserting: return true
@@ -135,7 +137,7 @@ final class TunnelControl: ObservableObject {
 }
 
 enum Route: Hashable {
-    case devices, gateways, details, advanced, keys, package, sign, join
+    case devices, gateways, details, advanced, package, join
     case gateway(String)
 
     @ViewBuilder var screen: some View {
@@ -144,9 +146,7 @@ enum Route: Hashable {
         case .gateways: AllGatewaysScreen()
         case .details: DetailsScreen()
         case .advanced: AdvancedScreen()
-        case .keys: KeysScreen()
         case .package: PackageScreen()
-        case .sign: SignScreen()
         case .join: JoinScreen()
         case .gateway(let id): GatewayScreen(id: id)
         }
@@ -372,7 +372,7 @@ struct HomeScreen: View {
                     Label("Advanced", systemImage: "key")
                 }
             } footer: {
-                Text("Details: block, address, relay, DNS, version. Advanced: keys, network package, signing drafts.")
+                Text("Details: block, address, relay, DNS, version. Advanced: network package, leaving the network.")
             }
         }
         .navigationTitle("writ")

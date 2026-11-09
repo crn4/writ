@@ -75,6 +75,9 @@ func TestJoin(t *testing.T) {
 				}
 				fmt.Fprintf(out, "tell the owner this code: %s\n", code)
 				line, _ := in.ReadString('\n')
+				if c.o.Confirm == nil && strings.TrimSpace(line) != j.HostCode() {
+					t.Errorf("the phone shows %q, the owner's computer %q", j.HostCode(), strings.TrimSpace(line))
+				}
 				res, rerr = j.Confirm(strings.TrimSpace(line))
 				if _, again := j.Confirm(code); !errors.Is(again, ErrJoinState) {
 					t.Errorf("a second confirm: %v", again)

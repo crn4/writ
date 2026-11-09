@@ -71,19 +71,9 @@ func TestBridge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var pub mobile.Public
-	if raw, err := public(k); err != nil || json.Unmarshal(raw, &pub) != nil || !strings.HasPrefix(pub.Node, "ed25519:") || len(pub.WireGuard) != 64 {
-		t.Fatalf("public %s %v", raw, err)
-	}
 	var info mobile.Info
 	if raw, err := inspect(b, k); err != nil || json.Unmarshal(raw, &info) != nil || info.Network != "writ" || info.Address == "" {
 		t.Fatalf("inspect %s %v", raw, err)
-	}
-	if _, err := describe(b, []byte("writ")); err == nil {
-		t.Fatal("described garbage")
-	}
-	if _, err := sign(b, k, []byte("writ")); err == nil {
-		t.Fatal("signed garbage")
 	}
 	addr := netip.MustParseAddr(info.Address)
 	open := func(mtu int) (tun.Device, error) {
@@ -235,9 +225,14 @@ func TestIOSArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"WritFree", "WritKeys", "WritPublic", "WritInspect", "WritDescribe", "WritSign", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus", "WritReset"} {
+	for _, f := range []string{"WritFree", "WritKeys", "WritInspect", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus", "WritReset", "WritJoinStart", "WritJoinConfirm", "WritJoinCancel"} {
 		if !strings.Contains(string(h), f+"(") {
 			t.Errorf("the header has no %s", f)
+		}
+	}
+	for _, f := range []string{"WritSign", "WritDescribe", "WritPublic"} {
+		if strings.Contains(string(h), f+"(") {
+			t.Errorf("the header exports %s", f)
 		}
 	}
 	if strings.Contains(string(h), "WritSleep") {
@@ -393,5 +388,12 @@ func TestBridgeConfirmOnce(t *testing.T) {
 	joinMu.Unlock()
 	if !kept {
 		t.Fatal("a second confirm dropped the join in progress")
+	}
+}
+
+func TestJoinCodesJSON(t *testing.T) {
+	raw, err := json.Marshal(joinCodes{Device: "123456", Host: "654321"})
+	if err != nil || string(raw) != `{"device":"123456","host":"654321"}` {
+		t.Fatalf("%s %v", raw, err)
 	}
 }

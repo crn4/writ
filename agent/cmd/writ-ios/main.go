@@ -53,17 +53,6 @@ func WritKeys(out **C.uint8_t, outLen *C.size_t) C.int32_t {
 	return reply(out, outLen, b, err)
 }
 
-//export WritPublic
-func WritPublic(keys *C.uint8_t, keysLen C.size_t, out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	k, ok := input(keys, keysLen)
-	if !ok {
-		return refused(out, outLen)
-	}
-	defer clear(k)
-	b, err := public(k)
-	return reply(out, outLen, b, err)
-}
-
 //export WritInspect
 func WritInspect(bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8_t, keysLen C.size_t, out **C.uint8_t, outLen *C.size_t) C.int32_t {
 	n, ok1 := input(bundle, bundleLen)
@@ -73,30 +62,6 @@ func WritInspect(bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8_t, keysLen
 		return refused(out, outLen)
 	}
 	b, err := inspect(n, k)
-	return reply(out, outLen, b, err)
-}
-
-//export WritDescribe
-func WritDescribe(bundle *C.uint8_t, bundleLen C.size_t, draft *C.uint8_t, draftLen C.size_t, out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	n, ok1 := input(bundle, bundleLen)
-	d, ok2 := input(draft, draftLen)
-	if !ok1 || !ok2 {
-		return refused(out, outLen)
-	}
-	b, err := describe(n, d)
-	return reply(out, outLen, b, err)
-}
-
-//export WritSign
-func WritSign(bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8_t, keysLen C.size_t, draft *C.uint8_t, draftLen C.size_t, out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	n, ok1 := input(bundle, bundleLen)
-	k, ok2 := input(keys, keysLen)
-	defer clear(k)
-	d, ok3 := input(draft, draftLen)
-	if !ok1 || !ok2 || !ok3 {
-		return refused(out, outLen)
-	}
-	b, err := sign(n, k, d)
 	return reply(out, outLen, b, err)
 }
 

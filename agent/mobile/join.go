@@ -41,6 +41,7 @@ type Joining struct {
 	dir      string
 	cancel   context.CancelFunc
 	device   chan string
+	host     string
 	owner    chan string
 	done     chan struct{}
 	once     sync.Once
@@ -108,7 +109,8 @@ func discard(err error, wrote bool) bool {
 	return errors.Is(err, join.ErrCancelled) || errors.Is(err, join.ErrStopped) && wrote
 }
 
-func (j *Joining) codes(ctx context.Context, device string) (string, error) {
+func (j *Joining) codes(ctx context.Context, device, host string) (string, error) {
+	j.host = host
 	j.device <- device
 	select {
 	case code := <-j.owner:
@@ -129,6 +131,8 @@ func (j *Joining) save(o *invite.Offer) error {
 	j.wrote = true
 	return nil
 }
+
+func (j *Joining) HostCode() string { return j.host }
 
 func (j *Joining) Confirm(code string) (JoinResult, error) {
 	sent := false

@@ -35,7 +35,7 @@ type Join struct {
 	Request invite.Request
 	Key     *sig.PrivateKey
 	Box     Box
-	Codes   func(ctx context.Context, device string) (string, error)
+	Codes   func(ctx context.Context, device, host string) (string, error)
 	Out     io.Writer
 	Save    func(*invite.Offer) error
 	Now     func() time.Time
@@ -67,7 +67,7 @@ func (j *Join) Run(base context.Context) (uint64, error) {
 	if err := g.Offer(a); err != nil {
 		return 0, errors.Join(ErrStopped, err)
 	}
-	code, err := j.Codes(ctx, g.Code())
+	code, err := j.Codes(ctx, g.Code(), g.HostCode())
 	if err != nil {
 		return 0, stopped(err)
 	}
@@ -119,8 +119,8 @@ func stopped(err error) error {
 	return errors.Join(ErrStopped, err)
 }
 
-func Terminal(in *bufio.Reader, out io.Writer) func(context.Context, string) (string, error) {
-	return func(ctx context.Context, device string) (string, error) {
+func Terminal(in *bufio.Reader, out io.Writer) func(context.Context, string, string) (string, error) {
+	return func(ctx context.Context, device, _ string) (string, error) {
 		fmt.Fprintf(out, "tell the owner this code: %s\nthe code the owner's computer shows: ", device)
 		type answer struct {
 			line string

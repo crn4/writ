@@ -6,9 +6,9 @@ struct CoreError: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-struct PublicKeys: Decodable {
-    let node: String
-    let wireguard: String
+struct JoinCodes: Decodable {
+    let device: String
+    let host: String
 }
 
 struct PackageInfo: Decodable {
@@ -106,23 +106,8 @@ enum Core {
         try call { WritKeys($0, $1) }
     }
 
-    static func publicKeys(_ keys: Data) throws -> PublicKeys {
-        try decode(call { out, n in bytes(keys) { WritPublic($0, $1, out, n) } })
-    }
-
     static func inspect(_ package: Data, keys: Data) throws -> PackageInfo {
         try decode(call { out, n in bytes(package) { p, pn in bytes(keys) { WritInspect(p, pn, $0, $1, out, n) } } })
-    }
-
-    static func describe(_ package: Data, draft: Data) throws -> String {
-        String(decoding: try call { out, n in bytes(package) { p, pn in bytes(draft) { WritDescribe(p, pn, $0, $1, out, n) } } }, as: UTF8.self)
-    }
-
-    static func sign(_ package: Data, keys: Data, draft: Data) throws -> String {
-        let signed = try call { out, n in
-            bytes(package) { p, pn in bytes(keys) { k, kn in bytes(draft) { WritSign(p, pn, k, kn, $0, $1, out, n) } } }
-        }
-        return String(decoding: signed, as: UTF8.self)
     }
 
     static func start(dir: URL, package: Data, keys: Data) throws {
@@ -133,8 +118,8 @@ enum Core {
         }
     }
 
-    static func joinStart(dir: URL, ticket: String, keys: Data, name: String) throws -> String {
-        let code = try call { out, n in
+    static func joinStart(dir: URL, ticket: String, keys: Data, name: String) throws -> JoinCodes {
+        try decode(call { out, n in
             dir.path.withCString { d in
                 name.withCString { nm in
                     bytes(Data(ticket.utf8)) { t, tn in
@@ -142,8 +127,7 @@ enum Core {
                     }
                 }
             }
-        }
-        return String(decoding: code, as: UTF8.self)
+        })
     }
 
     static func joinConfirm(_ code: String) throws -> JoinResult {

@@ -98,15 +98,27 @@ enum Store {
         guard status == errSecSuccess else { throw CoreError("Keychain update failed: \(status)") }
     }
 
-    static func keysForJoin() throws -> Data {
-        if let keys = try loadKeys() { return keys }
+    static func newKeysForJoin() throws -> Data {
+        guard try loadPackage() == nil else { throw CoreError("this iPhone is already in a network: leave it first") }
         let keys = try Core.generateKeys()
-        try saveKeys(keys)
+        if try loadKeys() == nil {
+            try saveKeys(keys)
+        } else {
+            try replaceKeys(keys)
+        }
+        try removeGateways()
         return keys
     }
 
-    static func withKeys<R>(_ body: (Data) throws -> R) throws -> R {
-        guard let keys = try loadKeys() else { throw CoreError("no keys: create them on the Keys screen") }
-        return try body(keys)
+    static func removeKeys() throws {
+        let status = SecItemDelete(query() as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { throw CoreError("Keychain delete failed: \(status)") }
+    }
+
+    static func leave() throws {
+        try Core.reset(dir: directory())
+        try removePackage()
+        try removeGateways()
+        try removeKeys()
     }
 }
