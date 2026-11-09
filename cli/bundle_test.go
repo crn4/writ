@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"encoding/hex"
 	"errors"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -58,20 +60,31 @@ func TestChainBundle(t *testing.T) {
 		{name: "with a relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 192.0.2.1:26662", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere,
 			relay: "192.0.2.1:26662"},
 		{name: "a relay by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay relay.example:26662", err: ErrValue},
+		{name: "an unspecified endpoint", args: "-server a:2.0 -endpoint 0.0.0.0:51820", err: ErrValue},
 		{name: "an unspecified relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 0.0.0.0:26662", err: ErrValue},
 		{name: "not a node", args: "-server root:1.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "a tag", args: "-server a:2.1 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "no such fact", args: "-server a:9.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "an endpoint by name", args: "-server a:2.0 -endpoint srv.example:51820", err: ErrValue},
-		{name: "an unspecified endpoint", args: "-server a:2.0 -endpoint 0.0.0.0:51820", err: bundle.ErrInvalid},
 		{name: "a plain anchor", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc http://10.0.0.1:26658", err: chain.ErrURL},
 		{name: "no server", args: "-endpoint 192.0.2.1:51820", err: ErrUsage},
 		{name: "no endpoint", args: "-server a:2.0", err: ErrUsage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(dir, strings.ReplaceAll(tc.name, " ", "-"))
+			before, err := s.e.chainConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
 			printed, err := s.exec("chain bundle " + tc.args + " -out " + out)
+			after, cerr := s.e.chainConfig()
+			if cerr != nil {
+				t.Fatalf("chain.json after the command: %v", cerr)
+			}
 			if tc.err != nil || tc.fail != "" {
+				if !reflect.DeepEqual(before.Entry, after.Entry) {
+					t.Fatalf("a refused bundle changed the entry: %+v", after.Entry)
+				}
 				if tc.err != nil && !errors.Is(err, tc.err) || tc.fail != "" && (err == nil || !strings.Contains(err.Error(), tc.fail)) {
 					t.Fatalf("%v, want %v %q", err, tc.err, tc.fail)
 				}
@@ -82,6 +95,9 @@ func TestChainBundle(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatalf("%v\n%s", err, printed)
+			}
+			if after.Entry == nil || !strings.Contains(" "+tc.args+" ", " -endpoint "+after.Entry.Endpoint+" ") || after.Entry.Relay != tc.relay || after.Entry.Server.Public != hex.EncodeToString(tc.server) {
+				t.Fatalf("entry %+v", after.Entry)
 			}
 			raw, err := os.ReadFile(out)
 			if err != nil {

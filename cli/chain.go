@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
@@ -72,6 +74,14 @@ type chainConfig struct {
 	PollMS             int64         `json:"poll_ms"`
 	MaxAnswerBytes     int64         `json:"max_answer_bytes"`
 	AnchorKeys         []genesis.Key `json:"anchor_keys,omitempty"`
+	Entry              *entryConfig  `json:"entry,omitempty"`
+}
+
+type entryConfig struct {
+	URL      string      `json:"url"`
+	Server   genesis.Key `json:"server"`
+	Endpoint string      `json:"endpoint"`
+	Relay    string      `json:"relay,omitempty"`
 }
 
 func defaultChainConfig(rpc []string) chainConfig {
@@ -136,7 +146,30 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	if _, _, err := c.trust(); err != nil {
 		return c, err
 	}
+	if c.Entry != nil {
+		if err := c.Entry.valid(); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
+}
+
+func (n *entryConfig) valid() error {
+	if !chain.ValidURL(n.URL) || strings.HasSuffix(n.URL, "/") {
+		return fmt.Errorf("chain.json entry url %q: %w", n.URL, ErrValue)
+	}
+	if _, err := n.Server.PubKey(); err != nil {
+		return fmt.Errorf("chain.json entry server: %w", ErrValue)
+	}
+	if ep, err := netip.ParseAddrPort(n.Endpoint); err != nil || !endpoint.Valid(ep) {
+		return fmt.Errorf("chain.json entry endpoint %q: %w", n.Endpoint, ErrValue)
+	}
+	if n.Relay != "" {
+		if r, err := netip.ParseAddrPort(n.Relay); err != nil || !endpoint.Valid(r) {
+			return fmt.Errorf("chain.json entry relay %q: %w", n.Relay, ErrValue)
+		}
+	}
+	return nil
 }
 
 func (e *Env) anchorTLS(l *ledger.Ledger, c *chainConfig) (*tls.Config, error) {

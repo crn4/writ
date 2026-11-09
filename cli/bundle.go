@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -23,7 +24,7 @@ var errNoHead = errors.New("no verified head; the anchors are not reachable")
 
 func (e *Env) chainBundle(args []string) error {
 	fs := newFlags("chain bundle")
-	out := fs.String("out", "", "file to write")
+	out := fs.String("out", "", "file to write (optional)")
 	server := fs.String("server", "", "the server node: its Enroll, NAME:COUNTER[.INDEX]")
 	at := fs.String("endpoint", "", "the server's WireGuard address, IP:PORT")
 	rpc := fs.String("rpc", "", "the anchor's TLS service (default: the first of chain.json)")
@@ -31,7 +32,7 @@ func (e *Env) chainBundle(args []string) error {
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if *out == "" || *server == "" || *at == "" {
+	if *server == "" || *at == "" {
 		return ErrUsage
 	}
 	if !e.chainMode() {
@@ -50,8 +51,8 @@ func (e *Env) chainBundle(args []string) error {
 		return chain.ErrURL
 	}
 	ep, err := netip.ParseAddrPort(*at)
-	if err != nil {
-		return fmt.Errorf("endpoint %q: want IP:PORT: %w", *at, ErrValue)
+	if err != nil || !endpoint.Valid(ep) {
+		return fmt.Errorf("endpoint %q: want a unicast IP:PORT: %w", *at, ErrValue)
 	}
 	if *via != "" {
 		r, err := netip.ParseAddrPort(*via)
@@ -74,7 +75,20 @@ func (e *Env) chainBundle(args []string) error {
 	if err != nil {
 		return fmt.Errorf("chain bundle: %s: %w", *server, err)
 	}
-	if err := writeExclusive(*out, raw); err != nil {
+	if *out != "" {
+		if err := writeExclusive(*out, raw); err != nil {
+			return err
+		}
+	}
+	saved, err := e.chainConfig()
+	if err != nil {
+		return err
+	}
+	saved.Entry = &entryConfig{URL: url, Server: b.Server.Node, Endpoint: ep.String(), Relay: b.Relay}
+	if err := saved.Entry.valid(); err != nil {
+		return err
+	}
+	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &saved); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Out, "network %s, chain %s, anchor %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
@@ -82,7 +96,10 @@ func (e *Env) chainBundle(args []string) error {
 	if b.Relay != "" {
 		fmt.Fprintf(e.Out, "relay %s\n", b.Relay)
 	}
-	fmt.Fprintf(e.Out, "in %s\n", *out)
+	if *out != "" {
+		fmt.Fprintf(e.Out, "in %s\n", *out)
+	}
+	fmt.Fprintln(e.Out, "writ invite uses this server from now on")
 	return nil
 }
 

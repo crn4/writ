@@ -22,6 +22,7 @@ const (
 	hostOffered
 	hostConfirmed
 	hostSigned
+	hostRefused
 	hostClosed
 )
 
@@ -67,7 +68,7 @@ func NewHost(chainID []byte, anchorURL string, anchor op.PubKey, expires time.Ti
 func (h *Host) Ticket() Ticket { return h.ticket }
 
 func (h *Host) live(want hostStep) error {
-	if h.step == hostClosed {
+	if h.step == hostClosed || h.step == hostRefused {
 		return ErrClosed
 	}
 	if h.step != want {
@@ -129,7 +130,8 @@ func (h *Host) Check(code string) (string, error) {
 		return "", err
 	}
 	if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:])) {
-		return "", h.fail(ErrCode)
+		h.step = hostRefused
+		return "", ErrCode
 	}
 	h.step = hostConfirmed
 	return h.s.code(labelConfirm, h.hello, h.nonce[:], h.box), nil
@@ -160,7 +162,7 @@ func (h *Host) Notice(n Notice) ([]byte, error) {
 	if h.step == hostClosed || h.s == nil {
 		return nil, ErrClosed
 	}
-	if !n.valid() || n.Outcome == Added && h.step != hostSigned {
+	if !n.valid() || n.Outcome == Added && h.step != hostSigned || h.step == hostRefused && n.Outcome != Cancelled {
 		return nil, ErrOrder
 	}
 	return h.s.seal(labelNotice, n.append(nil)), nil

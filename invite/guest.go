@@ -144,6 +144,13 @@ func (g *Guest) Code() string {
 	return g.s.code(labelCode, g.hello, g.nonce[:])
 }
 
+func (g *Guest) HostCode() string {
+	if g.step != guestOffered {
+		return ""
+	}
+	return g.s.code(labelConfirm, g.hello, g.nonce[:], g.box)
+}
+
 func (g *Guest) Confirm(code string) (Offer, error) {
 	if err := g.live(guestOffered); err != nil {
 		return Offer{}, err

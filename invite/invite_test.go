@@ -791,3 +791,62 @@ func TestTheReturnedOfferIsACopy(t *testing.T) {
 		t.Fatalf("an edit of the returned offer changed what the device signed: %v", err)
 	}
 }
+
+func TestHostCodeIsTheConfirm(t *testing.T) {
+	x := offered(t)
+	want := x.g.HostCode()
+	if len(want) != 6 {
+		t.Fatalf("host code %q", want)
+	}
+	confirm, err := x.h.Check(x.g.Code())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirm != want {
+		t.Fatalf("the device shows %s, the computer %s", want, confirm)
+	}
+	if _, err := x.g.Confirm(want); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.g.HostCode(); got != "" {
+		t.Fatalf("host code after the confirm: %q", got)
+	}
+	fresh := offered(t)
+	fresh.g.Close()
+	if got := fresh.g.HostCode(); got != "" {
+		t.Fatalf("host code after close: %q", got)
+	}
+}
+
+func TestWrongCodeLeavesOnlyCancelled(t *testing.T) {
+	for _, n := range []Notice{{Outcome: Added, Height: 1}, {Outcome: Refused}} {
+		x := offered(t)
+		if _, err := x.h.Check(flip(x.g.Code())); !errors.Is(err, ErrCode) {
+			t.Fatal(err)
+		}
+		if _, err := x.h.Notice(n); !errors.Is(err, ErrOrder) {
+			t.Fatalf("%v after a wrong code: %v", n.Outcome, err)
+		}
+	}
+	x := offered(t)
+	if _, err := x.h.Check(flip(x.g.Code())); !errors.Is(err, ErrCode) {
+		t.Fatal(err)
+	}
+	msg, err := x.h.Notice(Notice{Outcome: Cancelled})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.h.Notice(Notice{Outcome: Cancelled}); !errors.Is(err, ErrClosed) {
+		t.Fatalf("a second notice: %v", err)
+	}
+	if _, err := x.g.Confirm(x.g.HostCode()); err != nil {
+		t.Fatal(err)
+	}
+	k := private(t, "node")
+	if _, err := x.g.Sign(&k, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x.g.Notice(msg); err != nil || got.Outcome != Cancelled {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

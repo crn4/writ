@@ -55,7 +55,7 @@ func ParseAction(s string) (op.Action, bool) {
 }
 
 func Stamp(t uint64) string {
-	return fmt.Sprintf("%s (@%d)", time.Unix(int64(t), 0).UTC().Format(time.RFC3339), t)
+	return fmt.Sprintf("%s (@%d)", time.Unix(int64(t), 0).Format("2006-01-02 15:04:05 MST"), t)
 }
 
 func Path(p op.Path) string {

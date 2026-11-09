@@ -2105,7 +2105,8 @@ INVITE_MUTANTS = {
     "inviteCodeHasOffer": [("invite/guest.go", "return g.s.code(labelCode, g.hello, g.nonce[:])", "return g.s.code(labelCode, g.hello, g.nonce[:], g.box)"),
                            ("invite/host.go", "if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:])) {", "if !sameCode(code, h.s.code(labelCode, h.hello, h.nonce[:], h.box)) {")],
     "inviteSignWithoutConfirm": [("invite/guest.go", "if err := g.live(guestConfirmed); err != nil {\n\t\treturn nil, err", "if err := g.live(guestOffered); err != nil {\n\t\treturn nil, err")],
-    "inviteWrongCodeKeepsOpen": [("invite/host.go", "\t\treturn \"\", h.fail(ErrCode)", "\t\treturn \"\", ErrCode")],
+    "inviteWrongCodeKeepsOpen": [("invite/host.go", "\t\th.step = hostRefused\n", "")],
+    "inviteRefusedNoticeAdded": [("invite/host.go", " || h.step == hostRefused && n.Outcome != Cancelled {", " {")],
     "inviteSecondRequest": [("invite/host.go", "\tif h.step != want {\n\t\th.Close()", "\tif h.step != want && want != hostWaiting {\n\t\th.Close()")],
     "inviteAnyNode": [("invite/guest.go", "\t\te.Node.Alg == g.req.Node.Alg && bytes.Equal(e.Node.Bytes, g.req.Node.Bytes) &&\n", "")],
     "inviteReplaceSigned": [("invite/guest.go", " && !e.HasReplace", "")],
@@ -2168,12 +2169,12 @@ MUTANTS.update(CLIENT_MUTANTS)
 PACKAGES.update({name: "./invite/mailbox/" for name in CLIENT_MUTANTS})
 
 INVITE_CLI_MUTANTS = {
-    "inviteNoFirstCheck": [("cli/invite.go", "\tif err := precheck(l, d); err != nil {\n\t\treturn fmt.Errorf(", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(")],
-    "inviteNoSecondCheck": [("cli/invite.go", "if err := precheck(l, d); err != nil {\n\t\tr.notice(", "if err := error(nil); err != nil {\n\t\tr.notice(")],
+    "inviteNoFirstCheck": [("cli/invite.go", "\tif err := e.enrollCheck(l, d); err != nil {\n\t\treturn fmt.Errorf(", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(")],
+    "inviteNoSecondCheck": [("cli/invite.go", "if err := e.enrollCheck(l, d); err != nil {\n\t\tr.notice(", "if err := error(nil); err != nil {\n\t\tr.notice(")],
     "inviteKeepsTheBox": [("cli/invite.go", "func (r *inviter) close() {\n\tif !r.open {", "func (r *inviter) close() {\n\tif true {")],
     "inviteEmptyCodeTried": [("cli/invite.go", "if code == \"\" {", "if code == \"-\" {")],
-    "inviteNoTrial": [("cli/invite.go", "if err := r.trial(last); err != nil {", "if err := error(nil); err != nil {")],
-    "inviteStaleTrust": [("cli/invite.go", "raw, _, err := e.buildBundle(l, head, cfg,", "raw, _, err := e.buildBundle(l, Head{Height: old.TrustHeight, Hash: old.TrustHash}, cfg,")],
+    "inviteNoTrial": [("cli/invite.go", "if err := r.trial(last); err != nil {\n\t\t\tc.why = err", "if err := error(nil); last+1 == 0 || err != nil {\n\t\t\tc.why = err")],
+    "inviteStaleTrust": [("cli/invite.go", "raw, _, err := e.buildBundle(l, head, cfg,", "raw, _, err := e.buildBundle(l, Head{Height: 1, Hash: head.Hash}, cfg,")],
     "homeNotLocked": [("cli/cli.go", "unlock, err := osfile.Lock(filepath.Join(e.Config.Home, \"lock\"))", "unlock, err := func() {}, error(nil)")],
     "inviteAnchorWordFirst": [("cli/invite.go", "\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n\tcase !anchorOK:\n\t\treturn refused\n", "\tcase !anchorOK:\n\t\treturn refused\n\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n")],
     "inviteUnverifiedAdded": [("cli/invite.go", "\t\treturn refused\n\t}\n\treturn unknown\n}", "\t\treturn refused\n\t}\n\treturn added\n}")],

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/hex"
@@ -10,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	neturl "net/url"
 	"os"
 	"strings"
@@ -40,36 +40,34 @@ const (
 )
 
 var (
-	ErrCancelled = errors.New("invite: cancelled")
-	ErrUnknown   = errors.New("invite: the outcome is unknown; check writ chain show")
-	errNoPrompt  = errors.New("invite: the passphrase must be typed in a terminal")
-	errNoInput   = errors.New("invite: no input for the device's code")
+	ErrCancelled  = errors.New("invite: cancelled")
+	ErrUnknown    = errors.New("invite: the outcome is unknown; check writ chain show")
+	errNoPrompt   = errors.New("invite: the passphrase must be typed in a terminal")
+	errNoInput    = errors.New("invite: no input for the device's code")
+	errNotSubject = errors.New("not a subject of this network")
 )
 
-const inviteUsage = `writ invite -as NAME -era REF -bundle FILE (-personal | -area PATH) [-tags PATHS] [-ipv4 A]
+const inviteUsage = `writ invite [-area PATH] [-tags PATHS] [-ipv4 A] [-as NAME] [-era REF]
 `
 
 type inviteFlags struct {
-	as, era, file, area, tags, ipv4 string
-	personal                        bool
+	as, era, area, tags, ipv4 string
 }
 
 func (e *Env) invite(args []string) error {
 	fs := newFlags("invite")
 	var f inviteFlags
-	fs.StringVar(&f.as, "as", "", "your subject key name")
-	fs.StringVar(&f.era, "era", "", "your era")
-	fs.StringVar(&f.file, "bundle", "", "the network package from writ chain bundle")
-	fs.StringVar(&f.area, "area", "", "area of a server device")
-	fs.BoolVar(&f.personal, "personal", false, "a personal device of yours")
+	fs.StringVar(&f.as, "as", "", "your subject key name (default: the only one that can)")
+	fs.StringVar(&f.era, "era", "", "your era (default: the one in force longest)")
+	fs.StringVar(&f.area, "area", "", "area of a server device (default: a personal device of yours)")
 	fs.StringVar(&f.tags, "tags", "", "tags")
-	fs.StringVar(&f.ipv4, "ipv4", "", "IPv4 address")
+	fs.StringVar(&f.ipv4, "ipv4", "", "IPv4 address (default: a free one never used)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if f.as == "" || f.era == "" || f.file == "" || f.personal == (f.area != "") {
-		fmt.Fprint(e.Out, inviteUsage)
-		return ErrUsage
+	en, err := f.enroll()
+	if err != nil {
+		return err
 	}
 	if !e.chainMode() {
 		return errors.New("invite: no chain; run writ chain init")
@@ -80,31 +78,9 @@ func (e *Env) invite(args []string) error {
 	if e.In == nil {
 		return errNoInput
 	}
-	en, err := f.enroll()
-	if err != nil {
-		return err
-	}
-	eraRef, err := e.eraRef(f.era)
-	if err != nil {
-		return err
-	}
-	if !validName(f.as) {
-		return ErrName
-	}
-	keyFile, err := keyfile.Read(e.keyPath(f.as))
-	if err != nil {
-		return fmt.Errorf("key %s: %w", f.as, err)
-	}
-	author, err := keyfile.Public(keyFile)
-	if err != nil {
-		return err
-	}
-	if f.personal {
-		en.Owner = op.Owner{Personal: true, Subject: author.ID()}
-	}
-	r := &inviter{e: e, name: f.as, keyFile: keyFile, k: &sig.PrivateKey{}, author: author, era: eraRef, en: en}
+	r := &inviter{e: e, k: &sig.PrivateKey{}, en: en, flags: f}
 	defer r.k.Wipe()
-	return r.run(f.file)
+	return r.run()
 }
 
 func (f *inviteFlags) enroll() (op.Enroll, error) {
@@ -113,6 +89,7 @@ func (f *inviteFlags) enroll() (op.Enroll, error) {
 	if en.Tags, err = parsePaths(f.tags); err != nil {
 		return en, err
 	}
+	en.Owner.Personal = f.area == ""
 	if f.area != "" {
 		if en.Owner.Area, err = parsePath(f.area); err != nil {
 			return en, err
@@ -129,6 +106,8 @@ func (f *inviteFlags) enroll() (op.Enroll, error) {
 
 type inviter struct {
 	e       *Env
+	flags   inviteFlags
+	want    *op.EraRef
 	name    string
 	keyFile []byte
 	k       *sig.PrivateKey
@@ -146,14 +125,18 @@ type inviter struct {
 
 func (r *inviter) now() time.Time { return time.Unix(int64(r.e.Now()), 0) }
 
-func (r *inviter) check(head Head, file string) (uint64, []byte, *bundle.Network, error) {
+func (r *inviter) check(head Head) (uint64, []byte, *bundle.Network, error) {
 	e, l := r.e, r.l
 	if err := e.current(l); err != nil {
 		return 0, nil, nil, err
 	}
 	s := l.State()
-	if _, ok := s.KeyByID(r.author.ID()); !ok {
+	if k, ok := s.KeyByID(r.author.ID()); !ok || s.Key(k).Dead {
 		return 0, nil, nil, errors.New("invite: the key is not a subject of this network")
+	}
+	era, ok := s.EraByRef(r.era)
+	if !ok || s.Death(era) <= l.Time()+r.life {
+		return 0, nil, nil, fmt.Errorf("invite: era %s is no longer in force for an Enroll made now", e.refString(r.era.Author, r.era.Counter))
 	}
 	last := e.last(s, r.author.ID())
 	next, err := e.queue().Next(r.author.ID(), last)
@@ -171,18 +154,14 @@ func (r *inviter) check(head Head, file string) (uint64, []byte, *bundle.Network
 	if -skew > behindGrace {
 		return 0, nil, nil, fmt.Errorf("invite: this clock is %d s behind the chain; the mailbox would close before the invitation ends", -skew)
 	}
-	r.life = e.Config.Invite + uint64(r.cfg.MaxLagSeconds) + 2*uint64(r.cfg.TimeoutSeconds) + submitGrace
 	if s.Params().NotAfterWindow < r.life {
 		return 0, nil, nil, errors.New("invite: the network's NotAfter window is shorter than an invitation")
 	}
-	if err := r.trial(last); err != nil {
-		return 0, nil, nil, fmt.Errorf("invite: the network would refuse an Enroll by this key: %w", err)
-	}
-	raw, n, err := e.inviteBundle(l, head, &r.cfg, file)
+	raw, n, err := e.inviteBundle(l, head, &r.cfg)
 	return last, raw, n, err
 }
 
-func (r *inviter) run(file string) error {
+func (r *inviter) run() error {
 	e := r.e
 	l, head, err := e.ledgerAt()
 	if err != nil {
@@ -195,7 +174,14 @@ func (r *inviter) run(file string) error {
 	if r.cfg, err = e.chainConfig(); err != nil {
 		return err
 	}
-	_, _, n, err := r.check(head, file)
+	r.life = e.Config.Invite + uint64(r.cfg.MaxLagSeconds) + 2*uint64(r.cfg.TimeoutSeconds) + submitGrace
+	if l.State().Params().NotAfterWindow < r.life {
+		return errors.New("invite: the network's NotAfter window is shorter than an invitation")
+	}
+	if err := r.pick(); err != nil {
+		return err
+	}
+	_, _, n, err := r.check(head)
 	if err != nil {
 		return err
 	}
@@ -220,12 +206,9 @@ func (r *inviter) run(file string) error {
 	if head, err = e.sync(l, 0); err != nil || head.Height == 0 {
 		return errors.Join(err, errors.New("invite: no verified head after the passphrase"))
 	}
-	last, raw, again, err := r.check(head, file)
+	last, raw, _, err := r.check(head)
 	if err != nil {
 		return err
-	}
-	if again.URL != n.URL {
-		return errors.New("invite: the package changed while the passphrase was typed")
 	}
 	s := l.State()
 	h, err := invite.NewHost(s.ChainID(), n.URL, anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
@@ -261,11 +244,22 @@ func (r *inviter) run(file string) error {
 		return err
 	}
 	fmt.Fprintf(e.Out, "device %s (%s) asks to join, node key %s\n", req.Name, req.Platform, shortID(req.Node))
+	if r.en.Owner.Personal && req.Platform != invite.IOS {
+		fmt.Fprintln(e.Out, "it joins as a personal device of yours; for a server, cancel with an empty code and invite it with -area")
+	}
+	if !r.en.HasIPv4 {
+		ip, ok := freeIPv4(l.State())
+		if !ok {
+			return errors.New("invite: no IPv4 address of the network is left that was never used; give -ipv4")
+		}
+		r.en.IPv4, r.en.HasIPv4 = ip, true
+		fmt.Fprintf(e.Out, "IPv4 %s (new)\n", netip.AddrFrom4(ip))
+	}
 	d, err := r.draft(&req, last)
 	if err != nil {
 		return err
 	}
-	if err := precheck(l, d); err != nil {
+	if err := e.enrollCheck(l, d); err != nil {
 		return fmt.Errorf("invite: the network would refuse this Enroll: %w", err)
 	}
 	a, err := h.Offer(raw, d)
@@ -278,6 +272,7 @@ func (r *inviter) run(file string) error {
 	}
 	code, err := e.readCode(ctx, "the code on the device (empty to cancel): ")
 	if err != nil {
+		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
 	}
 	if code == "" {
@@ -286,6 +281,7 @@ func (r *inviter) run(file string) error {
 	}
 	confirm, err := h.Check(code)
 	if err != nil {
+		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
 	}
 	fmt.Fprintf(e.Out, "type this code into the device: %s\n", e.Paint.Paint(tint.Good, confirm))
@@ -310,7 +306,7 @@ func (r *inviter) finish(h *invite.Host, d *draft.Draft) error {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
 	}
-	if err := precheck(l, d); err != nil {
+	if err := e.enrollCheck(l, d); err != nil {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return fmt.Errorf("invite: the network would refuse this Enroll: %w", err)
 	}
@@ -456,7 +452,7 @@ func (r *inviter) trial(last uint64) error {
 	if err != nil {
 		return err
 	}
-	return precheck(r.l, d)
+	return r.e.enrollCheck(r.l, d)
 }
 
 func expired(err error) error {
@@ -502,12 +498,22 @@ func (e *Env) showTicket(t invite.Ticket) {
 			fmt.Fprintf(e.Out, "\x1b[30;107m%s\x1b[0m\n", line)
 		}
 	}
-	fmt.Fprintf(e.Out, "invitation, valid until %s:\n%s\nwaiting for the device…\n", optext.Stamp(t.Expires), s)
+	fmt.Fprintf(e.Out, "invitation, valid until %s, %s left:\n%s\nwaiting for the device…\n", optext.Stamp(t.Expires), left(t.Expires, e.Now()), s)
 }
 
 type anySignature struct{}
 
 func (anySignature) Verify(sig.Alg, []byte, []byte, *sig.Signature) bool { return true }
+
+func (e *Env) enrollCheck(l *ledger.Ledger, d *draft.Draft) error {
+	err := precheck(l, d)
+	if errors.Is(err, fold.ErrTaken) {
+		if why := e.whyTaken(l, &d.Op.Body.Enroll); why != fold.ErrTaken {
+			return fmt.Errorf("%w: %v", err, why)
+		}
+	}
+	return err
+}
 
 func precheck(l *ledger.Ledger, d *draft.Draft) error {
 	var blank sig.Signature
@@ -552,36 +558,273 @@ func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, 
 	return op.PubKey{}, errors.New("invite: the anchor at the package's address holds no key of this network")
 }
 
-func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig, path string) ([]byte, *bundle.Network, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, err
+func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byte, *bundle.Network, error) {
+	ent := cfg.Entry
+	if ent == nil {
+		return nil, nil, errors.New("invite: no server for devices yet; run writ chain bundle -server REF -endpoint IP:PORT [-relay IP:PORT] once")
 	}
-	old, err := bundle.Parse(b)
+	server, err := ent.Server.PubKey()
 	if err != nil {
-		return nil, nil, fmt.Errorf("invite: %s: %w", path, err)
+		return nil, nil, fmt.Errorf("invite: chain.json server: %w", err)
+	}
+	ep, err := netip.ParseAddrPort(ent.Endpoint)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invite: chain.json endpoint %q: %w", ent.Endpoint, ErrValue)
 	}
 	s := l.State()
-	if !bytes.Equal(old.ChainID(), s.ChainID()) {
-		return nil, nil, errors.New("invite: the package is of another network")
-	}
 	var f state.FID
-	k, found := s.KeyByID(old.Server.ID())
+	k, found := s.KeyByID(server.ID())
 	if found {
 		f = state.FID(s.Key(k).Owner)
 		found = s.Key(k).Role == state.RoleNode && int(f) < s.Facts() && s.Fact(f).Kind == state.FactNode && s.Node(f).Key == k
 	}
-	relay := ""
-	if old.Relay.IsValid() {
-		relay = old.Relay.String()
-	}
-	raw, _, err := e.buildBundle(l, head, cfg, old.URL, f, found, old.Endpoint, relay)
+	raw, _, err := e.buildBundle(l, head, cfg, ent.URL, f, found, ep, ent.Relay)
 	if err != nil {
-		return nil, nil, fmt.Errorf("invite: %w", err)
+		return nil, nil, fmt.Errorf("invite: %w; if the server changed, run writ chain bundle -server REF -endpoint IP:PORT [-relay IP:PORT] again", err)
 	}
 	n, err := bundle.Parse(raw)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invite: %w", err)
 	}
 	return raw, n, nil
+}
+
+func (e *Env) whyTaken(l *ledger.Ledger, en *op.Enroll) error {
+	s, t := l.State(), l.Time()
+	for _, id := range [2]op.KeyID{en.Node.ID(), op.WireGuardID(&en.WireGuard)} {
+		if k, ok := s.KeyByID(id); ok {
+			return fmt.Errorf("the device's keys are already in the network%s; make new keys on the device", e.keyHolder(s, k))
+		}
+	}
+	scope := state.KID(0)
+	if en.Owner.Personal {
+		k, ok := s.KeyByID(en.Owner.Subject)
+		if !ok {
+			return fold.ErrTaken
+		}
+		scope = k
+	}
+	if h, ok := s.NameHolder(en.Owner.Personal, scope, en.Owner.Area, en.Name, t); ok {
+		return e.held(s, t, h, fmt.Sprintf("the name %s", en.Name))
+	}
+	if en.HasIPv4 {
+		if h, ok := s.IPv4Holder(en.IPv4, t); ok {
+			return e.held(s, t, h, fmt.Sprintf("the IPv4 address %s", netip.AddrFrom4(en.IPv4)))
+		}
+	}
+	return fold.ErrTaken
+}
+
+func (e *Env) keyHolder(s *state.State, k state.KID) string {
+	key := s.Key(k)
+	f := state.FID(key.Owner)
+	if (key.Role != state.RoleNode && key.Role != state.RoleWireGuard) || int(f) >= s.Facts() || s.Fact(f).Kind != state.FactNode {
+		return ""
+	}
+	return " (node " + e.factString(s, f) + ")"
+}
+
+func (e *Env) held(s *state.State, t uint64, h state.FID, what string) error {
+	gone := s.NodeRemoval(h)
+	if gone > t {
+		return fmt.Errorf("%s is held by node %s; choose another", what, e.factString(s, h))
+	}
+	free := gone + s.Params().Quarantine
+	return fmt.Errorf("%s was used by node %s and is free again at %s, in %s; choose another", what, e.factString(s, h), optext.Stamp(free), left(free, t))
+}
+
+func left(until, now uint64) string {
+	if until <= now {
+		return "0 s"
+	}
+	d := time.Duration(until-now) * time.Second
+	switch {
+	case d >= 48*time.Hour:
+		return fmt.Sprintf("%d days", int(d/(24*time.Hour)))
+	case d >= 2*time.Hour:
+		return fmt.Sprintf("%d hours", int(d/time.Hour))
+	case d >= 2*time.Minute:
+		return fmt.Sprintf("%d min", int(d/time.Minute))
+	}
+	return fmt.Sprintf("%d s", int(d/time.Second))
+}
+
+func freeIPv4(s *state.State) ([4]byte, bool) {
+	used := map[uint32]bool{}
+	for f := range s.Facts() {
+		if s.Fact(state.FID(f)).Kind != state.FactNode {
+			continue
+		}
+		if n := s.Node(state.FID(f)); n.HasIPv4 {
+			used[ipv4Key(n.IPv4)] = true
+		}
+	}
+	for a := ipv4Key([4]byte{100, 64, 0, 1}); a < ipv4Key([4]byte{100, 127, 255, 255}); a++ {
+		if !used[a] {
+			return [4]byte{byte(a >> 24), byte(a >> 16), byte(a >> 8), byte(a)}, true
+		}
+	}
+	return [4]byte{}, false
+}
+
+func ipv4Key(a [4]byte) uint32 {
+	return uint32(a[0])<<24 | uint32(a[1])<<16 | uint32(a[2])<<8 | uint32(a[3])
+}
+
+type eraChoice struct {
+	name string
+	file []byte
+	pub  op.PubKey
+	eras []state.EID
+	why  error
+}
+
+func (r *inviter) pick() error {
+	e, s, t := r.e, r.l.State(), r.l.Time()
+	if r.flags.era != "" {
+		ref, err := e.eraRef(r.flags.era)
+		if err != nil {
+			return err
+		}
+		r.want = &ref
+	}
+	names := []string{r.flags.as}
+	if r.flags.as == "" {
+		entries, err := os.ReadDir(e.Config.Keys())
+		if err != nil {
+			return err
+		}
+		names = names[:0]
+		for _, en := range entries {
+			if name, ok := strings.CutSuffix(en.Name(), ".key"); ok && validName(name) {
+				names = append(names, name)
+			}
+		}
+	}
+	var ok, tried []eraChoice
+	var errs []error
+	for _, name := range names {
+		if !validName(name) {
+			return ErrName
+		}
+		c, err := r.choices(s, t, name)
+		if err != nil {
+			if r.flags.as != "" {
+				return err
+			}
+			if !errors.Is(err, errNotSubject) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if len(c.eras) > 0 {
+			ok = append(ok, c)
+		} else if c.why != nil {
+			tried = append(tried, c)
+		}
+	}
+	switch {
+	case len(ok) == 1:
+	case len(ok) > 1:
+		var list []string
+		for _, c := range ok {
+			list = append(list, c.name)
+		}
+		return fmt.Errorf("invite: several keys here can invite (%s); choose one with -as", strings.Join(list, ", "))
+	case len(tried) == 1:
+		return fmt.Errorf("invite: the network would refuse an Enroll by %s: %w", tried[0].name, tried[0].why)
+	case len(tried) > 1:
+		var list []string
+		for _, c := range tried {
+			list = append(list, c.name+": "+c.why.Error())
+		}
+		return fmt.Errorf("invite: no key here can invite such a device (%s)", strings.Join(list, "; "))
+	case len(errs) > 0:
+		return errors.Join(errs...)
+	default:
+		return errors.New("invite: no key here is a subject of this network with an era in force")
+	}
+	c := ok[0]
+	era, err := r.choose(s, &c)
+	if err != nil {
+		return err
+	}
+	r.name, r.keyFile, r.author, r.era = c.name, c.file, c.pub, eraRefOf(s, era)
+	if r.en.Owner.Personal {
+		r.en.Owner.Subject = c.pub.ID()
+	}
+	fmt.Fprintf(e.Out, "inviting as %s in era %s, in force until %s\n", c.name, e.refString(r.era.Author, r.era.Counter), optext.Stamp(s.Death(era)))
+	return nil
+}
+
+func (r *inviter) choices(s *state.State, t uint64, name string) (eraChoice, error) {
+	c := eraChoice{name: name}
+	var err error
+	if c.file, err = keyfile.Read(r.e.keyPath(name)); err != nil {
+		return c, fmt.Errorf("key %s: %w", name, err)
+	}
+	if c.pub, err = keyfile.Public(c.file); err != nil {
+		return c, err
+	}
+	k, found := s.KeyByID(c.pub.ID())
+	if !found || s.Key(k).Role != state.RoleSubject || s.Key(k).Dead {
+		return c, fmt.Errorf("invite: %s: %w", name, errNotSubject)
+	}
+	var only state.EID = state.NoEra
+	if r.want != nil {
+		e, ok := s.EraByRef(*r.want)
+		if !ok || s.Era(e).Subject != k {
+			return c, fmt.Errorf("invite: %s is not an era of %s", r.flags.era, name)
+		}
+		only = e
+	}
+	last := r.e.last(s, c.pub.ID())
+	for i := range s.Eras() {
+		e := state.EID(i)
+		if s.Era(e).Subject != k || only != state.NoEra && e != only || !s.Alive(e, t) {
+			continue
+		}
+		if s.Death(e) <= t+r.life {
+			ref := eraRefOf(s, e)
+			c.why = fmt.Errorf("era %s ends at %s, before an Enroll made now would expire", r.e.refString(ref.Author, ref.Counter), optext.Stamp(s.Death(e)))
+			continue
+		}
+		r.author, r.era = c.pub, eraRefOf(s, e)
+		if r.en.Owner.Personal {
+			r.en.Owner.Subject = c.pub.ID()
+		}
+		if err := r.trial(last); err != nil {
+			c.why = err
+			continue
+		}
+		c.eras = append(c.eras, e)
+	}
+	return c, nil
+}
+
+func (r *inviter) choose(s *state.State, c *eraChoice) (state.EID, error) {
+	best := c.eras[0]
+	for _, e := range c.eras[1:] {
+		if s.Era(e).Issuer != s.Era(best).Issuer {
+			var list []string
+			for _, x := range c.eras {
+				ref := eraRefOf(s, x)
+				list = append(list, r.e.refString(ref.Author, ref.Counter))
+			}
+			return 0, fmt.Errorf("invite: %s holds eras from different issuers (%s); choose one with -era", c.name, strings.Join(list, ", "))
+		}
+		if s.Death(e) >= s.Death(best) {
+			best = e
+		}
+	}
+	return best, nil
+}
+
+func eraRefOf(s *state.State, e state.EID) op.EraRef {
+	era := s.Era(e)
+	r := op.EraRef{Counter: era.RefCounter}
+	if era.RefAuthor != state.NoKey {
+		r.Author = s.Key(era.RefAuthor).ID
+	}
+	return r
 }

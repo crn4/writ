@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/cli"
+	"github.com/crn4/writ/config"
 	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/invite/mailbox"
 	"github.com/crn4/writ/keyfile"
@@ -296,7 +297,7 @@ func TestInviteOnChain(t *testing.T) {
 	o.submit("a:1")
 	pkg := filepath.Join(t.TempDir(), "network.json")
 	o.run("chain bundle -server a:1 -endpoint 127.0.0.1:51820 -out " + pkg)
-	flags := "-as a -era root:1 -bundle " + pkg + " -personal -tags t1"
+	flags := "-tags t1"
 	raw, err := os.ReadFile(pkg)
 	if err != nil {
 		t.Fatal(err)
@@ -438,13 +439,13 @@ func TestInviteOnChain(t *testing.T) {
 	}
 
 	for name, f := range map[string]string{
-		"unknown era":            "-as a -era root:7 -bundle " + pkg + " -personal",
-		"area without the right": "-as a -era root:1 -bundle " + pkg + " -area t2",
+		"unknown era":            "-as a -era root:7",
+		"area without the right": "-as a -area t2",
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := o.invite(t, f, 240)
 			err := s.end()
-			if err == nil || !strings.Contains(err.Error(), "would refuse an Enroll by this key") || strings.Contains(s.out.String(), "writ1:") || s.prompts.Load() != 0 {
+			if err == nil || !strings.Contains(err.Error(), "would refuse an Enroll by a") && !strings.Contains(err.Error(), "not an era of a") || strings.Contains(s.out.String(), "writ1:") || s.prompts.Load() != 0 {
 				t.Fatalf("%v\n%s", err, s.out.String())
 			}
 		})
@@ -467,7 +468,9 @@ func TestInviteOnChain(t *testing.T) {
 		if err := s.end(); !errors.Is(err, invite.ErrCode) {
 			t.Fatalf("%v\n%s", err, s.out.String())
 		}
-		d.gone(1)
+		if n := d.notice(); n.Outcome != invite.Cancelled {
+			t.Fatalf("notice %+v", n)
+		}
 	})
 
 	t.Run("cancel", func(t *testing.T) {
@@ -496,14 +499,27 @@ func TestInviteOnChain(t *testing.T) {
 		}
 	})
 
-	t.Run("era ends before the signature", func(t *testing.T) {
+	t.Run("era ends within the Enroll's life", func(t *testing.T) {
 		o.op("grant -as root -subject b -label b -caps enroll-own:t1/* -limit 2 -term 20s", "root-key", "b")
 		o.submit("root:2")
-		s := o.invite(t, "-as b -era root:2 -bundle "+pkg+" -personal", 240)
-		d := newDevice(t, s, "phone6", nil)
+		s := o.invite(t, "-as b -era root:2", 240)
+		if err := s.end(); err == nil || !strings.Contains(err.Error(), "before an Enroll made now would expire") || strings.Contains(s.out.String(), "writ1:") || s.prompts.Load() != 0 {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+	})
+
+	t.Run("the network changed before the signature", func(t *testing.T) {
+		s := o.invite(t, flags, 240)
+		s.await(ticketLine)
+		d := newDevice(t, s, "phone8", nil)
+		if _, err := d.get(0); err != nil {
+			t.Fatalf("%v: %v\n%s", err, s.end(), s.out.String())
+		}
 		code := d.offer()
 		s.await(codePrompt)
-		time.Sleep(25 * time.Second)
+		other := o.clone(t)
+		other.op(fmt.Sprintf("enroll -as a -era root:1 -node srv2 -wg %s -name srv2 -area t1", other.wgKey()), "a", "srv2")
+		other.submit()
 		s.typeLine(code)
 		d.sign(s.await(confirmLine)[1])
 		if n := d.notice(); n.Outcome != invite.Cancelled {
@@ -524,4 +540,26 @@ func TestInviteOnChain(t *testing.T) {
 			t.Fatalf("a refused invitation left a node:\n%s", out)
 		}
 	})
+}
+
+func (o *operator) clone(t *testing.T) *operator {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(o.e.Config.Home)); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := filepath.Glob(filepath.Join(dir, "keys", "*"))
+	for _, k := range keys {
+		if err := os.Chmod(k, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := config.Default(dir)
+	c.KDF = o.e.Config.KDF
+	n := &operator{t: t, wg: 1000}
+	e := *o.e
+	e.Config, e.Out = c, &n.out
+	n.e = &e
+	n.run("key new srv2")
+	return n
 }
