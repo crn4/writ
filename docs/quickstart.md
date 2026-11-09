@@ -417,7 +417,7 @@ sudo writ-agent uninstall
 
 ## 14. iPhone
 
-The iPhone joins as another personal device of `me`, a client only: an app with a Packet Tunnel extension (`ios/`) that reaches the server by address and by name and checks the chain itself. Build it with Xcode, sign it with a paid developer account and enrol it as `ios/README.md` describes: the phone makes its keys, `writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -out phone.json` gives it the network package, the phone signs its Enroll and the Mac submits it. The phone resolves names through the server's DNS, so it also needs an Allow from `@me` to `infra/server` on `udp:53`.
+The iPhone joins as another personal device of `me`, a client only: an app with a Packet Tunnel extension (`ios/`) that reaches the server by address and by name and checks the chain itself. Build it with Xcode, sign it with a paid developer account and add it with an invitation as `ios/README.md` describes: once, `writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -relay 203.0.113.10:26662` names the server and the relay new devices use (the relay is set up in step 15; leave `-relay` out until then and run the command again after); then `writ invite` on the Mac picks `me` (the only key here that may add a personal device) and its era, and shows a QR code that the phone scans in Join a network. The phone makes new keys, the codes are compared, the phone signs and the Mac submits the Enroll with a new IPv4 address. The phone resolves names through the server's DNS, so it also needs an Allow from `@me` to `infra/server` on `udp:53`.
 
 ## 15. The phone through the Mac (gateway)
 
@@ -474,7 +474,7 @@ The commands below assume this era is `root:3` (`writ op` prints its name; it is
 
 Give the Mac's agent the relay and turn the gateway on: in `/etc/writ/agent.json` the anchor's entry gains `"relay": "203.0.113.10:26662"`, and the file gains `"gateway": {"enabled": true, "snat": true}` (on macOS `snat` must be true). A gateway takes no client routes of its own.
 
-The Mac and the phone both need an IPv4 address in the network, which only an Enroll gives. A device enrolled without `-ipv4` (steps 6 and 14) is enrolled again with new keys, a new name and `-replace` of its old Enroll; the old node leaves the network with it, and its name and address stay held for the quarantine (7 days), so the name changes. On the Mac (the agent signs only an Enroll of its own current key, so the old name cannot be transferred):
+The Mac and the phone both need an IPv4 address in the network, which only an Enroll gives (`writ invite` gives one by default). A device enrolled without `-ipv4` (step 6) is enrolled again with new keys, a new name and `-replace` of its old Enroll; the old node leaves the network with it, and its name and address stay held for the quarantine (7 days), so the name changes. On the Mac (the agent signs only an Enroll of its own current key, so the old name cannot be transferred):
 
 ```sh
 sudo launchctl bootout system/org.writ.agent
@@ -515,12 +515,7 @@ An Allow with prefixes permits only what it shares with the Route, and never the
 
 ### The phone
 
-Enrol the phone again with an IPv4 address as `ios/README.md` describes ("To enrol the phone again"): Keys, "New keys", a package that names the relay and an Enroll with `-ipv4` and `-replace`:
-
-```sh
-writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -relay 203.0.113.10:26662 -out phone2.json
-writ op enroll -as me -era root:3 -node ed25519:<node> -wg <wireguard> -name iphone2 -personal -ipv4 100.64.0.11 -replace <the phone's Enroll>
-```
+The phone needs the relay in its network package. A phone that joined before `writ chain bundle` named the relay saves a newer package: `writ chain bundle -server ops:1 -endpoint 203.0.113.10:51820 -relay 203.0.113.10:26662 -out phone2.json`, copied as base64 and saved in Advanced, Network package (`ios/README.md`). A phone without an IPv4 address leaves the network in Advanced and joins again with a new invitation and a new name; retire its old Enroll with `writ op retire`.
 
 Turn the tunnel on. On the Tunnel screen, "Networks behind your devices" shows "Through <the Mac's name>" with the Mac's prefixes under it: switch it on. The phone uses all of the Mac's prefixes, including the one that holds the DNS servers and any the Mac publishes later with `writ gateway publish`; a prefix the Mac stops publishing is dropped. The phone then routes these prefixes into the tunnel, registers on the relay, and shows the relay as registered.
 
