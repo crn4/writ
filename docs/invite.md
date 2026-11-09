@@ -2,11 +2,11 @@
 
 An owner adds a new device without copying keys, packages or drafts by hand. The owner runs `writ invite` on a Mac and shows the new device an invitation. The device and the Mac then exchange four sealed messages through a mailbox on the anchor. The owner types a code from the device into the Mac, and a code from the Mac into the device. The Mac signs the Enroll last.
 
-This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`; the CLI and the device sides are described with their commands.
+This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`, the owner's command `writ invite` in `docs/cli.md`, and the device sides with their commands.
 
 ## What each party learns
 
-- **A holder of the invitation who has neither the device nor the Mac.** Learns the network's chain ID and the anchor's address. If that holder plays the device, the Mac's code check fails and the invitation closes.
+- **A holder of the invitation who has neither the device nor the Mac.** From the invitation alone, learns the network's chain ID and the anchor's address. If that holder answers before the device, the holder also receives A: the network package (genesis, anchor keys, the server's endpoint and relay) and the Enroll (owner, area, tags, IPv4). The holder gets no signature, and the Mac's code check fails and closes the invitation.
 - **The anchor and the network.** See the mailbox ID (a hash of the Mac's one-time key), the sizes and times of the messages, and the device's IP address. They can delay or drop messages, which is a matter of availability only.
 - **Someone who replaces the invitation on its way to the device** (clipboard, terminal multiplexer, jump host). Can run a session with the device and another with the Mac. To pass, the code the device shows must equal the code the Mac expects. Neither code depends on anything the attacker can choose after seeing the other side's randomness, so one attempt succeeds with probability 10⁻⁶. The device also signs only after the owner types the Mac's second code into it, so an attacker who controls only the device's session gets no signature.
 
@@ -58,7 +58,7 @@ The mailbox ID is `SHA-256("writ/invite-mailbox\0" ‖ E_M)`.
 4. **S, device → Mac.** `seal(signature, node signature over the operation)`.
    - The Mac checks the signature against the node key from R, over its own copy of the operation, and adds it to the draft. It checks the operation again on its verified head, and signs last.
 5. **N, Mac → device.** `seal(notice, [added | refused | cancelled, height])`. The height is above zero exactly when the outcome is added, and added comes only after a valid S.
-   - The device shows N but does not rely on it. It confirms the enrollment from its own verified chain.
+   - The device shows N but does not rely on it. It confirms the enrollment from its own verified chain. A box that closes after the device sent S means the outcome is unknown to the Mac too, not a failure: the device checks its chain.
 
 ## Rules on each side
 

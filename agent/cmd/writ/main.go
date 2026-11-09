@@ -65,6 +65,7 @@ func run(mode string, args []string) error {
 		Rand:       rand.Reader,
 		Now:        func() uint64 { return uint64(time.Now().Unix()) },
 		Passphrase: passphrase,
+		Prompt:     typed,
 		Chain:      clichain.New(),
 		In:         os.Stdin,
 		System:     newSystem(),
@@ -85,9 +86,15 @@ func passphrase(name string, confirm bool) ([]byte, error) {
 		}
 		return bytes.TrimRight(b, "\r\n"), nil
 	}
+	return ask(name, confirm, "; set WRIT_PASSPHRASE_FILE")
+}
+
+func typed(name string) ([]byte, error) { return ask(name, false, "") }
+
+func ask(name string, confirm bool, hint string) ([]byte, error) {
 	in, out, err := openTTY()
 	if err != nil {
-		return nil, fmt.Errorf("no terminal for the passphrase of %s; set WRIT_PASSPHRASE_FILE", name)
+		return nil, fmt.Errorf("no terminal for the passphrase of %s%s", name, hint)
 	}
 	defer in.Close()
 	if out != in {

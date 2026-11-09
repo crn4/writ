@@ -145,3 +145,12 @@ func (k *PrivateKey) signP256(rand io.Reader, digest []byte) (*big.Int, *big.Int
 	}
 	return v.R, v.S, nil
 }
+
+func (k *PrivateKey) Wipe() {
+	clear(k.ed)
+	if k.p256 != nil && k.p256.D != nil {
+		clear(k.p256.D.Bits())
+		k.p256.D.SetInt64(0)
+	}
+	k.alg, k.ed, k.p256 = 0, nil, nil
+}

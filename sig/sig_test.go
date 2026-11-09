@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/asn1"
 	"encoding/hex"
+	"errors"
 	"math/big"
 	"testing"
 )
@@ -266,4 +267,32 @@ func BenchmarkParseP256(b *testing.B) {
 
 func sha256Sum(msg []byte) [32]byte {
 	return sha256.Sum256(msg)
+}
+
+func TestWipe(t *testing.T) {
+	for _, alg := range []Alg{Ed25519, P256} {
+		k, err := GenerateKey(alg, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seed := k.ed
+		var words []big.Word
+		if k.p256 != nil {
+			words = k.p256.D.Bits()
+		}
+		k.Wipe()
+		for _, w := range words {
+			if w != 0 {
+				t.Fatal("p256: the scalar stays in memory")
+			}
+		}
+		if _, err := k.Sign(rand.Reader, []byte("m")); !errors.Is(err, ErrAlg) {
+			t.Fatalf("%v: a wiped key signs: %v", alg, err)
+		}
+		for _, b := range seed {
+			if b != 0 {
+				t.Fatalf("%v: the seed stays in memory", alg)
+			}
+		}
+	}
 }

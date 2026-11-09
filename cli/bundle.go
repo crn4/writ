@@ -14,11 +14,12 @@ import (
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
-var errNoHead = errors.New("chain bundle: no verified head; the anchors are not reachable")
+var errNoHead = errors.New("no verified head; the anchors are not reachable")
 
 func (e *Env) chainBundle(args []string) error {
 	fs := newFlags("chain bundle")
@@ -67,53 +68,62 @@ func (e *Env) chainBundle(args []string) error {
 	if err != nil {
 		return err
 	}
-	if l.State().Control().Regenesis != 0 {
-		return errors.New("chain bundle: the phone cannot follow a chain started by Regenesis")
-	}
-	if head.Height == 0 {
-		return errNoHead
-	}
 	s := l.State()
 	f, ok := s.FactByRef(ref)
-	if !ok || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {
-		return fmt.Errorf("chain bundle: %s is not a node in force", *server)
-	}
-	name, ok := dns.Name(s, f)
-	if !ok {
-		return fmt.Errorf("chain bundle: %s holds no name", *server)
-	}
-	k := s.Key(s.Node(f).Key)
-	node, err := op.NewPubKey(k.Alg, k.Raw())
+	raw, b, err := e.buildBundle(l, head, &cfg, url, f, ok, ep, *via)
 	if err != nil {
-		return err
-	}
-	keys, err := anchorKeys(s, cfg.AnchorKeys)
-	if err != nil {
-		return err
-	}
-	g := l.Genesis()
-	gj, err := genesis.Marshal(&g)
-	if err != nil {
-		return err
-	}
-	addr := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, node.Bytes))
-	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchor: bundle.Anchor{URL: url, Keys: keys},
-		TrustHeight: head.Height, TrustHash: hex.EncodeToString(head.Hash[:]),
-		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}, Relay: *via}
-	raw, err := bundle.Marshal(&b)
-	if err != nil {
-		return fmt.Errorf("chain bundle: %w", err)
+		return fmt.Errorf("chain bundle: %s: %w", *server, err)
 	}
 	if err := writeExclusive(*out, raw); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.Out, "network %s, chain %s, anchor %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
-		b.Network, g.ChainID, url, head.Height, head.Hash, name, addr, ep)
+		b.Network, s.ChainID(), url, head.Height, head.Hash, b.Server.Name, b.Server.Address, ep)
 	if b.Relay != "" {
 		fmt.Fprintf(e.Out, "relay %s\n", b.Relay)
 	}
 	fmt.Fprintf(e.Out, "in %s\n", *out)
 	return nil
+}
+
+func (e *Env) buildBundle(l *ledger.Ledger, head Head, cfg *chainConfig, url string, f state.FID, found bool, ep netip.AddrPort, relay string) ([]byte, *bundle.Bundle, error) {
+	s := l.State()
+	if s.Control().Regenesis != 0 {
+		return nil, nil, errors.New("a device cannot follow a chain started by Regenesis")
+	}
+	if head.Height == 0 {
+		return nil, nil, errNoHead
+	}
+	if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {
+		return nil, nil, errors.New("the server is not a node in force")
+	}
+	name, ok := dns.Name(s, f)
+	if !ok {
+		return nil, nil, errors.New("the server holds no name")
+	}
+	k := s.Key(s.Node(f).Key)
+	node, err := op.NewPubKey(k.Alg, k.Raw())
+	if err != nil {
+		return nil, nil, err
+	}
+	keys, err := anchorKeys(s, cfg.AnchorKeys)
+	if err != nil {
+		return nil, nil, err
+	}
+	g := l.Genesis()
+	gj, err := genesis.Marshal(&g)
+	if err != nil {
+		return nil, nil, err
+	}
+	addr := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, node.Bytes))
+	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchor: bundle.Anchor{URL: url, Keys: keys},
+		TrustHeight: head.Height, TrustHash: hex.EncodeToString(head.Hash[:]),
+		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}, Relay: relay}
+	raw, err := bundle.Marshal(&b)
+	if err != nil {
+		return nil, nil, err
+	}
+	return raw, &b, nil
 }
 
 func anchorKeys(s *state.State, pinned []genesis.Key) ([]genesis.Key, error) {
@@ -132,7 +142,7 @@ func anchorKeys(s *state.State, pinned []genesis.Key) ([]genesis.Key, error) {
 		}
 	}
 	if len(out) > bundle.MaxKeys {
-		return nil, fmt.Errorf("chain bundle: more than %d anchor keys: %w", bundle.MaxKeys, ErrValue)
+		return nil, fmt.Errorf("more than %d anchor keys: %w", bundle.MaxKeys, ErrValue)
 	}
 	return out, nil
 }

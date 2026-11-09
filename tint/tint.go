@@ -56,6 +56,8 @@ func New(d Depth) Painter {
 	return p
 }
 
+func (p Painter) On() bool { return p.depth != Off }
+
 func (p Painter) Paint(r Role, s string) string {
 	if p.depth == Off || r >= roles || s == "" {
 		return s

@@ -8,6 +8,7 @@ import (
 var (
 	ErrShared = errors.New("file is accessible by other users")
 	ErrOwner  = errors.New("file belongs to another user")
+	ErrBusy   = errors.New("file is locked by another process")
 )
 
 func SyncDir(dir string) error {

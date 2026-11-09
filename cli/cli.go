@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/config"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -32,6 +33,7 @@ type Env struct {
 	Rand       io.Reader
 	Now        func() uint64
 	Passphrase func(name string, confirm bool) ([]byte, error)
+	Prompt     func(name string) ([]byte, error)
 	Chain      Follower
 	In         io.Reader
 	System     System
@@ -53,36 +55,41 @@ writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | poo
 writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
 writ queue | queue drop DRAFT [-later]
-` + gatewayUsage
+` + inviteUsage + gatewayUsage
 
 func Run(e *Env, args []string) error {
 	if len(args) == 0 {
 		fmt.Fprintln(e.Out, usage)
 		return ErrUsage
 	}
-	cmd, rest := args[0], args[1:]
-	switch cmd {
-	case "key":
-		return e.key(rest)
-	case "dev":
-		return e.dev(rest)
-	case "chain":
-		return e.chain(rest)
-	case "regen":
-		return e.regen(rest)
-	case "op":
-		return e.op(rest)
-	case "pool":
-		return e.poolCmd(rest)
-	case "sign":
-		return e.sign(rest)
-	case "queue":
-		return e.queueCmd(rest)
-	case "gateway":
-		return e.gateway(rest)
+	do, ok := map[string]func([]string) error{
+		"key": e.key, "dev": e.dev, "chain": e.chain, "regen": e.regen, "op": e.op, "pool": e.poolCmd,
+		"sign": e.sign, "queue": e.queueCmd, "gateway": e.gateway, "invite": e.invite,
+	}[args[0]]
+	if !ok {
+		fmt.Fprintln(e.Out, usage)
+		return ErrUsage
 	}
-	fmt.Fprintln(e.Out, usage)
-	return ErrUsage
+	unlock, err := e.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return do(args[1:])
+}
+
+func (e *Env) lock() (func(), error) {
+	if err := os.MkdirAll(e.Config.Home, 0o700); err != nil {
+		return nil, err
+	}
+	unlock, err := osfile.Lock(filepath.Join(e.Config.Home, "lock"))
+	if errors.Is(err, osfile.ErrBusy) {
+		return nil, errors.New("another writ command is using this home")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock of this home: %w", err)
+	}
+	return unlock, nil
 }
 
 var deviceNames = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}

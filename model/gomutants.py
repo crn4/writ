@@ -525,7 +525,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite")
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "docs", "assets")
 
 
@@ -1926,8 +1926,8 @@ PHONE_MUTANTS = {
     "bundleAnyAddress": [("bundle/bundle.go", "err != nil || a != n.Address {", "err != nil || a != n.Address && false {")],
     "bundleAnyName": [("bundle/bundle.go", "\tif !ValidName(b.Server.Name, b.Network) {", "\tif false {")],
     "bundleAnyEndpoint": [("bundle/bundle.go", "err != nil || !endpoint.Valid(n.Endpoint) {", "err != nil || !endpoint.Valid(n.Endpoint) && false {")],
-    "cliBundleAnyFact": [("cli/bundle.go", "if !ok || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {", "if !ok {")],
-    "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn errNoHead", "\tif false {\n\t\treturn errNoHead")],
+    "cliBundleAnyFact": [("cli/bundle.go", "if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {", "if !found {")],
+    "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn nil, nil, errNoHead", "\tif false {\n\t\treturn nil, nil, errNoHead")],
 }
 MUTANTS.update(PHONE_MUTANTS)
 PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*" for name in ("phoneLowerTrustTaken", "phoneNewTrustIgnored", "phoneLegacyAsCurrent", "phoneIdentityWithTrust", "phoneTrustBelowLedger", "phonePackageWritesRoot", "phoneFreshRootTakesPackage", "phoneNoUnverifiedRoot", "phoneUnverifiedKept", "phoneLegacyKeepsBlock", "phoneRootZeroLegacy", "phoneRootZeroWithHash")})
@@ -2166,6 +2166,30 @@ CLIENT_MUTANTS = {
 }
 MUTANTS.update(CLIENT_MUTANTS)
 PACKAGES.update({name: "./invite/mailbox/" for name in CLIENT_MUTANTS})
+
+INVITE_CLI_MUTANTS = {
+    "inviteNoFirstCheck": [("cli/invite.go", "\tif err := precheck(l, d); err != nil {\n\t\treturn fmt.Errorf(", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(")],
+    "inviteNoSecondCheck": [("cli/invite.go", "if err := precheck(l, d); err != nil {\n\t\tr.notice(", "if err := error(nil); err != nil {\n\t\tr.notice(")],
+    "inviteKeepsTheBox": [("cli/invite.go", "func (r *inviter) close() {\n\tif !r.open {", "func (r *inviter) close() {\n\tif true {")],
+    "inviteEmptyCodeTried": [("cli/invite.go", "if code == \"\" {", "if code == \"-\" {")],
+    "inviteNoTrial": [("cli/invite.go", "if err := r.trial(last); err != nil {", "if err := error(nil); err != nil {")],
+    "inviteStaleTrust": [("cli/invite.go", "raw, _, err := e.buildBundle(l, head, cfg,", "raw, _, err := e.buildBundle(l, Head{Height: old.TrustHeight, Hash: old.TrustHash}, cfg,")],
+    "homeNotLocked": [("cli/cli.go", "unlock, err := osfile.Lock(filepath.Join(e.Config.Home, \"lock\"))", "unlock, err := func() {}, error(nil)")],
+    "inviteAnchorWordFirst": [("cli/invite.go", "\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n\tcase !anchorOK:\n\t\treturn refused\n", "\tcase !anchorOK:\n\t\treturn refused\n\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n")],
+    "inviteUnverifiedAdded": [("cli/invite.go", "\t\treturn refused\n\t}\n\treturn unknown\n}", "\t\treturn refused\n\t}\n\treturn added\n}")],
+    "inviteCodeNoDeadline": [("cli/invite.go", "\tcase <-ctx.Done():\n\t\tfmt.Fprintln(e.Out)", "\tcase <-make(chan struct{}):\n\t\tfmt.Fprintln(e.Out)")],
+    "inviteAddedByCounter": [("cli/invite.go", "return in.Height, s.Key(s.Node(f).Key).ID == o.Body.Enroll.Node.ID()", "return in.Height, true")],
+    "inviteIgnoresQueue": [("cli/invite.go", "if next != last+1 {", "if next < last {")],
+}
+MUTANTS.update(INVITE_CLI_MUTANTS)
+PACKAGES.update({name: "agent/clichain:TestInviteOnChain" for name in INVITE_CLI_MUTANTS})
+PACKAGES.update({name: "./cli/" for name in ("inviteAnchorWordFirst", "inviteUnverifiedAdded", "inviteCodeNoDeadline", "inviteAddedByCounter")})
+QR_MUTANTS = {
+    "qrFormatOtherMask": [("qr/qr.go", "\t\tc.format(mask)\n", "\t\tc.format((mask + 1) % 8)\n")],
+    "wipeKeepsSeed": [("sig/sign.go", "\tclear(k.ed)\n\tif k.p256", "\tif k.p256")],
+}
+MUTANTS.update(QR_MUTANTS)
+PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
 
 
 def stale():

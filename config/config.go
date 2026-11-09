@@ -21,10 +21,11 @@ type Config struct {
 	KDF         keyfile.KDF `json:"kdf"`
 	SigCacheLog uint8       `json:"sig_cache_log"`
 	RecentIssue uint64      `json:"recent_issue"`
+	Invite      uint64      `json:"invite_seconds"`
 }
 
 func Default(home string) Config {
-	return Config{Home: home, KDF: keyfile.DefaultKDF(), SigCacheLog: 16, RecentIssue: 7 * 86400}
+	return Config{Home: home, KDF: keyfile.DefaultKDF(), SigCacheLog: 16, RecentIssue: 7 * 86400, Invite: 240}
 }
 
 func Load(path, home string) (Config, error) {
@@ -48,7 +49,7 @@ func Load(path, home string) (Config, error) {
 }
 
 func (c *Config) Validate() error {
-	if !filepath.IsAbs(c.Home) || c.SigCacheLog > fold.MaxCacheLog || c.RecentIssue > math.MaxUint32 {
+	if !filepath.IsAbs(c.Home) || c.SigCacheLog > fold.MaxCacheLog || c.RecentIssue > math.MaxUint32 || c.Invite < 10 || c.Invite > 240 {
 		return ErrInvalid
 	}
 	return c.KDF.Validate()
