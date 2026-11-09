@@ -2,6 +2,7 @@ package peerview
 
 import (
 	"bytes"
+	"encoding/base64"
 	"net/netip"
 	"slices"
 	"strings"
@@ -23,6 +24,11 @@ type View struct {
 	Name, IPv6, IPv4 string
 	Protocol         uint64
 	peers            []Peer
+	short            []abbrev
+}
+
+type abbrev struct {
+	key, name string
 }
 
 type named struct {
@@ -42,6 +48,10 @@ func New(c *dataplane.Config, table *dns.Table, protocol uint64) *View {
 	for name, v6 := range table.Names() {
 		names = append(names, named{v6, name})
 	}
+	return newView(c, names, protocol)
+}
+
+func newView(c *dataplane.Config, names []named, protocol uint64) *View {
 	slices.SortFunc(names, func(a, b named) int { return bytes.Compare(a.v6[:], b.v6[:]) })
 	v := &View{Name: nameOf(names, c.IPv6), Protocol: protocol, peers: make([]Peer, len(c.Peers))}
 	v.IPv6, v.IPv4 = Addrs(c.IPv6, c.HasIPv4, c.IPv4)
@@ -51,7 +61,25 @@ func New(c *dataplane.Config, table *dns.Table, protocol uint64) *View {
 		v.peers[i].status.IPv6, v.peers[i].status.IPv4 = Addrs(p.IPv6, p.HasIPv4, p.IPv4)
 	}
 	slices.SortFunc(v.peers, func(a, b Peer) int { return bytes.Compare(a.wg[:], b.wg[:]) })
+	v.short = abbreviate(v.peers)
 	return v
+}
+
+func abbreviate(peers []Peer) []abbrev {
+	out := make([]abbrev, 0, len(peers))
+	for i := range peers {
+		k := base64.StdEncoding.EncodeToString(peers[i].wg[:])
+		out = append(out, abbrev{key: "peer(" + k[:4] + "…" + k[39:43] + ")", name: "peer(" + peers[i].status.Name + ")"})
+	}
+	slices.SortFunc(out, func(a, b abbrev) int { return strings.Compare(a.key, b.key) })
+	kept := out[:0]
+	for i := range out {
+		if out[i].name == "peer()" || i > 0 && out[i-1].key == out[i].key || i+1 < len(out) && out[i+1].key == out[i].key {
+			continue
+		}
+		kept = append(kept, out[i])
+	}
+	return kept
 }
 
 func nameOf(names []named, v6 [16]byte) string {
@@ -78,4 +106,14 @@ func (v *View) Peers(stats []tunnel.Stat, now time.Time, online time.Duration) [
 	}
 	statusd.Judge(out, now, online)
 	return out
+}
+
+func (v *View) Named(line string) string {
+	if !strings.Contains(line, "peer(") {
+		return line
+	}
+	for i := range v.short {
+		line = strings.ReplaceAll(line, v.short[i].key, v.short[i].name)
+	}
+	return line
 }

@@ -22,6 +22,18 @@ func TestNewView(t *testing.T) {
 	}
 }
 
+func TestNewViewNamesPeers(t *testing.T) {
+	var k [32]byte
+	for i := range k {
+		k[i] = byte(i)
+	}
+	c := &dataplane.Config{IPv6: [16]byte{0: 0xfd, 15: 1}, Peers: []dataplane.Peer{{WireGuard: k, IPv6: [16]byte{0: 0xfd, 15: 2}}}}
+	v := newView(c, []named{{[16]byte{0: 0xfd, 15: 2}, "mac2.me.user.writ.internal"}, {[16]byte{0: 0xfd, 15: 1}, "se.me.user.writ.internal"}}, 1)
+	if v.Name != "se.me.user.writ.internal" || v.Named("peer(AAEC…dHh8) - x") != "peer(mac2.me.user.writ.internal) - x" {
+		t.Fatalf("%q %q", v.Name, v.Named("peer(AAEC…dHh8) - x"))
+	}
+}
+
 func TestNameOf(t *testing.T) {
 	names := []named{{[16]byte{1}, "a.home.internal"}, {[16]byte{3}, "c.home.internal"}}
 	for _, c := range []struct {
@@ -68,5 +80,31 @@ func TestPeerStatus(t *testing.T) {
 		if string(got) != string(want) {
 			t.Fatalf("%s: %s, want %s", c.name, got, want)
 		}
+	}
+}
+
+func TestNamed(t *testing.T) {
+	var k, twin [32]byte
+	for i := range k {
+		k[i] = byte(i)
+	}
+	twin = k
+	twin[10] ^= 0xff
+	other := twin
+	other[0] = 0xff
+	v := &View{short: abbreviate([]Peer{{k, statusd.Peer{Name: "mac2.me.user.writ.internal"}}, {[32]byte{9}, statusd.Peer{}}})}
+	for _, c := range []struct{ in, want string }{
+		{"peer(AAEC…dHh8) - Failed to send handshake initiation: no known endpoint for peer", "peer(mac2.me.user.writ.internal) - Failed to send handshake initiation: no known endpoint for peer"},
+		{"peer(CQAA…AAAA) - Handshake did not complete", "peer(CQAA…AAAA) - Handshake did not complete"},
+		{"peer(ZZZZ…ZZZZ) - unknown", "peer(ZZZZ…ZZZZ) - unknown"},
+		{"relay registration failed", "relay registration failed"},
+	} {
+		if got := v.Named(c.in); got != c.want {
+			t.Errorf("%q: %q", c.in, got)
+		}
+	}
+	shared := abbreviate([]Peer{{k, statusd.Peer{Name: "a.home.internal"}}, {twin, statusd.Peer{Name: "b.home.internal"}}, {other, statusd.Peer{Name: "c.home.internal"}}})
+	if len(shared) != 1 || shared[0].name != "peer(c.home.internal)" {
+		t.Fatalf("two peers with one abbreviation: %+v", shared)
 	}
 }

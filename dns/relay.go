@@ -65,3 +65,11 @@ func ServFail(in, out []byte) []byte {
 	}
 	return out
 }
+
+func Negative(reply []byte) bool {
+	if len(reply) < headerLen || reply[2]&0x80 == 0 {
+		return false
+	}
+	rcode := reply[3] & 0x0f
+	return rcode == rcodeNXDomain || rcode == rcodeOK && binary.BigEndian.Uint16(reply[6:]) == 0
+}

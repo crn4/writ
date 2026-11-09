@@ -84,12 +84,21 @@ struct CoreStatus: Decodable {
     let dns: String?
     let dnsAddress: String?
     let dnsServers: [String]?
+    let dnsGateway: GatewayDNS?
     let heapBytes: UInt64
     let goMemoryBytes: UInt64
     let goroutines: UInt64
     let log: [String]?
     let footprintBytes: UInt64?
     let availableBytes: UInt64?
+}
+
+struct GatewayDNS: Decodable {
+    let asked: UInt64
+    let answered: UInt64
+    let late: UInt64
+    let lastMs: Int64
+    let lateAt: Int64?
 }
 
 struct JoinResult: Decodable {

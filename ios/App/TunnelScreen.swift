@@ -742,6 +742,7 @@ struct DetailsScreen: View {
                     if let relay = s.relay { Field(title: "Relay", value: "\(relay), \(s.relayRegistered == true ? "registered" : "not registered")") }
                     if s.dns == "gateway", let servers = s.dnsServers {
                         Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", ")), public if silent")
+                        if let g = s.dnsGateway { Field(title: "Gateway DNS", value: StatusWords.gatewayDNS(g, now: now)) }
                     } else if s.dns == "server" {
                         Field(title: "DNS", value: "the network's names only")
                     }
@@ -785,6 +786,14 @@ struct AboutSection: View {
 }
 
 enum StatusWords {
+    static func gatewayDNS(_ g: GatewayDNS, now: Int64) -> String {
+        var parts = ["\(g.answered) of \(g.asked) answered" + (g.answered > 0 ? ", last in \(g.lastMs) ms" : "")]
+        if g.late > 0 {
+            parts.append("\(g.late) without an answer" + (g.lateAt.map { ", last \(Words.ago(now - $0))" } ?? ""))
+        }
+        return parts.joined(separator: "; ")
+    }
+
     static func memory(_ s: CoreStatus) -> String {
         let mb = { (b: UInt64) in String(format: "%.1f MB", Double(b) / 1_048_576) }
         var parts = ["Go heap \(mb(s.heapBytes))", "Go total \(mb(s.goMemoryBytes))", "\(s.goroutines) goroutines"]

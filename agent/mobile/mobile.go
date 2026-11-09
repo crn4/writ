@@ -245,7 +245,13 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	}
 	c.ends = &endpoints{at: c.net.Endpoint.String()}
 	wg := device.NewLogger(device.LogLevelError, "wireguard: ")
-	wg.Errorf = func(format string, args ...any) { c.log.Warn(fmt.Sprintf(format, args...)) }
+	wg.Errorf = func(format string, args ...any) {
+		line := fmt.Sprintf(format, args...)
+		if v := c.devices.Load(); v != nil {
+			line = v.Named(line)
+		}
+		c.log.Warn(line)
+	}
 	c.bind = reflex.NewBind(bind, packetSize(s.MTU))
 	params := &c.net.Genesis.Params
 	c.res = newResolver(c.ctx, params.NetworkPrefix, params.NetworkName.Bytes(), s)
@@ -580,6 +586,7 @@ type Status struct {
 	DNS         string         `json:"dns"`
 	DNSAddress  string         `json:"dns_address"`
 	DNSServers  []string       `json:"dns_servers,omitempty"`
+	DNSGateway  *GatewayDNS    `json:"dns_gateway,omitempty"`
 	Heap        uint64         `json:"heap_bytes"`
 	Memory      uint64         `json:"go_memory_bytes"`
 	Goroutines  uint64         `json:"goroutines"`
@@ -622,6 +629,7 @@ func (c *Core) Status() Status {
 		st.RoutesError = e.err.Error()
 	}
 	st.DNS, st.DNSServers = c.res.mode()
+	st.DNSGateway = c.res.gatewayStats()
 	st.DNSAddress = VirtualDNS(c.net.Genesis.Params.NetworkPrefix).String()
 	st.Version, st.FreshLeft = buildinfo.Revision(), int64(c.gate.Left().Seconds())
 	if at, ok := c.gate.LastRound(); !at.IsZero() {

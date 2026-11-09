@@ -58,6 +58,29 @@ type resolver struct {
 	waiting  atomic.Int32
 	mu       sync.Mutex
 	pending  map[uint16]*inflight
+	stats    relayStats
+}
+
+type relayStats struct {
+	asked, answered, late atomic.Uint64
+	lastMS, lateAt        atomic.Int64
+}
+
+type GatewayDNS struct {
+	Asked    uint64 `json:"asked"`
+	Answered uint64 `json:"answered"`
+	Late     uint64 `json:"late"`
+	LastMS   int64  `json:"last_ms"`
+	LateAt   int64  `json:"late_at,omitempty"`
+}
+
+func (r *resolver) gatewayStats() *GatewayDNS {
+	s := &r.stats
+	g := &GatewayDNS{Answered: s.answered.Load(), Late: s.late.Load(), LastMS: s.lastMS.Load(), LateAt: s.lateAt.Load()}
+	if g.Asked = s.asked.Load(); g.Asked == 0 {
+		return nil
+	}
+	return g
 }
 
 func VirtualDNS(network params.ULA) netip.Addr {
@@ -206,12 +229,15 @@ func (r *resolver) local(q []byte, client netip.AddrPort) {
 func (r *resolver) resolve(q []byte, client netip.AddrPort) {
 	up := r.up.Load()
 	gateway := up != nil && len(up.servers) > 0
+	relayed := gateway && dns.Relayable(q)
 	var reply []byte
-	if gateway && dns.Relayable(q) {
+	if relayed {
 		reply = r.relay(q, up)
 	}
 	if reply == nil && dns.Forwardable(q) {
-		reply = r.public(q)
+		if reply = r.public(q); relayed && dns.Negative(reply) {
+			reply = nil
+		}
 	}
 	if reply != nil {
 		r.answer(q, reply, client)
@@ -237,6 +263,7 @@ func (r *resolver) relay(q []byte, up *upstream) []byte {
 	p := &inflight{id: random16(), query: slices.Clone(q), servers: up.servers, limit: dns.ReplySize(q), done: make(chan []byte, 1)}
 	binary.BigEndian.PutUint16(p.query, p.id)
 	dns.Clamp(p.query)
+	r.stats.asked.Add(1)
 	r.mu.Lock()
 	port := uint16(0)
 	for range 8 {
@@ -248,6 +275,7 @@ func (r *resolver) relay(q []byte, up *upstream) []byte {
 	}
 	if port == 0 {
 		r.mu.Unlock()
+		r.unsent()
 		return nil
 	}
 	r.pending[port] = p
@@ -264,17 +292,28 @@ func (r *resolver) relay(q []byte, up *upstream) []byte {
 		sent = r.tap.inject(udp4(up.src, s, port, dnsPort, p.query)) || sent
 	}
 	if !sent {
+		r.unsent()
 		return nil
 	}
+	start := time.Now()
 	t := time.NewTimer(r.wait)
 	defer t.Stop()
 	select {
 	case reply := <-p.done:
+		r.stats.lastMS.Store(time.Since(start).Milliseconds())
+		r.stats.answered.Add(1)
 		return reply
 	case <-t.C:
+		r.stats.lateAt.Store(time.Now().Unix())
+		r.stats.late.Add(1)
 	case <-r.ctx.Done():
 	}
 	return nil
+}
+
+func (r *resolver) unsent() {
+	r.stats.lateAt.Store(time.Now().Unix())
+	r.stats.late.Add(1)
 }
 
 func (r *resolver) fromTunnel(p []byte) bool {
