@@ -37,6 +37,13 @@ enum Store {
         try package.write(to: packageFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    static func removePackage() throws {
+        do {
+            try FileManager.default.removeItem(at: packageFile())
+        } catch CocoaError.fileNoSuchFile {
+        }
+    }
+
     static func gatewaysFile() throws -> URL {
         try directory().appendingPathComponent("gateways.json")
     }
@@ -89,6 +96,13 @@ enum Store {
         let status = SecItemUpdate(query() as CFDictionary, [kSecValueData: keys] as CFDictionary)
         if status == errSecItemNotFound { throw CoreError("no keys to replace") }
         guard status == errSecSuccess else { throw CoreError("Keychain update failed: \(status)") }
+    }
+
+    static func keysForJoin() throws -> Data {
+        if let keys = try loadKeys() { return keys }
+        let keys = try Core.generateKeys()
+        try saveKeys(keys)
+        return keys
     }
 
     static func withKeys<R>(_ body: (Data) throws -> R) throws -> R {

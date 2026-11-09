@@ -100,19 +100,19 @@ func TestJoinUsesAnInvitationOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	if err := s.markUsed(now); err != nil {
+	if err := join.MarkUsed(s.used, s.t, now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.markUsed(now); !errors.Is(err, errUsed) {
+	if err := join.MarkUsed(s.used, s.t, now); !errors.Is(err, join.ErrUsed) {
 		t.Fatalf("a second join on the same invitation: %v", err)
 	}
 	first := s.t
 	rand.Read(s.t.Host[:])
-	if err := s.markUsed(now); err != nil {
+	if err := join.MarkUsed(s.used, s.t, now); err != nil {
 		t.Fatalf("another invitation: %v", err)
 	}
 	s.t = first
-	if err := s.markUsed(time.Unix(int64(first.Expires), 0)); err != nil {
+	if err := join.MarkUsed(s.used, s.t, time.Unix(int64(first.Expires), 0)); err != nil {
 		t.Fatalf("after its expiry: %v", err)
 	}
 	b, _ := os.ReadFile(s.used)
@@ -130,17 +130,17 @@ func TestJoinKeepsAtMostSomeInvitations(t *testing.T) {
 	if err := s.check(); err != nil {
 		t.Fatal(err)
 	}
-	for range maxUsed + 5 {
+	for range join.MaxUsed + 5 {
 		rand.Read(s.t.Host[:])
-		if err := s.markUsed(time.Now()); err != nil {
+		if err := join.MarkUsed(s.used, s.t, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := s.markUsed(time.Now()); !errors.Is(err, errUsed) {
+	if err := join.MarkUsed(s.used, s.t, time.Now()); !errors.Is(err, join.ErrUsed) {
 		t.Fatalf("the newest invitation is forgotten: %v", err)
 	}
 	b, _ := os.ReadFile(s.used)
-	if n := strings.Count(string(b), "\n"); n != maxUsed {
+	if n := strings.Count(string(b), "\n"); n != join.MaxUsed {
 		t.Fatalf("%d entries", n)
 	}
 }
@@ -321,7 +321,7 @@ func TestJoinRun(t *testing.T) {
 			t.Fatalf("%s: %v", p, err)
 		}
 	}
-	if err := s.run(strings.NewReader(line), io.Discard, open); !errors.Is(err, errUsed) || b.puts != 1 {
+	if err := s.run(strings.NewReader(line), io.Discard, open); !errors.Is(err, join.ErrUsed) || b.puts != 1 {
 		t.Fatalf("the same invitation again: %v after %d puts", err, b.puts)
 	}
 	for name, c := range map[string]struct {

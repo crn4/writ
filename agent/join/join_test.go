@@ -64,7 +64,7 @@ func TestJoin(t *testing.T) {
 				dev := jointest.Key(t)
 				req := invite.Request{Node: jointest.Pub(t, dev), Name: []byte("box"), Platform: invite.Linux}
 				copy(req.WireGuard[:], bytes.Repeat([]byte{7}, 32))
-				j := &Join{Ticket: tk, Request: req, Key: dev, Box: b, In: in, Out: out, Now: time.Now, Rand: rand.Reader,
+				j := &Join{Ticket: tk, Request: req, Key: dev, Box: b, Codes: Terminal(in, out), Out: out, Now: time.Now, Rand: rand.Reader,
 					Save: func(*invite.Offer) error {
 						saved++
 						if b.Puts(invite.GuestSide, 1) != 0 {
@@ -75,7 +75,7 @@ func TestJoin(t *testing.T) {
 						}
 						return nil
 					}}
-				return j.Run()
+				return j.Run(context.Background())
 			})
 			if !errors.Is(r.Err, c.want) || c.want == nil && r.Err != nil {
 				t.Fatalf("got %v, want %v\n%s", r.Err, c.want, r.Out)
@@ -110,8 +110,22 @@ func TestAClosedBoxStops(t *testing.T) {
 	tk, _ := invite.ParseTicket(h.Ticket().String())
 	dev := jointest.Key(t)
 	j := &Join{Ticket: tk, Request: invite.Request{Node: jointest.Pub(t, dev), Name: []byte("box"), Platform: invite.Linux}, Key: dev, Box: closedBox{},
-		In: bufio.NewReader(strings.NewReader("")), Out: io.Discard, Save: func(*invite.Offer) error { return nil }, Now: time.Now, Rand: rand.Reader}
-	if _, err := j.Run(); !errors.Is(err, ErrStopped) {
+		Codes: Terminal(bufio.NewReader(strings.NewReader("")), io.Discard), Out: io.Discard, Save: func(*invite.Offer) error { return nil }, Now: time.Now, Rand: rand.Reader}
+	if _, err := j.Run(context.Background()); !errors.Is(err, ErrStopped) {
 		t.Fatal(err)
+	}
+}
+
+func TestCancelBeforeTheSignature(t *testing.T) {
+	r := jointest.Play(t, jointest.Owner{Notice: &invite.Notice{Outcome: invite.Added, Height: 9}}, func(tk invite.Ticket, b *jointest.Box, in *bufio.Reader, out io.Writer) (uint64, error) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		dev := jointest.Key(t)
+		j := &Join{Ticket: tk, Request: invite.Request{Node: jointest.Pub(t, dev), Name: []byte("box"), Platform: invite.Linux}, Key: dev, Box: b,
+			Codes: Terminal(in, out), Out: out, Now: time.Now, Rand: rand.Reader, Save: func(*invite.Offer) error { cancel(); return nil }}
+		return j.Run(ctx)
+	})
+	if !errors.Is(r.Err, ErrStopped) || r.Sent != 0 {
+		t.Fatalf("%v, %d signatures sent", r.Err, r.Sent)
 	}
 }

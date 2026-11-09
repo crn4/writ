@@ -35,7 +35,7 @@ type Join struct {
 	Request invite.Request
 	Key     *sig.PrivateKey
 	Box     Box
-	In      *bufio.Reader
+	Codes   func(ctx context.Context, device string) (string, error)
 	Out     io.Writer
 	Save    func(*invite.Offer) error
 	Now     func() time.Time
@@ -47,14 +47,14 @@ func (j *Join) at(side invite.Side, i uint8) *invite.Slot {
 	return &s
 }
 
-func (j *Join) Run() (uint64, error) {
+func (j *Join) Run(base context.Context) (uint64, error) {
 	g, hello, err := invite.NewGuest(j.Ticket, j.Request, j.Now, j.Rand)
 	if err != nil {
-		return 0, err
+		return 0, errors.Join(ErrStopped, err)
 	}
 	defer g.Close()
 	expires := time.Unix(int64(j.Ticket.Expires), 0)
-	ctx, cancel := context.WithDeadline(context.Background(), expires)
+	ctx, cancel := context.WithDeadline(base, expires)
 	defer cancel()
 	if err := j.Box.Put(ctx, &invite.Put{Slot: *j.at(invite.GuestSide, 0), Payload: hello}); err != nil {
 		return 0, stopped(err)
@@ -67,8 +67,7 @@ func (j *Join) Run() (uint64, error) {
 	if err := g.Offer(a); err != nil {
 		return 0, errors.Join(ErrStopped, err)
 	}
-	fmt.Fprintf(j.Out, "tell the owner this code: %s\n", g.Code())
-	code, err := j.readCode(ctx, "the code the owner's computer shows: ")
+	code, err := j.Codes(ctx, g.Code())
 	if err != nil {
 		return 0, stopped(err)
 	}
@@ -80,6 +79,9 @@ func (j *Join) Run() (uint64, error) {
 	if err := j.Save(&o); err != nil {
 		return 0, errors.Join(ErrStopped, err)
 	}
+	if err := ctx.Err(); err != nil {
+		return 0, stopped(err)
+	}
 	s, err := g.Sign(j.Key, j.Rand)
 	if err != nil {
 		return 0, errors.Join(ErrStopped, err)
@@ -88,7 +90,7 @@ func (j *Join) Run() (uint64, error) {
 		return 0, errors.Join(ErrUnknown, err)
 	}
 	fmt.Fprintln(j.Out, "signed; waiting for the network…")
-	wait, done := context.WithDeadline(context.Background(), expires.Add(BoxGrace+5*time.Second))
+	wait, done := context.WithDeadline(base, expires.Add(BoxGrace+5*time.Second))
 	defer done()
 	msg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))
 	if err != nil {
@@ -117,31 +119,32 @@ func stopped(err error) error {
 	return errors.Join(ErrStopped, err)
 }
 
-func (j *Join) readCode(ctx context.Context, prompt string) (string, error) {
-	fmt.Fprint(j.Out, prompt)
-	type answer struct {
-		line string
-		err  error
-	}
-	got := make(chan answer, 1)
-	in := j.In
-	go func() {
-		for {
-			line, err := in.ReadString('\n')
-			if line = strings.TrimSpace(line); line != "" || err != nil {
-				got <- answer{line, err}
-				return
+func Terminal(in *bufio.Reader, out io.Writer) func(context.Context, string) (string, error) {
+	return func(ctx context.Context, device string) (string, error) {
+		fmt.Fprintf(out, "tell the owner this code: %s\nthe code the owner's computer shows: ", device)
+		type answer struct {
+			line string
+			err  error
+		}
+		got := make(chan answer, 1)
+		go func() {
+			for {
+				line, err := in.ReadString('\n')
+				if line = strings.TrimSpace(line); line != "" || err != nil {
+					got <- answer{line, err}
+					return
+				}
 			}
+		}()
+		select {
+		case <-ctx.Done():
+			fmt.Fprintln(out)
+			return "", ctx.Err()
+		case a := <-got:
+			if a.err != nil && a.line == "" {
+				return "", errors.Join(errNoInput, a.err)
+			}
+			return a.line, nil
 		}
-	}()
-	select {
-	case <-ctx.Done():
-		fmt.Fprintln(j.Out)
-		return "", ctx.Err()
-	case a := <-got:
-		if a.err != nil && a.line == "" {
-			return "", errors.Join(errNoInput, a.err)
-		}
-		return a.line, nil
 	}
 }

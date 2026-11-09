@@ -138,3 +138,27 @@ func WritStatus(out **C.uint8_t, outLen *C.size_t) C.int32_t {
 	b, err := status()
 	return reply(out, outLen, b, err)
 }
+
+//export WritJoinStart
+func WritJoinStart(dir *C.char, ticket *C.uint8_t, ticketLen C.size_t, keys *C.uint8_t, keysLen C.size_t, name *C.char, out **C.uint8_t, outLen *C.size_t) C.int32_t {
+	tk, ok1 := input(ticket, ticketLen)
+	k, ok2 := input(keys, keysLen)
+	defer clear(k)
+	if dir == nil || name == nil || !ok1 || !ok2 {
+		return refused(out, outLen)
+	}
+	b, err := joinStart(C.GoString(dir), string(tk), k, C.GoString(name))
+	return reply(out, outLen, b, err)
+}
+
+//export WritJoinConfirm
+func WritJoinConfirm(code *C.char, out **C.uint8_t, outLen *C.size_t) C.int32_t {
+	if code == nil {
+		return refused(out, outLen)
+	}
+	b, err := joinConfirm(C.GoString(code))
+	return reply(out, outLen, b, err)
+}
+
+//export WritJoinCancel
+func WritJoinCancel() { joinCancel() }

@@ -2,7 +2,7 @@
 
 An owner adds a new device without copying keys, packages or drafts by hand. The owner runs `writ invite` on a Mac and shows the new device an invitation. The device and the Mac then exchange four sealed messages through a mailbox on the anchor. The owner types a code from the device into the Mac, and a code from the Mac into the device. The Mac signs the Enroll last.
 
-This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`, the owner's command `writ invite` in `docs/cli.md`, and the device side for Linux and macOS, `writ-agent join`, in `docs/agent.md`.
+This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`, the owner's command `writ invite` in `docs/cli.md`, and the device sides, `writ-agent join` for Linux and macOS and the iPhone's Join a network, in `docs/agent.md` and `ios/README.md`.
 
 ## What each party learns
 

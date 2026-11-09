@@ -41,6 +41,8 @@ func WithTLS(url string, timeout time.Duration, tc *tls.Config) *Client {
 	return &Client{base: strings.TrimSuffix(url, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}, CheckRedirect: refuseRedirect}}
 }
 
+func (c *Client) Release() { c.http.CloseIdleConnections() }
+
 func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (c *Client) post(ctx context.Context, path string, body []byte, max int64) (int, []byte, error) {

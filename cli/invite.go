@@ -237,6 +237,7 @@ func (r *inviter) run(file string) error {
 	if r.box, err = mailbox.New(t, timeout, time.Now); err != nil {
 		return err
 	}
+	defer r.box.Release()
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(int64(t.Expires), 0))
 	defer cancel()
 	r.until = time.Unix(int64(t.Expires)+boxGrace, 0)

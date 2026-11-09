@@ -135,7 +135,7 @@ final class TunnelControl: ObservableObject {
 }
 
 enum Route: Hashable {
-    case devices, gateways, details, advanced, keys, package, sign
+    case devices, gateways, details, advanced, keys, package, sign, join
     case gateway(String)
 
     @ViewBuilder var screen: some View {
@@ -147,6 +147,7 @@ enum Route: Hashable {
         case .keys: KeysScreen()
         case .package: PackageScreen()
         case .sign: SignScreen()
+        case .join: JoinScreen()
         case .gateway(let id): GatewayScreen(id: id)
         }
     }
@@ -219,7 +220,7 @@ struct PhoneSummary: Equatable {
         case .connected:
             break
         case .invalid where !configured:
-            (tone, title, detail, problem) = (.off, "Not set up", "Set up this iPhone in Advanced", nil)
+            (tone, title, detail, problem) = (.off, "Not set up", "Join a network below", nil)
             return
         default:
             (tone, title, detail) = (.off, "Off", "Turn on to reach your devices")
@@ -353,6 +354,15 @@ struct HomeScreen: View {
             if let s = control.status, summary.tone == .ok || summary.tone == .warn {
                 GatewaySections(status: s, limit: Self.shortGateways)
                 DeviceSection(devices: s.devices ?? [], now: now)
+            }
+            if !control.configured {
+                Section {
+                    NavigationLink(value: Route.join) {
+                        Label("Join a network", systemImage: "qrcode.viewfinder")
+                    }
+                } footer: {
+                    Text("On the Mac, run writ invite and scan the code it shows.")
+                }
             }
             Section {
                 NavigationLink(value: Route.details) {

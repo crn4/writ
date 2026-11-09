@@ -92,6 +92,13 @@ struct CoreStatus: Decodable {
     let availableBytes: UInt64?
 }
 
+struct JoinResult: Decodable {
+    let outcome: String
+    let height: UInt64?
+    let notAfter: UInt64?
+    let network: String?
+}
+
 enum Core {
     typealias Output = (UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>, UnsafeMutablePointer<Int>) -> Int32
 
@@ -125,6 +132,25 @@ enum Core {
             }
         }
     }
+
+    static func joinStart(dir: URL, ticket: String, keys: Data, name: String) throws -> String {
+        let code = try call { out, n in
+            dir.path.withCString { d in
+                name.withCString { nm in
+                    bytes(Data(ticket.utf8)) { t, tn in
+                        bytes(keys) { WritJoinStart(UnsafeMutablePointer(mutating: d), t, tn, $0, $1, UnsafeMutablePointer(mutating: nm), out, n) }
+                    }
+                }
+            }
+        }
+        return String(decoding: code, as: UTF8.self)
+    }
+
+    static func joinConfirm(_ code: String) throws -> JoinResult {
+        try decode(call { out, n in code.withCString { WritJoinConfirm(UnsafeMutablePointer(mutating: $0), out, n) } })
+    }
+
+    static func joinCancel() { WritJoinCancel() }
 
     static func reload() throws {
         _ = try call { WritReload($0, $1) }

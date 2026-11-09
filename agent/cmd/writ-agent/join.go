@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -15,7 +16,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,13 +32,11 @@ import (
 
 const (
 	maxTicketLine = 1024
-	maxUsed       = 64
 	boxTimeout    = 30 * time.Second
 )
 
 var (
 	errJoinRoot = errors.New("join runs as root: it writes the agent's config and gives its directory to the agent's user")
-	errUsed     = errors.New("this invitation was already used on this machine; ask the owner for a new one")
 	errExists   = errors.New("already exists: join sets up a new agent only; remove it to join again")
 )
 
@@ -121,18 +119,21 @@ func (s *joinSetup) run(in io.Reader, out io.Writer, newBox func(invite.Ticket) 
 		return err
 	}
 	now := time.Now()
-	if exp := time.Unix(int64(s.t.Expires), 0); !exp.After(now) || exp.After(now.Add(invite.Lifetime+time.Minute)) {
-		return invite.ErrExpiry
+	if err := join.Fresh(s.t, now); err != nil {
+		return err
 	}
 	if _, err := s.agentConfig(s.t.URL, netip.AddrPort{}, 1, [32]byte{}); err != nil {
 		return err
 	}
-	if err := s.markUsed(now); err != nil {
+	if err := join.MarkUsed(s.used, s.t, now); err != nil {
 		return err
 	}
 	box, err := newBox(s.t)
 	if err != nil {
 		return err
+	}
+	if c, ok := box.(interface{ Release() }); ok {
+		defer c.Release()
 	}
 	return s.enroll(r, out, box)
 }
@@ -147,13 +148,13 @@ func (s *joinSetup) enroll(r *bufio.Reader, out io.Writer, box join.Box) error {
 		platform = invite.Linux
 	}
 	j := &join.Join{Ticket: s.t, Request: invite.Request{Node: s.k.NodePublic(), WireGuard: s.k.WireGuardPublic(), Name: []byte(s.name), Platform: platform},
-		Key: &s.k.Node, Box: box, In: r, Out: out, Now: time.Now, Rand: rand.Reader}
+		Key: &s.k.Node, Box: box, Codes: join.Terminal(r, out), Out: out, Now: time.Now, Rand: rand.Reader}
 	var notAfter uint64
 	j.Save = func(o *invite.Offer) error {
 		notAfter = o.Op.NotAfter
 		return s.save(o)
 	}
-	height, err := j.Run()
+	height, err := j.Run(context.Background())
 	switch {
 	case err == nil:
 		fmt.Fprintf(out, "added at block %d\nstart the agent: %s\n", height, startHint())
@@ -197,76 +198,6 @@ func (s *joinSetup) check() error {
 		}
 	}
 	return runDir(s.runBase, s.used, s.root)
-}
-
-func (s *joinSetup) markUsed(now time.Time) error {
-	id := s.t.Mailbox()
-	mark := hex.EncodeToString(id[:])
-	var keep []string
-	b, err := os.ReadFile(s.used)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	for _, l := range strings.Split(string(b), "\n") {
-		m, exp, ok := strings.Cut(l, " ")
-		until, perr := strconv.ParseInt(exp, 10, 64)
-		if !ok || perr != nil || until <= now.Unix() {
-			continue
-		}
-		if m == mark {
-			return errUsed
-		}
-		keep = append(keep, l)
-	}
-	keep = append(keep[max(0, len(keep)-maxUsed+1):], fmt.Sprintf("%s %d", mark, s.t.Expires))
-	return replaceFile(s.used, []byte(strings.Join(keep, "\n")+"\n"), 0o600)
-}
-
-func replaceFile(path string, b []byte, mode os.FileMode) error {
-	tmp, err := writeTemp(path, b, mode)
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return osfile.SyncDir(filepath.Dir(path))
-}
-
-func writeTemp(path string, b []byte, mode os.FileMode) (string, error) {
-	f, err := os.CreateTemp(filepath.Dir(path), ".join-*")
-	if err != nil {
-		return "", err
-	}
-	_, err = f.Write(b)
-	if err == nil {
-		err = f.Chmod(mode)
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
-}
-
-func createFile(path string, b []byte, mode os.FileMode) error {
-	tmp, err := writeTemp(path, b, mode)
-	if err != nil {
-		return err
-	}
-	err = os.Link(tmp, path)
-	os.Remove(tmp)
-	if err != nil {
-		return err
-	}
-	return osfile.SyncDir(filepath.Dir(path))
 }
 
 type joinedConfig struct {
@@ -340,11 +271,11 @@ func (s *joinSetup) save(o *invite.Offer) error {
 	if err := os.Chown(s.dir, int(s.uid), int(s.gid)); err != nil {
 		return err
 	}
-	if err := createFile(s.genesis, g, 0o644); err != nil {
+	if err := join.WriteNew(s.genesis, g, 0o644); err != nil {
 		return err
 	}
 	s.made = append(s.made, s.genesis)
-	if err := createFile(s.config, cfg, 0o644); err != nil {
+	if err := join.WriteNew(s.config, cfg, 0o644); err != nil {
 		return err
 	}
 	s.made = append(s.made, s.config)

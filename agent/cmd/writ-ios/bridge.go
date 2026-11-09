@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -21,6 +22,85 @@ var (
 	mu   sync.Mutex
 	core *mobile.Core
 )
+
+var errJoining = errors.New("writ: a join is already in progress")
+var errNoJoin = errors.New("writ: no join is waiting for the owner's code")
+
+type joinState struct {
+	cancel     context.CancelFunc
+	j          *mobile.Joining
+	confirming bool
+}
+
+var (
+	joinMu  sync.Mutex
+	joining *joinState
+)
+
+func joinStart(dir, ticket string, keys []byte, name string) ([]byte, error) {
+	joinMu.Lock()
+	if joining != nil {
+		joinMu.Unlock()
+		return nil, errJoining
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	st := &joinState{cancel: cancel}
+	joining = st
+	joinMu.Unlock()
+	j, code, err := mobile.JoinStart(ctx, dir, ticket, keys, name)
+	joinMu.Lock()
+	defer joinMu.Unlock()
+	if err == nil && joining != st {
+		j.Cancel()
+		err = context.Canceled
+	}
+	if err != nil {
+		if joining == st {
+			joining = nil
+		}
+		cancel()
+		return nil, err
+	}
+	st.j = j
+	return []byte(code), nil
+}
+
+func joinConfirm(code string) ([]byte, error) {
+	joinMu.Lock()
+	st := joining
+	if st == nil || st.j == nil || st.confirming {
+		joinMu.Unlock()
+		return nil, errNoJoin
+	}
+	st.confirming = true
+	j := st.j
+	joinMu.Unlock()
+	res, err := j.Confirm(code)
+	joinMu.Lock()
+	if joining == st {
+		joining = nil
+	}
+	joinMu.Unlock()
+	st.cancel()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(res)
+}
+
+func joinCancel() {
+	joinMu.Lock()
+	st := joining
+	joining = nil
+	joinMu.Unlock()
+	if st == nil {
+		return
+	}
+	st.cancel()
+	if st.j != nil {
+		st.j.Cancel()
+	}
+}
 
 func generate() ([]byte, error) { return mobile.Generate() }
 

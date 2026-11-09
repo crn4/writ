@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -15,10 +17,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/join"
 	"github.com/crn4/writ/agent/mobile"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -274,3 +278,120 @@ const (
 int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritReload(&o, &n); WritStop(); WritReset(0, &o, &n); return 0; }
 `
 )
+
+func TestBridgeJoin(t *testing.T) {
+	k, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := joinConfirm("123456"); !errors.Is(err, errNoJoin) {
+		t.Fatalf("confirm with no join: %v", err)
+	}
+	joinCancel()
+	anchor, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk := anchor.Public()
+	ap, _ := op.NewPubKey(pk.Alg(), pk.AppendBytes(nil))
+	tk := invite.Ticket{ChainID: []byte("writ-test"), URL: "https://127.0.0.1:1", Anchor: ap, Expires: uint64(time.Now().Add(time.Minute).Unix())}
+	dir := t.TempDir()
+	if _, err := joinStart(dir, tk.String(), k, "phone"); err == nil || errors.Is(err, errJoining) {
+		t.Fatalf("a join to a closed port: %v", err)
+	}
+	if _, err := joinStart(dir, tk.String(), k, "phone"); !errors.Is(err, join.ErrUsed) {
+		t.Fatalf("the same invitation again: %v", err)
+	}
+	if _, err := joinStart(dir, "writ1:junk", k, "phone"); errors.Is(err, errJoining) || err == nil {
+		t.Fatalf("a failed join left the bridge busy: %v", err)
+	}
+}
+
+func TestBridgeJoinOneAtATime(t *testing.T) {
+	k, err := generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	anchor, _ := sig.GenerateKey(sig.Ed25519, rand.Reader)
+	pk := anchor.Public()
+	ap, _ := op.NewPubKey(pk.Alg(), pk.AppendBytes(nil))
+	tk := invite.Ticket{ChainID: []byte("writ-test"), URL: "https://" + l.Addr().String(), Anchor: ap, Expires: uint64(time.Now().Add(time.Minute).Unix())}
+	rand.Read(tk.Host[:])
+	first := make(chan error, 1)
+	go func() {
+		_, err := joinStart(t.TempDir(), tk.String(), k, "phone")
+		first <- err
+	}()
+	for i := 0; ; i++ {
+		joinMu.Lock()
+		busy := joining != nil
+		joinMu.Unlock()
+		if busy {
+			break
+		}
+		if i > 200 {
+			t.Fatalf("the first join never started: %v", <-first)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	tk2 := tk
+	tk2.Host[0] ^= 1
+	if _, err := joinStart(t.TempDir(), tk2.String(), k, "phone"); !errors.Is(err, errJoining) {
+		t.Fatalf("a second join at once: %v", err)
+	}
+	joinCancel()
+	select {
+	case err := <-first:
+		if err == nil {
+			t.Fatal("a cancelled join succeeded")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cancel did not stop the join")
+	}
+}
+
+func TestBridgeConfirmOnce(t *testing.T) {
+	cancelled := false
+	st := &joinState{cancel: func() { cancelled = true }, j: &mobile.Joining{}, confirming: true}
+	joinMu.Lock()
+	joining = st
+	joinMu.Unlock()
+	defer func() {
+		joinMu.Lock()
+		joining = nil
+		joinMu.Unlock()
+	}()
+	got := make(chan error, 1)
+	go func() {
+		_, err := joinConfirm("123456")
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		if !errors.Is(err, errNoJoin) || cancelled {
+			t.Fatalf("a second confirm: %v, cancelled %v", err, cancelled)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a second confirm waits on the first")
+	}
+	joinMu.Lock()
+	kept := joining == st
+	joinMu.Unlock()
+	if !kept {
+		t.Fatal("a second confirm dropped the join in progress")
+	}
+}

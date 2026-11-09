@@ -19,6 +19,7 @@ import (
 
 	"github.com/crn4/writ/agent/join"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/mobile"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/cli"
@@ -246,11 +247,12 @@ func agentJoin(t *testing.T, s *session, name string) *joiner {
 	pr, pw := io.Pipe()
 	j := &joiner{t: t, in: pw, done: make(chan error, 1)}
 	run := &join.Join{Ticket: tk, Request: invite.Request{Node: k.NodePublic(), WireGuard: k.WireGuardPublic(), Name: []byte(name), Platform: invite.Linux},
-		Key: &k.Node, Box: box, In: bufio.NewReader(pr), Out: &j.out, Now: time.Now, Rand: rand.Reader,
+		Key: &k.Node, Box: box, Codes: join.Terminal(bufio.NewReader(pr), &j.out), Out: &j.out, Now: time.Now, Rand: rand.Reader,
 		Save: func(o *invite.Offer) error { j.saved = o; return nil }}
 	go func() {
 		var err error
-		j.h, err = run.Run()
+		j.h, err = run.Run(context.Background())
+		box.Release()
 		j.done <- err
 	}()
 	return j
@@ -288,7 +290,7 @@ func TestInviteOnChain(t *testing.T) {
 	c := anchortest.NewRooted(t, anchorBin, 1, o.rootKey())
 	c.WaitHeight(0, 2)
 	o.run("chain init -genesis " + genesisFile(c.TN.Home(0)) + " -rpc " + c.URL(0))
-	o.op("grant -as root -subject a -label a -caps enroll-own:t1/*,enroll:t1/* -limit 4 -term 6d", "root-key", "a")
+	o.op("grant -as root -subject a -label a -caps enroll-own:t1/*,enroll:t1/* -limit 8 -term 6d", "root-key", "a")
 	o.submit("root:1")
 	o.op(fmt.Sprintf("enroll -as a -era root:1 -node srv -wg %s -name srv -area t1 -tags t1", o.wgKey()), "a", "srv")
 	o.submit("a:1")
@@ -352,6 +354,39 @@ func TestInviteOnChain(t *testing.T) {
 		}
 		if out := o.run("chain show"); !strings.Contains(out, " box in force") {
 			t.Fatalf("the device is not in force:\n%s", out)
+		}
+	})
+
+	t.Run("phone join", func(t *testing.T) {
+		s := o.invite(t, flags, 240)
+		tk := s.await(ticketLine)[1]
+		raw, err := mobile.Generate()
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		j, code, err := mobile.JoinStart(context.Background(), dir, tk, raw, "phone7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.await(codePrompt)
+		s.typeLine(code)
+		res, err := j.Confirm(s.await(confirmLine)[1])
+		if err != nil || res.Outcome != "added" || res.Height == 0 {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if err := s.end(); err != nil {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+		pkg, err := os.ReadFile(filepath.Join(dir, mobile.PackageFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := bundle.Parse(pkg); err != nil || n.URL != c.URL(0) || n.TrustHeight <= made.TrustHeight {
+			t.Fatalf("the phone's package: %v", err)
+		}
+		if out := o.run("chain show"); !strings.Contains(out, " phone7 in force") {
+			t.Fatalf("the phone is not in force:\n%s", out)
 		}
 	})
 
