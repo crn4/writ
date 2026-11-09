@@ -2191,6 +2191,34 @@ QR_MUTANTS = {
 MUTANTS.update(QR_MUTANTS)
 PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
 
+JOIN_MUTANTS = {
+    "joinNoSave": [("agent/join/join.go", "\tif err := j.Save(&o); err != nil {", "\tif err := error(nil); err != nil {")],
+    "joinSavesAfterSending": [("agent/join/join.go", "\tif err := j.Save(&o); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\ts, err := g.Sign(j.Key, j.Rand)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\tif err := j.Box.Put(ctx, &invite.Put{Slot: *j.at(invite.GuestSide, 1), Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)\n\t}\n", "\ts, err := g.Sign(j.Key, j.Rand)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\tif err := j.Box.Put(ctx, &invite.Put{Slot: *j.at(invite.GuestSide, 1), Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)\n\t}\n\tif err := j.Save(&o); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n")],
+    "joinStopsOnEmptyLine": [("agent/join/join.go", "if line = strings.TrimSpace(line); line != \"\" || err != nil {", "if line = strings.TrimSpace(line); true {")],
+    "joinCodeNoDeadline": [("agent/join/join.go", "\tcase <-ctx.Done():\n\t\tfmt.Fprintln(j.Out)", "\tcase <-make(chan struct{}):\n\t\tfmt.Fprintln(j.Out)")],
+    "joinSilenceIsStopped": [("agent/join/join.go", "\tmsg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "\tmsg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
+    "joinRefusedIsAdded": [("agent/join/join.go", "\tcase invite.Refused:\n\t\treturn 0, ErrRefused", "\tcase invite.Refused:\n\t\treturn 1, nil")],
+    "joinUsedTwice": [("agent/cmd/writ-agent/join.go", "\t\tif m == mark {", "\t\tif m == mark && false {")],
+    "joinOverwrites": [("agent/cmd/writ-agent/join.go", "\terr = os.Link(tmp, path)", "\terr = os.Rename(tmp, path)")],
+    "joinUndoesUnknown": [("agent/cmd/writ-agent/join.go", "return err == nil || errors.Is(err, join.ErrUnknown)", "return err == nil")],
+    "joinOpenConfigDir": [("agent/cmd/writ-agent/join.go", "\t\tif err := owned(d, s.root); err != nil {", "\t\tif err := owned(d, s.root); err != nil && false {")],
+    "joinNoExpiryBound": [("agent/cmd/writ-agent/join.go", "!exp.After(now) || exp.After(now.Add(invite.Lifetime+time.Minute))", "!exp.After(now)")],
+    "joinNoAddressCheck": [("agent/cmd/writ-agent/join.go", "if _, err := s.agentConfig(s.t.URL, netip.AddrPort{}, 1, [32]byte{}); err != nil {", "if _, err := s.agentConfig(s.t.URL, netip.AddrPort{}, 1, [32]byte{}); err != nil && false {")],
+    "joinNoValidate": [("agent/cmd/writ-agent/join.go", "\tif err := check.Validate(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "joinNotMarked": [("agent/cmd/writ-agent/join.go", "\tif err := s.markUsed(now); err != nil {", "\tif err := error(nil); err != nil {")],
+    "joinNoLock": [("agent/cmd/writ-agent/join.go", "\tif !ok {\n\t\treturn errors.New(\"another join is running\")", "\tif !ok && false {\n\t\treturn errors.New(\"another join is running\")")],
+    "joinUndoesRefused": [("agent/cmd/writ-agent/join.go", " || errors.Is(err, join.ErrRefused)\n}", "\n}")],
+    "joinRunSavesNothing": [("agent/cmd/writ-agent/join.go", "\t\treturn s.save(o)", "\t\treturn nil")],
+    "joinRunKeepsNothing": [("agent/cmd/writ-agent/join.go", "\tcase keepFiles(err):", "\tcase false:")],
+    "joinRunNoUndo": [("agent/cmd/writ-agent/join.go", "\tdefault:\n\t\ts.undo()", "\tdefault:")],
+    "joinLostSIsStopped": [("agent/join/join.go", "Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
+    "joinGarbledIsStopped": [("agent/join/join.go", "\tn, err := g.Notice(msg)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "\tn, err := g.Notice(msg)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
+    "joinExistingDir": [("agent/cmd/writ-agent/join.go", "\tfor _, p := range []string{s.config, s.genesis, s.dir} {", "\tfor _, p := range []string{s.config, s.genesis} {")],
+}
+MUTANTS.update(JOIN_MUTANTS)
+PACKAGES.update({name: "agent/join:Test.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/join/")})
+PACKAGES.update({name: "agent/cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/cmd/")})
+
 
 def stale():
     out = []

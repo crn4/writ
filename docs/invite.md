@@ -2,7 +2,7 @@
 
 An owner adds a new device without copying keys, packages or drafts by hand. The owner runs `writ invite` on a Mac and shows the new device an invitation. The device and the Mac then exchange four sealed messages through a mailbox on the anchor. The owner types a code from the device into the Mac, and a code from the Mac into the device. The Mac signs the Enroll last.
 
-This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`, the owner's command `writ invite` in `docs/cli.md`, and the device sides with their commands.
+This document describes the protocol in package `invite`. The mailbox on the anchor is described in `docs/anchor.md`, the owner's command `writ invite` in `docs/cli.md`, and the device side for Linux and macOS, `writ-agent join`, in `docs/agent.md`.
 
 ## What each party learns
 
@@ -58,7 +58,8 @@ The mailbox ID is `SHA-256("writ/invite-mailbox\0" ‖ E_M)`.
 4. **S, device → Mac.** `seal(signature, node signature over the operation)`.
    - The Mac checks the signature against the node key from R, over its own copy of the operation, and adds it to the draft. It checks the operation again on its verified head, and signs last.
 5. **N, Mac → device.** `seal(notice, [added | refused | cancelled, height])`. The height is above zero exactly when the outcome is added, and added comes only after a valid S.
-   - The device shows N but does not rely on it. It confirms the enrollment from its own verified chain. A box that closes after the device sent S means the outcome is unknown to the Mac too, not a failure: the device checks its chain.
+   - Refused means an anchor refused the Enroll the Mac sent; cancelled means the Mac never sent it.
+   - The device shows N but relies on it only to stop: after cancelled it may discard its keys, since the Enroll never left the Mac. Added, refused, a garbled N or a box that closes after the device sent S leave the device to confirm the outcome from its own verified chain: an Enroll an anchor refused could still be included before its NotAfter.
 
 ## Rules on each side
 

@@ -310,7 +310,7 @@ func (r *inviter) finish(h *invite.Host, d *draft.Draft) error {
 		return err
 	}
 	if err := precheck(l, d); err != nil {
-		r.notice(h, invite.Notice{Outcome: invite.Refused})
+		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return fmt.Errorf("invite: the network would refuse this Enroll: %w", err)
 	}
 	tx, clients, err := r.signed(d)

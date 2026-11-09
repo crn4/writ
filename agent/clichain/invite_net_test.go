@@ -1,6 +1,7 @@
 package clichain_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -16,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/join"
+	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/cli"
@@ -215,6 +218,68 @@ func wrongCode(c string) string {
 	return fmt.Sprintf("%06d", (n+1)%1000000)
 }
 
+type joiner struct {
+	t     *testing.T
+	out   syncBuffer
+	in    *io.PipeWriter
+	saved *invite.Offer
+	done  chan error
+	h     uint64
+}
+
+var deviceCode = regexp.MustCompile(`tell the owner this code: (\d{6})`)
+
+func agentJoin(t *testing.T, s *session, name string) *joiner {
+	t.Helper()
+	tk, err := invite.ParseTicket(s.await(ticketLine)[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, err := keys.Generate(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := mailbox.New(tk, 30*time.Second, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, pw := io.Pipe()
+	j := &joiner{t: t, in: pw, done: make(chan error, 1)}
+	run := &join.Join{Ticket: tk, Request: invite.Request{Node: k.NodePublic(), WireGuard: k.WireGuardPublic(), Name: []byte(name), Platform: invite.Linux},
+		Key: &k.Node, Box: box, In: bufio.NewReader(pr), Out: &j.out, Now: time.Now, Rand: rand.Reader,
+		Save: func(o *invite.Offer) error { j.saved = o; return nil }}
+	go func() {
+		var err error
+		j.h, err = run.Run()
+		j.done <- err
+	}()
+	return j
+}
+
+func (j *joiner) code() string {
+	j.t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if m := deviceCode.FindStringSubmatch(j.out.String()); m != nil {
+			return m[1]
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	j.t.Fatalf("the device shows no code:\n%s", j.out.String())
+	return ""
+}
+
+func (j *joiner) end() error {
+	j.t.Helper()
+	select {
+	case err := <-j.done:
+		return err
+	case <-time.After(120 * time.Second):
+		j.t.Fatalf("join does not end:\n%s", j.out.String())
+	}
+	return nil
+}
+
 func TestInviteOnChain(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
@@ -265,6 +330,46 @@ func TestInviteOnChain(t *testing.T) {
 		}
 		if out := o.run("chain show"); !strings.Contains(out, "node a:2.0 phone in force") {
 			t.Fatalf("the phone is not in force:\n%s", out)
+		}
+	})
+
+	t.Run("agent join", func(t *testing.T) {
+		s := o.invite(t, flags, 240)
+		j := agentJoin(t, s, "box")
+		code := j.code()
+		s.await(codePrompt)
+		s.typeLine(code)
+		go fmt.Fprintln(j.in, s.await(confirmLine)[1])
+		if err := j.end(); err != nil || j.h == 0 {
+			t.Fatalf("height %d, %v\n%s", j.h, err, j.out.String())
+		}
+		if err := s.end(); err != nil {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+		net := j.saved.Network
+		if net.TrustHeight <= made.TrustHeight || !bytes.Equal(net.TrustHash[:], c.BlockHash(0, int64(net.TrustHeight))) || net.URL != c.URL(0) {
+			t.Fatalf("the device trusts block %d (%x) at %s", net.TrustHeight, net.TrustHash, net.URL)
+		}
+		if out := o.run("chain show"); !strings.Contains(out, " box in force") {
+			t.Fatalf("the device is not in force:\n%s", out)
+		}
+	})
+
+	t.Run("agent join, wrong code on the device", func(t *testing.T) {
+		s := o.invite(t, flags, 20)
+		j := agentJoin(t, s, "box2")
+		code := j.code()
+		s.await(codePrompt)
+		s.typeLine(code)
+		go fmt.Fprintln(j.in, wrongCode(s.await(confirmLine)[1]))
+		if err := j.end(); !errors.Is(err, join.ErrStopped) || !errors.Is(err, invite.ErrCode) || j.saved != nil {
+			t.Fatalf("%v saved %v\n%s", err, j.saved != nil, j.out.String())
+		}
+		if err := s.end(); !errors.Is(err, invite.ErrExpired) {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+		if out := o.run("chain show"); strings.Contains(out, "box2") {
+			t.Fatalf("a device that did not sign is in the chain:\n%s", out)
 		}
 	})
 
@@ -366,7 +471,7 @@ func TestInviteOnChain(t *testing.T) {
 		time.Sleep(25 * time.Second)
 		s.typeLine(code)
 		d.sign(s.await(confirmLine)[1])
-		if n := d.notice(); n.Outcome != invite.Refused {
+		if n := d.notice(); n.Outcome != invite.Cancelled {
 			t.Fatalf("notice %+v", n)
 		}
 		if err := s.end(); err == nil || !strings.Contains(err.Error(), "would refuse") {

@@ -34,6 +34,7 @@ writ-agent member init -dir DIR
 writ-agent member run -dir DIR [-config FILE] [-delegation FILE]
 writ-agent status [-config FILE]
 writ-agent sign FILE [-config FILE] [-yes]
+writ-agent join -name NAME [-config FILE] [-dir DIR] [-user USER]   (the invitation on stdin)
 writ-agent route add|del GATEWAY PREFIX [-config FILE] [-replace]
 writ-agent route exit GATEWAY [-config FILE]
 writ-agent route none [-config FILE]
@@ -79,6 +80,9 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	}
 	if args[0] == "member" {
 		return member(args[1:], out)
+	}
+	if args[0] == "join" {
+		return joinCmd(args[1:], in, out)
 	}
 	if args[0] == "member-child" {
 		return memberRun(args[1:], true)

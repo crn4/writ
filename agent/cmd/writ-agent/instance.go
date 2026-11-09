@@ -64,21 +64,21 @@ func keepOwner(f *os.File, info os.FileInfo) error {
 	return f.Chown(int(want.Uid), int(want.Gid))
 }
 
-func openLock(path string) (*os.File, error) {
+func openLock(path string, owner uint32) (*os.File, error) {
 	fd, err := unix.Open(path, unix.O_RDWR|unix.O_CREAT|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, err
 	}
 	var st unix.Stat_t
-	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Uid != 0 {
+	if err := unix.Fstat(fd, &st); err != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Uid != owner {
 		unix.Close(fd)
 		return nil, fmt.Errorf("%s %w", path, errOwner)
 	}
 	return os.NewFile(uintptr(fd), path), nil
 }
 
-func tryLock(path string) (*os.File, bool, error) {
-	f, err := openLock(path)
+func tryLock(path string, owner uint32) (*os.File, bool, error) {
+	f, err := openLock(path, owner)
 	if err != nil {
 		return nil, false, err
 	}
@@ -97,7 +97,7 @@ func tryLock(path string) (*os.File, bool, error) {
 func lockInstance(path string, wait time.Duration) (*os.File, error) {
 	deadline := time.Now().Add(wait)
 	for {
-		f, ok, err := tryLock(path)
+		f, ok, err := tryLock(path, 0)
 		if err != nil || ok {
 			return f, err
 		}

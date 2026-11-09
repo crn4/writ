@@ -131,7 +131,7 @@ func route(cfg *config.Config, args []string, replace bool, out io.Writer) error
 func routesSupported() bool { return runtime.GOOS == "linux" || runtime.GOOS == "darwin" }
 
 func applyRoutes(cfg *config.Config, c []dataplane.Choice) error {
-	lock, idle, err := tryLock(cfg.Routes.Lock)
+	lock, idle, err := tryLock(cfg.Routes.Lock, 0)
 	if err != nil {
 		return err
 	}
@@ -198,7 +198,7 @@ func uninstall(cfg *config.Config) error {
 		return err
 	}
 	defer cli.Close()
-	lock, idle, err := tryLock(cfg.Routes.Lock)
+	lock, idle, err := tryLock(cfg.Routes.Lock, 0)
 	if err != nil {
 		return err
 	}
