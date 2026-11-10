@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -47,11 +48,31 @@ var (
 	errNotSubject = errors.New("not a subject of this network")
 )
 
-const inviteUsage = `writ invite [-area PATH] [-tags PATHS] [-ipv4 A] [-as NAME] [-era REF]
+const inviteUsage = `writ invite [-area PATH] [-tags PATHS] [-ipv4 A] [-as NAME] [-era REF] [-json]
 `
 
 type inviteFlags struct {
 	as, era, area, tags, ipv4 string
+	json                      bool
+}
+
+type inviteEvent struct {
+	Event    string `json:"event"`
+	As       string `json:"as,omitempty"`
+	Era      string `json:"era,omitempty"`
+	Until    uint64 `json:"until,omitempty"`
+	Ticket   string `json:"ticket,omitempty"`
+	Expires  uint64 `json:"expires,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Platform string `json:"platform,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Personal bool   `json:"personal,omitempty"`
+	IPv4     string `json:"ipv4,omitempty"`
+	NewIPv4  bool   `json:"new_ipv4,omitempty"`
+	Op       string `json:"op,omitempty"`
+	Code     string `json:"code,omitempty"`
+	Ref      string `json:"ref,omitempty"`
+	Block    uint64 `json:"block,omitempty"`
 }
 
 func (e *Env) invite(args []string) error {
@@ -62,6 +83,7 @@ func (e *Env) invite(args []string) error {
 	fs.StringVar(&f.area, "area", "", "area of a server device (default: a personal device of yours)")
 	fs.StringVar(&f.tags, "tags", "", "tags")
 	fs.StringVar(&f.ipv4, "ipv4", "", "IPv4 address (default: a free one never used)")
+	fs.BoolVar(&f.json, "json", false, "print the invitation's steps as JSON lines for a program")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -194,6 +216,7 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
+	r.say(inviteEvent{Event: "passphrase", As: r.name}, func() {})
 	pass, err := e.Prompt(r.name)
 	if err != nil {
 		return err
@@ -234,7 +257,7 @@ func (r *inviter) run() error {
 	}
 	r.slot, r.open = invite.Slot{Mailbox: t.Mailbox(), Token: tok}, true
 	defer r.close()
-	e.showTicket(t)
+	r.say(inviteEvent{Event: "ticket", Ticket: t.String(), Expires: t.Expires}, func() { e.showTicket(t) })
 	hello, err := r.box.Get(ctx, r.at(invite.GuestSide, 0))
 	if err != nil {
 		return expired(err)
@@ -243,18 +266,24 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "device %s (%s) asks to join, node key %s\n", req.Name, req.Platform, shortID(req.Node))
-	if r.en.Owner.Personal && req.Platform != invite.IOS {
-		fmt.Fprintln(e.Out, "it joins as a personal device of yours; for a server, cancel with an empty code and invite it with -area")
+	asked := inviteEvent{Event: "request", Name: string(req.Name), Platform: req.Platform.String(), Node: shortID(req.Node), Personal: r.en.Owner.Personal}
+	if !r.flags.json {
+		fmt.Fprintf(e.Out, "device %s (%s) asks to join, node key %s\n", req.Name, req.Platform, asked.Node)
+		if r.en.Owner.Personal && req.Platform != invite.IOS {
+			fmt.Fprintln(e.Out, "it joins as a personal device of yours; for a server, cancel with an empty code and invite it with -area")
+		}
 	}
 	if !r.en.HasIPv4 {
 		ip, ok := freeIPv4(l.State())
 		if !ok {
 			return errors.New("invite: no IPv4 address of the network is left that was never used; give -ipv4")
 		}
-		r.en.IPv4, r.en.HasIPv4 = ip, true
-		fmt.Fprintf(e.Out, "IPv4 %s (new)\n", netip.AddrFrom4(ip))
+		r.en.IPv4, r.en.HasIPv4, asked.NewIPv4 = ip, true, true
+		if !r.flags.json {
+			fmt.Fprintf(e.Out, "IPv4 %s (new)\n", netip.AddrFrom4(ip))
+		}
 	}
+	asked.IPv4 = netip.AddrFrom4(r.en.IPv4).String()
 	d, err := r.draft(&req, last)
 	if err != nil {
 		return err
@@ -266,11 +295,17 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprint(e.Out, optext.Op(&d.Op, e.nameOf))
+	asked.Op = optext.Op(&d.Op, e.nameOf)
+	r.say(asked, func() { fmt.Fprint(e.Out, asked.Op) })
 	if err := r.box.Put(ctx, &invite.Put{Slot: *r.at(invite.HostSide, 0), Payload: a}); err != nil {
 		return err
 	}
-	code, err := e.readCode(ctx, "the code on the device (empty to cancel): ")
+	prompt := "the code on the device (empty to cancel): "
+	r.say(inviteEvent{Event: "code"}, func() {})
+	if r.flags.json {
+		prompt = ""
+	}
+	code, err := e.readCode(ctx, prompt)
 	if err != nil {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
@@ -284,7 +319,9 @@ func (r *inviter) run() error {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
 	}
-	fmt.Fprintf(e.Out, "type this code into the device: %s\n", e.Paint.Paint(tint.Good, confirm))
+	r.say(inviteEvent{Event: "confirm", Code: confirm}, func() {
+		fmt.Fprintf(e.Out, "type this code into the device: %s\n", e.Paint.Paint(tint.Good, confirm))
+	})
 	signed, err := r.box.Get(ctx, r.at(invite.GuestSide, 1))
 	if err != nil {
 		return expired(err)
@@ -292,6 +329,7 @@ func (r *inviter) run() error {
 	if err := h.Signature(signed); err != nil {
 		return err
 	}
+	r.say(inviteEvent{Event: "signed"}, func() {})
 	return r.finish(h, d)
 }
 
@@ -328,7 +366,9 @@ func (r *inviter) finish(h *invite.Host, d *draft.Draft) error {
 	switch decide(cerr, serr, res.OK, ok) {
 	case added:
 		r.notice(h, invite.Notice{Outcome: invite.Added, Height: max(at, 1)})
-		fmt.Fprintf(e.Out, "%s %s %s in block %d, node %s.0\n", d.Op.Body.Enroll.Name, e.Paint.Paint(tint.Good, "added"), ref, at, ref)
+		r.say(inviteEvent{Event: "added", Name: string(d.Op.Body.Enroll.Name), Ref: ref, Block: at, Node: ref + ".0"}, func() {
+			fmt.Fprintf(e.Out, "%s %s %s in block %d, node %s.0\n", d.Op.Body.Enroll.Name, e.Paint.Paint(tint.Good, "added"), ref, at, ref)
+		})
 		return nil
 	case refused:
 		reason := res.CheckLog
@@ -467,6 +507,14 @@ func shortID(k op.PubKey) string {
 	return hex.EncodeToString(id[:8])
 }
 
+func (r *inviter) say(ev inviteEvent, human func()) {
+	if r.flags.json {
+		json.NewEncoder(r.e.Out).Encode(ev)
+		return
+	}
+	human()
+}
+
 func (e *Env) readCode(ctx context.Context, prompt string) (string, error) {
 	fmt.Fprint(e.Out, prompt)
 	type answer struct {
@@ -481,7 +529,9 @@ func (e *Env) readCode(ctx context.Context, prompt string) (string, error) {
 	}()
 	select {
 	case <-ctx.Done():
-		fmt.Fprintln(e.Out)
+		if prompt != "" {
+			fmt.Fprintln(e.Out)
+		}
 		return "", expired(ctx.Err())
 	case a := <-got:
 		if a.err != nil && a.line == "" {
@@ -753,7 +803,10 @@ func (r *inviter) pick() error {
 	if r.en.Owner.Personal {
 		r.en.Owner.Subject = c.pub.ID()
 	}
-	fmt.Fprintf(e.Out, "inviting as %s in era %s, in force until %s\n", c.name, e.refString(r.era.Author, r.era.Counter), optext.Stamp(s.Death(era)))
+	eraRef := e.refString(r.era.Author, r.era.Counter)
+	r.say(inviteEvent{Event: "start", As: c.name, Era: eraRef, Until: s.Death(era)}, func() {
+		fmt.Fprintf(e.Out, "inviting as %s in era %s, in force until %s\n", c.name, eraRef, optext.Stamp(s.Death(era)))
+	})
 	return nil
 }
 

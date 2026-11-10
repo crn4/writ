@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,6 +56,7 @@ type session struct {
 	in      *io.PipeWriter
 	done    chan error
 	prompts atomic.Int32
+	json    bool
 }
 
 func (o *operator) invite(t *testing.T, flags string, lifetime uint64) *session {
@@ -61,7 +64,7 @@ func (o *operator) invite(t *testing.T, flags string, lifetime uint64) *session 
 }
 
 func (o *operator) inviteAt(t *testing.T, flags string, lifetime, ahead uint64) *session {
-	s := &session{t: t, done: make(chan error, 1)}
+	s := &session{t: t, done: make(chan error, 1), json: slices.Contains(strings.Fields(flags), "-json")}
 	pr, pw := io.Pipe()
 	s.in = pw
 	e := *o.e
@@ -116,6 +119,9 @@ var (
 	ticketLine  = regexp.MustCompile(`(?m)^(writ1:\S+)$`)
 	confirmLine = regexp.MustCompile(`type this code into the device: (\d{6})`)
 	codePrompt  = regexp.MustCompile(`the code on the device`)
+	jsonTicket  = regexp.MustCompile(`"event":"ticket","ticket":"(writ1:[^"]+)"`)
+	jsonCode    = regexp.MustCompile(`(?m)^\{"event":"code"\}$`)
+	jsonConfirm = regexp.MustCompile(`"event":"confirm","code":"(\d{6})"`)
 )
 
 type device struct {
@@ -129,7 +135,11 @@ type device struct {
 
 func newDevice(t *testing.T, s *session, name string, node *sig.PrivateKey) *device {
 	t.Helper()
-	tk, err := invite.ParseTicket(s.await(ticketLine)[1])
+	tl := ticketLine
+	if s.json {
+		tl = jsonTicket
+	}
+	tk, err := invite.ParseTicket(s.await(tl)[1])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,6 +343,51 @@ func TestInviteOnChain(t *testing.T) {
 		}
 		if out := o.run("chain show"); !strings.Contains(out, "node a:2.0 phone in force") {
 			t.Fatalf("the phone is not in force:\n%s", out)
+		}
+	})
+
+	t.Run("added, as JSON", func(t *testing.T) {
+		s := o.invite(t, flags+" -json", 240)
+		d := newDevice(t, s, "tablet", nil)
+		code := d.offer()
+		s.await(jsonCode)
+		s.typeLine(code)
+		d.sign(s.await(jsonConfirm)[1])
+		if n := d.notice(); n.Outcome != invite.Added {
+			t.Fatalf("notice %+v", n)
+		}
+		if err := s.end(); err != nil {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+		var events []string
+		var request, added map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(s.out.String()), "\n") {
+			var ev map[string]any
+			if err := json.Unmarshal([]byte(line), &ev); err != nil {
+				t.Fatalf("not a JSON line %q:\n%s", line, s.out.String())
+			}
+			name, _ := ev["event"].(string)
+			events = append(events, name)
+			switch name {
+			case "request":
+				request = ev
+			case "added":
+				added = ev
+			}
+		}
+		if !slices.Equal(events, []string{"start", "passphrase", "ticket", "request", "code", "confirm", "signed", "added"}) {
+			t.Fatalf("events %q", events)
+		}
+		if request["name"] != "tablet" || request["platform"] != "ios" || request["personal"] != true || request["new_ipv4"] != true ||
+			!strings.HasPrefix(request["ipv4"].(string), "100.") || !strings.Contains(request["op"].(string), "tablet") {
+			t.Fatalf("request %v", request)
+		}
+		ref, _ := added["ref"].(string)
+		if added["name"] != "tablet" || ref == "" || added["node"] != ref+".0" || added["block"].(float64) == 0 {
+			t.Fatalf("added %v", added)
+		}
+		if out := o.run("chain show"); !strings.Contains(out, "node "+ref+".0 tablet in force") {
+			t.Fatalf("the tablet is not in force:\n%s", out)
 		}
 	})
 

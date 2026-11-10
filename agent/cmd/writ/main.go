@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/term"
 
@@ -23,9 +24,18 @@ func main() {
 	mode, args := colorMode(os.Args[1:])
 	if err := run(mode, args); err != nil {
 		d, _ := tint.Choose(mode, term.IsTerminal(int(os.Stderr.Fd())), os.Getenv)
-		fmt.Fprintln(os.Stderr, tint.New(d).Paint(tint.Bad, "writ:"), err)
+		fmt.Fprintln(os.Stderr, tint.New(d).Paint(tint.Bad, "writ:"), shown(err.Error()))
 		os.Exit(1)
 	}
+}
+
+func shown(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
 }
 
 func colorMode(args []string) (string, []string) {
@@ -88,8 +98,6 @@ func passphrase(name string, confirm bool) ([]byte, error) {
 	}
 	return ask(name, confirm, "; set WRIT_PASSPHRASE_FILE")
 }
-
-func typed(name string) ([]byte, error) { return ask(name, false, "") }
 
 func ask(name string, confirm bool, hint string) ([]byte, error) {
 	in, out, err := openTTY()

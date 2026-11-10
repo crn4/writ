@@ -17,6 +17,11 @@ struct WritBarApp: App {
         }
         .defaultSize(width: 680, height: 520)
         .defaultLaunchBehavior(.suppressed)
+        Window("Invite a device", id: InviteWindow.id) {
+            InviteWindow()
+        }
+        .windowResizability(.contentSize)
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -84,6 +89,11 @@ struct StatusMenu: View {
             Text(agent.actionError)
         }
         Divider()
+        Button("Invite a device…") {
+            NSApp.activate()
+            openWindow(id: InviteWindow.id)
+        }
+        .keyboardShortcut("i")
         if agent.loaded {
             Button("Disconnect…") { agent.turnOff() }
         } else {
