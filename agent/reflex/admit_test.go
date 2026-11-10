@@ -427,7 +427,7 @@ func TestFloodingSourceLeavesRoom(t *testing.T) {
 	}
 }
 
-func TestOneSourceOneShare(t *testing.T) {
+func TestOneSourceHelloBurst(t *testing.T) {
 	clk := &clock{now: time.Unix(1_800_000_000, 0)}
 	b, c, _ := admittingAt(t, 16, clk)
 	ad := b.admit.Load()
@@ -438,8 +438,8 @@ func TestOneSourceOneShare(t *testing.T) {
 		b.control(intro.AppendHello(nil, &n, &op.KeyID{1}), from("198.51.100.66:4000"))
 		answered += len(c.out) - before
 	}
-	if answered != 50 {
-		t.Fatalf("one source got %d cookies at once, its share is 50", answered)
+	if answered != 51 {
+		t.Fatalf("one source got %d cookies at once, the global burst 50 and its floor 1", answered)
 	}
 	if ad.bucket(ap("[2001:db8:1:2::1]:1")) != ad.bucket(ap("[2001:db8:1:ffff:ffff::9]:2")) || ad.bucket(ap("192.0.2.1:1")) != ad.bucket(ap("192.0.2.1:2")) {
 		t.Fatal("a /48 or one IPv4 address spans buckets")
@@ -626,8 +626,15 @@ func TestIntroduceRates(t *testing.T) {
 			queued++
 		}
 	}
-	if queued > 20+1 {
-		t.Fatalf("%d introduces from one source at once, its rate is 20", queued)
+	if queued != 20 {
+		t.Fatalf("%d introduces from one source at once, its share is 20", queued)
+	}
+	other := introduce(t, intro.MAC{})
+	oid, _, _ := intro.IntroduceHeader(other)
+	other = withCookie(other, cookieFor(t, b, c, "198.51.100.7:1", oid))
+	b.control(other, from("198.51.100.7:1"))
+	if len(q) != 1 {
+		t.Fatal("another source got no floor after one source spent the global rate")
 	}
 }
 

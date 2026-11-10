@@ -80,7 +80,11 @@ func newClass(perSecond, floor float64, n int) class {
 }
 
 func (c *class) take(now int64, s *origin) bool {
-	return s.share.take(now, &c.rate) && (c.all.take(now, &c.rate) || s.floor.take(now, &c.floor))
+	return s.share.take(now, &c.rate) && c.any(now, s)
+}
+
+func (c *class) any(now int64, s *origin) bool {
+	return c.all.take(now, &c.rate) || s.floor.take(now, &c.floor)
 }
 
 type admission struct {
@@ -217,7 +221,7 @@ func (b *Bind) introduction(m []byte, ep conn.Endpoint) {
 			return
 		}
 		s := &ad.hellos.origins[ad.bucket(src)]
-		if !ad.hellos.take(ns, s) {
+		if !ad.hellos.any(ns, s) {
 			return
 		}
 		var mac intro.MAC
