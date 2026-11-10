@@ -50,6 +50,7 @@ func TestIndexRefuses(t *testing.T) {
 	rotatedA.Hon(opgen.Root, opgen.PK("rootKeys"))
 	extended := opgen.Run(must1(opgen.ByName("sExtended")))
 	stranger := opgen.NewEd25519("stranger")
+	regened := regenNet(t)
 	for _, tc := range []struct {
 		name string
 		n    *opgen.Net
@@ -59,6 +60,9 @@ func TestIndexRefuses(t *testing.T) {
 		{"garbage tx", revoked, func(in *snapInput, n *opgen.Net) { in.entries[2].Tx = []byte{0x83, 0x01} }, ErrOpDecode},
 		{"other chain", revoked, func(in *snapInput, n *opgen.Net) {
 			in.entries[2].Tx = reenc(t, in.entries[2].Tx, func(o *op.Op) { o.ChainID = []byte("writ-other") })
+		}, ErrOpChain},
+		{"the original chain after a Regenesis", regened, func(in *snapInput, n *opgen.Net) {
+			in.entries[1].Tx = reenc(t, in.entries[1].Tx, func(o *op.Op) { o.ChainID = opgen.GenesisChainID() })
 		}, ErrOpChain},
 		{"NotAfter before the block", revoked, func(in *snapInput, n *opgen.Net) {
 			e := &in.entries[2]

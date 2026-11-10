@@ -534,7 +534,7 @@ func typed(err error) bool {
 	for _, e := range []error{ErrFile, ErrVersion, ErrManifest, ErrLimit, ErrParts, ErrPartHash, ErrControl, ErrGenesis,
 		ErrSequence, ErrPage, ErrMeta, ErrChunk, ErrOrder, ErrState, ErrGenesisDoc, ErrTimeline, ErrControlEnd, ErrParamsDoc,
 		ErrOpDecode, ErrOpChain, ErrOpNotAfter, ErrOpKind, ErrOpAuthor, ErrOpCounter, ErrOpDuplicate, ErrOpRef, ErrOpKey,
-		ErrManifestHash, ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev, ErrOpSigner, ErrOpSignature} {
+		ErrManifestHash, ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev, ErrOpSigner, ErrOpSignature, ErrRecordOps, ErrOpRight, ErrOrphan, ErrBinding, ErrNarrow, ErrLimitNow, ErrUniqueNow, ErrReplaced} {
 		if errors.Is(err, e) {
 			return true
 		}

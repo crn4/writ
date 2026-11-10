@@ -125,6 +125,8 @@ var modelCarried = map[string][]int{
 	"sTwoAdopts":     {0, 1, 2, 3, 4, 5},
 	"sInvalidCreate": {3},
 	"sPrevWide":      {0, 4},
+	"sDeadKey":       {0, 1},
+	"sLiveKey":       {0, 1, 2, 4},
 	"seedNet":        {0, 1, 2, 3},
 	"seedAdopt":      {0, 1, 2},
 	"seedAdopt2":     {0, 1, 2, 3, 4},

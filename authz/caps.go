@@ -84,6 +84,10 @@ func New(s *state.State) Rules {
 	return Rules{s: s}
 }
 
+func (r *Rules) Reset(s *state.State) {
+	r.s = s
+}
+
 func (r *Rules) Caps(e state.EID) *Caps {
 	if e == state.NoEra {
 		return &r.none

@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
@@ -160,8 +161,17 @@ func (c *closure) visitFact(f state.FID) {
 }
 
 func (c *closure) carry(p uint32) {
-	if c.carried.set(p) {
+	for c.carried.set(p) {
 		c.author(p)
+		o := c.ix.Op(p)
+		if o.Kind != op.KindEnroll || o.Target == NoOp {
+			return
+		}
+		cr, ok := c.ix.Created(state.FID(o.Target))
+		if !ok {
+			return
+		}
+		p = cr
 	}
 }
 

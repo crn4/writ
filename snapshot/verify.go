@@ -38,15 +38,17 @@ type Inclusion struct {
 }
 
 type Report struct {
-	Bytes       int
-	Records     int
-	Ops         int
-	ControlOps  int
-	Regenesis   int
-	ControlSigs int
-	PageSigs    int
-	SigTime     time.Duration
-	Time        time.Duration
+	Bytes        int
+	Records      int
+	Ops          int
+	ControlOps   int
+	Regenesis    int
+	ControlSigs  int
+	PageSigs     int
+	CheckedEras  int
+	CheckedFacts int
+	SigTime      time.Duration
+	Time         time.Duration
 }
 
 type Result struct {
@@ -75,6 +77,7 @@ type Verifier struct {
 	pubs []op.PubKey
 	buf  []byte
 	sigs pageSigs
+	rt   rights
 }
 
 func NewVerifier(p *Params) (*Verifier, error) {
@@ -124,6 +127,9 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 		return nil, err
 	}
 	sigTime := time.Since(start)
+	if err := v.rights(st, m.Time); err != nil {
+		return nil, err
+	}
 	if !v.anchorsPrev(st, m) {
 		return nil, ErrAnchorsPrev
 	}
@@ -131,7 +137,7 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	c := &v.file.Control
 	v.res = Result{State: st, Index: &v.ix, Manifest: m, Control: c, AnchorsPrev: m.AnchorsPrev, Bound: t.HasAppHash, incl: &v.incl,
 		Report: Report{Bytes: len(b), Records: st.Keys() + st.Eras() + st.Facts(), Ops: v.ix.Len(), ControlOps: len(c.Ops),
-			Regenesis: len(c.Regenesis), ControlSigs: sigs, PageSigs: pageSigs, SigTime: sigTime, Time: time.Since(begin)}}
+			Regenesis: len(c.Regenesis), ControlSigs: sigs, PageSigs: pageSigs, CheckedEras: v.rt.eras, CheckedFacts: v.rt.facts, SigTime: sigTime, Time: time.Since(begin)}}
 	return &v.res, nil
 }
 

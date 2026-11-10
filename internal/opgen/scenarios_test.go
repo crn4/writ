@@ -90,6 +90,8 @@ func TestScenarioStates(t *testing.T) {
 		{"sPrevWide", func(t *testing.T, n *Net) bool { return n.SubjectKey("U") == "T1" && n.T == 7 }},
 		{"seedWide", func(t *testing.T, n *Net) bool { return n.T == 7 }},
 		{"sRootRotated", func(t *testing.T, n *Net) bool { return n.RootKey() == "r2" }},
+		{"sLiveKey", func(t *testing.T, n *Net) bool { return n.RootKey() == "r2" }},
+		{"sDeadKey", func(t *testing.T, n *Net) bool { return n.RootKey() == "r2" }},
 		{"sOldChain", func(t *testing.T, n *Net) bool { return n.Chain() == 2 }},
 		{"sExtended", func(t *testing.T, n *Net) bool {
 			u, ok := n.era(t, 1)

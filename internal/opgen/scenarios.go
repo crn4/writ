@@ -278,6 +278,16 @@ var Scenarios = []Scenario{
 		n.Tick()
 		n.Thief("A", 1, "", PX("adoptFact", 4, 3))
 	}, 6, 3},
+	{"sDeadKey", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 9))
+		n.Hon(Root, PK("rootKeys"))
+		n.Thief("A", 1, "r1", PEnroll(0, "", "r1"))
+	}, 3, 2},
+	{"sLiveKey", func(n *Net) {
+		n.Seed(SeedAdopt)
+		n.Thief("A", 1, "r1", PEnroll(0, "", "r1"))
+		n.Hon(Root, PK("rootKeys"))
+	}, 5, 4},
 	{"seedNet", func(n *Net) { n.Seed(SeedNet) }, 4, 4},
 	{"seedAdopt", func(n *Net) { n.Seed(SeedAdopt) }, 3, 3},
 	{"seedAdopt2", func(n *Net) { n.Seed(SeedAdopt2) }, 5, 5},
@@ -407,6 +417,8 @@ var Refusals = map[string]map[int]error{
 	"sMidAdopt":      {3: fold.ErrState, 5: fold.ErrState},
 	"sInvalidCreate": {2: fold.ErrAuthor, 4: fold.ErrRef},
 	"sPrevWide":      {2: fold.ErrRight, 3: fold.ErrRef, 5: fold.ErrRef},
+	"sDeadKey":       {2: fold.ErrTaken},
+	"sLiveKey":       {3: fold.ErrTaken},
 	"seedFiat":       {3: fold.ErrState},
 	"seedFiatChain":  {4: fold.ErrState},
 	"seedCreate":     {2: fold.ErrAuthor, 4: fold.ErrRef},

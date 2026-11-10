@@ -27,7 +27,7 @@ var (
 	areas     = map[string]bool{"t1": true, "t2": true}
 	firstKey  = map[string]string{"A": "A1", "B": "B1", "U": "U1"}
 	nextKey   = map[string]string{"r1": "r2"}
-	thiefKeys = map[string]bool{"A1": true, "r1": true, "T1": true, "n3": true}
+	thiefKeys = map[string]bool{"A1": true, "r1": true, "T1": true, "n3": true, "n4": true}
 	chainIDs  = [][]byte{[]byte("writ-opgen"), []byte("writ-opgen-2"), []byte("writ-opgen-3")}
 )
 
@@ -80,6 +80,12 @@ func PEnroll(era int, owner, nk string) P {
 func PAllow(era int, src, dst string) P {
 	p := P0
 	p.K, p.Era, p.Area, p.Dst = "allow", era, src, dst
+	return p
+}
+
+func PReplace(era int, nk string, x int) P {
+	p := PEnroll(era, "", nk)
+	p.X = x
 	return p
 }
 
@@ -353,6 +359,9 @@ func (n *Net) build(m SOp) (op.Op, error) {
 			b.Enroll.Owner = op.Owner{Personal: true, Subject: n.identity(m.Subj)}
 		} else {
 			b.Enroll.Owner = op.Owner{Area: Path(m.Area)}
+		}
+		if m.X >= 0 {
+			b.Enroll.HasReplace, b.Enroll.Replace = true, op.Replace{Node: n.factRef(m.X)}
 		}
 	case "pool":
 		o.Kind = op.KindPool
