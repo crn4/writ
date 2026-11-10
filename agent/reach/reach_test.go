@@ -559,3 +559,117 @@ func TestRotateThroughRelays(t *testing.T) {
 	}
 	is(silent, "203.0.113.50:1")
 }
+
+func TestRotateSkipsUnroutable(t *testing.T) {
+	self, peer := newNode(t, 1), newNode(t, 2)
+	seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v6, gone, v4 := "[2001:db8::1]:1", "[2001:db8::2]:2", "203.0.113.3:3"
+	r1 := ap("192.0.2.1:26662")
+	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, v6, gone, v4)}}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]string{}}
+	routes := map[netip.AddrPort]bool{ap(v4): true, r1: true}
+	asked := 0
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Relays: []netip.AddrPort{r1}, Seq: seq, Book: &book, Set: s.set,
+		Routable: func(a netip.AddrPort) bool { asked++; return routes[a] }, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	pp := peer.peer(t)
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
+	round := func() {
+		t.Helper()
+		if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&peer.wg); got != want {
+			t.Fatalf("endpoint %q, want %q", got, want)
+		}
+	}
+	var last time.Time
+	tick := func() {
+		t.Helper()
+		at = at.Add(time.Second)
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Last: last}})
+	}
+	round()
+	is(v6)
+	tick()
+	is(v4)
+	if asked != 3 {
+		t.Fatalf("%d route lookups, want one per address", asked)
+	}
+	tick()
+	is(v4)
+	if asked != 3 {
+		t.Fatalf("%d route lookups, want them kept for the round", asked)
+	}
+	routes = map[netip.AddrPort]bool{}
+	round()
+	tick()
+	tick()
+	is(v4)
+	routes = map[netip.AddrPort]bool{ap(v6): true}
+	round()
+	tick()
+	is(v6)
+	last = at
+	tick()
+	routes = map[netip.AddrPort]bool{r1: true}
+	round()
+	tick()
+	is(v6)
+}
+
+func TestRotateAfterRecreationAndIdle(t *testing.T) {
+	self, peer := newNode(t, 1), newNode(t, 2)
+	seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := "203.0.113.1:1", "203.0.113.2:2"
+	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, a, b)}}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]string{}}
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Seq: seq, Book: &book, Set: s.set,
+		Routable: func(netip.AddrPort) bool { return true }, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{peer.peer(t)}}
+	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+		t.Fatal(err)
+	}
+	is := func(want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&peer.wg); got != want {
+			t.Fatalf("endpoint %q, want %q", got, want)
+		}
+	}
+	tx := uint64(1 << 20)
+	tick := func(after time.Duration, sent uint64) {
+		t.Helper()
+		at = at.Add(after)
+		tx += sent
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
+	}
+	tick(time.Second, 148)
+	is(a)
+	tx = 0
+	tick(5*time.Second, 0)
+	tick(2*time.Second, 0)
+	is(a)
+	for range 5 {
+		tick(5*time.Second, 0)
+	}
+	tick(5*time.Second, 148)
+	is(a)
+	tick(4*time.Second, 148)
+	is(a)
+	tick(time.Second, 148)
+	is(b)
+}

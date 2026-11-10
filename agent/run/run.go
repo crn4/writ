@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/crn4/writ/agent/bound"
@@ -338,7 +339,23 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 		}
 	}
 	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Anchors: anchors, Relays: a.relays, Seq: seq,
-		Book: &a.book, Set: a.tun.SetEndpoint, Log: a.log, Policy: policy}), nil
+		Book: &a.book, Set: a.tun.SetEndpoint, Routable: a.routable, Log: a.log, Policy: policy}), nil
+}
+
+func (a *Agent) routable(to netip.AddrPort) bool {
+	var d net.Dialer
+	if a.bound.b != nil {
+		d.Control = a.bound.b.Interfaces().Control
+	}
+	c, err := d.Dial("udp", to.String())
+	if err == nil {
+		c.Close()
+	}
+	return !unroutable(err)
+}
+
+func unroutable(err error) bool {
+	return errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EINVAL)
 }
 
 func (a *Agent) snapshot() (reach.Snapshot, bool, error) {

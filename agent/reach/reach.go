@@ -263,6 +263,7 @@ type seen struct {
 	n      int
 	cur    int
 	tx     uint64
+	sent   time.Time
 	trying time.Time
 	set    time.Time
 	last   time.Time
@@ -307,12 +308,14 @@ type Config struct {
 	Seq        *Seq
 	Book       *Book
 	Set        func(wireGuard *[32]byte, target string) error
+	Routable   func(netip.AddrPort) bool
 	Log        *slog.Logger
 }
 
 type Worker struct {
 	cfg    Config
 	best   map[op.KeyID]seen
+	routes map[netip.AddrPort]bool
 	cursor int
 }
 
@@ -320,13 +323,14 @@ func New(cfg Config) *Worker {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Worker{cfg: cfg, best: map[op.KeyID]seen{}}
+	return &Worker{cfg: cfg, best: map[op.KeyID]seen{}, routes: map[netip.AddrPort]bool{}}
 }
 
 func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
 	if snap.Height == 0 {
 		return ErrNoHead
 	}
+	clear(w.routes)
 	var errs []error
 	if cands := w.cfg.Policy.Candidates(snap.Port, l); len(cands) > 0 {
 		errs = append(errs, w.publish(ctx, snap, cands))
@@ -421,7 +425,7 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 		if ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {
 			return
 		}
-		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, last: b.last, seen: b.seen}
+		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, sent: b.sent, last: b.last, seen: b.seen}
 		for _, a := range r.Addrs() {
 			if w.cfg.Policy.Usable(a) {
 				if ok && b.cur < b.n && a == b.addr() {
@@ -480,7 +484,7 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		if !ok || st == nil {
 			continue
 		}
-		sent := st.Tx != b.tx
+		sent := st.Tx > b.tx
 		b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n
 		if st.Last != b.last {
 			b.last, b.seen = st.Last, now
@@ -491,18 +495,51 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		switch {
 		case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:
 			b.trying = time.Time{}
+		case !w.routable(&b, b.cur):
+			changed = w.advance(&b, now) || changed
 		case !sent:
-		case b.trying.IsZero():
+		case b.trying.IsZero() || now.Sub(b.sent) > 2*w.cfg.Switch:
 			b.trying = now
-		case w.targets(&b) > 1 && now.Sub(b.trying) >= w.cfg.Switch:
-			b.cur, b.trying, b.set = (b.cur+1)%w.targets(&b), time.Time{}, now
-			changed = true
+		case now.Sub(b.trying) >= w.cfg.Switch:
+			changed = w.advance(&b, now) || changed
+		}
+		if sent {
+			b.sent = now
 		}
 		w.best[p.ID] = b
 	}
 	if changed {
 		w.apply(snap)
 	}
+}
+
+func (w *Worker) advance(b *seen, now time.Time) bool {
+	t := w.targets(b)
+	for k := 1; k < t; k++ {
+		if i := (b.cur + k) % t; w.routable(b, i) {
+			b.cur, b.trying, b.set = i, time.Time{}, now
+			return true
+		}
+	}
+	return false
+}
+
+func (w *Worker) routable(b *seen, i int) bool {
+	if w.cfg.Routable == nil {
+		return true
+	}
+	var a netip.AddrPort
+	if i < b.n {
+		a = b.addrs[i]
+	} else {
+		a = w.cfg.Relays[i-b.n]
+	}
+	r, ok := w.routes[a]
+	if !ok {
+		r = w.cfg.Routable(a)
+		w.routes[a] = r
+	}
+	return r
 }
 
 func stat(stats []Stat, key *[32]byte) *Stat {

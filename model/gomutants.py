@@ -196,7 +196,7 @@ MUTANTS = {
     "reflexLastAnswerWins": [("agent/reflex/reflex.go", " && p.anchor == from && !p.got.IsValid() {", " && p.anchor == from {")],
     "reflexNoUnmap": [("agent/reflex/reflex.go", "\tfrom := unmap(source(ep))\n", "\tfrom := source(ep)\n")],
     "reflectorNameAllowed": [("agent/config/config.go", "if err != nil || !endpoint.Valid(a) || carrierGrade", "if err != nil || !endpoint.Valid(netip.AddrPortFrom(a.Addr().WithZone(\"\"), a.Port())) || carrierGrade")],
-    "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = (b.cur+1)%w.targets(&b), time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
+    "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = i, time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
     "reachRotatesFresh": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case false:")],
     "reachInheritsSession": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case !b.seen.IsZero() && now.Sub(b.seen) < w.cfg.Session:")],
     "reachForgetsLast": [("agent/reach/reach.go", ", last: b.last, seen: b.seen}", "}")],
@@ -2206,6 +2206,17 @@ BAR_MUTANTS = {
     "secretSpinsOnEOF": [("agent/cmd/writ/secret_stdin.go", "\t\tif err == nil || err == unix.EIO {\n\t\t\terr = io.EOF\n\t\t}\n\t\tclear(line[:cap(line)])", "\t\tif err == nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = io.EOF\n\t\tclear(line[:cap(line)])")],
     "secretClosesStdin": [("agent/cmd/writ/secret_stdin.go", "\tf := os.NewFile(uintptr(fd), \"stdin\")", "\tsyscall.Close(fd)\n\tf := os.Stdin")],
     "shownKeepsEscape": [("agent/cmd/writ/main.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
+    "reachTxAnyChange": [("agent/reach/reach.go", "sent := st.Tx > b.tx", "sent := st.Tx != b.tx")],
+    "reachNoSendGap": [("agent/reach/reach.go", " || now.Sub(b.sent) > 2*w.cfg.Switch", "")],
+    "reachSentNotKept": [("agent/reach/reach.go", "tx: b.tx, sent: b.sent, ", "tx: b.tx, ")],
+    "reachSentEveryTick": [("agent/reach/reach.go", "\t\tif sent {\n\t\t\tb.sent = now", "\t\tif true {\n\t\t\tb.sent = now")],
+    "reachRouteBeforeSession": [("agent/reach/reach.go", "\t\tcase !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:\n\t\t\tb.trying = time.Time{}\n\t\tcase !w.routable(&b, b.cur):\n\t\t\tchanged = w.advance(&b, now) || changed\n", "\t\tcase !w.routable(&b, b.cur):\n\t\t\tchanged = w.advance(&b, now) || changed\n\t\tcase !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:\n\t\t\tb.trying = time.Time{}\n")],
+    "routableUnbound": [("agent/run/run.go", "\t\td.Control = a.bound.b.Interfaces().Control\n", "")],
+    "runUnroutableAnyErrno": [("agent/run/run.go", "errors.Is(err, syscall.ENETUNREACH) || ", "err != nil || ")],
+    "reachIgnoresUnroutable": [("agent/reach/reach.go", "\t\tcase !w.routable(&b, b.cur):", "\t\tcase false:")],
+    "reachAdvanceAnyTarget": [("agent/reach/reach.go", "; w.routable(b, i) {", "; true {")],
+    "reachRoutesKeptForever": [("agent/reach/reach.go", "\tclear(w.routes)\n", "")],
+    "reachRoutesUncached": [("agent/reach/reach.go", "\tr, ok := w.routes[a]\n", "\tr, ok := false, false\n")],
     "poolHelloShare": [("agent/reflex/admit.go", "\t\tif !ad.hellos.any(ns, s) {", "\t\tif !ad.hellos.take(ns, s) {")],
     "inviteJSONNoCodeEvent": [("cli/invite.go", "\tr.say(inviteEvent{Event: \"code\"}, func() {})\n", "")],
     "inviteJSONNoSigned": [("cli/invite.go", "\tr.say(inviteEvent{Event: \"signed\"}, func() {})\n", "")],
@@ -2215,6 +2226,9 @@ BAR_MUTANTS = {
 }
 MUTANTS.update(BAR_MUTANTS)
 PACKAGES.update({n: "agent/cmd/writ:TestPassphrase.*" for n in ("secretAnyStdin", "secretEchoOn", "secretSpinsOnEOF", "secretClosesStdin")})
+PACKAGES.update({n: "agent/reach:TestRotate.*" for n in ("reachSentEveryTick", "reachRouteBeforeSession", "reachTxAnyChange", "reachNoSendGap", "reachSentNotKept", "reachIgnoresUnroutable", "reachAdvanceAnyTarget", "reachRoutesKeptForever", "reachRoutesUncached")})
+PACKAGES.update({n: "agent/run:TestRoutable" for n in ("runUnroutableAnyErrno",)})
+PACKAGES.update({"routableUnbound": "agent/run:TestRoutable.*"})
 PACKAGES.update({"shownKeepsEscape": "agent/cmd/writ:TestShownError", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
                  "inviteJSONNoCodeEvent": "agent/clichain:TestInviteOnChain", "inviteJSONNoSigned": "agent/clichain:TestInviteOnChain",
                  "phoneDNSLocalSlot": "agent/mobile:TestResolverStates", "phoneDNSRepeats": "agent/mobile:TestResolverStates",
