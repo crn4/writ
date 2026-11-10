@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/crn4/writ/agent/bound"
@@ -347,15 +346,7 @@ func (a *Agent) routable(to netip.AddrPort) bool {
 	if a.bound.b != nil {
 		d.Control = a.bound.b.Interfaces().Control
 	}
-	c, err := d.Dial("udp", to.String())
-	if err == nil {
-		c.Close()
-	}
-	return !unroutable(err)
-}
-
-func unroutable(err error) bool {
-	return errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EAFNOSUPPORT) || errors.Is(err, syscall.EADDRNOTAVAIL) || errors.Is(err, syscall.EINVAL)
+	return reach.Routable(&d, to)
 }
 
 func (a *Agent) snapshot() (reach.Snapshot, bool, error) {

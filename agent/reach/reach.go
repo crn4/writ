@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,12 +41,13 @@ type Policy struct {
 	Own       string
 	Advertise []netip.AddrPort
 	Loopback  bool
+	Public    bool
 	Network   params.ULA
 }
 
 func (p *Policy) Usable(a netip.AddrPort) bool {
 	ip := a.Addr()
-	if !endpoint.Valid(a) || ip.IsLoopback() && !p.Loopback || carrierGrade.Contains(ip) {
+	if !endpoint.Valid(a) || ip.IsLoopback() && !p.Loopback || carrierGrade.Contains(ip) || p.Public && ip.IsPrivate() {
 		return false
 	}
 	return !ip.Is6() || [6]byte(ip.AsSlice()[:6]) != p.Network
@@ -247,6 +249,7 @@ type Peer struct {
 	ID        op.KeyID
 	Key       sig.PublicKey
 	WireGuard [32]byte
+	Known     netip.AddrPort
 }
 
 type Snapshot struct {
@@ -259,11 +262,13 @@ type Snapshot struct {
 
 type seen struct {
 	seq    uint64
-	addrs  [endpoint.MaxAddrs]netip.AddrPort
+	addrs  [endpoint.MaxAddrs + 1]netip.AddrPort
 	n      int
 	cur    int
 	tx     uint64
 	sent   time.Time
+	moves  int
+	parked time.Time
 	trying time.Time
 	set    time.Time
 	last   time.Time
@@ -302,6 +307,7 @@ type Config struct {
 	MaxTargets int
 	Switch     time.Duration
 	Session    time.Duration
+	Hold       time.Duration
 	Now        func() time.Time
 	Anchors    []Anchor
 	Relays     []netip.AddrPort
@@ -426,19 +432,30 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 			return
 		}
 		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, sent: b.sent, last: b.last, seen: b.seen}
+		add := func(a netip.AddrPort) {
+			if ok && b.cur < b.n && a == b.addr() {
+				s.cur, s.trying, s.set = s.n, b.trying, b.set
+			}
+			s.addrs[s.n] = a
+			s.n++
+		}
+		if p.Known.IsValid() {
+			add(p.Known)
+		}
 		for _, a := range r.Addrs() {
-			if w.cfg.Policy.Usable(a) {
-				if ok && b.cur < b.n && a == b.addr() {
-					s.cur, s.trying, s.set = s.n, b.trying, b.set
-				}
-				s.addrs[s.n] = a
-				s.n++
+			if w.cfg.Policy.Usable(a) && a != p.Known {
+				add(a)
 			}
 		}
 		if ok && b.cur >= b.n && b.n > 0 {
 			s.cur, s.trying, s.set = s.n+b.cur-b.n, b.trying, b.set
 		}
 		s.roamed = b.roamed
+		if ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n]) {
+			s.moves, s.parked = b.moves, b.parked
+		} else if ok && !b.parked.IsZero() {
+			s.trying = time.Time{}
+		}
 		if w.targets(&s) == 0 {
 			return
 		}
@@ -453,8 +470,11 @@ func (w *Worker) apply(snap *Snapshot) {
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
 		b, ok := w.best[p.ID]
-		if !ok && len(w.cfg.Relays) > 0 {
+		if !ok && (p.Known.IsValid() || len(w.cfg.Relays) > 0) {
 			b, ok = seen{set: w.cfg.Now()}, true
+			if p.Known.IsValid() {
+				b.addrs[0], b.n = p.Known, 1
+			}
 		}
 		if ok {
 			keep[p.ID] = b
@@ -492,9 +512,12 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 				b.seen = time.Time{}
 			}
 		}
+		if !b.parked.IsZero() && now.Sub(b.parked) >= w.cfg.Hold {
+			b.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}
+		}
 		switch {
 		case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:
-			b.trying = time.Time{}
+			b.trying, b.moves, b.parked = time.Time{}, 0, time.Time{}
 		case !w.routable(&b, b.cur):
 			changed = w.advance(&b, now) || changed
 		case !sent:
@@ -515,13 +538,26 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 
 func (w *Worker) advance(b *seen, now time.Time) bool {
 	t := w.targets(b)
+	if !b.parked.IsZero() {
+		return false
+	}
 	for k := 1; k < t; k++ {
 		if i := (b.cur + k) % t; w.routable(b, i) {
 			b.cur, b.trying, b.set = i, time.Time{}, now
+			if b.moves++; w.cfg.Hold > 0 && b.moves >= t {
+				b.parked = now
+			}
 			return true
 		}
 	}
 	return false
+}
+
+func (w *Worker) Unpark() {
+	for id, b := range w.best {
+		b.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}
+		w.best[id] = b
+	}
 }
 
 func (w *Worker) routable(b *seen, i int) bool {

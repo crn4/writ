@@ -24,6 +24,7 @@ import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/peerview"
+	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/agent/tunnel"
@@ -92,6 +93,9 @@ type Core struct {
 	installed  atomic.Bool
 	changed    *change
 	looped     chan struct{}
+	served     chan struct{}
+	reround    atomic.Bool
+	looked     atomic.Pointer[lookedAt]
 	http       *http.Transport
 	pins       []fresh.Anchor
 	anchors    atomic.Pointer[[]fresh.Anchor]
@@ -134,11 +138,9 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		runtime.GOMAXPROCS(set.Procs)
 	}
 	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: newRing(set.LogLines), done: make(chan struct{}),
-		kick: make(chan struct{}, 1), looped: make(chan struct{}), applied: &sync.Mutex{}, changed: newChange()}
-	if n.Relay.IsValid() {
-		node := k.Node
-		c.signer = &node
-	}
+		kick: make(chan struct{}, 1), looped: make(chan struct{}), served: make(chan struct{}), applied: &sync.Mutex{}, changed: newChange()}
+	node := k.Node
+	c.signer = &node
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	defer func() {
 		if err != nil {
@@ -189,6 +191,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		return nil, err
 	}
 	go c.run(c.ctx)
+	go c.servers(c.ctx, reach.New(c.serverConfig()))
 	if n.Relay.IsValid() {
 		go c.relays(c.ctx)
 	} else {
@@ -245,7 +248,8 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	if err != nil {
 		return err
 	}
-	c.ends = &endpoints{at: c.net.Endpoint.String()}
+	c.ends = &endpoints{}
+	c.ends.at.Store(&serverAt{at: c.net.Endpoint.String()})
 	wg := device.NewLogger(device.LogLevelError, "wireguard: ")
 	wg.Errorf = func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
@@ -297,6 +301,7 @@ func (c *Core) Stop() {
 		c.cancel()
 		<-c.done
 		<-c.looped
+		<-c.served
 		c.tun.Close()
 		c.http.CloseIdleConnections()
 	})
@@ -309,6 +314,7 @@ func (c *Core) Wake() {
 		return
 	}
 	c.d.Lapse()
+	c.reround.Store(true)
 	c.force.Store(true)
 	c.d.Wake()
 	c.poke()
@@ -324,6 +330,7 @@ func (c *Core) PathChanged() {
 		c.log.Warn("rebinding the tunnel's sockets", "err", err)
 	}
 	c.http.CloseIdleConnections()
+	c.reround.Store(true)
 	c.force.Store(true)
 	c.d.Wake()
 	c.poke()
@@ -431,14 +438,16 @@ type gatewayPeer struct {
 }
 
 type endpoints struct {
-	server   atomic.Pointer[[32]byte]
-	at       string
+	key      atomic.Pointer[[32]byte]
+	at       atomic.Pointer[serverAt]
 	gateways atomic.Pointer[[]gatewayPeer]
 }
 
+func (e *endpoints) server() string { return e.at.Load().at }
+
 func (e *endpoints) Endpoint(key *[32]byte) (string, bool) {
-	if s := e.server.Load(); s != nil && *s == *key {
-		return e.at, true
+	if s := e.key.Load(); s != nil && *s == *key {
+		return e.server(), true
 	}
 	if g := e.gateways.Load(); g != nil {
 		for i := range *g {
@@ -480,7 +489,7 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	s, tbl := i.l.State(), i.l.Chain().Table()
 	id := func(f state.FID) op.KeyID { return s.Key(s.Node(f).Key).ID }
 	srv := serverKey(c.Peers, id, i.server)
-	i.ends.server.Store(srv)
+	i.ends.key.Store(srv)
 	gws := gatewayPeers(c.Peers, id, srv, i.via)
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -586,6 +595,9 @@ type Status struct {
 	WireGuard   string         `json:"wireguard"`
 	Address     string         `json:"address"`
 	Server      string         `json:"server"`
+	ServerAt    string         `json:"server_endpoint"`
+	ServerFrom  string         `json:"server_endpoint_from"`
+	ServerSeen  int64          `json:"server_looked_at,omitempty"`
 	IPv4        string         `json:"ipv4,omitempty"`
 	Relay       string         `json:"relay,omitempty"`
 	Registered  bool           `json:"relay_registered"`
@@ -628,6 +640,15 @@ func (c *Core) Status() Status {
 	}
 	if a := c.ipv4.Load(); a != nil && a.IsValid() {
 		st.IPv4 = a.String()
+	}
+	if s := c.ends.at.Load(); s != nil {
+		st.ServerAt, st.ServerFrom = s.at, "package"
+		if s.anchor {
+			st.ServerFrom = "anchor"
+		}
+	}
+	if l := c.looked.Load(); l != nil {
+		st.ServerSeen = l.at
 	}
 	if c.net.Relay.IsValid() {
 		st.Relay, st.Registered = c.net.Relay.String(), c.registered.Load() && len(c.ends.relayed()) > 0

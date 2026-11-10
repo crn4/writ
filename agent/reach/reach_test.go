@@ -673,3 +673,152 @@ func TestRotateAfterRecreationAndIdle(t *testing.T) {
 	tick(time.Second, 148)
 	is(b)
 }
+
+func TestRotateKeepsTheKnownAddressFirst(t *testing.T) {
+	self, peer := newNode(t, 1), newNode(t, 2)
+	known, a, b := "198.51.100.7:51820", "203.0.113.1:1", "203.0.113.2:2"
+	an := &fakeAnchor{}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]string{}}
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Book: &book, Set: s.set,
+		Routable: func(netip.AddrPort) bool { return true }, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	pp := peer.peer(t)
+	pp.Known = ap(known)
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
+	round := func() {
+		t.Helper()
+		w.Round(context.Background(), snap, &Local{})
+	}
+	is := func(want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&peer.wg); got != want {
+			t.Fatalf("endpoint %q, want %q", got, want)
+		}
+	}
+	var tx uint64
+	var last time.Time
+	tick := func(after time.Duration, sent bool) {
+		t.Helper()
+		at = at.Add(after)
+		if sent {
+			tx += 148
+		}
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Last: last, Tx: tx}})
+	}
+	round()
+	is(known)
+	tick(time.Second, true)
+	last = at
+	tick(time.Second, true)
+	an.answer = []*endpoint.Record{peer.record(t, 1, chain, a, known, b)}
+	round()
+	is(known)
+	tick(time.Second, true)
+	is(known)
+	last = at.Add(-time.Hour)
+	tick(time.Second, true)
+	at = at.Add(201 * time.Second)
+	tick(time.Second, true)
+	tick(5*time.Second, true)
+	is(a)
+	tick(time.Second, true)
+	tick(5*time.Second, true)
+	is(b)
+	tick(time.Second, true)
+	tick(5*time.Second, true)
+	is(known)
+	if n := len(s.got[peer.wg]); n != 4 {
+		t.Fatalf("set calls %v", s.got[peer.wg])
+	}
+}
+
+func TestRotateStopsAfterAFullCircle(t *testing.T) {
+	self, peer := newNode(t, 1), newNode(t, 2)
+	known, a, b := "198.51.100.7:51820", "203.0.113.1:1", "203.0.113.2:2"
+	an := &fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, a)}}
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	var book Book
+	s := &sets{got: map[[32]byte][]string{}}
+	w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 5 * time.Second, Session: 200 * time.Second, Hold: 10 * time.Minute,
+		Now: func() time.Time { return at }, Anchors: []Anchor{an}, Book: &book, Set: s.set,
+		Routable: func(netip.AddrPort) bool { return true }, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	pp := peer.peer(t)
+	pp.Known = ap(known)
+	snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
+	round := func() {
+		t.Helper()
+		w.Round(context.Background(), snap, &Local{})
+	}
+	is := func(want string) {
+		t.Helper()
+		if got, _ := book.Endpoint(&peer.wg); got != want {
+			t.Fatalf("endpoint %q, want %q", got, want)
+		}
+	}
+	var tx uint64
+	var last time.Time
+	tick := func(after time.Duration) {
+		t.Helper()
+		at = at.Add(after)
+		tx += 148
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Last: last, Tx: tx}})
+	}
+	dead := func() {
+		t.Helper()
+		tick(time.Second)
+		tick(5 * time.Second)
+	}
+	round()
+	is(known)
+	dead()
+	is(a)
+	dead()
+	is(known)
+	dead()
+	dead()
+	is(known)
+	an.answer = []*endpoint.Record{peer.record(t, 2, chain, a)}
+	round()
+	dead()
+	is(known)
+	last = at
+	tick(time.Second)
+	at = at.Add(201 * time.Second)
+	dead()
+	is(a)
+	dead()
+	is(known)
+	dead()
+	is(known)
+	w.Unpark()
+	tick(time.Second)
+	is(known)
+	tick(5 * time.Second)
+	is(a)
+	dead()
+	is(known)
+	tick(5 * time.Second)
+	tick(5 * time.Second)
+	is(known)
+	an.answer = []*endpoint.Record{peer.record(t, 3, chain, b)}
+	round()
+	is(known)
+	tick(time.Second)
+	is(known)
+	tick(5 * time.Second)
+	is(b)
+	dead()
+	is(known)
+	dead()
+	is(known)
+	for range 118 {
+		tick(5 * time.Second)
+	}
+	is(known)
+	tick(5 * time.Second)
+	is(known)
+	tick(5 * time.Second)
+	is(b)
+}

@@ -56,7 +56,7 @@ var anchorBin string
 const (
 	ttl      = 8 * time.Second
 	settings = `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "loop": {"tick": "300ms", "sweep": "10s", "step": "2s"},
-"header_check_timeout": "10s", "memory_limit": 0, "procs": 0}`
+"header_check_timeout": "10s", "memory_limit": 0, "procs": 0, "endpoint_loopback": true, "server_check": "500ms", "server_switch": "8s"}`
 )
 
 const childEnv = "WRIT_PHONE_CHILD"
@@ -190,12 +190,21 @@ func (n *network) submit(name string, d *draft.Draft) {
 }
 
 func freePort(t *testing.T) uint16 {
-	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
+	for range 64 {
+		c4, err := net.ListenUDP("udp4", &net.UDPAddr{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := c4.LocalAddr().(*net.UDPAddr).Port
+		c6, err := net.ListenUDP("udp6", &net.UDPAddr{Port: port})
+		c4.Close()
+		if err == nil {
+			c6.Close()
+			return uint16(port)
+		}
 	}
-	defer c.Close()
-	return uint16(c.LocalAddr().(*net.UDPAddr).Port)
+	t.Fatal("no UDP port free in both families")
+	return 0
 }
 
 func newNetwork(t *testing.T) *network {
@@ -284,6 +293,7 @@ func (n *network) startServer() {
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Tunnel.ListenPort = n.srvPort
 	cfg.Endpoints.Interval, cfg.Endpoints.Discover, cfg.Endpoints.Loopback = config.Duration(time.Second), false, true
+	cfg.Endpoints.Advertise = []string{netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort).String()}
 	cfg.DNS.Enabled = false
 	cfg.Control.Socket = filepath.Join(sock, "s")
 	if err := cfg.Validate(); err != nil {
@@ -393,6 +403,9 @@ func TestPhone(t *testing.T) {
 	if peers := p.peers(); len(peers) != 1 || peers[0] != n.srvKeys.WireGuardPublic() {
 		t.Fatalf("peers %x", peers)
 	}
+	if want := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort).String(); st.ServerAt != want {
+		t.Fatalf("server endpoint %s from %s, want %s", st.ServerAt, st.ServerFrom, want)
+	}
 	alone := t.TempDir()
 	if err := errors.Join(os.WriteFile(filepath.Join(alone, "bundle"), b, 0o600), os.WriteFile(filepath.Join(alone, "keys"), n.phone, 0o600)); err != nil {
 		t.Fatal(err)
@@ -406,6 +419,9 @@ func TestPhone(t *testing.T) {
 		t.Fatalf("the phone alone: %v\n%s", err, out)
 	}
 	t.Logf("the phone core alone in a process, after Start and GC: %s", strings.TrimSpace(string(out)))
+	within(t, ttl, "a server lookup after the plan", func() bool { return p.core.Status().ServerSeen != 0 })
+	time.Sleep(1100 * time.Millisecond)
+	asleep := p.core.Status().ServerSeen
 	clk.sleep(ttl + 2*time.Second)
 	p.core.Wake()
 	if p.core.gate.Fresh() || len(p.peers()) != 0 {
@@ -414,8 +430,12 @@ func TestPhone(t *testing.T) {
 	took = within(t, ttl, "the server after waking", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
 	t.Logf("the server reached %v after Wake", took)
 
+	within(t, ttl, "a server lookup after waking", func() bool { return p.core.Status().ServerSeen > asleep })
+	time.Sleep(1100 * time.Millisecond)
+	looked := p.core.Status().ServerSeen
 	p.core.PathChanged()
 	within(t, ttl, "the server after a path change", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	within(t, ttl, "a server lookup after a path change", func() bool { return p.core.Status().ServerSeen > looked })
 
 	p.core.Stop()
 	if st := p.core.Status(); st.Running {
@@ -756,5 +776,24 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 	r, _, err := decodeRoot(b)
 	if err != nil || r.trust.Height < h || !bytes.HasPrefix(after, before) {
 		t.Fatalf("root %d (package %d) %v, ledger kept %v", r.trust.Height, h, err, bytes.HasPrefix(after, before))
+	}
+}
+
+func TestPhoneFindsTheServer(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	n := newNetwork(t)
+	stale := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), freePort(t))
+	b := makeBundle(t, &n.c.G, n.c.URL(0), []genesis.Key{n.c.G.Anchors[0].Freshness}, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(), stale, "server.t1.writ.internal")
+	p := n.startPhone(t.TempDir(), b, &sleepClock{})
+	if st := p.core.Status(); st.ServerAt != stale.String() || st.ServerFrom != "package" {
+		t.Fatalf("before a lookup: %s from %s", st.ServerAt, st.ServerFrom)
+	}
+	took := within(t, 30*time.Second, "the server through the address it published", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	t.Logf("the server reached %v after Start, its package endpoint wrong", took)
+	want := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort).String()
+	if st := p.core.Status(); st.ServerAt != want || st.ServerFrom != "anchor" {
+		t.Fatalf("server endpoint %s from %s, want %s from the anchor", st.ServerAt, st.ServerFrom, want)
 	}
 }

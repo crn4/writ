@@ -141,6 +141,12 @@ func TestSettings(t *testing.T) {
 		{"a relay timeout as long as the registration interval", `{"relay_register": "5s", "relay_timeout": "5s"}`, false},
 		{"no routes", `{"routes_max": 0}`, false},
 		{"too many routes", `{"routes_max": 257}`, false},
+		{"server checks too often", `{"server_check": "50ms"}`, false},
+		{"a server switch below 8s", `{"server_switch": "7s"}`, false},
+		{"a server switch below the check", `{"server_check": "9s", "server_switch": "8s"}`, false},
+		{"a server session below 190s", `{"server_session": "189s"}`, false},
+		{"server lookups below 2m", `{"server_lookup": "119s"}`, false},
+		{"the shortest server timers", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "server_check": "100ms", "server_switch": "8s", "server_session": "190s", "server_lookup": "2m"}`, true},
 		{"no reload timeout", `{"reload_timeout": "0s"}`, false},
 		{"the removed public fallback", `{"dns_fallback": ["1.1.1.1"]}`, false},
 		{"no gateway wait", `{"dns_gateway_wait": "0s"}`, false},
@@ -519,12 +525,13 @@ func TestInspect(t *testing.T) {
 }
 
 func TestEndpointOnlyForTheServer(t *testing.T) {
-	e := &endpoints{at: "192.0.2.1:51820"}
+	e := &endpoints{}
+	e.at.Store(&serverAt{at: "192.0.2.1:51820"})
 	server, other := [32]byte{1}, [32]byte{2}
 	if _, ok := e.Endpoint(&server); ok {
 		t.Fatal("an endpoint before the plan")
 	}
-	e.server.Store(&server)
+	e.key.Store(&server)
 	if at, ok := e.Endpoint(&server); !ok || at != "192.0.2.1:51820" {
 		t.Fatal("no endpoint for the server")
 	}

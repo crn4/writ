@@ -18,29 +18,34 @@ const SettingsFile = "settings.json"
 var ErrSettings = errors.New("mobile: invalid settings")
 
 type Settings struct {
-	Freshness   config.Freshness `json:"freshness"`
-	Filter      config.Filter    `json:"filter"`
-	Loop        config.Loop      `json:"loop"`
-	TrustPeriod config.Duration  `json:"trust_period"`
-	ClockDrift  config.Duration  `json:"clock_drift"`
-	Blocks      config.Duration  `json:"blocks_timeout"`
-	Check       config.Duration  `json:"header_check_timeout"`
-	MaxAnswer   int64            `json:"max_answer"`
-	MaxHeader   int              `json:"max_response_header"`
-	MTU         int              `json:"mtu"`
-	Retry       config.Duration  `json:"handshake_retry"`
-	RoundRetry  config.Duration  `json:"round_retry"`
-	DNSTTL      config.Duration  `json:"dns_ttl"`
-	MemoryLimit int64            `json:"memory_limit"`
-	Procs       int              `json:"procs"`
-	LogLines    int              `json:"log_lines"`
-	RelayEvery  config.Duration  `json:"relay_register"`
-	RelayWait   config.Duration  `json:"relay_timeout"`
-	RoutesMax   int              `json:"routes_max"`
-	ReloadWait  config.Duration  `json:"reload_timeout"`
-	DNSWait     config.Duration  `json:"dns_gateway_wait"`
-	DNSInflight int              `json:"dns_inflight"`
-	Online      config.Duration  `json:"online"`
+	Freshness        config.Freshness `json:"freshness"`
+	Filter           config.Filter    `json:"filter"`
+	Loop             config.Loop      `json:"loop"`
+	TrustPeriod      config.Duration  `json:"trust_period"`
+	ClockDrift       config.Duration  `json:"clock_drift"`
+	Blocks           config.Duration  `json:"blocks_timeout"`
+	Check            config.Duration  `json:"header_check_timeout"`
+	MaxAnswer        int64            `json:"max_answer"`
+	MaxHeader        int              `json:"max_response_header"`
+	MTU              int              `json:"mtu"`
+	Retry            config.Duration  `json:"handshake_retry"`
+	RoundRetry       config.Duration  `json:"round_retry"`
+	DNSTTL           config.Duration  `json:"dns_ttl"`
+	MemoryLimit      int64            `json:"memory_limit"`
+	Procs            int              `json:"procs"`
+	LogLines         int              `json:"log_lines"`
+	RelayEvery       config.Duration  `json:"relay_register"`
+	RelayWait        config.Duration  `json:"relay_timeout"`
+	RoutesMax        int              `json:"routes_max"`
+	ReloadWait       config.Duration  `json:"reload_timeout"`
+	DNSWait          config.Duration  `json:"dns_gateway_wait"`
+	DNSInflight      int              `json:"dns_inflight"`
+	Online           config.Duration  `json:"online"`
+	ServerCheck      config.Duration  `json:"server_check"`
+	ServerSwitch     config.Duration  `json:"server_switch"`
+	ServerSession    config.Duration  `json:"server_session"`
+	ServerLookup     config.Duration  `json:"server_lookup"`
+	EndpointLoopback bool             `json:"endpoint_loopback"`
 }
 
 func DefaultSettings() Settings {
@@ -50,7 +55,8 @@ func DefaultSettings() Settings {
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, ClockDrift: d.Light.ClockDrift, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
 		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
-		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, Online: d.Status.Online}
+		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, Online: d.Status.Online,
+		ServerCheck: config.Duration(2 * time.Second), ServerSwitch: d.Endpoints.Switch, ServerSession: d.Endpoints.Session, ServerLookup: config.Duration(10 * time.Minute)}
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -78,6 +84,9 @@ func (s *Settings) fresh() fresh.Params {
 }
 
 func (s *Settings) Validate() error {
+	if s.ServerCheck < config.Duration(100*time.Millisecond) || s.ServerSwitch < config.Duration(8*time.Second) || s.ServerSwitch < s.ServerCheck || s.ServerSession < config.Duration(190*time.Second) || s.ServerLookup < config.Duration(2*time.Minute) || s.ServerLookup < s.RoundRetry {
+		return ErrSettings
+	}
 	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
 		return ErrSettings
 	}

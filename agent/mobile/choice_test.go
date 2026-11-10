@@ -297,8 +297,9 @@ func TestGatewaysThroughTheRelay(t *testing.T) {
 	if got := gatewayPeers(peers, id, &server, netip.AddrPort{}); got != nil {
 		t.Fatalf("gateways without a relay: %+v", got)
 	}
-	e := &endpoints{at: "192.0.2.1:51820"}
-	e.server.Store(&server)
+	e := &endpoints{}
+	e.at.Store(&serverAt{at: "192.0.2.1:51820"})
+	e.key.Store(&server)
 	gws := gatewayPeers(peers, id, nil, via)
 	e.gateways.Store(&gws)
 	for _, tc := range []struct {

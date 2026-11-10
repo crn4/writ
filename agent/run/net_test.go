@@ -182,12 +182,21 @@ type node struct {
 }
 
 func freePort(t *testing.T) uint16 {
-	c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
+	for range 64 {
+		c4, err := net.ListenUDP("udp4", &net.UDPAddr{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		port := c4.LocalAddr().(*net.UDPAddr).Port
+		c6, err := net.ListenUDP("udp6", &net.UDPAddr{Port: port})
+		c4.Close()
+		if err == nil {
+			c6.Close()
+			return uint16(port)
+		}
 	}
-	defer c.Close()
-	return uint16(c.LocalAddr().(*net.UDPAddr).Port)
+	t.Fatal("no UDP port free in both families")
+	return 0
 }
 
 func writeGenesis(t *testing.T, g *genesis.Genesis) string {
