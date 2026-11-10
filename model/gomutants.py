@@ -503,9 +503,23 @@ PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset"
                                           "chunksIgnoreLimit")})
 
 
+CHILD = None
+
+
+def kill_child():
+    if CHILD is not None and CHILD.poll() is None:
+        try:
+            os.killpg(CHILD.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        CHILD.wait()
+
+
 def run(cmd, cwd, timeout, env=None):
+    global CHILD
     p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "GOMAXPROCS": "4", **(env or {})},
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+    CHILD = p
     try:
         out, _ = p.communicate(timeout=timeout)
         return p.returncode, out
@@ -513,6 +527,9 @@ def run(cmd, cwd, timeout, env=None):
         os.killpg(p.pid, signal.SIGKILL)
         out, _ = p.communicate()
         return -signal.SIGKILL, out
+    except BaseException:
+        kill_child()
+        raise
 
 
 def generate(work):
@@ -2270,8 +2287,13 @@ if __name__ == "__main__":
             sys.exit("--fuzz and --quint-only judge fold mutants only")
         names = names or [n for n in MUTANTS if n not in PACKAGES]
     names = names or list(MUTANTS)
-    snapshot = tempfile.mkdtemp(prefix="writ-src-")
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    cache = snapshot = None
     try:
+        cache = tempfile.mkdtemp(prefix="writ-gocache-")
+        os.environ["GOCACHE"] = cache
+        os.environ["GOFLAGS"] = (os.environ.get("GOFLAGS", "") + " -trimpath").strip()
+        snapshot = tempfile.mkdtemp(prefix="writ-src-")
         copy_tree(snapshot, ROOT)
         SRC = snapshot
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
@@ -2282,5 +2304,10 @@ if __name__ == "__main__":
             print(f"{name}: {verdict}", flush=True)
         print(f"{len(names) - missed} of {len(names)} caught", flush=True)
     finally:
-        shutil.rmtree(snapshot)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        kill_child()
+        for d in (snapshot, cache):
+            if d:
+                shutil.rmtree(d, ignore_errors=True)
     sys.exit(1 if missed else 0)
