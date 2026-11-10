@@ -1355,10 +1355,10 @@ ADMIT_MUTANTS = {
     'macAfterParse': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {', '\t\tvar in intro.Introduction\n\t\tok := intro.ParseIntroduce(m, &in) == nil\n\t\tid, mac := in.Member, in.Cookie\n\t\tif ok && ad.valid(now, src, &id, &mac) {')],
     'bucketBeforeMAC': [('agent/reflex/admit.go', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.valid(now, src, &id, &mac) {\n\t\t\tad.enqueue(m, src, ns)', '\t\tid, mac, ok := intro.IntroduceHeader(m)\n\t\tif ok && ad.entries.take(ns, &ad.entries.origins[ad.bucket(src)]) && ad.valid(now, src, &id, &mac) {\n\t\t\tad.enqueue(m, src, ns)')],
     'noIntroduceBucket': [('agent/reflex/admit.go', '\tif !a.entries.take(now, s) {\n\t\treturn\n\t}\n', '')],
-    'noCookieBucket': [('agent/reflex/admit.go', '\t\tif !ad.hellos.take(ns, s) {\n\t\t\treturn\n\t\t}\n', '\t\t_ = s\n')],
-    'noSourceShare': [('agent/reflex/admit.go', 'return s.share.take(now, &c.rate) && (c.all.take', 'return (c.all.take')],
-    'noSourceFloor': [('agent/reflex/admit.go', '(c.all.take(now, &c.rate) || s.floor.take(now, &c.floor))', 'c.all.take(now, &c.rate)')],
-    'noGlobalCap': [('agent/reflex/admit.go', '(c.all.take(now, &c.rate) || s.floor.take(now, &c.floor))', 'true')],
+    'noCookieBucket': [('agent/reflex/admit.go', '\t\tif !ad.hellos.any(ns, s) {\n\t\t\treturn\n\t\t}\n', '\t\t_ = s\n')],
+    'noSourceShare': [('agent/reflex/admit.go', 'return s.share.take(now, &c.rate) && c.any(now, s)', 'return c.any(now, s)')],
+    'noSourceFloor': [('agent/reflex/admit.go', 'return c.all.take(now, &c.rate) || s.floor.take(now, &c.floor)', 'return c.all.take(now, &c.rate)')],
+    'noGlobalCap': [('agent/reflex/admit.go', 'return c.all.take(now, &c.rate) || s.floor.take(now, &c.floor)', 'return true')],
     'oneBucket': [('agent/reflex/admit.go', '\treturn int(binary.LittleEndian.Uint64(sum[:]) % uint64(a.Buckets))', '\treturn int(binary.LittleEndian.Uint64(sum[:]) % 1)')],
     'bucketByPort': [('agent/reflex/admit.go', '\t\tcopy(in[33:], v[:6])\n', '\t\tcopy(in[33:], v[10:])\n')],
     'noQueueShare': [('agent/reflex/admit.go', '\tif s.queued.Add(1) > int32(a.QueueShare) {', '\tif s.queued.Add(1) > int32(1<<30) {')],
@@ -2195,11 +2195,30 @@ INVITE_CLI_MUTANTS = {
     "homeNotLocked": [("cli/cli.go", "unlock, err := osfile.Lock(filepath.Join(e.Config.Home, \"lock\"))", "unlock, err := func() {}, error(nil)")],
     "inviteAnchorWordFirst": [("cli/invite.go", "\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n\tcase !anchorOK:\n\t\treturn refused\n", "\tcase !anchorOK:\n\t\treturn refused\n\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n")],
     "inviteUnverifiedAdded": [("cli/invite.go", "\t\treturn refused\n\t}\n\treturn unknown\n}", "\t\treturn refused\n\t}\n\treturn added\n}")],
-    "inviteCodeNoDeadline": [("cli/invite.go", "\tcase <-ctx.Done():\n\t\tfmt.Fprintln(e.Out)", "\tcase <-make(chan struct{}):\n\t\tfmt.Fprintln(e.Out)")],
+    "inviteCodeNoDeadline": [("cli/invite.go", "\tcase <-ctx.Done():\n\t\tif prompt != \"\" {", "\tcase <-make(chan struct{}):\n\t\tif prompt != \"\" {")],
     "inviteAddedByCounter": [("cli/invite.go", "return in.Height, s.Key(s.Node(f).Key).ID == o.Body.Enroll.Node.ID()", "return in.Height, true")],
     "inviteIgnoresQueue": [("cli/invite.go", "if next != last+1 {", "if next < last {")],
 }
 MUTANTS.update(INVITE_CLI_MUTANTS)
+BAR_MUTANTS = {
+    "secretAnyStdin": [("agent/cmd/writ/secret_stdin.go", "\tif !term.IsTerminal(int(os.Stdin.Fd())) {\n\t\treturn ask(name, false, \"\")\n\t}", "\tif !term.IsTerminal(int(os.Stdin.Fd())) && false {\n\t\treturn ask(name, false, \"\")\n\t}")],
+    "secretEchoOn": [("agent/cmd/writ/secret_stdin.go", "\tt.Lflag &^= unix.ECHO\n", "")],
+    "secretSpinsOnEOF": [("agent/cmd/writ/secret_stdin.go", "\t\tif err == nil || err == unix.EIO {\n\t\t\terr = io.EOF\n\t\t}\n\t\tclear(line[:cap(line)])", "\t\tif err == nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = io.EOF\n\t\tclear(line[:cap(line)])")],
+    "secretClosesStdin": [("agent/cmd/writ/secret_stdin.go", "\tf := os.NewFile(uintptr(fd), \"stdin\")", "\tsyscall.Close(fd)\n\tf := os.Stdin")],
+    "shownKeepsEscape": [("agent/cmd/writ/main.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
+    "poolHelloShare": [("agent/reflex/admit.go", "\t\tif !ad.hellos.any(ns, s) {", "\t\tif !ad.hellos.take(ns, s) {")],
+    "inviteJSONNoCodeEvent": [("cli/invite.go", "\tr.say(inviteEvent{Event: \"code\"}, func() {})\n", "")],
+    "inviteJSONNoSigned": [("cli/invite.go", "\tr.say(inviteEvent{Event: \"signed\"}, func() {})\n", "")],
+    "phoneDNSLocalSlot": [("agent/mobile/resolve.go", "\tif dns.Local(r.zone, q) {\n\t\tr.local(q, client)\n\t\treturn true\n\t}\n", "")],
+    "phoneDNSRepeats": [("agent/mobile/resolve.go", "\t_, dup := r.asking[key]\n", "\tdup := false\n")],
+    "phoneDNSSilent": [("agent/mobile/resolve.go", "\tif fail := dns.ServFail(q, out[:]); fail != nil {", "\tif fail := dns.ServFail(q, out[:]); fail != nil && false {")],
+}
+MUTANTS.update(BAR_MUTANTS)
+PACKAGES.update({n: "agent/cmd/writ:TestPassphrase.*" for n in ("secretAnyStdin", "secretEchoOn", "secretSpinsOnEOF", "secretClosesStdin")})
+PACKAGES.update({"shownKeepsEscape": "agent/cmd/writ:TestShownError", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
+                 "inviteJSONNoCodeEvent": "agent/clichain:TestInviteOnChain", "inviteJSONNoSigned": "agent/clichain:TestInviteOnChain",
+                 "phoneDNSLocalSlot": "agent/mobile:TestResolverStates", "phoneDNSRepeats": "agent/mobile:TestResolverStates",
+                 "phoneDNSSilent": "agent/mobile:TestResolverStates"})
 PACKAGES.update({name: "agent/clichain:TestInviteOnChain" for name in INVITE_CLI_MUTANTS})
 PACKAGES.update({name: "./cli/" for name in ("inviteAnchorWordFirst", "inviteUnverifiedAdded", "inviteCodeNoDeadline", "inviteAddedByCounter")})
 QR_MUTANTS = {

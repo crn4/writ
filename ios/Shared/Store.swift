@@ -53,6 +53,12 @@ enum Store {
         try data.write(to: gatewaysFile(), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
+    static func chosenGateways() -> [String] {
+        guard let url = try? gatewaysFile(), let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(GatewayFile.self, from: data) else { return [] }
+        return file.gateways
+    }
+
     static func removeGateways() throws {
         do {
             try FileManager.default.removeItem(at: gatewaysFile())

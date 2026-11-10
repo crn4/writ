@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -38,8 +39,6 @@ type Settings struct {
 	RoutesMax   int              `json:"routes_max"`
 	ReloadWait  config.Duration  `json:"reload_timeout"`
 	DNSWait     config.Duration  `json:"dns_gateway_wait"`
-	DNSTimeout  config.Duration  `json:"dns_fallback_timeout"`
-	DNSFallback []string         `json:"dns_fallback"`
 	DNSInflight int              `json:"dns_inflight"`
 	Online      config.Duration  `json:"online"`
 }
@@ -51,7 +50,7 @@ func DefaultSettings() Settings {
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, ClockDrift: d.Light.ClockDrift, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
 		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
-		DNSWait: config.Duration(time.Second), DNSTimeout: config.Duration(2 * time.Second), DNSFallback: []string{"1.1.1.1", "9.9.9.9"}, DNSInflight: 32, Online: d.Status.Online}
+		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, Online: d.Status.Online}
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -66,7 +65,7 @@ func loadSettings(path string) (Settings, error) {
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&s); err != nil {
-		return s, ErrSettings
+		return s, fmt.Errorf("%w: %v", ErrSettings, err)
 	}
 	if _, err := d.Token(); err != io.EOF {
 		return s, ErrSettings
@@ -79,15 +78,10 @@ func (s *Settings) fresh() fresh.Params {
 }
 
 func (s *Settings) Validate() error {
-	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || len(s.DNSFallback) > 4 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
+	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
 		return ErrSettings
 	}
-	for _, f := range s.DNSFallback {
-		if _, err := parseResolver(f); err != nil {
-			return ErrSettings
-		}
-	}
-	positive := []config.Duration{s.DNSWait, s.DNSTimeout, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
+	positive := []config.Duration{s.DNSWait, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {

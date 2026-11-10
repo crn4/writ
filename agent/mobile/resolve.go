@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"net"
 	"net/netip"
 	"slices"
 	"sync"
@@ -44,26 +43,25 @@ type inflight struct {
 }
 
 type resolver struct {
-	ctx      context.Context
-	virtual  [16]byte
-	zone     []byte
-	network  params.ULA
-	table    atomic.Pointer[dns.Table]
-	up       atomic.Pointer[upstream]
-	tap      *tap
-	wait     time.Duration
-	timeout  time.Duration
-	fallback []netip.AddrPort
-	slots    chan struct{}
-	waiting  atomic.Int32
-	mu       sync.Mutex
-	pending  map[uint16]*inflight
-	stats    relayStats
+	ctx     context.Context
+	virtual [16]byte
+	zone    []byte
+	network params.ULA
+	table   atomic.Pointer[dns.Table]
+	up      atomic.Pointer[upstream]
+	tap     *tap
+	wait    time.Duration
+	slots   chan struct{}
+	waiting atomic.Int32
+	mu      sync.Mutex
+	pending map[uint16]*inflight
+	asking  map[asking]struct{}
+	stats   relayStats
 }
 
 type relayStats struct {
 	asked, answered, late atomic.Uint64
-	lastMS, lateAt        atomic.Int64
+	lastMS, lateAt, okAt  atomic.Int64
 }
 
 type GatewayDNS struct {
@@ -72,11 +70,12 @@ type GatewayDNS struct {
 	Late     uint64 `json:"late"`
 	LastMS   int64  `json:"last_ms"`
 	LateAt   int64  `json:"late_at,omitempty"`
+	OKAt     int64  `json:"answered_at,omitempty"`
 }
 
 func (r *resolver) gatewayStats() *GatewayDNS {
 	s := &r.stats
-	g := &GatewayDNS{Answered: s.answered.Load(), Late: s.late.Load(), LastMS: s.lastMS.Load(), LateAt: s.lateAt.Load()}
+	g := &GatewayDNS{Answered: s.answered.Load(), Late: s.late.Load(), LastMS: s.lastMS.Load(), LateAt: s.lateAt.Load(), OKAt: s.okAt.Load()}
 	if g.Asked = s.asked.Load(); g.Asked == 0 {
 		return nil
 	}
@@ -91,47 +90,13 @@ func VirtualDNS(network params.ULA) netip.Addr {
 }
 
 func newResolver(ctx context.Context, network params.ULA, name []byte, s *Settings) *resolver {
-	r := &resolver{ctx: ctx, zone: dns.Zone(name), network: network, wait: time.Duration(s.DNSWait), timeout: time.Duration(s.DNSTimeout),
-		slots: make(chan struct{}, s.DNSInflight), pending: map[uint16]*inflight{}}
+	r := &resolver{ctx: ctx, zone: dns.Zone(name), network: network, wait: time.Duration(s.DNSWait),
+		slots: make(chan struct{}, s.DNSInflight), pending: map[uint16]*inflight{}, asking: map[asking]struct{}{}}
 	r.virtual = VirtualDNS(network).As16()
-	for _, f := range s.DNSFallback {
-		a, _ := parseResolver(f)
-		r.fallback = append(r.fallback, a)
-	}
 	return r
 }
 
-func parseResolver(s string) (netip.AddrPort, error) {
-	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
-		return netip.AddrPortFrom(a.Unmap(), dnsPort), nil
-	}
-	ap, err := netip.ParseAddrPort(s)
-	if err != nil || ap.Addr().Zone() != "" || ap.Port() == 0 {
-		return netip.AddrPort{}, ErrSettings
-	}
-	return netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port()), nil
-}
-
 func (r *resolver) attach(t *tap) { r.tap = t }
-
-func (r *resolver) chosen(a netip.Addr) bool {
-	up := r.up.Load()
-	if r.inside(a) {
-		return true
-	}
-	if up == nil || !a.Is4() {
-		return false
-	}
-	addr := op.Address{Size: 4}
-	b := a.As4()
-	copy(addr.Addr[:], b[:])
-	for i := range up.prefixes {
-		if addr.In(&up.prefixes[i]) {
-			return true
-		}
-	}
-	return false
-}
 
 func (r *resolver) inside(a netip.Addr) bool {
 	a = a.Unmap()
@@ -201,22 +166,42 @@ func (r *resolver) fromSystem(p []byte) bool {
 		return true
 	}
 	client := netip.AddrPortFrom(netip.AddrFrom16([16]byte(p[8:24])), binary.BigEndian.Uint16(p[40:]))
-	select {
-	case r.slots <- struct{}{}:
-	default:
-		return true
-	}
-	q := slices.Clone(p[ipv6Header+udpHeader : ipv6Header+n])
+	q := p[ipv6Header+udpHeader : ipv6Header+n]
 	if dns.Local(r.zone, q) {
 		r.local(q, client)
-		<-r.slots
 		return true
 	}
+	key := asking{client: client, id: binary.BigEndian.Uint16(q)}
+	r.mu.Lock()
+	_, dup := r.asking[key]
+	if !dup {
+		select {
+		case r.slots <- struct{}{}:
+			r.asking[key] = struct{}{}
+		default:
+			dup = true
+		}
+	}
+	r.mu.Unlock()
+	if dup {
+		return true
+	}
+	q = slices.Clone(q)
 	go func() {
-		defer func() { <-r.slots }()
+		defer func() {
+			r.mu.Lock()
+			delete(r.asking, key)
+			r.mu.Unlock()
+			<-r.slots
+		}()
 		r.resolve(q, client)
 	}()
 	return true
+}
+
+type asking struct {
+	client netip.AddrPort
+	id     uint16
 }
 
 func (r *resolver) local(q []byte, client netip.AddrPort) {
@@ -229,23 +214,11 @@ func (r *resolver) local(q []byte, client netip.AddrPort) {
 func (r *resolver) resolve(q []byte, client netip.AddrPort) {
 	up := r.up.Load()
 	gateway := up != nil && len(up.servers) > 0
-	relayed := gateway && dns.Relayable(q)
-	var reply []byte
-	if relayed {
-		reply = r.relay(q, up)
-	}
-	if reply == nil && dns.Forwardable(q) {
-		if reply = r.public(q); relayed && dns.Negative(reply) {
-			reply = nil
+	if gateway && dns.Relayable(q) {
+		if reply := r.relay(q, up); reply != nil {
+			r.answer(q, reply, client)
+			return
 		}
-	}
-	if reply != nil {
-		r.answer(q, reply, client)
-		return
-	}
-	if !gateway && !dns.Forwardable(q) {
-		r.local(q, client)
-		return
 	}
 	var out [dns.MaxReply]byte
 	if fail := dns.ServFail(q, out[:]); fail != nil {
@@ -301,6 +274,7 @@ func (r *resolver) relay(q []byte, up *upstream) []byte {
 	select {
 	case reply := <-p.done:
 		r.stats.lastMS.Store(time.Since(start).Milliseconds())
+		r.stats.okAt.Store(time.Now().Unix())
 		r.stats.answered.Add(1)
 		return reply
 	case <-t.C:
@@ -347,53 +321,6 @@ func (r *resolver) fromTunnel(p []byte) bool {
 		}
 	}
 	return true
-}
-
-func (r *resolver) public(q []byte) []byte {
-	for _, to := range r.fallback {
-		if r.ctx.Err() != nil {
-			return nil
-		}
-		if reply := r.ask(q, to); reply != nil {
-			return reply
-		}
-	}
-	return nil
-}
-
-func (r *resolver) ask(q []byte, to netip.AddrPort) []byte {
-	out := slices.Clone(q)
-	id := random16()
-	binary.BigEndian.PutUint16(out, id)
-	dns.Clamp(out)
-	ctx, cancel := context.WithTimeout(r.ctx, r.timeout)
-	defer cancel()
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "udp", to.String())
-	if err != nil {
-		return nil
-	}
-	defer c.Close()
-	stop := context.AfterFunc(ctx, func() { c.Close() })
-	defer stop()
-	if _, err := c.Write(out); err != nil {
-		return nil
-	}
-	limit := dns.ReplySize(q)
-	buf := make([]byte, dns.UDPSize+1)
-	for {
-		n, err := c.Read(buf)
-		if err != nil {
-			return nil
-		}
-		reply := buf[:n]
-		if n >= 12 && binary.BigEndian.Uint16(reply) == id && reply[2]&0x80 != 0 && dns.SameQuestion(out, reply) {
-			if n > limit || dns.Unsafe(reply, r.chosen) {
-				return nil
-			}
-			return slices.Clone(reply)
-		}
-	}
 }
 
 func (r *resolver) answer(q, reply []byte, client netip.AddrPort) {

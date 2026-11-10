@@ -158,19 +158,13 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	macV4 := netip.AddrFrom4([4]byte{100, 64, 0, 2})
 	gw, gnet := startGatewayNet(t, c, gen, mac, at, []netip.Addr{macV6, macV4, target, outside, noRoute})
 	var silent atomic.Bool
-	var corpAsked, publicAsked atomic.Int64
+	var corpAsked atomic.Int64
 	corp, err := gnet.ListenUDPAddrPort(netip.AddrPortFrom(target, 53))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { corp.Close() })
 	go serveDNS(corp, zone{"corp.example": netip.MustParseAddr("10.20.30.40"), "rebind.example": netip.MustParseAddr("100.64.0.3")}, &silent, &corpAsked)
-	public, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { public.Close() })
-	go serveDNS(public, zone{"public.example": netip.MustParseAddr("192.0.2.80"), "nodata.example": netip.MustParseAddr("2001:db8::80")}, nil, &publicAsked)
 	within(t, 60*time.Second, "the relay up", r.Up)
 	within(t, 60*time.Second, "the gateway with the phone as its peer", func() bool { st := gw.Status(); return st.Fresh && st.Peers == 1 })
 
@@ -179,7 +173,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), freePort(t)), "server.t1.writ.internal")
 	b = withRelay(t, b, at)
 	dir := t.TempDir()
-	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "700ms", "dns_fallback": ["` + public.LocalAddr().String() + `"]}`
+	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "700ms"}`
 	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +192,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	t.Cleanup(core.Stop)
 	defer func() {
 		if t.Failed() {
-			t.Logf("gateway %+v; phone %+v; corp asked %d, public asked %d", gw.Status(), core.Status(), corpAsked.Load(), publicAsked.Load())
+			t.Logf("gateway %+v; phone %+v; corp asked %d", gw.Status(), core.Status(), corpAsked.Load())
 		}
 	}()
 	virtual := VirtualDNS(c.G.Params.NetworkPrefix)
@@ -216,26 +210,21 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	if st := core.Status(); st.DNS != "server" || st.DNSAddress != virtual.String() || len(st.DNSServers) != 0 || st.DNSGateway != nil {
 		t.Fatalf("before a choice: %+v", st)
 	}
-	if a, ok := p.lookup(virtual, "public.example", dnsmessage.TypeA, 3*time.Second); !ok || a.addr.String() != "192.0.2.80" {
-		t.Fatalf("a public name without a gateway: %+v %v", a, ok)
+	failed := func(name, when string, quick bool) {
+		t.Helper()
+		start := time.Now()
+		if a, ok := p.lookup(virtual, name, dnsmessage.TypeA, 5*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure || a.addr.IsValid() {
+			t.Fatalf("%s %s: %+v %v", name, when, a, ok)
+		}
+		if d := time.Since(start); quick && d > 500*time.Millisecond || !quick && (d < 600*time.Millisecond || d > 4*time.Second) {
+			t.Fatalf("%s %s failed after %v", name, when, d)
+		}
 	}
+	failed("public.example", "without a gateway", true)
+	failed("nothing.example", "without a gateway", true)
 	if a, ok := p.lookup(virtual, macName, dnsmessage.TypeAAAA, 3*time.Second); !ok || a.addr != macV6 {
 		t.Fatalf("%s: %+v %v", macName, a, ok)
 	}
-	negatives := func(when string) {
-		t.Helper()
-		before := publicAsked.Load()
-		if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError {
-			t.Fatalf("an unknown public name %s: %+v %v", when, a, ok)
-		}
-		if a, ok := p.lookup(virtual, "nodata.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeSuccess || a.addr.IsValid() {
-			t.Fatalf("a public name without the type %s: %+v %v", when, a, ok)
-		}
-		if publicAsked.Load() < before+2 {
-			t.Fatalf("the public DNS not asked %s", when)
-		}
-	}
-	negatives("without a gateway")
 	if corpAsked.Load() != 0 {
 		t.Fatal("the gateway's DNS asked without a choice")
 	}
@@ -271,11 +260,10 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		t.Fatalf("the gateway online after a name through it: %+v", st.Devices)
 	}
 	t.Logf("a name resolved through the gateway's DNS %v after its servers were chosen", took)
-	if g := core.Status().DNSGateway; g == nil || g.Answered == 0 || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > 1000 {
+	if g := core.Status().DNSGateway; g == nil || g.Answered == 0 || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > 1000 || g.OKAt == 0 || g.LateAt != 0 {
 		t.Fatalf("the gateway's DNS counted: %+v", g)
 	}
-	asked := publicAsked.Load()
-	if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError || publicAsked.Load() != asked {
+	if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError {
 		t.Fatalf("an unknown name through the gateway: %+v %v", a, ok)
 	}
 	if a, ok := p.lookup(virtual, "rebind.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure || a.addr.IsValid() {
@@ -286,22 +274,10 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	}
 
 	silent.Store(true)
-	start := time.Now()
-	if a, ok := p.lookup(virtual, "public.example", dnsmessage.TypeA, 5*time.Second); !ok || a.addr.String() != "192.0.2.80" {
-		t.Fatalf("the fallback while the gateway's DNS is silent: %+v %v", a, ok)
-	}
-	if d := time.Since(start); d < 600*time.Millisecond || d > 4*time.Second {
-		t.Fatalf("the fallback answered after %v", d)
-	}
 	late := core.Status().DNSGateway.Late
-	asked = publicAsked.Load()
-	if a, ok := p.lookup(virtual, "corp.example", dnsmessage.TypeA, 5*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure || a.addr.IsValid() || publicAsked.Load() == asked {
-		t.Fatalf("a gateway's name the public DNS does not know, while the gateway is silent: %+v %v", a, ok)
-	}
-	if a, ok := p.lookup(virtual, "nodata.example", dnsmessage.TypeA, 5*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure {
-		t.Fatalf("an empty public answer while the gateway is silent: %+v %v", a, ok)
-	}
-	if g := core.Status().DNSGateway; g.Late <= late || g.LateAt == 0 {
+	failed("public.example", "while the gateway's DNS is silent", false)
+	failed("corp.example", "while the gateway's DNS is silent", false)
+	if g := core.Status().DNSGateway; g.Late < late+2 || g.LateAt < g.OKAt {
 		t.Fatalf("a silent gateway's DNS not counted: %+v", g)
 	}
 	corpBefore := corpAsked.Load()
@@ -313,9 +289,9 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 	p.choose(t, dir)
 	within(t, 5*time.Second, "back to the server's DNS", func() bool { return core.Status().DNS == "server" })
 	corpBefore = corpAsked.Load()
-	start = time.Now()
-	if a, ok := p.lookup(virtual, "public.example", dnsmessage.TypeA, 3*time.Second); !ok || a.addr.String() != "192.0.2.80" || time.Since(start) > 500*time.Millisecond || corpAsked.Load() != corpBefore {
-		t.Fatalf("a public name after the choice was removed: %+v %v %v", a, ok, time.Since(start))
+	failed("public.example", "after the choice was removed", true)
+	failed("corp.example", "after the choice was removed", true)
+	if corpAsked.Load() != corpBefore {
+		t.Fatal("the gateway's DNS asked after the choice was removed")
 	}
-	negatives("after the choice was removed")
 }

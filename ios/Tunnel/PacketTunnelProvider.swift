@@ -27,10 +27,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         do {
             try Core.start(dir: dir, package: package, keys: keys)
         } catch {
-            try await setTunnelNetworkSettings(Self.settings(info, nil))
+            var first: Routing?
+            if !Store.chosenGateways().isEmpty {
+                guard let dns = Self.virtualDNS(info.prefix) else { throw CoreError("bad network prefix \(info.prefix)") }
+                first = Routing(ipv4: nil, prefixes: [], dns: dns)
+            }
+            try await setTunnelNetworkSettings(Self.settings(info, first))
             try Core.start(dir: dir, package: package, keys: keys)
         }
-        guard let routing = Self.routing() else {
+        guard let routing = Self.routing(previous: nil) else {
             Core.stop()
             throw CoreError("the core gives no status")
         }
@@ -76,7 +81,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let previous = applying
         let next = Task { [weak self] in
             await previous?.value
-            guard let self, !self.ending, let info = self.info, let routing = Self.routing(up: true) else { return }
+            guard let self, !self.ending, let info = self.info, let routing = Self.routing(previous: self.applied) else { return }
             guard routing != self.applied, let settings = try? Self.settings(info, routing) else { return }
             do {
                 try await self.setTunnelNetworkSettings(settings)
@@ -89,9 +94,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         await next.value
     }
 
-    static func routing(up: Bool = false) -> Routing? {
-        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data), status.running, status.up || !up else { return nil }
-        return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix), dns: status.dns == "gateway" ? status.dnsAddress : nil)
+    static func routing(previous: Routing?) -> Routing? {
+        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data), status.running else { return nil }
+        if status.up {
+            return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix), dns: status.dns == "gateway" ? status.dnsAddress : nil)
+        }
+        let chosen = !Store.chosenGateways().isEmpty
+        return Routing(ipv4: previous?.ipv4 ?? status.ipv4, prefixes: chosen ? previous?.prefixes ?? (status.routes ?? []).map(\.prefix) : [],
+                       dns: chosen ? status.dnsAddress : nil)
     }
 
     override func handleAppMessage(_ messageData: Data) async -> Data? {
@@ -146,6 +156,16 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     static let unassigned = "192.0.0.8"
+
+    static func virtualDNS(_ prefix: String) -> String? {
+        guard let base = prefix.split(separator: "/").first else { return nil }
+        var a = in6_addr()
+        guard inet_pton(AF_INET6, String(base), &a) == 1 else { return nil }
+        withUnsafeMutableBytes(of: &a) { $0[15] = 0x53 }
+        var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_ntop(AF_INET6, &a, &buf, socklen_t(buf.count)) != nil else { return nil }
+        return String(cString: buf)
+    }
 
     static func route(_ prefix: String) throws -> NEIPv4Route {
         let parts = prefix.split(separator: "/")

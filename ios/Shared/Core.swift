@@ -99,6 +99,12 @@ struct GatewayDNS: Decodable {
     let late: UInt64
     let lastMs: Int64
     let lateAt: Int64?
+    let answeredAt: Int64?
+
+    func silent(now: Int64) -> Bool {
+        guard let late = lateAt, now >= late, now - late < 120 else { return false }
+        return late >= (answeredAt ?? 0)
+    }
 }
 
 struct JoinResult: Decodable {

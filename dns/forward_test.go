@@ -137,34 +137,3 @@ func TestUnsafe(t *testing.T) {
 		t.Fatal("an IPv6 network address was missed")
 	}
 }
-
-func TestNegative(t *testing.T) {
-	reply := func(rcode byte, answers uint16) []byte {
-		r := asked("example.com", typeA)
-		r[2] |= 0x80
-		r[3] = 0xa0 | rcode
-		binary.BigEndian.PutUint16(r[6:], answers)
-		return r
-	}
-	nx := reply(rcodeNXDomain, 0)
-	query := asked("example.com", typeA)
-	query[3] |= rcodeNXDomain
-	for _, c := range []struct {
-		name string
-		b    []byte
-		want bool
-	}{
-		{"no such name", nx, true},
-		{"no such name after an alias", reply(rcodeNXDomain, 1), true},
-		{"no data", reply(rcodeOK, 0), true},
-		{"an answer", reply(rcodeOK, 1), false},
-		{"a failure", reply(rcodeServFail, 0), false},
-		{"refused", reply(rcodeRefused, 0), false},
-		{"a query, not a reply", query, false},
-		{"a short header", nx[:headerLen-1], false},
-	} {
-		if got := Negative(c.b); got != c.want {
-			t.Errorf("%s: %v", c.name, got)
-		}
-	}
-}

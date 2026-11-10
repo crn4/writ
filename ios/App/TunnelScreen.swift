@@ -351,6 +351,11 @@ struct HomeScreen: View {
             if let error = control.error {
                 Section { ProblemBanner(problem: Problem(tone: .error, title: "Couldn't do that", body: error, fix: nil)) }
             }
+            if control.running, control.status?.up != true, !Store.chosenGateways().isEmpty {
+                Section {
+                    ProblemBanner(problem: Problem(tone: .warn, title: "Internet names wait for writ", body: "A gateway is chosen, so this iPhone asks only the gateway for names, and only once writ is up. Until then names outside the network fail. Switch gateways off to use the internet without them.", fix: ProblemBanner.gatewaysOff))
+                }
+            }
             if let s = control.status, summary.tone == .ok || summary.tone == .warn {
                 GatewaySections(status: s, limit: Self.shortGateways)
                 DeviceSection(devices: s.devices ?? [], now: now)
@@ -410,6 +415,7 @@ struct StateRow: View {
 
 struct ProblemBanner: View {
     static let startOver = "Start over…"
+    static let gatewaysOff = "Switch gateways off"
 
     let problem: Problem
     @EnvironmentObject private var control: TunnelControl
@@ -426,6 +432,9 @@ struct ProblemBanner: View {
                     } message: {
                         Text("The VPN turns off, this iPhone's copy of the history is removed and replayed from the beginning. The keys and the network package stay.")
                     }
+            } else if problem.fix == Self.gatewaysOff {
+                Button(Self.gatewaysOff) { Task { await control.choose([]) } }
+                    .fontWeight(.semibold)
             } else if let fix = problem.fix {
                 NavigationLink(fix, value: Route.package)
                     .fontWeight(.semibold)
@@ -471,6 +480,11 @@ struct GatewaySections: View {
             }
             if let e = status.routesError {
                 Section { ProblemBanner(problem: Problem(tone: .error, title: "Routes not used", body: e, fix: nil)) }
+            }
+            if status.dns == "gateway", let g = status.dnsGateway, g.silent(now: Int64(Date().timeIntervalSince1970)) {
+                Section {
+                    ProblemBanner(problem: Problem(tone: .warn, title: "The gateway's DNS is not answering", body: "Names outside the network fail until it answers: the gateway may be asleep or off its VPN. Switch the gateway off above to use the internet without it.", fix: nil))
+                }
             }
         }
     }
@@ -741,7 +755,7 @@ struct DetailsScreen: View {
                     if let ipv4 = s.ipv4 { Field(title: "This iPhone, IPv4", value: ipv4) }
                     if let relay = s.relay { Field(title: "Relay", value: "\(relay), \(s.relayRegistered == true ? "registered" : "not registered")") }
                     if s.dns == "gateway", let servers = s.dnsServers {
-                        Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", ")), public if silent")
+                        Field(title: "DNS", value: "through the gateway: \(servers.joined(separator: ", "))")
                         if let g = s.dnsGateway { Field(title: "Gateway DNS", value: StatusWords.gatewayDNS(g, now: now)) }
                     } else if s.dns == "server" {
                         Field(title: "DNS", value: "the network's names only")
