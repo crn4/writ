@@ -250,11 +250,19 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		t.Fatalf("the gateway among the devices, without a handshake before any traffic to it: %+v", st.Devices)
 	}
 
+	before := core.WaitChange(^uint64(0), 0)
+	woke := make(chan uint64, 1)
+	go func() { woke <- core.WaitChange(before, 15*time.Second) }()
 	p.choose(t, dir, macHex)
-	within(t, 15*time.Second, "the gateway's DNS chosen", func() bool {
-		st := core.Status()
-		return st.DNS == "gateway" && len(st.DNSServers) == 1 && st.DNSServers[0] == "198.51.100.7"
-	})
+	deadline := time.Now().Add(15 * time.Second)
+	for g := <-woke; ; g = core.WaitChange(g, time.Until(deadline)) {
+		if g == before || time.Now().After(deadline) {
+			t.Fatal("choosing a gateway did not wake a waiter for a change that shows the gateway's DNS")
+		}
+		if st := core.Status(); st.Up && st.DNS == "gateway" && len(st.DNSServers) == 1 && st.DNSServers[0] == "198.51.100.7" {
+			break
+		}
+	}
 	took := within(t, 15*time.Second, "a name through the gateway's DNS", func() bool {
 		a, ok := p.lookup(virtual, "corp.example", dnsmessage.TypeA, 2*time.Second)
 		return ok && a.addr.String() == "10.20.30.40"

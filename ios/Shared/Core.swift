@@ -157,6 +157,12 @@ enum Core {
     static func wake() { WritWake() }
     static func pathChanged() { WritPathChanged() }
 
+    static func waitChange(after: UInt64, seconds: Int32) async -> UInt64 {
+        await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async { done.resume(returning: WritWaitChange(after, seconds * 1000)) }
+        }
+    }
+
     static func status() throws -> Data {
         try call { WritStatus($0, $1) }
     }

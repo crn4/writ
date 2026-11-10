@@ -44,9 +44,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         monitor.pathUpdateHandler = { [weak self] path in self?.pathUpdated(path) }
         monitor.start(queue: DispatchQueue(label: "de.klementev.writ.path"))
         watch = Task { [weak self] in
+            var seen: UInt64 = 0
             while !Task.isCancelled {
-                let pending = await self?.pendingAddress() ?? false
-                try? await Task.sleep(for: .seconds(pending ? 5 : 30))
+                seen = await Core.waitChange(after: seen, seconds: 30)
                 self?.cancelIfStopped()
                 await self?.reapply()
             }
@@ -72,16 +72,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         Core.wake()
     }
 
-    @MainActor private func pendingAddress() -> Bool {
-        guard let applied else { return false }
-        return applied.ipv4 == nil && !applied.prefixes.isEmpty
-    }
-
     @MainActor private func reapply() async {
         let previous = applying
         let next = Task { [weak self] in
             await previous?.value
-            guard let self, !self.ending, let info = self.info, let routing = Self.routing() else { return }
+            guard let self, !self.ending, let info = self.info, let routing = Self.routing(up: true) else { return }
             guard routing != self.applied, let settings = try? Self.settings(info, routing) else { return }
             do {
                 try await self.setTunnelNetworkSettings(settings)
@@ -94,8 +89,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         await next.value
     }
 
-    static func routing() -> Routing? {
-        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data), status.running else { return nil }
+    static func routing(up: Bool = false) -> Routing? {
+        guard let data = try? Core.status(), let status = try? Core.decodeStatus(data), status.running, status.up || !up else { return nil }
         return Routing(ipv4: status.ipv4, prefixes: (status.routes ?? []).map(\.prefix), dns: status.dns == "gateway" ? status.dnsAddress : nil)
     }
 

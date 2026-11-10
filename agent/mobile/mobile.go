@@ -89,6 +89,8 @@ type Core struct {
 	ipv4       atomic.Pointer[netip.Addr]
 	kick       chan struct{}
 	registered atomic.Bool
+	installed  atomic.Bool
+	changed    *change
 	looped     chan struct{}
 	http       *http.Transport
 	pins       []fresh.Anchor
@@ -132,7 +134,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		runtime.GOMAXPROCS(set.Procs)
 	}
 	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: newRing(set.LogLines), done: make(chan struct{}),
-		kick: make(chan struct{}, 1), looped: make(chan struct{}), applied: &sync.Mutex{}}
+		kick: make(chan struct{}, 1), looped: make(chan struct{}), applied: &sync.Mutex{}, changed: newChange()}
 	if n.Relay.IsValid() {
 		node := k.Node
 		c.signer = &node
@@ -266,7 +268,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		return err
 	}
 	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.net.Relay, bind: c.bind, choice: c.choice,
-		view: &c.view, peers: &c.devices, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
+		view: &c.view, peers: &c.devices, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, changed: c.changed, installed: &c.installed, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		src, stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}, inst, flt, c.log); err != nil {
@@ -277,6 +279,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 }
 
 func (c *Core) run(ctx context.Context) {
+	defer c.changed.notify()
 	defer close(c.done)
 	err := c.d.Run(ctx)
 	if err != nil && !errors.Is(err, context.Canceled) {
@@ -455,20 +458,22 @@ func (e *endpoints) relayed() []gatewayPeer {
 }
 
 type installer struct {
-	t      *tunnel.Tunnel
-	l      *ledger.Ledger
-	server op.KeyID
-	ends   *endpoints
-	via    netip.AddrPort
-	bind   *reflex.Bind
-	choice *choices
-	view   *atomic.Pointer[view]
-	peers  *atomic.Pointer[peerview.View]
-	ipv4   *atomic.Pointer[netip.Addr]
-	kick   func()
-	mu     *sync.Mutex
-	res    *resolver
-	ttl    uint32
+	t         *tunnel.Tunnel
+	l         *ledger.Ledger
+	server    op.KeyID
+	ends      *endpoints
+	via       netip.AddrPort
+	bind      *reflex.Bind
+	choice    *choices
+	view      *atomic.Pointer[view]
+	peers     *atomic.Pointer[peerview.View]
+	ipv4      *atomic.Pointer[netip.Addr]
+	kick      func()
+	mu        *sync.Mutex
+	changed   *change
+	installed *atomic.Bool
+	res       *resolver
+	ttl       uint32
 }
 
 func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
@@ -479,6 +484,7 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	gws := gatewayPeers(c.Peers, id, srv, i.via)
 	i.mu.Lock()
 	defer i.mu.Unlock()
+	defer i.changed.notify()
 	had := len(i.ends.relayed()) > 0
 	i.ends.gateways.Store(&gws)
 	if i.via.IsValid() {
@@ -500,6 +506,7 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	i.res.table.Store(table)
 	i.peers.Store(peerview.New(c, table, s.Control().AppVersion))
 	if err := i.t.Apply(c, p); err != nil {
+		i.installed.Store(false)
 		i.res.up.Store(nil)
 		i.ends.gateways.Store(nil)
 		if had {
@@ -508,6 +515,7 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 		return err
 	}
 	i.res.up.Store(gatewayDNS(s, tbl, c, choice))
+	i.installed.Store(true)
 	if had != (len(gws) > 0) {
 		i.kick()
 	}
@@ -546,6 +554,7 @@ func (i *installer) Stale() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	had := len(i.ends.relayed()) > 0
+	i.installed.Store(false)
 	i.ends.gateways.Store(nil)
 	i.res.table.Store(nil)
 	i.res.up.Store(nil)
@@ -598,7 +607,7 @@ var standings = [...]string{follow.Pending: "pending", follow.Trusted: "trusted"
 func (c *Core) Status() Status {
 	ds := c.d.Status()
 	node, wg := c.node, c.wg
-	st := Status{Running: !c.stopped.Load(), Fresh: ds.Fresh, Up: ds.Up, Peers: ds.Peers, Height: ds.Height, Conflicts: c.pinned.Conflicts(),
+	st := Status{Running: !c.stopped.Load(), Fresh: c.gate.Fresh(), Up: c.installed.Load(), Peers: ds.Peers, Height: ds.Height, Conflicts: c.pinned.Conflicts(),
 		Node: nodeString(node), WireGuard: hex.EncodeToString(wg[:]), Address: netip.AddrFrom16(dataplane.Address(c.net.Genesis.Params.NetworkPrefix, node.Bytes)).String(),
 		Server: c.net.Address.String(), Log: c.logs.snapshot()}
 	select {
@@ -638,7 +647,7 @@ func (c *Core) Status() Status {
 	st.Devices = []statusd.Peer{}
 	if v := c.devices.Load(); v != nil {
 		st.Protocol = v.Protocol
-		if ds.Up {
+		if st.Up {
 			stats, _ := c.tun.Stats(nil)
 			st.Devices = v.Peers(stats, time.Now(), time.Duration(c.set.Online))
 		}

@@ -125,7 +125,19 @@ func TestBridge(t *testing.T) {
 	if err := reload(); err == nil {
 		t.Fatal("reloaded a broken route file")
 	}
+	g := waitChange(^uint64(0), 0)
+	woke := make(chan uint64, 1)
+	go func() { woke <- waitChange(g, 30*time.Second) }()
+	time.Sleep(100 * time.Millisecond)
 	stop()
+	select {
+	case got := <-woke:
+		if got == g {
+			t.Fatal("the core's end is not a change")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a wait not woken by the core's end")
+	}
 	stop()
 	if err := reload(); err != nil {
 		t.Fatal(err)
@@ -225,7 +237,7 @@ func TestIOSArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"WritFree", "WritKeys", "WritInspect", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritReload", "WritStatus", "WritReset", "WritJoinStart", "WritJoinConfirm", "WritJoinCancel"} {
+	for _, f := range []string{"WritFree", "WritKeys", "WritInspect", "WritStart", "WritStop", "WritWake", "WritPathChanged", "WritWaitChange", "WritReload", "WritStatus", "WritReset", "WritJoinStart", "WritJoinConfirm", "WritJoinCancel"} {
 		if !strings.Contains(string(h), f+"(") {
 			t.Errorf("the header has no %s", f)
 		}
@@ -270,7 +282,7 @@ func TestIOSArchive(t *testing.T) {
 const (
 	maxLinked = 12 << 20
 	linkStub  = `#include "writ.h"
-int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritReload(&o, &n); WritStop(); WritReset(0, &o, &n); return 0; }
+int main(void) { uint8_t *o; size_t n; WritKeys(&o, &n); WritStatus(&o, &n); WritStart(0, 0, 0, 0, 0, -1, &o, &n); WritWake(); WritPathChanged(); WritWaitChange(0, 0); WritReload(&o, &n); WritStop(); WritReset(0, &o, &n); return 0; }
 `
 )
 
@@ -395,5 +407,22 @@ func TestJoinCodesJSON(t *testing.T) {
 	raw, err := json.Marshal(joinCodes{Device: "123456", Host: "654321"})
 	if err != nil || string(raw) != `{"device":"123456","host":"654321"}` {
 		t.Fatalf("%s %v", raw, err)
+	}
+}
+
+func TestWaitChangeWithoutACore(t *testing.T) {
+	mu.Lock()
+	c := core
+	mu.Unlock()
+	if c != nil {
+		t.Skip("a core is running")
+	}
+	start := time.Now()
+	if waitChange(7, 0) != 7 || time.Since(start) > 50*time.Millisecond {
+		t.Fatal("a wait without time")
+	}
+	start = time.Now()
+	if waitChange(7, 40*time.Millisecond) != 7 || time.Since(start) < 40*time.Millisecond {
+		t.Fatal("a wait without a core did not wait")
 	}
 }

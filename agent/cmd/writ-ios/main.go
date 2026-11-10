@@ -7,6 +7,7 @@ package main
 import "C"
 
 import (
+	"time"
 	"unsafe"
 )
 
@@ -92,6 +93,11 @@ func WritWake() { wake() }
 
 //export WritPathChanged
 func WritPathChanged() { pathChanged() }
+
+//export WritWaitChange
+func WritWaitChange(after C.uint64_t, ms C.int32_t) C.uint64_t {
+	return C.uint64_t(waitChange(uint64(after), time.Duration(ms)*time.Millisecond))
+}
 
 //export WritReload
 func WritReload(out **C.uint8_t, outLen *C.size_t) C.int32_t {

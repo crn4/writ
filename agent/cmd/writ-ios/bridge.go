@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/crn4/writ/agent/mobile"
 	"golang.org/x/sys/unix"
@@ -22,6 +23,8 @@ var (
 	mu   sync.Mutex
 	core *mobile.Core
 )
+
+const maxWait = time.Minute
 
 var errJoining = errors.New("writ: a join is already in progress")
 var errNoJoin = errors.New("writ: no join is waiting for the owner's code")
@@ -185,6 +188,18 @@ func pathChanged() {
 	if core != nil {
 		core.PathChanged()
 	}
+}
+
+func waitChange(after uint64, d time.Duration) uint64 {
+	d = min(d, maxWait)
+	mu.Lock()
+	c := core
+	mu.Unlock()
+	if c == nil {
+		time.Sleep(d)
+		return after
+	}
+	return c.WaitChange(after, d)
 }
 
 func reload() error {
