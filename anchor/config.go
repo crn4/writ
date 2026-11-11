@@ -10,26 +10,37 @@ import (
 var ErrConfig = errors.New("anchor: invalid config")
 
 type Config struct {
-	Dir              string `json:"dir"`
-	SnapshotInterval int64  `json:"snapshot_interval"`
-	SnapshotKeep     int    `json:"snapshot_keep"`
-	ChunkLog         uint8  `json:"chunk_log"`
-	RetainSeconds    uint64 `json:"retain_seconds"`
-	ChunkBytes       int    `json:"chunk_bytes"`
-	TimeTolerance    int64  `json:"block_time_tolerance_seconds"`
-	HaltHeight       int64  `json:"halt_height"`
+	Dir                string `json:"dir"`
+	SnapshotOps        int    `json:"snapshot_ops"`
+	SnapshotSeconds    uint64 `json:"snapshot_seconds"`
+	SnapshotMinSeconds uint64 `json:"snapshot_min_seconds"`
+	SnapshotKeep       int    `json:"snapshot_keep"`
+	VerifyThreads      int    `json:"verify_threads"`
+	TimeTolerance      int64  `json:"block_time_tolerance_seconds"`
+	HaltHeight         int64  `json:"halt_height"`
 }
 
-const maxChunkBytes = 16_000_000 - 1<<10
+const maxSnapshotKeep = 64
 
 func DefaultConfig(dir string) Config {
-	return Config{Dir: dir, SnapshotInterval: 1000, SnapshotKeep: 3, ChunkLog: 10, ChunkBytes: 15 << 20, TimeTolerance: 60}
+	return Config{Dir: dir, SnapshotOps: 5000, SnapshotSeconds: 86400, SnapshotMinSeconds: 600, SnapshotKeep: 2,
+		VerifyThreads: 4, TimeTolerance: 60}
 }
 
 func (c *Config) Validate() error {
-	if !filepath.IsAbs(c.Dir) || c.SnapshotInterval < 1 || c.SnapshotKeep < 1 || c.ChunkLog > snapshot.MaxChunkLog ||
-		c.ChunkBytes < 1<<10 || c.ChunkBytes > maxChunkBytes || c.TimeTolerance < 1 || c.HaltHeight < 0 {
+	if !filepath.IsAbs(c.Dir) || c.SnapshotOps < 1 || c.SnapshotSeconds < 1 || c.SnapshotMinSeconds > c.SnapshotSeconds ||
+		c.SnapshotKeep < 2 || c.SnapshotKeep > maxSnapshotKeep || c.TimeTolerance < 1 || c.HaltHeight < 0 {
+		return ErrConfig
+	}
+	p := c.snapshotParams()
+	if p.Validate() != nil {
 		return ErrConfig
 	}
 	return nil
+}
+
+func (c *Config) snapshotParams() snapshot.Params {
+	p := snapshot.DefaultParams()
+	p.VerifyThreads = c.VerifyThreads
+	return p
 }

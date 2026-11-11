@@ -309,13 +309,18 @@ MUTANTS = {
     "anchorsNotReset": [("fold/block.go", "\terrs = errs[:len(txs)]\n\tf.startBlock()\n", "\terrs = errs[:len(txs)]\n")],
     "recheckKeepsPool": [("anchor/app.go", "\t\ta.chain.ResetPool()\n", "")],
     "appHashAliased": [("anchor/app.go", "AppHash:          slices.Clone(a.hash[:]),", "AppHash:          a.hash[:],")],
-    "retainIgnoresSnapshot": [("anchor/app.go", "return min(a.oldest, a.marks[0].Height)", "return a.marks[0].Height")],
-    "retainIgnoresTime": [("anchor/app.go", "\tif len(a.marks) == 0 || a.marks[0].Time > cut {", "\tif len(a.marks) == 0 {")],
-    "startIgnoresSnapshot": [("anchor/app.go", "\tif sv != nil {\n", "\tif sv != nil && false {\n")],
-    "openSkipsVerify": [("anchor/store.go", "\t\t\tif _, err = sv.State(); err == nil {", "\t\t\tif err == nil {")],
-    "marksNotSaved": [("anchor/app.go", "a.store.Save(a.height, a.time, a.marks, a.s, a.cfg.ChunkLog)", "a.store.Save(a.height, a.time, nil, a.s, a.cfg.ChunkLog)")],
-    "offerSkipsChunkCount": [("anchor/statesync.go", "if err != nil || int(sn.Chunks) != len(m.Roots) {", "if err != nil {")],
-    "restoreNotSaved": [("anchor/statesync.go", "\tif err := a.store.Save(rs.height, 0, nil, s, a.cfg.ChunkLog); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
+    "startIgnoresSnapshot": [("anchor/app.go", "\tif err := a.loadSnapshot(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "loadAnyHeight": [("anchor/snap.go", "\tif m.Height != uint64(height) || m.Regenesis != 0 {", "\tif m.Regenesis != 0 {")],
+    "keepAll": [("anchor/store.go", "\tif len(s.good) > s.keep {", "\tif len(s.good) > s.keep+100 {")],
+    "snapRecordsRefused": [("anchor/snap.go", "\t\tif errs[i] != nil {\n\t\t\tcontinue", "\t\tif errs[i] != nil && false {\n\t\t\tcontinue")],
+    "snapAnchorsAfter": [("anchor/snap.go", "anchorsOf(a.s, sn.before)", "anchorsOf(a.s, a.s.Control().Anchors)")],
+    "snapWriteBeforeVerify": [("anchor/snap.go", "\tres, err := snapshot.Verify(b,", "\tif err := a.store.Save(a.height, b); err != nil {\n\t\treturn err\n\t}\n\tres, err := snapshot.Verify(b,")],
+    "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt = 0, a.time\n", "")],
+    "snapNoFloor": [("anchor/snap.go", "\treturn since >= cfg.SnapshotMinSeconds && (", "\treturn (")],
+    "snapPanicEscapes": [("anchor/snap.go", "\t\tif r := recover(); r != nil {\n\t\t\tsn.b = snapshot.Builder{}", "\t\tif r := any(nil); r != nil {\n\t\t\tsn.b = snapshot.Builder{}")],
+    "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
+    "keepCountsOldFiles": [("anchor/store.go", "\t\tif s.version(h) == snapshot.FileVersionV2 {", "\t\tif true {")],
+    "snapRegenRecords": [("anchor/regenesis.go", "\ta.snaps.off = true\n", "")],
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
@@ -355,7 +360,6 @@ MUTANTS = {
     "rootEveryTime": [("cli/chain.go", "\tderived := k.TrustHeight == 0\n", "\tderived := true\n")],
     "rpcNoAnchor": [("cli/chain.go", "\tif len(rpc) < 1 {", "\tif len(rpc) < 0 {")],
     "configNoAnchor": [("agent/config/config.go", "!filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1,", "!filepath.IsAbs(gen), l.TrustHeight < 1,")],
-    "retainByDefault": [("anchor/app.go", "\tif a.cfg.RetainSeconds == 0 || a.oldest == 0 ||", "\tif a.oldest == 0 ||")],
     "rpcDuplicates": [("cli/chain.go", " || slices.Contains(rpc[:i], u) {", " || slices.Contains(rpc[:i], u) && false {")],
     "trustHeightWithoutHash": [("cli/chain.go", " ||\n\t\tc.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == \"\") {", " ||\n\t\tc.MaxAnswerBytes < 1 {")],
     "collectNoSignature": [("fresh/wire.go", "\t\tif !anchors[a].Key.Verify(msg, &r.Sig) {", "\t\tif false {")],
@@ -375,7 +379,6 @@ MUTANTS = {
     "regenForeignKeys": [("anchor/regenesis.go", "\t\tif !found {\n", "\t\tif !found && false {\n")],
     "regenAnyExport": [("anchor/regenesis.go", "\tif e.File.Height != r.Height || e.File.AppHash != r.AppHash || e.HeaderHash != r.HeaderHash {\n\t\treturn fmt.Errorf", "\tif e.File.Height != r.Height {\n\t\treturn fmt.Errorf")],
     "exportAtSnapshot": [("anchor/regenesis.go", "\tif top < app.height || top < 1 ||", "\tif top <= app.height || top < 1 ||")],
-    "keepAll": [("anchor/store.go", "\tfor len(heights) > s.keep {", "\tfor len(heights) > s.keep+100 {")],
     'routeReservedIgnored': [("fold/facts.go", "if b.Kind == op.FactRoute && authz.ReservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {", "if false && b.Kind == op.FactRoute && authz.ReservedRoute(b.Prefixes, f.s.Params().NetworkPrefix) {")],
     'routeReservedPartialByte': [('authz/bounds.go', '\treturn rest == 0 || (p.Addr[full]^r.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
     'routeReservedNoNetwork': [('authz/bounds.go', '\t\tif within(&p, &own) {\n\t\t\treturn true\n\t\t}\n', '')],
@@ -498,9 +501,10 @@ PACKAGES["gateNowUnchecked"] = "agent/gate:Test.*"
 PACKAGES["gateRetryAnyTick"] = "agent/gate:Test.*"
 PACKAGES["gateNowWallOnly"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
-                                          "retainIgnoresSnapshot", "retainIgnoresTime", "startIgnoresSnapshot", "openSkipsVerify",
-                                          "keepAll", "marksNotSaved", "offerSkipsChunkCount", "restoreNotSaved", "anchorWithoutKey",
-                                          "chunksIgnoreLimit")})
+                                          "startIgnoresSnapshot", "loadAnyHeight", "keepAll", "anchorWithoutKey",
+                                          "chunksIgnoreLimit", "snapRecordsRefused", "snapAnchorsAfter", "snapWriteBeforeVerify",
+                                          "snapRetryEveryBlock", "snapNoFloor", "snapPanicEscapes", "snapRegenRecords",
+                                          "snapPruneBeforeState", "keepCountsOldFiles")})
 
 
 CHILD = None
@@ -668,8 +672,7 @@ def baseline_module(check):
 
 
 PACKAGES.update({"rpcNoAnchor": "./cli/:TestParseRPC"})
-PACKAGES.update({"configNoAnchor": "agent/config:Test.*",
-                 "retainByDefault": "anchor:TestSnapshotsKeptAndRetained"})
+PACKAGES.update({"configNoAnchor": "agent/config:Test.*"})
 PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
 
 

@@ -64,7 +64,7 @@ var anchorBin string
 
 func TestMain(m *testing.M) {
 	flag.Parse()
-	if !testing.Short() {
+	if anchorBin = os.Getenv("WRIT_ANCHOR_BIN"); anchorBin == "" && !testing.Short() {
 		dir, err := os.MkdirTemp("", "writ-anchor-bin")
 		if err != nil {
 			panic(err)
@@ -272,17 +272,15 @@ func TestNetworkOfSeven(t *testing.T) {
 	k := key(t, "member")
 	h2 := c.submit(1, c.w.grant(&k, 2))
 	c.waitHeight(0, max(h2+1, 12))
-	trust := c.height(0) - 1
-	if err := c.tn.Follower(7, &StateSync{RPCServers: []string{c.tn.RPC(0), c.tn.RPC(1)}, TrustHeight: trust,
-		TrustHash: c.blockHash(0, trust), TrustPeriodSeconds: 3600, DiscoverySeconds: 2}); err != nil {
+	if err := c.tn.Follower(7); err != nil {
 		t.Fatal(err)
 	}
 	c.start(7)
 	top := c.height(0) + 2
 	c.waitHeight(7, top)
 	c.sameHashes(top, 0, 1, 7)
-	if _, base := c.status(7); base <= 1 {
-		t.Fatal("the follower replayed from genesis instead of state sync")
+	if _, base := c.status(7); base != 1 {
+		t.Fatal("the follower did not replay from the genesis")
 	}
 }
 

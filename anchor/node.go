@@ -30,14 +30,6 @@ import (
 
 const NodeFile = "node.json"
 
-type StateSync struct {
-	RPCServers         []string `json:"rpc_servers"`
-	TrustHeight        int64    `json:"trust_height"`
-	TrustHash          string   `json:"trust_hash"`
-	TrustPeriodSeconds int64    `json:"trust_period_seconds"`
-	DiscoverySeconds   int64    `json:"discovery_seconds"`
-}
-
 type NodeConfig struct {
 	App                Config         `json:"app"`
 	Moniker            string         `json:"moniker"`
@@ -64,7 +56,6 @@ type NodeConfig struct {
 	Endpoints          EndpointConfig `json:"endpoints"`
 	Blocks             BlocksConfig   `json:"blocks"`
 	Mailbox            MailboxConfig  `json:"mailbox"`
-	StateSync          *StateSync     `json:"state_sync,omitempty"`
 }
 
 func DefaultNodeConfig(home string) NodeConfig {
@@ -76,9 +67,6 @@ func DefaultNodeConfig(home string) NodeConfig {
 
 func (c *NodeConfig) Validate() error {
 	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
-		return ErrConfig
-	}
-	if s := c.StateSync; s != nil && (len(s.RPCServers) < 2 || s.TrustHeight < 1 || s.TrustHash == "" || s.TrustPeriodSeconds < 1 || s.DiscoverySeconds < 1) {
 		return ErrConfig
 	}
 	if err := c.Endpoints.Validate(); err != nil {
@@ -144,14 +132,6 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.Consensus.CreateEmptyBlocksInterval = time.Duration(c.EmptyBlocksSeconds) * time.Second
 	cfg.Mempool.Recheck = true
 	cfg.TxIndex.Indexer = "null"
-	if s := c.StateSync; s != nil {
-		cfg.StateSync.Enable = true
-		cfg.StateSync.RPCServers = s.RPCServers
-		cfg.StateSync.TrustHeight = s.TrustHeight
-		cfg.StateSync.TrustHash = s.TrustHash
-		cfg.StateSync.TrustPeriod = time.Duration(s.TrustPeriodSeconds) * time.Second
-		cfg.StateSync.DiscoveryTime = time.Duration(s.DiscoverySeconds) * time.Second
-	}
 	return cfg
 }
 
@@ -285,8 +265,23 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	if skipped := app.Skipped(); len(skipped) > 0 {
-		logger.Error("damaged snapshots skipped", "heights", skipped)
+	for _, s := range app.Skipped() {
+		logger.Error("snapshot skipped", "height", s.Height, "err", s.Err)
+	}
+	if app.snaps.last > 0 {
+		logger.Info("loaded the snapshot", "height", app.snaps.last, "block_time", time.Unix(int64(app.snaps.lastAt), 0))
+	}
+	app.snaps.onResult = func(height int64, took time.Duration, err error) {
+		if errors.Is(err, ErrSnapshotPrune) {
+			logger.Error("snapshot written, older ones not removed", "height", height, "took", took, "err", err)
+			return
+		}
+		if err != nil {
+			logger.Error("the snapshot is not written", "height", height, "err", err, "took", took,
+				"last_height", app.snaps.last, "last_block_time", time.Unix(int64(app.snaps.lastAt), 0))
+			return
+		}
+		logger.Info("snapshot written", "height", height, "took", took)
 	}
 	cfg := c.comet(home)
 	nodeKey, err := p2p.LoadNodeKey(cfg.NodeKeyFile())

@@ -176,7 +176,7 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 		nc.CommitTimeoutMS = tn.CommitMS
 	}
 	if tn.Snapshots > 0 {
-		nc.App.SnapshotInterval = tn.Snapshots
+		nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = int(tn.Snapshots), 1, 0
 	}
 	if tn.Keep > 0 {
 		nc.App.SnapshotKeep = tn.Keep
@@ -188,7 +188,7 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	}
 }
 
-func (tn *Testnet) Follower(i int, sync *StateSync) error {
+func (tn *Testnet) Follower(i int) error {
 	home := tn.Home(i)
 	cfg := cmtcfg.DefaultConfig()
 	cfg.SetRoot(home)
@@ -212,7 +212,6 @@ func (tn *Testnet) Follower(i int, sync *StateSync) error {
 	}
 	nc := DefaultNodeConfig(home)
 	tn.tune(&nc, i)
-	nc.StateSync = sync
 	return SaveNodeConfig(home, &nc)
 }
 

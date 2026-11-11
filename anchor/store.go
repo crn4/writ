@@ -1,55 +1,30 @@
 package anchor
 
 import (
-	"cmp"
-	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
-	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/snapshot"
-	"github.com/crn4/writ/state"
 )
 
-const (
-	snapshotVersion = 1
-	snapshotExt     = ".snap"
-)
-
-var ErrSnapshotFile = errors.New("anchor: snapshot file is damaged")
-
-type Mark struct {
-	Height int64
-	Time   uint64
-}
-
-type Saved struct {
-	Height  int64
-	Time    uint64
-	AppHash [sha256.Size]byte
-	Marks   []Mark
-	Meta    snapshot.Meta
-	Chunks  [][]byte
-}
+const snapshotExt = ".snap"
 
 type Store struct {
-	dir      string
-	keep     int
-	chunkMax int
-	taker    snapshot.Taker
-	kept     atomic.Pointer[[]*Saved]
-	skipped  []int64
+	dir  string
+	keep int
+	good []int64
 }
 
-func OpenStore(dir string, keep, chunkMax int) (*Store, error) {
-	if keep < 1 || chunkMax < 1 {
+func OpenStore(dir string, keep int) (*Store, error) {
+	if keep < 1 {
 		return nil, ErrConfig
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -64,35 +39,7 @@ func OpenStore(dir string, keep, chunkMax int) (*Store, error) {
 			return nil, err
 		}
 	}
-	s := &Store{dir: dir, keep: keep, chunkMax: chunkMax}
-	heights, err := s.Heights()
-	if err != nil {
-		return nil, err
-	}
-	var kept []*Saved
-	for _, h := range heights {
-		sv, err := s.Load(h)
-		if err == nil {
-			if _, err = sv.State(); err == nil {
-				kept = append(kept, sv)
-				continue
-			}
-		}
-		s.skipped = append(s.skipped, h)
-	}
-	s.kept.Store(&kept)
-	return s, nil
-}
-
-func (s *Store) Kept() []*Saved { return *s.kept.Load() }
-
-func (s *Store) Get(height int64) *Saved {
-	for _, sv := range s.Kept() {
-		if sv.Height == height {
-			return sv
-		}
-	}
-	return nil
+	return &Store{dir: dir, keep: keep}, nil
 }
 
 func (s *Store) path(height int64) string {
@@ -120,122 +67,55 @@ func (s *Store) Heights() ([]int64, error) {
 	return out, nil
 }
 
-func (s *Store) Save(height int64, t uint64, marks []Mark, st *state.State, chunkLog uint8) error {
-	f := s.taker.File(st, uint64(height), t, chunkLog, s.chunkMax)
-	b := codec.AppendArray(nil, 3)
-	b = codec.AppendUint(b, snapshotVersion)
-	b = codec.AppendArray(b, uint64(len(marks)))
-	for _, k := range marks {
-		b = codec.AppendUint(codec.AppendUint(codec.AppendArray(b, 2), uint64(k.Height)), k.Time)
+func (s *Store) Read(height int64) ([]byte, error) {
+	return os.ReadFile(s.path(height))
+}
+
+func (s *Store) Loaded(height int64, below []int64) {
+	s.good = s.good[:0]
+	for _, h := range below {
+		if s.version(h) == snapshot.FileVersionV2 {
+			s.good = append(s.good, h)
+		}
 	}
-	b = codec.AppendBytes(b, f.Append(nil))
-	if err := writeFile(s.path(height), b); err != nil {
-		return err
-	}
-	sv, err := s.Load(height)
+	s.good = append(s.good, height)
+}
+
+func (s *Store) version(height int64) uint64 {
+	f, err := os.Open(s.path(height))
 	if err != nil {
-		return err
+		return 0
 	}
-	if _, err := sv.State(); err != nil {
-		return err
-	}
-	kept := slices.DeleteFunc(slices.Clone(s.Kept()), func(o *Saved) bool { return o.Height == height })
-	kept = append(kept, sv)
-	slices.SortFunc(kept, func(x, y *Saved) int { return cmp.Compare(x.Height, y.Height) })
-	if err := s.prune(); err != nil {
-		return err
+	defer f.Close()
+	var head [16]byte
+	n, _ := io.ReadFull(f, head[:])
+	v, _ := snapshot.FileVersion(head[:n])
+	return v
+}
+
+func (s *Store) Save(height int64, b []byte) error {
+	return writeFile(s.path(height), b)
+}
+
+func (s *Store) Prune(height int64) error {
+	s.good = append(slices.DeleteFunc(s.good, func(h int64) bool { return h >= height }), height)
+	if len(s.good) > s.keep {
+		s.good = slices.Clone(s.good[len(s.good)-s.keep:])
 	}
 	heights, err := s.Heights()
 	if err != nil {
 		return err
 	}
-	kept = slices.DeleteFunc(kept, func(o *Saved) bool { return !slices.Contains(heights, o.Height) })
-	s.kept.Store(&kept)
-	return nil
-}
-
-func (s *Store) prune() error {
-	heights, err := s.Heights()
-	if err != nil {
-		return err
-	}
-	for len(heights) > s.keep {
-		if err := os.Remove(s.path(heights[0])); err != nil {
-			return err
-		}
-		heights = heights[1:]
-	}
-	return osfile.SyncDir(s.dir)
-}
-
-func (s *Store) Load(height int64) (*Saved, error) {
-	b, err := os.ReadFile(s.path(height))
-	if err != nil {
-		return nil, err
-	}
-	sv, err := decodeSaved(b)
-	if err != nil || sv.Height != height {
-		return nil, ErrSnapshotFile
-	}
-	return sv, nil
-}
-
-func decodeSaved(b []byte) (*Saved, error) {
-	d := codec.NewDecoder(b)
-	if err := d.ArrayOf(3); err != nil {
-		return nil, err
-	}
-	v, err := d.Uint()
-	if err != nil || v != snapshotVersion {
-		return nil, ErrSnapshotFile
-	}
-	n, err := d.Array()
-	if err != nil {
-		return nil, err
-	}
-	marks := make([]Mark, n)
-	for i := range marks {
-		if err := d.ArrayOf(2); err != nil {
-			return nil, err
-		}
-		mh, err := d.Uint()
-		if err != nil || mh < 1 || mh > 1<<62 || (i > 0 && int64(mh) <= marks[i-1].Height) {
-			return nil, ErrSnapshotFile
-		}
-		if marks[i].Time, err = d.Uint(); err != nil {
-			return nil, err
-		}
-		marks[i].Height = int64(mh)
-	}
-	raw, err := d.Bytes()
-	if err != nil || d.Done() != nil {
-		return nil, ErrSnapshotFile
-	}
-	f, err := snapshot.DecodeFile(raw)
-	if err != nil || f.Height < 1 || (len(marks) > 0 && uint64(marks[len(marks)-1].Height) > f.Height) {
-		return nil, ErrSnapshotFile
-	}
-	return &Saved{Height: int64(f.Height), Time: f.Time, AppHash: f.AppHash, Marks: marks, Meta: f.Meta, Chunks: f.Chunks}, nil
-}
-
-func (sv *Saved) File() snapshot.File {
-	return snapshot.File{Height: uint64(sv.Height), Time: sv.Time, AppHash: sv.AppHash, Meta: sv.Meta, Chunks: sv.Chunks}
-}
-
-func (sv *Saved) State() (*state.State, error) {
-	f := sv.File()
-	return f.State()
-}
-
-func (s *Store) Latest() (*Saved, *state.State, []int64, error) {
-	kept := s.Kept()
-	for i := len(kept) - 1; i >= 0; i-- {
-		st, err := kept[i].State()
-		if err == nil {
-			return kept[i], st, s.skipped, nil
+	var errs []error
+	for _, h := range heights {
+		if !slices.Contains(s.good, h) {
+			if err := os.Remove(s.path(h)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, err)
+			}
 		}
 	}
-	return nil, nil, s.skipped, nil
+	errs = append(errs, osfile.SyncDir(s.dir))
+	return errors.Join(errs...)
 }
 
 func writeFile(path string, b []byte) error {

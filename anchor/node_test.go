@@ -21,8 +21,7 @@ func TestAnchorWithoutFreshnessKeyRefuses(t *testing.T) {
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
-	if err := tn.Follower(1, &StateSync{RPCServers: []string{tn.RPC(0), tn.RPC(0)}, TrustHeight: 1, TrustHash: "00",
-		TrustPeriodSeconds: 60, DiscoverySeconds: 1}); err != nil {
+	if err := tn.Follower(1); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := OpenNode(tn.Home(1), log.NewNopLogger()); err != nil {

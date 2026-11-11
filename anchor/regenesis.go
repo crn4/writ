@@ -38,6 +38,7 @@ func (a *App) initRegenesis(rs *regenfile.Genesis, chainID string, initialHeight
 		return ErrHeight
 	}
 	a.s, a.chain, a.height, a.time = s, fold.NewChain(s, a.verify, r.GenesisTime), int64(r.Height), r.GenesisTime
+	a.snaps.off = true
 	a.hash = s.AppHash()
 	return nil
 }
@@ -92,7 +93,8 @@ func ExportState(home string) (*regenfile.Export, error) {
 	e := &regenfile.Export{}
 	copy(e.HeaderHash[:], meta.BlockID.Hash)
 	var tk snapshot.Taker
-	e.File = tk.File(app.s, uint64(top), app.time, nc.App.ChunkLog, nc.App.ChunkBytes)
+	p := snapshot.DefaultParams()
+	e.File = tk.File(app.s, uint64(top), app.time, p.ChunkLog, p.ChunkBytes)
 	return e, nil
 }
 

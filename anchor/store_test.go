@@ -1,14 +1,26 @@
 package anchor
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"errors"
 	"fmt"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/snapshot"
+	"github.com/crn4/writ/state"
 )
 
 func (w *testNet) blocks(n int) {
@@ -36,6 +48,37 @@ func (w *testNet) replayOn(a *App) {
 	}
 }
 
+func (w *testNet) heights() []int64 {
+	w.t.Helper()
+	hs, err := w.app.store.Heights()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return hs
+}
+
+func (w *testNet) snapshotFile(h int64) []byte {
+	w.t.Helper()
+	b, err := w.app.store.Read(h)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return b
+}
+
+func verifyFile(t testing.TB, w *testNet, b []byte, h int) *snapshot.Result {
+	t.Helper()
+	p := snapshot.DefaultParams()
+	canon := w.app.snaps.genesis
+	r := w.log[h-1]
+	res, err := snapshot.Verify(b, &snapshot.Trust{OriginGenesis: sha256Of(canon), ChainID: []byte(w.chainName()), Height: uint64(h),
+		Time: uint64(r.at.Unix()), AppHash: [32]byte(r.hash), HasAppHash: true}, &p)
+	if err != nil {
+		t.Fatalf("the snapshot at %d fails the client check: %v", h, err)
+	}
+	return res
+}
+
 func TestRestartFromSnapshot(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(5)
@@ -50,6 +93,10 @@ func TestRestartFromSnapshot(t *testing.T) {
 	w.replayOn(a)
 	w.app = a
 	w.blocks(1)
+	if fmt.Sprint(w.heights()) != "[4 6]" {
+		t.Fatalf("snapshots after a restart: %v", w.heights())
+	}
+	verifyFile(t, w, w.snapshotFile(6), 6)
 }
 
 func TestRestartBeforeFirstSnapshot(t *testing.T) {
@@ -63,45 +110,172 @@ func TestRestartBeforeFirstSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.replayOn(a)
-}
-
-func TestSnapshotsKeptAndRetained(t *testing.T) {
-	w := newNet(t, 4)
-	for _, c := range []struct {
-		blocks  int
-		seconds uint64
-		retain  int64
-		kept    []int64
-	}{
-		{1, 25, 0, nil},
-		{1, 25, 0, []int64{2}},
-		{2, 25, 0, []int64{2, 4}},
-		{1, 25, 2, []int64{2, 4}},
-		{2, 25, 4, []int64{4, 6}},
-		{0, 5, 4, []int64{4, 6}},
-		{0, 0, 0, []int64{4, 6}},
-		{2, 0, 0, []int64{6, 8}},
-	} {
-		w.blocks(c.blocks)
-		w.app.cfg.RetainSeconds = c.seconds
-		heights, err := w.app.store.Heights()
-		if err != nil || fmt.Sprint(heights) != fmt.Sprint(c.kept) {
-			t.Fatalf("after %d blocks: %v %v", len(w.log), heights, err)
-		}
-		res, err := w.app.Commit(ctx, &abci.RequestCommit{})
-		if err != nil || res.RetainHeight != c.retain {
-			t.Fatalf("retain after %d blocks, %d s: %v %v", len(w.log), c.seconds, res, err)
-		}
+	w.app = a
+	w.blocks(1)
+	if fmt.Sprint(w.heights()) != "[2]" {
+		t.Fatalf("snapshots: %v", w.heights())
 	}
 }
 
-func TestRetainSurvivesRestart(t *testing.T) {
+func TestSnapshotsKeptAndNothingPruned(t *testing.T) {
 	w := newNet(t, 4)
-	w.blocks(7)
-	a := newApp(t, w.dir, fold.Ed25519P256{})
-	w.replayOn(a)
-	if res, err := a.Commit(ctx, &abci.RequestCommit{}); err != nil || res.RetainHeight != 4 {
-		t.Fatalf("retain after a restart: %v %v", res, err)
+	for _, c := range []struct {
+		blocks int
+		kept   string
+	}{
+		{1, "[]"},
+		{1, "[2]"},
+		{2, "[2 4]"},
+		{1, "[2 4]"},
+		{1, "[4 6]"},
+		{2, "[6 8]"},
+	} {
+		w.blocks(c.blocks)
+		if got := fmt.Sprint(w.heights()); got != c.kept {
+			t.Fatalf("after %d blocks: %s", len(w.log), got)
+		}
+		if res, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil || res.RetainHeight != 0 {
+			t.Fatalf("retain after %d blocks: %v %v", len(w.log), res, err)
+		}
+	}
+	for _, h := range w.heights() {
+		verifyFile(t, w, w.snapshotFile(h), int(h))
+	}
+}
+
+func TestSnapshotPolicy(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		ops                int
+		seconds, floor     uint64
+		blocks, emptyAfter int
+		want               string
+	}{
+		{"operations", 3, 1 << 30, 0, 7, 0, "[3 6]"},
+		{"block time", 1 << 20, 25, 0, 6, 0, "[3 6]"},
+		{"block time without operations", 1 << 20, 25, 0, 1, 5, "[3 6]"},
+		{"floor holds operations back", 1, 1 << 30, 30, 7, 0, "[3 6]"},
+		{"floor equal to the period", 1 << 20, 30, 30, 7, 0, "[3 6]"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newNet(t, 4)
+			w.app.cfg.SnapshotOps, w.app.cfg.SnapshotSeconds, w.app.cfg.SnapshotMinSeconds, w.app.cfg.SnapshotKeep = c.ops, c.seconds, c.floor, 8
+			w.app.store.keep = 8
+			w.blocks(c.blocks)
+			for range c.emptyAfter {
+				w.block()
+			}
+			if got := fmt.Sprint(w.heights()); got != c.want {
+				t.Fatalf("snapshots: %s", got)
+			}
+		})
+	}
+}
+
+func TestRefusedTxNotCarried(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotOps = 1 << 20
+	k := key(t, "twice")
+	tx := w.grant(&k, 1)
+	w.block(tx)
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{tx, []byte("garbage")}, Time: time.Unix(int64(w.time+10), 0), Height: 2})
+	if err != nil || res.TxResults[0].IsOK() || res.TxResults[1].IsOK() {
+		t.Fatalf("results: %v %v", res, err)
+	}
+	if n := len(w.app.snaps.applied); n != 1 || !bytes.Equal(w.app.snaps.applied[0].Tx, tx) || w.app.snaps.ops != 1 {
+		t.Fatalf("applied: %d %d", n, w.app.snaps.ops)
+	}
+}
+
+func TestSnapshotAtAnchorSet(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotOps = 2
+	w.blocks(1)
+	res := w.block(w.anchorSet([]op.ValidatorKey{validatorOf(&w.anchors[3])}, nil, uint64(len(w.log)+1)))
+	if !res.TxResults[0].IsOK() || len(res.ValidatorUpdates) != 1 {
+		t.Fatalf("the anchor set: %v", res)
+	}
+	if fmt.Sprint(w.heights()) != "[2]" {
+		t.Fatalf("snapshots: %v", w.heights())
+	}
+	r := verifyFile(t, w, w.snapshotFile(2), 2)
+	if r.AnchorsPrev.Len() != 4 || len(r.State.Control().Anchors) != 3 {
+		t.Fatalf("anchors before and after the block: %d %d", r.AnchorsPrev.Len(), len(r.State.Control().Anchors))
+	}
+	w.blocks(2)
+	verifyFile(t, w, w.snapshotFile(4), 4)
+}
+
+func TestIncrementalSnapshotSameAsFromGenesis(t *testing.T) {
+	steps := newNet(t, 4)
+	steps.blocks(3)
+	steps.block(steps.anchorSet([]op.ValidatorKey{validatorOf(&steps.anchors[3])}, nil, uint64(len(steps.log)+1)))
+	steps.blocks(4)
+	again := newApp(t, steps.dir, fold.Ed25519P256{})
+	once := newNet(t, 4)
+	once.app.cfg.SnapshotOps = 1 << 20
+	once.app.cfg.SnapshotSeconds = uint64(steps.log[7].at.Unix() - start)
+	once.app.cfg.SnapshotMinSeconds = 0
+	once.replayOnLog(steps.log)
+	if fmt.Sprint(steps.heights(), once.heights()) != "[6 8] [8]" {
+		t.Fatalf("snapshots: %v %v", steps.heights(), once.heights())
+	}
+	if !bytes.Equal(steps.snapshotFile(8), once.snapshotFile(8)) {
+		t.Fatal("the snapshot built from the last one differs from the one built from the genesis")
+	}
+	if again.snaps.last != 8 || !bytes.Equal(again.snaps.file, once.snapshotFile(8)) {
+		t.Fatalf("loaded: %d", again.snaps.last)
+	}
+}
+
+func (w *testNet) replayOnLog(log []record) {
+	w.t.Helper()
+	w.log = log
+	w.replayOn(w.app)
+}
+
+func TestSnapshotFailureKeepsTheChain(t *testing.T) {
+	w := newNet(t, 4)
+	w.blocks(2)
+	var got []error
+	w.app.snaps.onResult = func(_ int64, _ time.Duration, err error) { got = append(got, err) }
+	origin := w.app.snaps.origin
+	w.app.snaps.origin[0] ^= 1
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[2]" || len(got) != 1 || !errors.Is(got[0], snapshot.ErrOrigin) {
+		t.Fatalf("after a failed self-check: %v %v", w.heights(), got)
+	}
+	if len(w.app.snaps.applied) != 2 || w.app.snaps.ops != 0 {
+		t.Fatalf("the operations since the last snapshot: %d, counted %d", len(w.app.snaps.applied), w.app.snaps.ops)
+	}
+	w.blocks(1)
+	if len(got) != 1 {
+		t.Fatalf("retried before the policy: %v", got)
+	}
+	w.app.snaps.origin = origin
+	w.blocks(1)
+	if fmt.Sprint(w.heights()) != "[2 6]" || len(got) != 2 || got[1] != nil || len(w.app.snaps.applied) != 0 {
+		t.Fatalf("after the fix: %v %v", w.heights(), got)
+	}
+	verifyFile(t, w, w.snapshotFile(6), 6)
+}
+
+func TestSnapshotPanicRecovered(t *testing.T) {
+	w := newNet(t, 4)
+	var got []error
+	w.app.snaps.onResult = func(_ int64, _ time.Duration, err error) { got = append(got, err) }
+	w.blocks(1)
+	k := key(t, "after the panic")
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{w.grant(&k, 2)}, Time: time.Unix(int64(w.time+10), 0), Height: 2})
+	if err != nil || !res.TxResults[0].IsOK() {
+		t.Fatal(res, err)
+	}
+	w.app.snaps.before = []state.Anchor{{Freshness: state.KID(1 << 30)}}
+	if _, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil {
+		t.Fatalf("a panicking snapshot stops the chain: %v", err)
+	}
+	if len(got) != 1 || !errors.Is(got[0], ErrSnapshotPanic) || len(w.heights()) != 0 {
+		t.Fatalf("after a panic: %v %v", got, w.heights())
 	}
 }
 
@@ -124,15 +298,18 @@ func TestDamagedSnapshotFallsBack(t *testing.T) {
 		{"garbage", func() error { return os.WriteFile(store.path(6), []byte("garbage"), 0o600) }},
 		{"truncated", func() error { return os.WriteFile(store.path(6), own[:len(own)/2], 0o600) }},
 		{"wrong height", func() error { return os.WriteFile(store.path(6), good, 0o600) }},
-		{"flipped chunk byte", func() error {
-			b := append([]byte(nil), own...)
+		{"flipped byte at the end", func() error {
+			b := bytes.Clone(own)
 			b[len(b)-3] ^= 1
 			return os.WriteFile(store.path(6), b, 0o600)
 		}},
-		{"flipped app hash", func() error {
-			b := append([]byte(nil), own...)
-			b[10] ^= 1
+		{"flipped byte in the middle", func() error {
+			b := bytes.Clone(own)
+			b[len(b)/2] ^= 1
 			return os.WriteFile(store.path(6), b, 0o600)
+		}},
+		{"a state-only file of the old format", func() error {
+			return os.WriteFile(store.path(6), oldFormatFile(t, w.app.s), 0o600)
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -146,37 +323,223 @@ func TestDamagedSnapshotFallsBack(t *testing.T) {
 			if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 4 || string(info.LastBlockAppHash) != string(w.log[3].hash) {
 				t.Fatalf("info: %v", info)
 			}
-			if fmt.Sprint(a.Skipped()) != "[6]" {
+			if fmt.Sprint(skippedHeights(a)) != "[6]" || a.Skipped()[0].Err == nil {
 				t.Fatalf("skipped: %v", a.Skipped())
 			}
 			if _, err := os.Stat(filepath.Join(store.dir, "x.snap.123.tmp")); !os.IsNotExist(err) {
 				t.Fatalf("a crash leftover stays: %v", err)
 			}
 			w.replayOn(a)
-			if sv, err := a.store.Load(6); err != nil || sv.Height != 6 {
+			if b, err := os.ReadFile(store.path(6)); err != nil || !bytes.Equal(b, own) {
 				t.Fatalf("the damaged snapshot was not written again: %v", err)
 			}
 		})
 	}
 }
 
+func TestOldFormatFilesIgnoredAndRemoved(t *testing.T) {
+	w := newNet(t, 4)
+	w.blocks(3)
+	for _, h := range []int64{1, 3, 900} {
+		if err := os.WriteFile(w.app.store.path(h), oldFormatFile(t, w.app.s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := newApp(t, w.dir, fold.Ed25519P256{})
+	if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 2 || fmt.Sprint(skippedHeights(a)) != "[900 3]" {
+		t.Fatalf("loaded %d, skipped %v", info.LastBlockHeight, a.Skipped())
+	}
+	w.replayOn(a)
+	w.app = a
+	w.blocks(1)
+	if fmt.Sprint(w.heights()) != "[2 4]" {
+		t.Fatalf("files after the first snapshot: %v", w.heights())
+	}
+}
+
+func skippedHeights(a *App) []int64 {
+	var out []int64
+	for _, s := range a.Skipped() {
+		out = append(out, s.Height)
+	}
+	return out
+}
+
+func TestSnapshotPolicyNoOverflow(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotOps, w.app.cfg.SnapshotSeconds = 1<<20, math.MaxUint64
+	w.blocks(3)
+	if hs := w.heights(); len(hs) != 0 {
+		t.Fatalf("snapshots: %v", hs)
+	}
+	w.app.cfg.SnapshotMinSeconds = math.MaxUint64
+	w.app.cfg.SnapshotOps = 1
+	w.blocks(2)
+	if hs := w.heights(); len(hs) != 0 {
+		t.Fatalf("snapshots under a floor that never passes: %v", hs)
+	}
+}
+
+func TestKeepCountsFilesAfterRestart(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotKeep, w.app.store.keep = 3, 3
+	w.blocks(6)
+	cfg := w.app.cfg
+	a, err := New(fold.Ed25519P256{}, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.clock = w.app.clock
+	w.replayOn(a)
+	w.app = a
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[4 6 8]" {
+		t.Fatalf("kept after a restart: %v", w.heights())
+	}
+}
+
+func TestSnapshotAfterPanic(t *testing.T) {
+	w := newNet(t, 4)
+	var got []error
+	w.app.snaps.onResult = func(_ int64, _ time.Duration, err error) { got = append(got, err) }
+	w.blocks(1)
+	k := key(t, "before the panic")
+	w.time += 10
+	tx, at := w.grant(&k, 2), time.Unix(int64(w.time), 0)
+	res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: [][]byte{tx}, Time: at, Height: 2})
+	if err != nil || !res.TxResults[0].IsOK() {
+		t.Fatal(res, err)
+	}
+	w.log = append(w.log, record{[][]byte{tx}, at, res.AppHash})
+	before := w.app.snaps.before
+	w.app.snaps.before = []state.Anchor{{Freshness: state.KID(1 << 30)}}
+	w.app.Commit(ctx, &abci.RequestCommit{})
+	w.app.snaps.before = before
+	w.blocks(2)
+	if len(got) != 2 || got[1] != nil || fmt.Sprint(w.heights()) != "[4]" {
+		t.Fatalf("after a panic: %v %v", got, w.heights())
+	}
+	verifyFile(t, w, w.snapshotFile(4), 4)
+}
+
+func TestNonCanonicalGenesisSkipped(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.snaps.genesis = append(bytes.Clone(w.app.snaps.genesis), ' ')
+	w.app.snaps.origin = sha256.Sum256(w.app.snaps.genesis)
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[2]" {
+		t.Fatalf("snapshots: %v", w.heights())
+	}
+	a := newApp(t, w.dir, fold.Ed25519P256{})
+	if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 0 || !errors.Is(a.Skipped()[0].Err, ErrSnapshotHead) {
+		t.Fatalf("loaded %d, skipped %v", info.LastBlockHeight, a.Skipped())
+	}
+}
+
+func TestSnapshotAtRootKeys(t *testing.T) {
+	w := newNet(t, 4)
+	w.blocks(1)
+	next := key(t, "next root")
+	o := op.Op{ChainID: []byte(chainID), Counter: uint64(len(w.log) + 1), NotAfter: w.time + params.Day, Kind: op.KindRootKeys}
+	ks, err := op.NewPubKeys(pub(&next))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Body.RootKeys = op.RootKeys{Keys: ks, Threshold: 1}
+	if res := w.block(w.sign(&o, &next)); !res.TxResults[0].IsOK() {
+		t.Fatalf("root keys: %v", res.TxResults[0])
+	}
+	if fmt.Sprint(w.heights()) != "[2]" {
+		t.Fatalf("snapshots: %v", w.heights())
+	}
+	r := verifyFile(t, w, w.snapshotFile(2), 2)
+	if len(r.Control.Ops) != 1 {
+		t.Fatalf("control operations: %d", len(r.Control.Ops))
+	}
+}
+
+func oldFormatFile(t testing.TB, st *state.State) []byte {
+	t.Helper()
+	var tk snapshot.Taker
+	f := tk.File(st, 3, start+30, 2, 1<<20)
+	b := codec.AppendArray(nil, 3)
+	b = codec.AppendUint(b, 1)
+	b = codec.AppendArray(b, 0)
+	return codec.AppendBytes(b, f.Append(nil))
+}
+
+func sha256Of(b []byte) [32]byte { return sha256.Sum256(b) }
+
 func TestConfigValidate(t *testing.T) {
 	good := DefaultConfig(t.TempDir())
-	if err := good.Validate(); err != nil || good.RetainSeconds != 0 {
-		t.Fatalf("the default keeps every block: %d %v", good.RetainSeconds, err)
+	if err := good.Validate(); err != nil {
+		t.Fatal(err)
 	}
 	for _, edit := range []func(*Config){
 		func(c *Config) { c.Dir = "relative" },
-		func(c *Config) { c.SnapshotInterval = 0 },
-		func(c *Config) { c.SnapshotKeep = 0 },
-		func(c *Config) { c.ChunkLog = 15 },
-		func(c *Config) { c.ChunkBytes = 100 },
-		func(c *Config) { c.ChunkBytes = 16_000_000 },
+		func(c *Config) { c.SnapshotOps = 0 },
+		func(c *Config) { c.SnapshotSeconds = 0 },
+		func(c *Config) { c.SnapshotMinSeconds = c.SnapshotSeconds + 1 },
+		func(c *Config) { c.SnapshotKeep = 1 },
+		func(c *Config) { c.SnapshotKeep = 65 },
+		func(c *Config) { c.VerifyThreads = 0 },
+		func(c *Config) { c.VerifyThreads = 65 },
+		func(c *Config) { c.TimeTolerance = 0 },
+		func(c *Config) { c.HaltHeight = -1 },
 	} {
 		c := good
 		edit(&c)
 		if err := c.Validate(); err != ErrConfig {
 			t.Fatalf("%+v: %v", c, err)
 		}
+	}
+}
+
+func TestPruneFailureStillAdvances(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("uses chflags")
+	}
+	w := newNet(t, 4)
+	var got []error
+	w.app.snaps.onResult = func(_ int64, _ time.Duration, err error) { got = append(got, err) }
+	w.blocks(4)
+	stuck := w.app.store.path(2)
+	if err := exec.Command("chflags", "uchg", stuck).Run(); err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { exec.Command("chflags", "nouchg", stuck).Run() })
+	w.blocks(2)
+	if len(got) != 3 || !errors.Is(got[2], ErrSnapshotPrune) || w.app.snaps.last != 6 || len(w.app.snaps.applied) != 0 {
+		t.Fatalf("after a failed removal: %v, last %d, %d operations", got, w.app.snaps.last, len(w.app.snaps.applied))
+	}
+	if fmt.Sprint(w.heights()) != "[2 4 6]" {
+		t.Fatalf("files: %v", w.heights())
+	}
+	if err := exec.Command("chflags", "nouchg", stuck).Run(); err != nil {
+		t.Fatal(err)
+	}
+	w.blocks(2)
+	if got[3] != nil || fmt.Sprint(w.heights()) != "[6 8]" {
+		t.Fatalf("after the removal works again: %v %v", got, w.heights())
+	}
+}
+
+func TestKeepIgnoresOldFormatFiles(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotKeep = 3
+	w.blocks(4)
+	if err := os.WriteFile(w.app.store.path(3), oldFormatFile(t, w.app.s), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(fold.Ed25519P256{}, w.app.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.clock = w.app.clock
+	w.replayOn(a)
+	w.app = a
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[2 4 6]" {
+		t.Fatalf("kept: %v", w.heights())
 	}
 }

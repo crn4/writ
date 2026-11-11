@@ -59,12 +59,13 @@ func BenchmarkChainFinalize100(b *testing.B) {
 	}
 }
 
-func BenchmarkSave100(b *testing.B) {
+func BenchmarkSnapshot100(b *testing.B) {
 	w := newNet(b, 4)
+	w.app.cfg.SnapshotOps = 1 << 20
 	w.block(grants(w, 100)...)
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := w.app.store.Save(1, w.time, nil, w.app.s, 10); err != nil {
+		if err := w.app.writeSnapshot(); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -72,13 +73,14 @@ func BenchmarkSave100(b *testing.B) {
 
 func BenchmarkLoad100(b *testing.B) {
 	w := newNet(b, 4)
+	w.app.cfg.SnapshotOps = 1 << 20
 	w.block(grants(w, 100)...)
-	if err := w.app.store.Save(1, w.time, nil, w.app.s, 10); err != nil {
+	if err := w.app.writeSnapshot(); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if sv, s, _, err := w.app.store.Latest(); err != nil || sv == nil || s == nil {
+		if a, err := New(fold.Ed25519P256{}, w.app.cfg); err != nil || a.height != 1 {
 			b.Fatal(err)
 		}
 	}

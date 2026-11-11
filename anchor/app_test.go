@@ -102,7 +102,7 @@ type record struct {
 func newApp(t testing.TB, dir string, v fold.Verifier) *App {
 	t.Helper()
 	cfg := DefaultConfig(dir)
-	cfg.SnapshotInterval, cfg.SnapshotKeep, cfg.ChunkLog, cfg.RetainSeconds = 2, 2, 2, 25
+	cfg.SnapshotOps, cfg.SnapshotMinSeconds = 2, 0
 	a, err := New(v, cfg)
 	if err != nil {
 		t.Fatal(err)

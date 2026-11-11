@@ -175,3 +175,26 @@ func regenesis(n *opgen.Net) bool {
 	}
 	return false
 }
+
+func FuzzIncremental(f *testing.F) {
+	f.Add(uint64(1), uint8(0), uint16(300), uint8(5), uint16(17))
+	f.Add(uint64(2), uint8(1), uint16(400), uint8(9), uint16(400))
+	f.Add(uint64(3), uint8(1), uint16(120), uint8(1), uint16(3))
+	f.Fuzz(func(t *testing.T, seed uint64, mode uint8, ops uint16, block uint8, split uint16) {
+		cfg := opgen.LoadConfig{Seed: seed, Mode: opgen.Mode(mode % 2), Nodes: 10 + int(ops%60), Ops: 40 + int(ops%460),
+			BlockOps: 1 + int(block%16), P256: 7}
+		st, src, b, doc := fuzzLoad(t, cfg)
+		c := &chronicle{genesis: state.Genesis{ChainID: []byte("writ-load"), Params: st.Params(),
+			RootKeys: []op.PubKey{opgen.NewEd25519("load/root").Pub}, Threshold: 1,
+			Anchors: []op.Anchor{{Validator: op.ValidatorKey{1}, Freshness: opgen.NewEd25519("load/anchor").Pub}}}, doc: doc, src: src}
+		splits := c.splits()
+		if len(splits) < 2 {
+			return
+		}
+		p := smallParams()
+		c.incremental(t, st, splits[int(split)%(len(splits)-1)], b, &p)
+		full := mustBuild(t, c.input(t, st, b, src), &p)
+		tr := trustOf(&full, doc)
+		mustVerify(t, full.Append(nil), &tr, &p)
+	})
+}

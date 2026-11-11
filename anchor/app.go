@@ -45,10 +45,8 @@ type App struct {
 	height  int64
 	time    uint64
 	hash    [32]byte
-	oldest  int64
-	marks   []Mark
-	skipped []int64
-	restore *restoring
+	skipped []Skipped
+	snaps   snapshots
 	onBlock func(time.Time)
 	recheck bool
 	errs    []error
@@ -61,22 +59,17 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	store, err := OpenStore(cfg.Dir, cfg.SnapshotKeep, cfg.ChunkBytes)
+	store, err := OpenStore(cfg.Dir, cfg.SnapshotKeep)
 	if err != nil {
 		return nil, err
 	}
 	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now}
-	sv, s, skipped, err := store.Latest()
-	if err != nil {
+	a.snaps.p = cfg.snapshotParams()
+	if err := a.loadSnapshot(); err != nil {
 		return nil, err
 	}
-	a.skipped = skipped
-	if sv != nil {
-		a.s, a.chain, a.height, a.time, a.hash = s, fold.NewChain(s, v, sv.Time), sv.Height, sv.Time, sv.AppHash
-		a.marks = slices.Clone(sv.Marks)
-	}
-	if err := a.findOldest(); err != nil {
-		return nil, err
+	if a.s != nil {
+		a.chain = fold.NewChain(a.s, v, a.time)
 	}
 	a.publish()
 	return a, nil
@@ -88,19 +81,7 @@ func (a *App) publish() {
 	}
 }
 
-func (a *App) Skipped() []int64 { return a.skipped }
-
-func (a *App) findOldest() error {
-	heights, err := a.store.Heights()
-	if err != nil {
-		return err
-	}
-	a.oldest = 0
-	if len(heights) > 0 {
-		a.oldest = heights[0]
-	}
-	return nil
-}
+func (a *App) Skipped() []Skipped { return a.skipped }
 
 func (a *App) Chain() *fold.Chain { return a.chain }
 
@@ -164,8 +145,12 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	if !sameValidators(req.Validators, s.Control().Anchors) {
 		return nil, ErrValidators
 	}
+	if err := a.snaps.setGenesis(&g); err != nil {
+		return nil, err
+	}
 	a.s, a.chain, a.height, a.time = s, fold.NewChain(s, a.verify, g.Time), req.InitialHeight-1, g.Time
 	a.hash = s.AppHash()
+	a.snaps.triedAt = g.Time
 	return a.initResponse(), nil
 }
 
@@ -262,6 +247,8 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		return nil, err
 	}
 	a.height, a.time, a.hash, a.recheck = req.Height, t, h, true
+	a.snaps.before = before
+	a.snaps.record(uint64(req.Height), t, req.Txs, errs)
 	if a.onBlock != nil {
 		a.onBlock(req.Time)
 	}
@@ -283,36 +270,11 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 	if a.chain == nil {
 		return nil, ErrNotStarted
 	}
-	if a.height > 0 && a.height%a.cfg.SnapshotInterval == 0 {
-		if n := len(a.marks); n == 0 || a.marks[n-1].Height < a.height {
-			a.marks = append(a.marks, Mark{a.height, a.time})
-		}
-		a.retainHeight()
-		if err := a.store.Save(a.height, a.time, a.marks, a.s, a.cfg.ChunkLog); err != nil {
-			return nil, err
-		}
-		if err := a.findOldest(); err != nil {
-			return nil, err
-		}
+	if a.snaps.due(&a.cfg, a.time) {
+		a.snapshot()
 	}
 	a.publish()
-	return &abci.ResponseCommit{RetainHeight: a.retainHeight()}, nil
-}
-
-func (a *App) retainHeight() int64 {
-	if a.cfg.RetainSeconds == 0 || a.oldest == 0 || a.time < a.cfg.RetainSeconds {
-		return 0
-	}
-	cut := a.time - a.cfg.RetainSeconds
-	n := 0
-	for n+1 < len(a.marks) && a.marks[n+1].Time <= cut {
-		n++
-	}
-	a.marks = a.marks[n:]
-	if len(a.marks) == 0 || a.marks[0].Time > cut {
-		return 0
-	}
-	return min(a.oldest, a.marks[0].Height)
+	return &abci.ResponseCommit{}, nil
 }
 
 func (a *App) VerifyVoteExtension(_ context.Context, req *abci.RequestVerifyVoteExtension) (*abci.ResponseVerifyVoteExtension, error) {
