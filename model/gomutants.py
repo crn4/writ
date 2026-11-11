@@ -344,6 +344,22 @@ MUTANTS = {
     "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
     "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
     "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
+    "bootAtOrAboveRoot": [("agent/follow/boot.go", "\tif first.Height >= uint64(b.Root.Height) || first.Size > b.Max {", "\tif first.Height > uint64(b.Root.Height) || first.Size > b.Max {")],
+    "bootNoSizeCap": [("agent/follow/boot.go", " || first.Size > b.Max {", " {")],
+    "bootNoMarker": [("agent/follow/boot.go", "\tif err := os.WriteFile(b.marker(), nil, 0o600); err != nil {\n\t\treturn 0, err\n\t}\n", "")],
+    "bootMarkerDeferred": [("agent/follow/boot.go", "\tsources := make([]Through, len(b.Sources))\n", "\tdefer os.Remove(b.marker())\n\tsources := make([]Through, len(b.Sources))\n")],
+    "bootAnyAppHashLength": [("agent/follow/boot.go", "\tif len(next.Header.AppHash) != sha256.Size {", "\tif len(next.Header.AppHash) != sha256.Size && false {")],
+    "bootPieceHeight": [("agent/follow/boot.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
+    "bootPieceSize": [("agent/follow/boot.go", " || p.Size != first.Size || ", " || ")],
+    "bootPieceOverrun": [("agent/follow/boot.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
+    "bootFirstSourceOnly": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
+    "bootAnyNextSet": [("agent/follow/boot.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
+    "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
+    "bootIgnoresMarker": [("agent/follow/boot.go", "\tif _, err := os.Lstat(b.marker()); err == nil {", "\tif _, err := os.Lstat(b.marker()); err == nil && false {")],
+    "bootNoLastBlock": [("agent/follow/boot.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
+    "bootUnsigned": [("agent/follow/boot.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
+    "bootInstallBeforeRoot": [("agent/follow/boot.go", "\tif err := pin.trusted(ctx); err != nil {\n\t\treturn 0, err\n\t}\n\tif int64(l.Height()) < b.Root.Height {\n\t\treturn 0, ErrPending\n\t}\n", "\t_ = pin\n")],
+    "bootKeepsStaging": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tif ctx.Err() != nil {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
     "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
@@ -433,6 +449,11 @@ MUTANTS = {
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames", "retirePoolAnyFact", "retirePoolAnyKey")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
+PACKAGES.update({name: "agent/follow:TestBoot.*" for name in ("bootAtOrAboveRoot", "bootNoSizeCap", "bootNoMarker", "bootIgnoresMarker",
+                                                            "bootNoLastBlock", "bootUnsigned", "bootInstallBeforeRoot", "bootKeepsStaging",
+                                                            "bootMarkerDeferred", "bootAnyAppHashLength", "bootPieceHeight", "bootPieceSize",
+                                                            "bootPieceOverrun", "bootFirstSourceOnly", "bootAnyNextSet")})
+PACKAGES["bootKeepsStaleHead"] = "agent/relayd:TestRelayStartsFromASnapshot"
 PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis", "baseAnyChain", "baseAnyAnchorKey", "baseBesideOld",
                                                 "initSnapshotUnchecked", "installOverExisting", "baseAnyRegenesis", "baseGenesisChain",
                                                 "baseGenesisFileAny", "initSnapshotFirst")})

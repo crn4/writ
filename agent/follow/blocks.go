@@ -20,6 +20,7 @@ var (
 
 type HTTPBlocks struct {
 	url     string
+	snap    string
 	client  *http.Client
 	timeout time.Duration
 	max     int64
@@ -29,7 +30,7 @@ func NewHTTPBlocks(url string, client *http.Client, timeout time.Duration, maxAn
 	if client == nil || timeout <= 0 || maxAnswer <= 0 {
 		return nil, ErrConfig
 	}
-	return &HTTPBlocks{url: url + "/blocks", client: client, timeout: timeout, max: maxAnswer}, nil
+	return &HTTPBlocks{url: url + "/blocks", snap: url + "/snapshot", client: client, timeout: timeout, max: maxAnswer}, nil
 }
 
 func (b *HTTPBlocks) Through(ctx context.Context, from, to int64) (Page, error) {
@@ -39,6 +40,59 @@ func (b *HTTPBlocks) Through(ctx context.Context, from, to int64) (Page, error) 
 	}
 	if p.Last == to && (len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != to) {
 		return Page{}, ErrAnswer
+	}
+	return p, nil
+}
+
+func (b *HTTPBlocks) Piece(ctx context.Context, below, height, off uint64) (Piece, error) {
+	ctx, cancel := context.WithTimeout(ctx, b.timeout)
+	defer cancel()
+	q := codec.AppendArray(nil, 3)
+	q = codec.AppendUint(codec.AppendUint(codec.AppendUint(q, below), height), off)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.snap, bytes.NewReader(q))
+	if err != nil {
+		return Piece{}, err
+	}
+	req.Header.Set("Content-Type", "application/cbor")
+	res, err := b.client.Do(req)
+	if err != nil {
+		return Piece{}, err
+	}
+	defer res.Body.Close()
+	switch res.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return Piece{}, ErrNoSnapshot
+	case http.StatusGone:
+		return Piece{}, ErrSnapshotGone
+	default:
+		return Piece{}, errors.New("follow: snapshot: " + res.Status)
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, b.max+1))
+	if err != nil {
+		return Piece{}, err
+	}
+	if int64(len(body)) > b.max {
+		return Piece{}, ErrTooLong
+	}
+	return DecodePiece(body)
+}
+
+func DecodePiece(b []byte) (Piece, error) {
+	d := codec.NewDecoder(b)
+	if d.ArrayOf(3) != nil {
+		return Piece{}, ErrAnswer
+	}
+	var p Piece
+	var err error
+	if p.Height, err = d.Uint(); err != nil || p.Height == 0 || p.Height > 1<<62 {
+		return Piece{}, ErrAnswer
+	}
+	if p.Size, err = d.Uint(); err != nil || p.Size == 0 || p.Size > 1<<62 {
+		return Piece{}, ErrAnswer
+	}
+	if p.Data, err = d.Bytes(); err != nil || len(p.Data) == 0 || uint64(len(p.Data)) > p.Size || d.Done() != nil {
+		return Piece{}, ErrAnswer
 	}
 	return p, nil
 }

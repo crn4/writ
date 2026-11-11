@@ -55,6 +55,9 @@ type Light struct {
 	HeadTimeout Duration `json:"head_timeout"`
 	MaxAnswer   int64    `json:"max_answer"`
 	MaxStatus   int64    `json:"max_status"`
+	Snapshot    bool     `json:"snapshot"`
+	MaxSnapshot int64    `json:"max_snapshot"`
+	SnapshotFor Duration `json:"snapshot_timeout"`
 }
 
 type Freshness struct {
@@ -223,7 +226,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(30 * time.Second), Timeout: Duration(5 * time.Second),
-			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10},
+			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
@@ -304,7 +307,7 @@ func pos(ds ...Duration) bool {
 func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *Loop) error {
 	_, err := l.Hash()
 	switch {
-	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1,
+	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !pos(f.TTL, f.Slack, f.Timeout),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Slack >= f.TTL/2, !pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid

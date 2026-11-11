@@ -5,17 +5,25 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/relay"
@@ -197,5 +205,114 @@ func TestRelayFollowsTheChain(t *testing.T) {
 	within(t, 30*time.Second, "a stale relay goes down", func() bool { return !r.Up() })
 	if cli.register(t, at) {
 		t.Fatal("a stale relay registered a node")
+	}
+}
+
+type logLines struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logLines) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logLines) Handle(_ context.Context, r slog.Record) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	line := r.Message
+	r.Attrs(func(a slog.Attr) bool {
+		line += " " + a.String()
+		return true
+	})
+	l.lines = append(l.lines, line)
+	return nil
+}
+func (l *logLines) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logLines) WithGroup(string) slog.Handler      { return l }
+func (l *logLines) has(msg string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.ContainsFunc(l.lines, func(s string) bool { return strings.HasPrefix(s, msg) })
+}
+
+func TestRelayStartsFromASnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	root := anchortest.Key(t, "root")
+	now := uint64(time.Now().Unix())
+	g := genesis.Genesis{ChainID: anchortest.ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(anchortest.Pub(&root))}}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: anchortest.FreeBase(t, 1), CommitMS: 300, EmptyBlocks: 1, Snapshots: 1, Keep: 64, SourceConns: 64}
+	if err := tn.Generate(&g); err != nil {
+		t.Fatal(err)
+	}
+	c := anchortest.Attach(t, anchorBin, tn, g)
+	c.Root, c.Time = root, now
+	c.Start(0)
+	c.WaitHeight(0, 3)
+	for i := range 3 {
+		k := anchortest.Key(t, fmt.Sprintf("admin %d", i))
+		c.Submit(0, c.Grant(&k, uint64(i+1)))
+	}
+	c.WaitHeight(0, c.Height(0)+4)
+	top := c.Height(0) - 1
+	gb, err := genesis.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gen := filepath.Join(t.TempDir(), "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := func(snapshot bool) (string, *logLines) {
+		cfg := config.DefaultRelay()
+		cfg.Dir, cfg.Genesis = t.TempDir(), gen
+		if err := follow.SaveSaved(filepath.Join(cfg.Dir, "head"), follow.Saved{Root: follow.Trust{Height: 1, Hash: [32]byte{1}}}); err != nil {
+			t.Fatal(err)
+		}
+		cfg.Anchors = []config.Anchor{{URL: c.URL(0)}}
+		cfg.Light.TrustHeight, cfg.Light.TrustHash = top, hex.EncodeToString(c.BlockHash(0, top))
+		cfg.Light.ClockDrift, cfg.Light.Snapshot = config.Duration(10*time.Second), snapshot
+		cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
+		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
+		cfg.Relay.Listen = "127.0.0.1:0"
+		log := &logLines{}
+		r, err := Open(cfg, slog.New(log))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		within(t, 60*time.Second, "relay up", r.Up)
+		cancel()
+		<-done
+		return cfg.Dir, log
+	}
+	snapDir, snapLog := start(true)
+	if !snapLog.has("started from a snapshot") {
+		t.Fatalf("the relay did not start from a snapshot: %v", snapLog.lines)
+	}
+	if _, err := os.Stat(filepath.Join(snapDir, "ledger", ledger.SnapshotFile)); err != nil {
+		t.Fatal(err)
+	}
+	fullDir, fullLog := start(false)
+	if fullLog.has("started from a snapshot") {
+		t.Fatal("a relay with snapshots off started from one")
+	}
+	a, err := ledger.Open(filepath.Join(snapDir, "ledger"), fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := ledger.Open(filepath.Join(fullDir, "ledger"), fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []*ledger.Ledger{a, b} {
+		if l.Height() < uint64(top) {
+			t.Fatalf("a relay at %d, below the trusted block %d", l.Height(), top)
+		}
+		c.WaitHeight(0, int64(l.Height())+1)
+		if want, got := c.AppHash(0, int64(l.Height())+1), l.State().AppHash(); string(want) != string(got[:]) {
+			t.Fatalf("a relay's state at %d is not the anchor's", l.Height())
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -90,6 +91,9 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	root := follow.Trust{Height: p.Light.TrustHeight, Hash: [32]byte(hash)}
+	if p.Light.Snapshot {
+		boot(p, g, root, log)
+	}
 	headPath := filepath.Join(p.Dir, headFile)
 	saved, l, err := bind(filepath.Join(p.Dir, "ledger"), headPath, filepath.Join(p.Dir, freshFile), g, root, log)
 	if err != nil {
@@ -99,13 +103,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
 	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath}
-	var pins []genesis.Key
-	for _, an := range p.Anchors {
-		if an.Key != nil {
-			pins = append(pins, *an.Key)
-		}
-	}
-	if c.pinned, err = anchortls.Pinned(pins); err != nil {
+	if c.pinned, err = pinnedKeys(p.Anchors); err != nil {
 		return nil, err
 	}
 	if err := c.publish(); err != nil {
@@ -221,6 +219,62 @@ func (c *Chain) Trusted() (uint64, [32]byte, error) {
 		return 0, [32]byte{}, follow.ErrBlock
 	}
 	return uint64(last.Height), last.Hash, nil
+}
+
+func pinnedKeys(anchors []config.Anchor) ([]fresh.Anchor, error) {
+	var pins []genesis.Key
+	for _, an := range anchors {
+		if an.Key != nil {
+			pins = append(pins, *an.Key)
+		}
+	}
+	return anchortls.Pinned(pins)
+}
+
+func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) {
+	dir := filepath.Join(p.Dir, "ledger")
+	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	st, err := g.State()
+	if err != nil {
+		return
+	}
+	keys, err := gate.Anchors(st)
+	if err != nil {
+		return
+	}
+	pinned, err := pinnedKeys(p.Anchors)
+	if err != nil {
+		return
+	}
+	keys = anchortls.With(keys, pinned)
+	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
+	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	var sources []follow.SnapshotSource
+	for _, an := range p.Anchors {
+		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
+		if err != nil {
+			return
+		}
+		sources = append(sources, s)
+	}
+	b := follow.Boot{Dir: dir, Genesis: g, Root: root, Sources: sources, Now: time.Now, Trust: time.Duration(p.Light.TrustPeriod),
+		Drift: time.Duration(p.Light.ClockDrift), Max: uint64(p.Light.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.Light.SnapshotFor))
+	defer cancel()
+	start := time.Now()
+	h, err := b.Run(ctx)
+	if err != nil {
+		log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
+		return
+	}
+	log.Info("started from a snapshot", "height", h, "trusted", root.Height, "took", time.Since(start))
+	if err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("removing a trusted head left without a ledger", "err", err)
+	}
 }
 
 func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust, log *slog.Logger) (follow.Saved, *ledger.Ledger, error) {
