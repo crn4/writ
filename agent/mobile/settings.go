@@ -46,6 +46,9 @@ type Settings struct {
 	ServerSession    config.Duration  `json:"server_session"`
 	ServerLookup     config.Duration  `json:"server_lookup"`
 	EndpointLoopback bool             `json:"endpoint_loopback"`
+	Snapshot         bool             `json:"snapshot"`
+	MaxSnapshot      int64            `json:"max_snapshot"`
+	SnapshotFor      config.Duration  `json:"snapshot_timeout"`
 }
 
 func DefaultSettings() Settings {
@@ -56,7 +59,8 @@ func DefaultSettings() Settings {
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
 		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
 		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, Online: d.Status.Online,
-		ServerCheck: config.Duration(2 * time.Second), ServerSwitch: d.Endpoints.Switch, ServerSession: d.Endpoints.Session, ServerLookup: config.Duration(10 * time.Minute)}
+		ServerCheck: config.Duration(2 * time.Second), ServerSwitch: d.Endpoints.Switch, ServerSession: d.Endpoints.Session, ServerLookup: config.Duration(10 * time.Minute),
+		Snapshot: true, MaxSnapshot: 4 << 20, SnapshotFor: config.Duration(30 * time.Second)}
 }
 
 func loadSettings(path string) (Settings, error) {
@@ -99,7 +103,7 @@ func (s *Settings) Validate() error {
 	}
 	if s.fresh().Validate() != nil || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
 		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.ReloadWait <= 0 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
-		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 {
+		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 || s.MaxSnapshot < 1 || s.MaxSnapshot > 256<<20 || s.SnapshotFor <= 0 || s.Procs > 64 {
 		return ErrSettings
 	}
 	return nil

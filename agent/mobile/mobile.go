@@ -158,6 +158,9 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if fresh {
 		c.log.Info("a new ledger for this network package and these keys", "trusted", n.TrustHeight)
 	}
+	if set.Snapshot {
+		c.boot(&r)
+	}
 	c.root = r
 	if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		return nil, err
@@ -204,6 +207,46 @@ func (c *Core) check(height uint64, hash [32]byte) (fresh.Head, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(c.set.Check))
 	defer cancel()
 	return c.pinned.Head(ctx, height, hash)
+}
+
+func (c *Core) boot(r *root) {
+	dir := filepath.Join(c.dir, ledgerDir)
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	n, s := c.net, &c.set
+	st, err := n.Genesis.State()
+	if err != nil {
+		return
+	}
+	keys, err := anchortls.Anchors(st)
+	if err != nil {
+		return
+	}
+	keys = anchortls.With(keys, c.pins)
+	tr := &http.Transport{TLSClientConfig: anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
+		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
+	defer tr.CloseIdleConnections()
+	src, err := follow.NewHTTPBlocks(n.URL, &http.Client{Transport: tr, CheckRedirect: refuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
+	if err != nil {
+		return
+	}
+	trust := trustFor(n, r.trust, 0)
+	b := follow.Boot{Dir: dir, Genesis: &n.Genesis, Root: trust, Sources: []follow.SnapshotSource{src}, Now: time.Now,
+		Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
+	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(s.SnapshotFor))
+	defer cancel()
+	begin := time.Now()
+	h, err := b.Run(ctx)
+	if err != nil {
+		c.log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
+		return
+	}
+	r.trust = trust
+	if err := saveRoot(c.dir, r); err != nil {
+		c.log.Warn("saving the trusted block", "err", err)
+	}
+	c.log.Info("started from a snapshot", "height", h, "trusted", trust.Height, "took", time.Since(begin))
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

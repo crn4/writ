@@ -208,7 +208,10 @@ func freePort(t *testing.T) uint16 {
 }
 
 func newNetwork(t *testing.T) *network {
-	c := anchortest.New(t, anchorBin, 1)
+	return newNetworkOn(t, anchortest.New(t, anchorBin, 1))
+}
+
+func newNetworkOn(t *testing.T, c *anchortest.Cluster) *network {
 	c.WaitHeight(0, 3)
 	n := &network{t: t, c: c, admin: anchortest.Key(t, "admin"), heights: map[string]int64{}}
 	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))
@@ -264,7 +267,11 @@ func newNetwork(t *testing.T) *network {
 }
 
 func (n *network) bundle(url string) []byte {
-	return makeBundle(n.t, &n.c.G, url, []genesis.Key{n.c.G.Anchors[0].Freshness}, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(),
+	return n.bundleAt(url, 2)
+}
+
+func (n *network) bundleAt(url string, h int64) []byte {
+	return makeBundle(n.t, &n.c.G, url, []genesis.Key{n.c.G.Anchors[0].Freshness}, uint64(h), [32]byte(n.c.BlockHash(0, h)), n.srvKeys.NodePublic(),
 		netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort), "server.t1.writ.internal")
 }
 
@@ -795,5 +802,65 @@ func TestPhoneFindsTheServer(t *testing.T) {
 	want := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort).String()
 	if st := p.core.Status(); st.ServerAt != want || st.ServerFrom != "anchor" {
 		t.Fatalf("server endpoint %s from %s, want %s from the anchor", st.ServerAt, st.ServerFrom, want)
+	}
+}
+
+func started(logs []string) bool {
+	return slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "msg=\"started from a snapshot\"") })
+}
+
+func TestPhoneStartsFromASnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	n := newNetworkOn(t, anchortest.NewTuned(t, anchorBin, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 }))
+	n.c.WaitHeight(0, n.heights["allow"]+3)
+	top := n.c.Height(0) - 1
+	dir := t.TempDir()
+	b := n.bundleAt(n.c.URL(0), top)
+	p := n.startPhone(dir, b, &sleepClock{})
+	raw, err := os.ReadFile(filepath.Join(dir, rootFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _, err := decodeRoot(raw); err != nil || r.trust.Height < top {
+		t.Fatalf("the root after a start from a snapshot: %+v %v", r.trust, err)
+	}
+	within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	if logs := p.core.logs.snapshot(); !started(logs) {
+		t.Fatalf("the phone did not start from a snapshot:\n%s", strings.Join(logs, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(dir, ledgerDir, ledger.SnapshotFile)); err != nil {
+		t.Fatal(err)
+	}
+	st := p.core.Status()
+	if st.Standing != "trusted" || st.Height < uint64(top) {
+		t.Fatalf("status %+v", st)
+	}
+	p.core.Stop()
+	again := n.startPhone(dir, b, &sleepClock{})
+	defer again.core.Stop()
+	within(t, 10*time.Second, "the server after a restart", func() bool { return again.get(n.srvAddr, 300*time.Millisecond) })
+	logs := strings.Join(again.core.logs.snapshot(), "\n")
+	if strings.Contains(logs, "replaying it") || strings.Contains(logs, "snapshot") {
+		t.Fatalf("the restart did not keep the ledger:\n%s", logs)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ledgerDir, ledger.SnapshotFile)); err != nil {
+		t.Fatal(err)
+	}
+	off := t.TempDir()
+	if err := os.WriteFile(filepath.Join(off, SettingsFile), []byte(strings.TrimSuffix(settings, "}")+`, "snapshot": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	q := &phone{t: t, addr: address(t, b, n.phone)}
+	c, err := start(off, b, n.phone, netTUN(&q.addr, &q.net), conn.NewStdNetBind(), &sleepClock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.core = c
+	defer c.Stop()
+	within(t, 10*time.Second, "the server with snapshots off", func() bool { return q.get(n.srvAddr, 300*time.Millisecond) })
+	if _, err := os.Stat(filepath.Join(off, ledgerDir, ledger.SnapshotFile)); !errors.Is(err, os.ErrNotExist) || started(c.logs.snapshot()) {
+		t.Fatalf("a phone with snapshots off started from one: %v", err)
 	}
 }

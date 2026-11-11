@@ -355,6 +355,10 @@ MUTANTS = {
     "bootFirstSourceOnly": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
     "bootAnyNextSet": [("agent/follow/boot.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
+    "phoneBootNoTrust": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tif err := saveRoot(c.dir, r); err != nil {")],
+    "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)\n\t}\n", "")],
+    "phoneBootNoSave": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tr.trust = trust\n\tif err := error(nil); err != nil {")],
+    "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)", "\tif true || set.Snapshot {\n\t\tc.boot(&r)")],
     "bootIgnoresMarker": [("agent/follow/boot.go", "\tif _, err := os.Lstat(b.marker()); err == nil {", "\tif _, err := os.Lstat(b.marker()); err == nil && false {")],
     "bootNoLastBlock": [("agent/follow/boot.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
     "bootUnsigned": [("agent/follow/boot.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
@@ -454,6 +458,7 @@ PACKAGES.update({name: "agent/follow:TestBoot.*" for name in ("bootAtOrAboveRoot
                                                             "bootMarkerDeferred", "bootAnyAppHashLength", "bootPieceHeight", "bootPieceSize",
                                                             "bootPieceOverrun", "bootFirstSourceOnly", "bootAnyNextSet")})
 PACKAGES["bootKeepsStaleHead"] = "agent/relayd:TestRelayStartsFromASnapshot"
+PACKAGES.update({name: "agent/mobile:TestPhoneStartsFromASnapshot" for name in ("phoneBootNoTrust", "phoneBootOff", "phoneBootNoSave", "phoneSnapshotAlways")})
 PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis", "baseAnyChain", "baseAnyAnchorKey", "baseBesideOld",
                                                 "initSnapshotUnchecked", "installOverExisting", "baseAnyRegenesis", "baseGenesisChain",
                                                 "baseGenesisFileAny", "initSnapshotFirst")})

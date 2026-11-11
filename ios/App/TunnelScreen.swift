@@ -270,9 +270,9 @@ struct PhoneSummary: Equatable {
                            fix: "Paste a new network package")
         }
         if reason.contains("refused") {
-            return Problem(tone: .error, title: "Start over", body: "This iPhone's copy of the network's history was refused (\(reason)). Start over replays it from the beginning; the keys and the package stay.", fix: ProblemBanner.startOver)
+            return Problem(tone: .error, title: "Start over", body: "This iPhone's copy of the network's history was refused (\(reason)). Start over fetches it again; the keys and the package stay.", fix: ProblemBanner.startOver)
         }
-        return Problem(tone: .error, title: "Stopped", body: reason + " If this repeats, Start over replays the network's history on this iPhone; the keys and the package stay.", fix: ProblemBanner.startOver)
+        return Problem(tone: .error, title: "Stopped", body: reason + " If this repeats, Start over fetches the network's history on this iPhone again; the keys and the package stay.", fix: ProblemBanner.startOver)
     }
 
     static func checked(_ s: CoreStatus, now: Int64) -> String {
@@ -427,10 +427,10 @@ struct ProblemBanner: View {
             if problem.fix == Self.startOver {
                 Button(Self.startOver) { confirming = true }
                     .fontWeight(.semibold)
-                    .confirmationDialog("Replay the network's history on this iPhone?", isPresented: $confirming, titleVisibility: .visible) {
+                    .confirmationDialog("Fetch the network's history on this iPhone again?", isPresented: $confirming, titleVisibility: .visible) {
                         Button("Start over", role: .destructive) { Task { await control.startOver() } }
                     } message: {
-                        Text("The VPN turns off, this iPhone's copy of the history is removed and replayed from the beginning. The keys and the network package stay.")
+                        Text("The VPN turns off, this iPhone's copy of the history is removed and fetched again. The keys and the network package stay.")
                     }
             } else if problem.fix == Self.gatewaysOff {
                 Button(Self.gatewaysOff) { Task { await control.choose([]) } }
@@ -769,7 +769,7 @@ struct DetailsScreen: View {
             }
             AboutSection(status: control.status)
             Section {
-                ProblemBanner(problem: Problem(tone: .off, title: "Start over", body: "Removes this iPhone's copy of the network's history and replays it from the beginning. The keys and the network package stay.", fix: ProblemBanner.startOver))
+                ProblemBanner(problem: Problem(tone: .off, title: "Start over", body: "Removes this iPhone's copy of the network's history and fetches it again. The keys and the network package stay.", fix: ProblemBanner.startOver))
             }
             if let log = control.status?.log, !log.isEmpty {
                 Section("Log") {

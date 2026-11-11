@@ -113,11 +113,27 @@ func NewRooted(t testing.TB, bin string, n int, root op.PubKey) *Cluster {
 	return generate(t, bin, n, "127.0.0.1", FreeBase(t, n), root, defaultEmptyBlocks, defaultCommitMS)
 }
 
+func NewTuned(t testing.TB, bin string, n int, tune func(*anchor.Testnet)) *Cluster {
+	t.Helper()
+	root := Key(t, "root")
+	c := generateTuned(t, bin, n, "127.0.0.1", FreeBase(t, n), Pub(&root), defaultEmptyBlocks, defaultCommitMS, tune)
+	c.Root = root
+	return c
+}
+
 func generate(t testing.TB, bin string, n int, host string, base int, root op.PubKey, emptyBlocks, commitMS int64) *Cluster {
+	t.Helper()
+	return generateTuned(t, bin, n, host, base, root, emptyBlocks, commitMS, nil)
+}
+
+func generateTuned(t testing.TB, bin string, n int, host string, base int, root op.PubKey, emptyBlocks, commitMS int64, tune func(*anchor.Testnet)) *Cluster {
 	t.Helper()
 	now := uint64(time.Now().Unix())
 	g := genesis.Genesis{ChainID: ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(root)}}
 	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: n, Host: host, BasePort: base, CommitMS: commitMS, EmptyBlocks: emptyBlocks, SourceConns: 64}
+	if tune != nil {
+		tune(&tn)
+	}
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
