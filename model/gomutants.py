@@ -321,6 +321,17 @@ MUTANTS = {
     "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
     "keepCountsOldFiles": [("anchor/store.go", "\t\tif s.version(h) == snapshot.FileVersionV2 {", "\t\tif true {")],
     "snapRegenRecords": [("anchor/regenesis.go", "\ta.snaps.off = true\n", "")],
+    "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\ts.served.Store(&s.good)\n")],
+    "serveAtBelow": [("anchor/snapserve.go", "\t\tif uint64(served[i]) < below {", "\t\tif uint64(served[i]) <= below {")],
+    "serveAnyHeight": [("anchor/snapserve.go", "\t\t\tif uint64(h) == height {", "\t\t\tif uint64(h) >= height {")],
+    "servePieceNoCap": [("anchor/snapserve.go", "\tn := min(s.piece, size-int64(off))", "\tn := size - int64(off)")],
+    "servedKeepsPruned": [("anchor/store.go", "\tserved = slices.DeleteFunc(served, func(h int64) bool { return !slices.Contains(s.good, h) })\n", "")],
+    "servedSkipsNew": [("anchor/store.go", "\tserved := append(slices.Clone(s.Served()), height)", "\tserved := slices.Clone(s.Served())")],
+    "heavyNoLimit": [("anchor/limit.go", "\t\tif !l.take(src) {", "\t\tif l.take(src) && false {")],
+    "heavyNoRelease": [("anchor/limit.go", "\t\tdefer l.release(src)\n", "")],
+    "heavyNotOnBlocks": [("anchor/node.go", "n.heavy.wrap(n.index.serve)", "n.index.serve")],
+    "heavyNotOnSnapshot": [("anchor/node.go", "n.heavy.wrap(n.snaps.serve)", "n.snaps.serve")],
+    "heavyPerAddress": [("anchor/limit.go", "\t\tsrc := sourceNet(ip)\n", "\t\tsrc := ip\n")],
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
@@ -505,6 +516,10 @@ PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset"
                                           "chunksIgnoreLimit", "snapRecordsRefused", "snapAnchorsAfter", "snapWriteBeforeVerify",
                                           "snapRetryEveryBlock", "snapNoFloor", "snapPanicEscapes", "snapRegenRecords",
                                           "snapPruneBeforeState", "keepCountsOldFiles")})
+PACKAGES.update({name: "anchor:Test(SnapshotServedInPieces|SnapshotGoneAfterPrune|OnlyCheckedSnapshotsServed|HeavyRequestsLimited|ServiceLimitsHeavyRequests)$"
+                 for name in ("serveUncheckedFiles", "serveAtBelow", "serveAnyHeight", "servePieceNoCap", "servedKeepsPruned",
+                              "servedSkipsNew", "heavyNoLimit", "heavyNoRelease", "heavyNotOnBlocks", "heavyNotOnSnapshot",
+                              "heavyPerAddress")})
 
 
 CHILD = None

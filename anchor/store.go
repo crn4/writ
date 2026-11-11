@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/snapshot"
@@ -18,9 +19,10 @@ import (
 const snapshotExt = ".snap"
 
 type Store struct {
-	dir  string
-	keep int
-	good []int64
+	dir    string
+	keep   int
+	good   []int64
+	served atomic.Pointer[[]int64]
 }
 
 func OpenStore(dir string, keep int) (*Store, error) {
@@ -79,6 +81,18 @@ func (s *Store) Loaded(height int64, below []int64) {
 		}
 	}
 	s.good = append(s.good, height)
+	s.served.Store(&[]int64{height})
+}
+
+func (s *Store) Served() []int64 {
+	if p := s.served.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func (s *Store) Open(height int64) (*os.File, error) {
+	return os.Open(s.path(height))
 }
 
 func (s *Store) version(height int64) uint64 {
@@ -102,6 +116,11 @@ func (s *Store) Prune(height int64) error {
 	if len(s.good) > s.keep {
 		s.good = slices.Clone(s.good[len(s.good)-s.keep:])
 	}
+	served := append(slices.Clone(s.Served()), height)
+	served = slices.DeleteFunc(served, func(h int64) bool { return !slices.Contains(s.good, h) })
+	slices.Sort(served)
+	served = slices.Compact(served)
+	s.served.Store(&served)
 	heights, err := s.Heights()
 	if err != nil {
 		return err

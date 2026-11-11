@@ -2,12 +2,12 @@ package anchor
 
 import (
 	"net"
+	"net/http"
 	"net/netip"
 	"sync"
 )
 
-type limitListener struct {
-	net.Listener
+type sourceLimit struct {
 	total     int
 	perSource int
 	mu        sync.Mutex
@@ -15,8 +15,17 @@ type limitListener struct {
 	bySource  map[netip.Addr]int
 }
 
+func newSourceLimit(total, perSource int) *sourceLimit {
+	return &sourceLimit{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
+}
+
+type limitListener struct {
+	net.Listener
+	*sourceLimit
+}
+
 func limitListen(l net.Listener, total, perSource int) *limitListener {
-	return &limitListener{Listener: l, total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
+	return &limitListener{Listener: l, sourceLimit: newSourceLimit(total, perSource)}
 }
 
 func (l *limitListener) Accept() (net.Conn, error) {
@@ -33,7 +42,7 @@ func (l *limitListener) Accept() (net.Conn, error) {
 	}
 }
 
-func (l *limitListener) take(src netip.Addr) bool {
+func (l *sourceLimit) take(src netip.Addr) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.open >= l.total || l.bySource[src] >= l.perSource {
@@ -44,7 +53,7 @@ func (l *limitListener) take(src netip.Addr) bool {
 	return true
 }
 
-func (l *limitListener) release(src netip.Addr) {
+func (l *sourceLimit) release(src netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.open--
@@ -89,4 +98,17 @@ func (c *limitConn) Close() error {
 	err := c.Conn.Close()
 	c.once.Do(func() { c.l.release(c.src) })
 	return err
+}
+
+func (l *sourceLimit) wrap(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		ip, _ := remoteIP(req)
+		src := sourceNet(ip)
+		if !l.take(src) {
+			http.Error(w, "busy", http.StatusTooManyRequests)
+			return
+		}
+		defer l.release(src)
+		h(w, req)
+	}
 }

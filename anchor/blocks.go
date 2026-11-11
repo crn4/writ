@@ -22,16 +22,18 @@ var (
 )
 
 type BlocksConfig struct {
-	MaxBlocks int `json:"max_blocks"`
-	MaxBytes  int `json:"max_bytes"`
+	MaxBlocks      int `json:"max_blocks"`
+	MaxBytes       int `json:"max_bytes"`
+	MaxRequests    int `json:"max_requests"`
+	SourceRequests int `json:"max_requests_per_source"`
 }
 
 func DefaultBlocksConfig() BlocksConfig {
-	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20}
+	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20, MaxRequests: 16, SourceRequests: 4}
 }
 
-func (c *BlocksConfig) Validate() error {
-	if c.MaxBlocks < 1 || c.MaxBlocks > 1<<12 || c.MaxBytes < 1<<16 || c.MaxBytes > 1<<28 {
+func (c *BlocksConfig) Validate(serviceConns int) error {
+	if c.MaxBlocks < 1 || c.MaxBlocks > 1<<12 || c.MaxBytes < 1<<16 || c.MaxBytes > 1<<28 || c.SourceRequests < 1 || c.SourceRequests > c.MaxRequests || c.MaxRequests >= serviceConns || c.MaxRequests > 1<<12 {
 		return ErrConfig
 	}
 	return nil

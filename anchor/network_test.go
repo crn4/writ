@@ -21,11 +21,13 @@ import (
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/snapshot"
 )
 
 func freeBase(t *testing.T, n int) int {
@@ -349,6 +351,47 @@ func TestServiceLimitsConnectionsPerSource(t *testing.T) {
 			t.Fatalf("the service does not answer after the held connections closed: %v", err)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestServiceServesSnapshot(t *testing.T) {
+	c := newCluster(t, 1, 0, 1)
+	c.waitHeight(0, 3)
+	client := c.tlsClient(c.freshAnchors())
+	q := codec.AppendArray(nil, 3)
+	q = codec.AppendUint(codec.AppendUint(codec.AppendUint(q, 1<<62), 0), 0)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		res, err := client.Post(c.tn.URL(0)+"/snapshot", "application/cbor", bytes.NewReader(q))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode == http.StatusOK {
+			d := codec.NewDecoder(body)
+			h, size, data := uint64(0), uint64(0), []byte(nil)
+			if err = d.ArrayOf(3); err == nil {
+				if h, err = d.Uint(); err == nil {
+					if size, err = d.Uint(); err == nil {
+						data, err = d.Bytes()
+					}
+				}
+			}
+			if err != nil || h < 1 || size != uint64(len(data)) {
+				t.Fatalf("answer: %v height %d size %d len %d", err, h, size, len(data))
+			}
+			p := snapshot.DefaultParams()
+			f, err := snapshot.DecodeFileV2(data, &p)
+			if err != nil || f.Manifest.Height != h {
+				t.Fatalf("the served file: %v height %d", err, f.Manifest.Height)
+			}
+			return
+		}
+		if res.StatusCode != http.StatusNotFound || time.Now().After(deadline) {
+			t.Fatalf("no snapshot served: %d %s", res.StatusCode, body)
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 

@@ -25,7 +25,11 @@ func AppendUint(dst []byte, v uint64) []byte {
 }
 
 func AppendBytes(dst, b []byte) []byte {
-	return append(appendHead(dst, majorBytes, uint64(len(b))), b...)
+	return append(AppendBytesHead(dst, uint64(len(b))), b...)
+}
+
+func AppendBytesHead(dst []byte, n uint64) []byte {
+	return appendHead(dst, majorBytes, n)
 }
 
 func AppendLabel(dst, s []byte) []byte {

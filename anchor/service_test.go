@@ -92,7 +92,7 @@ func TestServiceConnsConfig(t *testing.T) {
 			t.Fatalf("defaults %d %d", cfg.ServiceMaxConns, cfg.ServiceSourceConns)
 		}
 		cfg.ServiceMaxConns, cfg.ServiceSourceConns = c.total, c.perSource
-		cfg.Mailbox.MaxWaits = 1
+		cfg.Mailbox.MaxWaits, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests = 1, 1, 1
 		if err := cfg.Validate(); (err == nil) != c.want {
 			t.Errorf("%s: %v", c.name, err)
 		}

@@ -303,3 +303,34 @@ func TestBlocksIndexScansEachHeightOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestBlocksConfigRequests(t *testing.T) {
+	for _, c := range []struct {
+		name             string
+		total, perSource int
+		want             bool
+	}{
+		{"defaults", 16, 4, true},
+		{"one", 1, 1, true},
+		{"per source as large as the total", 8, 8, true},
+		{"per source above the total", 4, 5, false},
+		{"no requests", 0, 0, false},
+		{"no requests per source", 16, 0, false},
+		{"as many as the connections", 64, 4, false},
+		{"below the connections", 63, 4, true},
+		{"too many", 1<<12 + 1, 4, false},
+	} {
+		cfg := DefaultBlocksConfig()
+		if c.name == "defaults" && (cfg.MaxRequests != c.total || cfg.SourceRequests != c.perSource) {
+			t.Fatalf("defaults %d %d", cfg.MaxRequests, cfg.SourceRequests)
+		}
+		cfg.MaxRequests, cfg.SourceRequests = c.total, c.perSource
+		conns := 64
+		if c.name == "too many" {
+			conns = 1 << 13
+		}
+		if err := cfg.Validate(conns); (err == nil) != c.want {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}

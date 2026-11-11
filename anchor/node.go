@@ -72,7 +72,7 @@ func (c *NodeConfig) Validate() error {
 	if err := c.Endpoints.Validate(); err != nil {
 		return err
 	}
-	if err := c.Blocks.Validate(); err != nil {
+	if err := c.Blocks.Validate(c.ServiceMaxConns); err != nil {
 		return err
 	}
 	if err := c.Mailbox.Validate(c.ServiceTimeoutMS, c.ServiceMaxConns); err != nil {
@@ -87,7 +87,8 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
-	m.HandleFunc("POST /blocks", n.index.serve)
+	m.HandleFunc("POST /blocks", n.heavy.wrap(n.index.serve))
+	m.HandleFunc("POST /snapshot", n.heavy.wrap(n.snaps.serve))
 	n.boxes.routes(m)
 	m.Handle("/", n.rpc)
 	return m
@@ -162,6 +163,8 @@ type Node struct {
 	resp  *responder
 	ends  *endpoints
 	index *blockIndex
+	snaps *snapServer
+	heavy *sourceLimit
 	boxes *mailboxes
 	refl  *reflector
 }
@@ -325,6 +328,8 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		}
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
 		nd.index = newBlockIndex(c.Blocks, n.BlockStore())
+		nd.snaps = &snapServer{store: app.store, piece: int64(c.Blocks.MaxBytes)}
+		nd.heavy = newSourceLimit(c.Blocks.MaxRequests, c.Blocks.SourceRequests)
 		nd.boxes = newMailboxes(n.GenesisDoc().ChainID, c.Mailbox, &app.view, nd.ends.recent)
 		if nd.rpc, err = rpcProxy(c.RPC, c.RPCMethods, c.MaxRPCBody); err != nil {
 			return nil, err
