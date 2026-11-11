@@ -194,6 +194,7 @@ func TestTamperedLogIsRejected(t *testing.T) {
 	}
 	wrongHash := append(append([]byte(nil), b[:len(b)-34]...), 0x58, 31)
 	wrongHash = append(wrongHash, b[len(b)-32:len(b)-1]...)
+	wrongHash[len(wrongHash)-1] |= 1
 	for _, bad := range [][]byte{
 		append(append([]byte(nil), b[:len(b)-1]...), b[len(b)-1]^0x80|1),
 		append(append([]byte(nil), b[:first-1]...), append([]byte{b[first-1] ^ 1}, b[first:]...)...),

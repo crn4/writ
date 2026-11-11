@@ -4,8 +4,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/state"
 )
 
 const fileV2Fields = 3
@@ -59,6 +62,28 @@ func NewFileV2(head Head, meta Meta, chunks [][]byte, control Control, pages [][
 		return FileV2{}, err
 	}
 	return f, nil
+}
+
+func (f *FileV2) State() (*state.State, error) {
+	r, err := NewRestorer(f.Meta, f.Manifest.AppHash)
+	if err != nil {
+		return nil, err
+	}
+	for i, chunk := range f.Chunks() {
+		if err := r.Apply(i, chunk); err != nil {
+			return nil, err
+		}
+	}
+	return r.Finish()
+}
+
+func AnchorsOf(st *state.State, set []state.Anchor) (op.Anchors, error) {
+	items := make([]op.Anchor, 0, len(set))
+	for _, a := range set {
+		k := st.Key(a.Freshness)
+		items = append(items, op.Anchor{Validator: a.Validator, Freshness: op.PubKey{Alg: k.Alg, Bytes: slices.Clone(k.Raw())}})
+	}
+	return op.NewAnchors(items...)
 }
 
 func (f *FileV2) chunks() int {

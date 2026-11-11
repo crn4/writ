@@ -19,6 +19,7 @@ const (
 	GenesisFile    = "genesis.json"
 	BlocksFile     = "blocks"
 	BaseFile       = "base"
+	SnapshotFile   = "snapshot"
 	CheckpointFile = "checkpoint"
 	CatchUpFile    = "catchup"
 )
@@ -29,6 +30,8 @@ var (
 	ErrDiverged = errors.New("ledger: the AppHash after a block differs from the next header")
 	ErrHeight   = errors.New("ledger: a block or a header at or below the ledger's height")
 	ErrCatchUp  = errors.New("ledger: only a catch-up ledger is promoted")
+	ErrSnapshot = errors.New("ledger: the snapshot is not a base for this ledger")
+	ErrExists   = errors.New("ledger: the ledger directory already exists")
 	errCut      = errors.New("ledger: a torn last record was cut")
 )
 
@@ -89,12 +92,13 @@ func Open(dir string, v fold.Verifier) (*Ledger, error) {
 }
 
 func open(dir string, v fold.Verifier, repair bool) (*Ledger, error) {
-	g, s, height, t, err := startState(dir)
+	st, err := startState(dir)
 	if err != nil {
 		return nil, err
 	}
+	g, s, height, t := st.genesis, st.s, st.height, st.time
 	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, included: map[opKey]Included{}, lim: s.Params().Limits, v: v, log: BlocksFile,
-		block: height, before: slices.Clone(s.Control().Anchors)}
+		block: height, before: st.before}
 	l.chain = fold.NewReplica(s, v, t)
 	if err := l.replay(BlocksFile, repair); errors.Is(err, errCut) {
 		again, err := open(dir, v, false)
@@ -197,31 +201,152 @@ func truncateSync(path string, size int64) error {
 	return f.Close()
 }
 
-func startState(dir string) (genesis.Genesis, *state.State, uint64, uint64, error) {
+type opening struct {
+	genesis genesis.Genesis
+	s       *state.State
+	height  uint64
+	time    uint64
+	before  []state.Anchor
+}
+
+func startState(dir string) (opening, error) {
+	snap, err := os.ReadFile(filepath.Join(dir, SnapshotFile))
+	if err == nil {
+		if _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {
+			return opening{}, ErrSnapshot
+		}
+		o, err := snapshotStart(snap)
+		if err != nil {
+			return opening{}, err
+		}
+		g, err := os.ReadFile(filepath.Join(dir, GenesisFile))
+		if err != nil {
+			return opening{}, err
+		}
+		canon, err := genesis.Marshal(&o.genesis)
+		if err != nil {
+			return opening{}, err
+		}
+		if !bytes.Equal(g, canon) {
+			return opening{}, ErrSnapshot
+		}
+		return o, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return opening{}, err
+	}
 	b, err := os.ReadFile(filepath.Join(dir, BaseFile))
 	if errors.Is(err, os.ErrNotExist) {
 		if b, err = os.ReadFile(filepath.Join(dir, GenesisFile)); err != nil {
-			return genesis.Genesis{}, nil, 0, 0, err
+			return opening{}, err
 		}
 		g, err := genesis.Parse(b)
 		if err != nil {
-			return genesis.Genesis{}, nil, 0, 0, err
+			return opening{}, err
 		}
 		s, err := g.State()
-		return g, s, 0, g.Time, err
+		if err != nil {
+			return opening{}, err
+		}
+		return opening{genesis: g, s: s, time: g.Time, before: slices.Clone(s.Control().Anchors)}, nil
 	}
 	if err != nil {
-		return genesis.Genesis{}, nil, 0, 0, err
+		return opening{}, err
 	}
 	f, err := snapshot.DecodeFile(b)
 	if err != nil {
-		return genesis.Genesis{}, nil, 0, 0, err
+		return opening{}, err
 	}
 	s, err := f.State()
 	if err != nil {
-		return genesis.Genesis{}, nil, 0, 0, err
+		return opening{}, err
 	}
-	return genesis.Genesis{}, s, f.Height, f.Time, nil
+	return opening{s: s, height: f.Height, time: f.Time, before: slices.Clone(s.Control().Anchors)}, nil
+}
+
+func snapshotStart(b []byte) (opening, error) {
+	p := snapshot.DefaultParams()
+	f, err := snapshot.DecodeFileV2(b, &p)
+	if err != nil {
+		return opening{}, err
+	}
+	m := &f.Manifest
+	if m.Regenesis != 0 {
+		return opening{}, ErrSnapshot
+	}
+	g, _, err := f.Control.Origin()
+	if err != nil {
+		return opening{}, err
+	}
+	s, err := f.State()
+	if err != nil {
+		return opening{}, err
+	}
+	if !bytes.Equal(s.ChainID(), m.ChainID) || !bytes.Equal(s.ChainID(), []byte(g.ChainID)) {
+		return opening{}, ErrSnapshot
+	}
+	before := make([]state.Anchor, 0, m.AnchorsPrev.Len())
+	for c := m.AnchorsPrev.Cursor(); c.Next(); {
+		a := c.Anchor()
+		k, ok := s.KeyByID(a.Freshness.ID())
+		if !ok {
+			return opening{}, ErrSnapshot
+		}
+		before = append(before, state.Anchor{Validator: a.Validator, Freshness: k})
+	}
+	return opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil
+}
+
+func InitSnapshot(dir string, b []byte) error {
+	o, err := snapshotStart(b)
+	if err != nil {
+		return err
+	}
+	canon, err := genesis.Marshal(&o.genesis)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {
+		return err
+	}
+	if err := writeNew(filepath.Join(dir, GenesisFile), canon); err != nil {
+		return err
+	}
+	if err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+func Install(from, to string) error {
+	if _, err := os.Lstat(to); !errors.Is(err, os.ErrNotExist) {
+		if err == nil {
+			return ErrExists
+		}
+		return err
+	}
+	if err := syncDir(from); err != nil {
+		return err
+	}
+	if err := os.Rename(from, to); err != nil {
+		return err
+	}
+	return syncDir(filepath.Dir(to))
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func InitBase(dir string, base *snapshot.File) error {
@@ -578,15 +703,7 @@ func replaceFile(path string, b []byte, sync bool) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	d, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return syncDir(filepath.Dir(path))
 }
 
 func appendSync(path string, b []byte) error {

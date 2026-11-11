@@ -107,7 +107,7 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	if err := v.trusted(m, t); err != nil {
 		return nil, err
 	}
-	st, err := v.restore()
+	st, err := v.file.State()
 	if err != nil {
 		return nil, err
 	}
@@ -161,19 +161,6 @@ func (v *Verifier) trusted(m *Manifest, t *Trust) error {
 		return ErrOrigin
 	}
 	return nil
-}
-
-func (v *Verifier) restore() (*state.State, error) {
-	r, err := NewRestorer(v.file.Meta, v.file.Manifest.AppHash)
-	if err != nil {
-		return nil, err
-	}
-	for i, chunk := range v.file.Chunks() {
-		if err := r.Apply(i, chunk); err != nil {
-			return nil, err
-		}
-	}
-	return r.Finish()
 }
 
 func (v *Verifier) controlSigs(st *state.State) (int, error) {

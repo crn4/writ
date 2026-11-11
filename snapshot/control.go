@@ -6,14 +6,16 @@ import (
 	"fmt"
 
 	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/regen"
 )
 
 const controlFields = 4
 
 var (
-	ErrControl = errors.New("snapshot: malformed control part")
-	ErrGenesis = errors.New("snapshot: genesis document does not match its hash")
+	ErrControl      = errors.New("snapshot: malformed control part")
+	ErrGenesis      = errors.New("snapshot: genesis document does not match its hash")
+	ErrNotCanonical = errors.New("snapshot: the genesis document is not in its canonical form")
 )
 
 type RegenEntry struct {
@@ -43,6 +45,21 @@ func (c *Control) Append(dst []byte) []byte {
 		dst = appendEntry(dst, &c.Ops[i])
 	}
 	return dst
+}
+
+func (c *Control) Origin() (genesis.Genesis, []byte, error) {
+	g, err := genesis.Parse(c.Genesis)
+	if err != nil {
+		return genesis.Genesis{}, nil, err
+	}
+	canon, err := genesis.Marshal(&g)
+	if err != nil {
+		return genesis.Genesis{}, nil, err
+	}
+	if sha256.Sum256(canon) != c.GenesisHash {
+		return genesis.Genesis{}, nil, ErrNotCanonical
+	}
+	return g, canon, nil
 }
 
 func DecodeControl(b []byte, p *Params, bounds Bounds) (Control, error) {

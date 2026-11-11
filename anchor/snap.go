@@ -4,11 +4,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/crn4/writ/genesis"
-	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
 )
@@ -106,7 +104,7 @@ func (a *App) writeSnapshot() (err error) {
 			err = fmt.Errorf("%w: %v", ErrSnapshotPanic, r)
 		}
 	}()
-	prev, err := anchorsOf(a.s, sn.before)
+	prev, err := snapshot.AnchorsOf(a.s, sn.before)
 	if err != nil {
 		return err
 	}
@@ -169,10 +167,6 @@ func (a *App) loadFile(height int64) (err error) {
 	if m.Height != uint64(height) || m.Regenesis != 0 {
 		return ErrSnapshotHead
 	}
-	g, err := genesis.Parse(f.Control.Genesis)
-	if err != nil {
-		return err
-	}
 	v, err := snapshot.NewVerifier(&sn.p)
 	if err != nil {
 		return err
@@ -182,12 +176,9 @@ func (a *App) loadFile(height int64) (err error) {
 	if err != nil {
 		return err
 	}
-	canon, err := genesis.Marshal(&g)
+	_, canon, err := f.Control.Origin()
 	if err != nil {
 		return err
-	}
-	if sha256.Sum256(canon) != f.Control.GenesisHash {
-		return ErrSnapshotHead
 	}
 	sn.genesis, sn.origin = canon, f.Control.GenesisHash
 	sn.prev, sn.file, sn.triedAt, sn.last, sn.lastAt = carriedOf(res.Index), b, m.Time, height, m.Time
@@ -203,13 +194,4 @@ func carriedOf(ix *snapshot.Index) []snapshot.Entry {
 		out[i] = snapshot.Entry{Height: o.Height, Time: o.Time, Tx: tx[:len(tx):len(tx)]}
 	}
 	return out
-}
-
-func anchorsOf(st *state.State, set []state.Anchor) (op.Anchors, error) {
-	items := make([]op.Anchor, 0, len(set))
-	for _, a := range set {
-		k := st.Key(a.Freshness)
-		items = append(items, op.Anchor{Validator: a.Validator, Freshness: op.PubKey{Alg: k.Alg, Bytes: slices.Clone(k.Raw())}})
-	}
-	return op.NewAnchors(items...)
 }

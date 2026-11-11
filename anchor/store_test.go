@@ -431,7 +431,7 @@ func TestNonCanonicalGenesisSkipped(t *testing.T) {
 		t.Fatalf("snapshots: %v", w.heights())
 	}
 	a := newApp(t, w.dir, fold.Ed25519P256{})
-	if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 0 || !errors.Is(a.Skipped()[0].Err, ErrSnapshotHead) {
+	if info, _ := a.Info(ctx, &abci.RequestInfo{}); info.LastBlockHeight != 0 || !errors.Is(a.Skipped()[0].Err, snapshot.ErrNotCanonical) {
 		t.Fatalf("loaded %d, skipped %v", info.LastBlockHeight, a.Skipped())
 	}
 }

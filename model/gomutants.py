@@ -313,7 +313,7 @@ MUTANTS = {
     "loadAnyHeight": [("anchor/snap.go", "\tif m.Height != uint64(height) || m.Regenesis != 0 {", "\tif m.Regenesis != 0 {")],
     "keepAll": [("anchor/store.go", "\tif len(s.good) > s.keep {", "\tif len(s.good) > s.keep+100 {")],
     "snapRecordsRefused": [("anchor/snap.go", "\t\tif errs[i] != nil {\n\t\t\tcontinue", "\t\tif errs[i] != nil && false {\n\t\t\tcontinue")],
-    "snapAnchorsAfter": [("anchor/snap.go", "anchorsOf(a.s, sn.before)", "anchorsOf(a.s, a.s.Control().Anchors)")],
+    "snapAnchorsAfter": [("anchor/snap.go", "snapshot.AnchorsOf(a.s, sn.before)", "snapshot.AnchorsOf(a.s, a.s.Control().Anchors)")],
     "snapWriteBeforeVerify": [("anchor/snap.go", "\tres, err := snapshot.Verify(b,", "\tif err := a.store.Save(a.height, b); err != nil {\n\t\treturn err\n\t}\n\tres, err := snapshot.Verify(b,")],
     "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt = 0, a.time\n", "")],
     "snapNoFloor": [("anchor/snap.go", "\treturn since >= cfg.SnapshotMinSeconds && (", "\treturn (")],
@@ -333,6 +333,17 @@ MUTANTS = {
     "heavyNotOnSnapshot": [("anchor/node.go", "n.heavy.wrap(n.snaps.serve)", "n.snaps.serve")],
     "heavyPerAddress": [("anchor/limit.go", "\t\tsrc := sourceNet(ip)\n", "\t\tsrc := ip\n")],
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
+    "baseBeforeNow": [("ledger/ledger.go", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: slices.Clone(s.Control().Anchors)}, nil")],
+    "baseAnyGenesis": [("snapshot/control.go", "\tif sha256.Sum256(canon) != c.GenesisHash {", "\tif sha256.Sum256(canon) != c.GenesisHash && false {")],
+    "baseAnyRegenesis": [("ledger/ledger.go", "\tif m.Regenesis != 0 {", "\tif m.Regenesis != 0 && false {")],
+    "baseGenesisChain": [("ledger/ledger.go", " || !bytes.Equal(s.ChainID(), []byte(g.ChainID)) {", " {")],
+    "baseGenesisFileAny": [("ledger/ledger.go", "\t\tif !bytes.Equal(g, canon) {", "\t\tif !bytes.Equal(g, canon) && false {")],
+    "initSnapshotFirst": [("ledger/ledger.go", "\tif err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, GenesisFile), canon); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {\n\t\treturn err\n\t}\n", "\tif err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, GenesisFile), canon); err != nil {\n\t\treturn err\n\t}\n")],
+    "baseAnyChain": [("ledger/ledger.go", "\tif !bytes.Equal(s.ChainID(), m.ChainID) || ", "\tif false || ")],
+    "baseAnyAnchorKey": [("ledger/ledger.go", "\t\tif !ok {\n\t\t\treturn opening{}, ErrSnapshot", "\t\tif !ok && false {\n\t\t\treturn opening{}, ErrSnapshot")],
+    "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
+    "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
+    "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
     "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
@@ -422,6 +433,9 @@ MUTANTS = {
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames", "retirePoolAnyFact", "retirePoolAnyKey")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
+PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis", "baseAnyChain", "baseAnyAnchorKey", "baseBesideOld",
+                                                "initSnapshotUnchecked", "installOverExisting", "baseAnyRegenesis", "baseGenesisChain",
+                                                "baseGenesisFileAny", "initSnapshotFirst")})
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
 MUTANTS.update({
     "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
