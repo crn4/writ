@@ -552,6 +552,9 @@ func (ix *Index) grant(pos uint32, c *Carried, o *op.Op) error {
 		if _, err := ix.introduce(id, state.RoleSubject, uint32(k), pos); err != nil {
 			return err
 		}
+		if !bytes.Equal(ix.st.Bytes(ix.st.Key(k).Label), g.Label) {
+			return ErrRecordOps
+		}
 	}
 	c.First, c.N, c.Target = uint32(e), 1, uint32(k)
 	ix.eras.add(uint32(e), Event{Op: pos, Kind: EvCreate, Ref: uint32(c.Era), Aux: uint32(k), Value: g.Term})

@@ -335,6 +335,10 @@ MUTANTS = {
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
     "baseBeforeNow": [("ledger/ledger.go", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: slices.Clone(s.Control().Anchors)}, nil")],
     "baseAnyGenesis": [("snapshot/control.go", "\tif sha256.Sum256(canon) != c.GenesisHash {", "\tif sha256.Sum256(canon) != c.GenesisHash && false {")],
+    "factAsOpNoDNS": [("state/view.go", "Prefixes: p, DNS: s.RouteDNS(f)}", "Prefixes: p}")],
+    "snapNoRouteDNS": [("snapshot/rights.go", " || !authz.RouteDNS(b.Prefixes, b.DNS, st.Params().NetworkPrefix)) {", ") {")],
+    "pathAtFirst": [("snapshot/rights.go", "\t\tif p := c.Path(); n == i {\n\t\t\treturn p, true", "\t\tif n == i {\n\t\t\treturn c.Path(), true")],
+    "snapNoLabelMatch": [("snapshot/index.go", "\t\tif !bytes.Equal(ix.st.Bytes(ix.st.Key(k).Label), g.Label) {", "\t\tif !bytes.Equal(ix.st.Bytes(ix.st.Key(k).Label), g.Label) && false {")],
     "baseAnyRegenesis": [("ledger/ledger.go", "\tif m.Regenesis != 0 {", "\tif m.Regenesis != 0 && false {")],
     "baseGenesisChain": [("ledger/ledger.go", " || !bytes.Equal(s.ChainID(), []byte(g.ChainID)) {", " {")],
     "baseGenesisFileAny": [("ledger/ledger.go", "\t\tif !bytes.Equal(g, canon) {", "\t\tif !bytes.Equal(g, canon) && false {")],
@@ -453,6 +457,8 @@ MUTANTS = {
 PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAuthor", "eraRevokedBySubject",
                                          "showNoAnchors", "shortKeyNames", "retirePoolAnyFact", "retirePoolAnyKey")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
+PACKAGES["factAsOpNoDNS"] = "./snapshot/"
+PACKAGES.update({name: "./snapshot/" for name in ("snapNoRouteDNS", "pathAtFirst", "snapNoLabelMatch")})
 PACKAGES.update({name: "agent/follow:TestBoot.*" for name in ("bootAtOrAboveRoot", "bootNoSizeCap", "bootNoMarker", "bootIgnoresMarker",
                                                             "bootNoLastBlock", "bootUnsigned", "bootInstallBeforeRoot", "bootKeepsStaging",
                                                             "bootMarkerDeferred", "bootAnyAppHashLength", "bootPieceHeight", "bootPieceSize",
@@ -2419,7 +2425,7 @@ RIGHTS_MUTANTS = {
     'snapNoPoolRight': [('snapshot/rights.go', '\t\tif !r.rules.Pool(a, &o.Body.Pool) {', '\t\tif false {')],
     'snapNoFactRight': [('snapshot/rights.go', '\t\tif r.rules.FactRight(a, b, node) != authz.OK {', '\t\tif false {')],
     'snapAssertGoneNode': [('snapshot/rights.go', '\t\t\tif gone := st.Fact(node).GoneAt; gone != 0 && gone <= tau {', '\t\t\tif gone := st.Fact(node).GoneAt; false && gone <= tau {')],
-    'snapNoReservedRoute': [('snapshot/rights.go', '\t\tif b.Kind == op.FactRoute && authz.ReservedRoute(b.Prefixes, st.Params().NetworkPrefix) {', '\t\tif false {')],
+    'snapNoReservedRoute': [('snapshot/rights.go', 'if b.Kind == op.FactRoute && (authz.ReservedRoute(b.Prefixes, st.Params().NetworkPrefix) || ', 'if b.Kind == op.FactRoute && (false || ')],
     'snapAdoptFactNoRight': [('snapshot/rights.go', '\tif r.rules.AdoptFact(r.actor(c), f) != authz.OK {', '\tif false {')],
     'snapNoRevokeRight': [('snapshot/rights.go', '\tif !authz.RevokeEra(a, era) || a.Era != state.NoEra && !r.authorEra(c, p) || a.Root && a.Era != state.NoEra {', '\tif a.Era != state.NoEra && !r.authorEra(c, p) || a.Root && a.Era != state.NoEra {')],
     'snapRevokeIssuerNow': [('snapshot/rights.go', '\tera.Issuer, _, _ = r.ix.IssuerAt(e, p)\n\tera.Subject, _ = r.ix.GrantSubject(e, p)', '\tera.Subject, _ = r.ix.GrantSubject(e, p)')],

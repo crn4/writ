@@ -51,7 +51,7 @@ func (s *State) FactAsOp(f FID) op.Fact {
 	case FactRoute:
 		a := &s.attached[fact.Ext]
 		p, _ := op.ParsePrefixes(s.Bytes(a.Prefixes))
-		return op.Fact{Kind: op.FactRoute, Node: s.ref(a.Node), Prefixes: p}
+		return op.Fact{Kind: op.FactRoute, Node: s.ref(a.Node), Prefixes: p, DNS: s.RouteDNS(f)}
 	}
 	a := &s.allows[fact.Ext]
 	ports, _ := op.ParsePortRanges(s.Bytes(a.Ports))

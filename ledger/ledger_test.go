@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/crn4/writ/draft"
@@ -247,6 +248,9 @@ func TestTornTailIsCut(t *testing.T) {
 	}
 	for cut := first; cut < len(b); cut++ {
 		for _, zeros := range []int{0, len(b) - cut, len(b) - cut + 100} {
+			if zeros >= len(b)-cut && !slices.ContainsFunc(b[cut:], func(x byte) bool { return x != 0 }) {
+				continue
+			}
 			if err := os.WriteFile(path, append(append([]byte(nil), b[:cut]...), make([]byte, zeros)...), 0o600); err != nil {
 				t.Fatal(err)
 			}

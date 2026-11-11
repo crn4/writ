@@ -1037,6 +1037,20 @@ func TestVerifyRightsGoMore(t *testing.T) {
 				e.Name = []byte("n1")
 			}), nodeKey("n6")), true)
 		}, ErrUniqueNow},
+		{"a route with DNS addresses", func(t testing.TB) *forged {
+			n := netOf(t, func(n *opgen.Net) {
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", wide, 3, 10))
+				n.Hon("A", opgen.PEnroll(0, "", "n1"))
+				applied(t, n)
+			})
+			fx := newForged(t, n, nil)
+			pre := op.Prefix{Size: 4, Bits: 24, Addr: [16]byte{10, 15, 12}}
+			dns := op.Address{Size: 4, Addr: [16]byte{10, 15, 12, 100}}
+			return fx.forceTx(fx.craft("A", 0, op.KindAssert, func(b *op.Body) {
+				b.Assert.Fact = op.Fact{Kind: op.FactRoute, Node: op.FactRef{Author: n.Ops[1].Author, Counter: n.Ops[1].Counter},
+					Prefixes: must1(op.NewPrefixes(pre)), DNS: must1(op.NewAddresses(dns))}
+			}), true)
+		}, nil},
 		{"an adopted node created under an era wider than its carried Grant", func(t testing.TB) *forged {
 			narrow := netOf(t, func(n *opgen.Net) { n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10)) })
 			n := netOf(t, func(n *opgen.Net) {

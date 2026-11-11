@@ -336,8 +336,8 @@ func (r *rights) keyOf(pub op.PubKey) state.KID {
 func pathAt(ps op.Paths, i uint32) (op.Path, bool) {
 	n := uint32(0)
 	for c := ps.Cursor(); c.Next(); n++ {
-		if n == i {
-			return c.Path(), true
+		if p := c.Path(); n == i {
+			return p, true
 		}
 	}
 	return op.Path{}, false
@@ -462,7 +462,7 @@ func (r *rights) factAuth(f state.FID, p uint32, o *op.Op) error {
 		if r.rules.FactRight(a, b, node) != authz.OK {
 			return ErrOpRight
 		}
-		if b.Kind == op.FactRoute && authz.ReservedRoute(b.Prefixes, st.Params().NetworkPrefix) {
+		if b.Kind == op.FactRoute && (authz.ReservedRoute(b.Prefixes, st.Params().NetworkPrefix) || !authz.RouteDNS(b.Prefixes, b.DNS, st.Params().NetworkPrefix)) {
 			return ErrOpRight
 		}
 	}
