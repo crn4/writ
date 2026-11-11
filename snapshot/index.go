@@ -575,6 +575,9 @@ func (ix *Index) enroll(pos uint32, c *Carried, o *op.Op) error {
 		if err != nil {
 			return err
 		}
+		if ix.st.Fact(f).Kind != state.FactNode {
+			return ErrOpRef
+		}
 		c.Target = uint32(f)
 	}
 	ix.createFacts(pos, c)

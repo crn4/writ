@@ -7,7 +7,8 @@
 // Abstractions: one op per block and one block per time unit (an op signed at t has NotAfter t + W and is included at
 // t); the record id is the id of its creation op; a node's only tag is its area, a personal device's its owner; the
 // snapshot's claimed heights are the order of its op list, sorted by (claimed time, id); ChainID changes only by
-// Regenesis; a key's Counter is the op id (signing order), so the Counter check is "ids of one key grow along the list";
+// Regenesis; a key's Counter is the op id (signing order), so the Counter check is "ids of one key grow along the list"
+// (a Revoke has no Counter: it only may not be carried twice); a RevokeSubject and a control op carry no era;
 // delegation depth root -> admin -> member; fold' = fold without Counter and the daily limit (not modelled).
 // The adversary builds a snapshot from the fold' of any subset of the signed ops with claimed times shifted inside the
 // NotAfter window, then applies up to two forgeries (forced invalid signed op, unsigned op, edited fields, invented or
@@ -17,6 +18,7 @@
 // dead only by a carried Revoke or by the term of a carried Grant/Extend, and its window runs from that time.
 // Out of scope: names, IPv4, labels, quarantine; Retire/Retract rights beyond fold; tags as facts; Route; the
 // tail after the snapshot (5.6c, sparse.qnt) and the anchors' own snapshot policy.
+// Replace: an Enroll that replaces a node is that Enroll plus a removal of the old node, a narrowing like retire.
 module snapshot {
   const MUTANTS: Set[str]
   def mut(x: str): bool = MUTANTS.contains(x)
@@ -137,7 +139,7 @@ module snapshot {
       (o.by == ROOT and o.era == NOERA) or (o.era == NOERA and x.subj == o.by and sb(st, o.by).revokedAt < 0)
         or (canUse(st, o.by, o.era, tm) and x.issuer == o.era),
     }
-    else if (o.k == "revokeSubj") all { o.by == ROOT or o.by == o.subj, sb(st, o.subj).key != "", sb(st, o.subj).revokedAt < 0 }
+    else if (o.k == "revokeSubj") all { o.era == NOERA, o.by == ROOT or o.by == o.subj, sb(st, o.subj).key != "", sb(st, o.subj).revokedAt < 0 }
     else if (o.k == "enroll" or o.k == "pool") all {
       canUse(st, o.by, o.era, tm), o.subj == "" or (o.subj == o.by and o.k == "enroll"),
       factRight(ec.caps, o.by, kindOf(o), o.subj, o.area, ""), freshKey(st, o.co), limitOk(st, o.era, 1, tm),
@@ -157,9 +159,9 @@ module snapshot {
       canUse(st, o.by, o.era, tm), o.by != ROOT, factOrphanAt(st, o.x, tm), factRight(ec.caps, o.by, f.kind, f.owner, f.area, f.dst),
       not(isHolder(st, o.x)) or limitOk(st, o.era, 1, tm),
     }
-    else if (o.k == "rootKeys") all { o.by == ROOT, freshKey(st, o.co) }
-    else if (o.k == "anchorSet") o.by == ROOT
-    else if (o.k == "regen") o.by == ROOT
+    else if (o.k == "rootKeys") all { o.by == ROOT, o.era == NOERA, freshKey(st, o.co) }
+    else if (o.k == "anchorSet") o.by == ROOT and o.era == NOERA
+    else if (o.k == "regen") o.by == ROOT and o.era == NOERA
     else false
   }
   pure val COKINDS = Set("grant", "enroll", "pool", "rootKeys")
@@ -178,9 +180,12 @@ module snapshot {
         subjs: if (sb(st, o.subj).key == "") st.subjs.put(o.subj, { key: o.co, revokedAt: -1 }) else st.subjs, used: used2 }
     else if (o.k == "extend") (if (isEra(st, o.x)) { ...st, eras: st.eras.put(o.x, { ...x, term: imax(x.term, o.term) }) } else st)
     else if (o.k == "revokeEra") (if (isEra(st, o.x)) { ...st, eras: st.eras.put(o.x, { ...x, closedAt: tm }) } else st)
+    // A RevokeSubject closes every open era of its subject, an expired one too (as the chain does), and re-closes at its
+    // time an era closed later that was alive then (a forced RevokeSubject placed before such a closing).
     else if (o.k == "revokeSubj")
       { ...st, subjs: st.subjs.put(o.subj, { ...sb(st, o.subj), revokedAt: tm }),
-        eras: st.eras.keys().mapBy(y => if (er(st, y).subj == o.subj and ownAliveAt(st, y, tm)) { ...er(st, y), closedAt: tm } else er(st, y)) }
+        eras: st.eras.keys().mapBy(y => if (er(st, y).subj == o.subj and (er(st, y).closedAt < 0 or ownAliveAt(st, y, tm)))
+          { ...er(st, y), closedAt: tm } else er(st, y)) }
     else if (o.k == "enroll" or o.k == "pool") { ...st, facts: st.facts.put(o.id, newFact(o, kindOf(o), o.era, o.by, o.subj, o.area, "")), used: used2 }
     else if (o.k == "allow") { ...st, facts: st.facts.put(o.id, newFact(o, "allow", o.era, o.by, "", o.area, o.dst)) }
     else if (o.k == "retract" or o.k == "retire") (if (isFact(st, o.x)) { ...st, facts: st.facts.put(o.x, { ...f, gone: tm }) } else st)
@@ -351,6 +356,8 @@ module snapshot {
     }
     else if (o.k == "revokeSubj") all {
       hm(hk, "noRevokeRight") or o.by == ROOT or o.by == o.subj,
+      // A RevokeSubject carries no era, as in the fold (the chain refuses one that does).
+      hm(hk, "revokeSubjAnyEra") or o.era == NOERA,
       sb(sn.st, o.subj).key != "",
       hm(hk, "revokeNotBinding") or (sb(sn.st, o.subj).revokedAt >= 0 and sb(sn.st, o.subj).revokedAt <= tau),
       // Every era of the subject granted before it and alive by its term then is closed no later than it.
@@ -383,6 +390,17 @@ module snapshot {
     sn.ops.slice(0, i).select(q => CREATEF.contains(q._1.k) and q._1.co == k
       and (fc(sn.st, q._1.id).gone < 0 or fc(sn.st, q._1.id).gone > tau)).length() == 0,
   }
+  // Every record a carried op names is in the state: the author's era, the record the op creates (of its kind) and the
+  // record an Extend, Revoke or Adopt names.
+  def refsOk(st: State, o: Op, hk: bool): bool = all {
+    hm(hk, "noAuthorEraRef") or o.era == NOERA or isEra(st, o.era),
+    hm(hk, "noRecordRef") or all {
+      o.k != "grant" or isEra(st, o.id),
+      not(CREATEF.contains(o.k)) or (isFact(st, o.id) and fc(st, o.id).kind == kindOf(o)),
+      not(Set("extend", "revokeEra", "adoptEra").contains(o.k)) or isEra(st, o.x),
+      o.k != "adoptFact" or isFact(st, o.x),
+    },
+  }
   // Steps 1 (inclusion), 4 (Control signatures) and 5 (signatures, keys) for every carried op.
   def opsOk(sn: Snap, hk: bool): bool = sn.ops.indices().forall(i => {
     val o = sn.ops[i]._1
@@ -390,9 +408,10 @@ module snapshot {
     all {
       hm(hk, "noInclWindow") or (tau <= o.na and o.na <= tau + W),
       tau <= sn.T, i == 0 or sn.ops[i - 1]._2 <= tau, COKINDS.contains(o.k) == (o.co != ""),
-      not(CONTROL.contains(o.k)) or o.by == ROOT,
+      not(CONTROL.contains(o.k)) or (o.by == ROOT and o.era == NOERA),
       not(o.k == "grant" or o.k == "revokeSubj") or SUBJS.contains(o.subj),
-      hm(hk, "noCounter") or sn.ops.slice(0, i).select(q => q._1.key == o.key and q._1.id >= o.id).length() == 0,
+      refsOk(sn.st, o, hk),
+      hm(hk, "noCounter") or sn.ops.slice(0, i).select(q => q._1.key == o.key and (q._1.id == o.id or not(isProof(o) or isProof(q._1)) and q._1.id >= o.id)).length() == 0,
       hm(hk, "anyChainID") or o.ch == 1 + countBefore(sn.ops, "regen", i),
       if (CONTROL.contains(o.k)) hm(hk, "noControlSig") or sigOk(o)
       else all { hm(hk, "noSig") or sigs.contains((o, o.key)), hm(hk, "noCosig") or o.co == "" or sigs.contains((o, o.co)) },
@@ -479,7 +498,11 @@ module snapshot {
   def extendOk(sn: Snap, p: int, hk: bool): bool = {
     val o = sn.ops[p]._1
     val tau = sn.ops[p]._2
-    hm(hk, "noRight") or all { issuerAt(sn.ops, o.x, p)._1 == o.era, authorEraOk(sn, o, tau, p, hk), aliveP(sn, o.x, tau, p, hk) }
+    hm(hk, "noRight") or all {
+      issuerAt(sn.ops, o.x, p)._1 == o.era, authorEraOk(sn, o, tau, p, hk), aliveP(sn, o.x, tau, p, hk),
+      // As in the fold, an Extend lengthens the term the carried Grant and Extends before it give.
+      hm(hk, "extendNoLonger") or o.term > termAt(sn.ops, o.x, p),
+    }
   }
   def rightsF(c: Set[Cap], by: str, f: Fact, hk: bool): bool =
     if (f.kind == "node" and f.owner != "") (hm(hk, "personalAny") or f.owner == by) and (hm(hk, "noArea") or hasAct(c, "own"))
@@ -781,6 +804,9 @@ module snapshot {
     nondet dst = AREAS.union(SUBJS).oneOf()
     nondet nk = Set("n1", "n2").oneOf()
     val p = { k: k, era: era, x: x, subj: subj, caps: caps, lim: lim, d: d, area: area, dst: dst, nk: nk }
+    // Honest tools put no era on a RevokeSubject or a control op; the thief keeps the drawn era on half of them.
+    val bare = if (k == "revokeSubj" or CONTROL.contains(k)) { ...p, era: NOERA } else p
+    nondet thiefEra = Set(true, false).oneOf()
     nondet tby = Set("A", "U", ROOT).oneOf()
     nondet ch = Set(1, 2).oneOf()
     nondet co = Set("T1", "n3", "n4", "n1", "U1", "A1", "r1").oneOf()
@@ -809,9 +835,9 @@ module snapshot {
     val f1 = { k: fk1, a: a1, b: b1, s: s1 }
     val f2 = { k: fk2, a: a2, b: b2, s: s2 }
     any {
-      hon(by, p),
-      hon(by, p),
-      thief(tby, ch, co, p),
+      hon(by, bare),
+      hon(by, bare),
+      thief(tby, ch, co, if (thiefEra) p else bare),
       tick,
       deliver(q, mask, shift, f1, f2),
       deliver(q, 2^MAXOPS - 1, 0, f1, NOF),
@@ -1122,6 +1148,48 @@ module snapshot {
   run sLiveKey = initSeed(SEED_ADOPT)
     .then(thief("A", 1, "r1", pEnroll(0, "", "r1")))
     .then(hon(ROOT, { ...P0, k: "rootKeys" }))
+  // Root grants A (term 8); the thief (as root) extends A's era to 5 (op 1, rejected: not longer).
+  run sShortExtend = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
+    .then(thief(ROOT, 1, "", { ...pX("extend", NOERA, 0), d: 4 }))
+  // The thief (as A) grants U wider caps than A holds (op 1, rejected: era 1 never exists), then (as root) revokes era 1
+  // (op 2) and extends it (op 3), both rejected.
+  run sMissing = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1").exclude(Set(("pool", "t1"))), 2, 6)))
+    .then(thief("A", 1, "T1", pGrant(0, "U", Set(("pool", "t1")), 1, 4)))
+    .then(thief(ROOT, 1, "", pX("revokeEra", NOERA, 1)))
+    .then(thief(ROOT, 1, "", { ...pX("extend", NOERA, 1), d: 5 }))
+  // A grants U era 1 and revokes it at 2; at 6, U's era out of its window and so unchecked, the thief (as A) extends it
+  // under "era 3", the reference of the Extend itself, which names no era (op 3, rejected).
+  run sGhostEra = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
+    .then(hon("A", pGrant(0, "U", ENR, 1, 8)))
+    .then(hon("A", pX("revokeEra", 0, 1)))
+    .then(tick).then(tick).then(tick)
+    .then(thief("A", 1, "", { ...pX("extend", 3, 1), d: 4 }))
+  // A enrolls n1 (op 1), which keeps A's era checked after A's revocation; the thief (as A) revokes subject A under A's
+  // era 0 (op 2, rejected: a RevokeSubject carries no era).
+  run sEraRevokeSubj = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
+    .then(hon("A", pEnroll(0, "", "n1")))
+    .then(thief("A", 1, "", { ...P0, k: "revokeSubj", subj: "A", era: 0 }))
+  // The thief (as root) rotates the root keys to T1 under A's era 0 (op 1, rejected: a control op carries no era).
+  run sEraControl = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 8)))
+    .then(thief(ROOT, 1, "T1", { ...P0, k: "rootKeys", era: 0 }))
+  // A's era 0 (term 2) expires; root revokes subject A at 3 (op 1), which closes the expired era too, as the chain does.
+  run sSubjExpired = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 2)))
+    .then(tick).then(tick)
+    .then(hon(ROOT, { ...P0, k: "revokeSubj", subj: "A" }))
+  // A grants U era 1, U enrolls n1 (op 2), A revokes U's era at 3 (op 3) and enrolls n2 at 4 (op 4): U's node is an orphan
+  // in the window, so the snapshot carries A's Revoke, a Revoke of the key A1 signed before A1's op 4.
+  run sRevokeReorder = init
+    .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 3, 10)))
+    .then(hon("A", pGrant(0, "U", ENR, 1, 9)))
+    .then(hon("U", pEnroll(1, "", "n1")))
+    .then(hon("A", pX("revokeEra", 0, 1)))
+    .then(hon("A", pEnroll(0, "", "n2")))
 }
 
 module cleank {
@@ -1248,6 +1316,33 @@ module cleank {
   run twoAdoptsRunsTest = sTwoAdopts.expect(signed.length() == 6 and foldp(natSeq(t))._2.length() == 6 and er(honest, 2).issuer == NOERA)
   run prevWideRunsTest = sPrevWide.expect(signed.length() == 6 and t == 7 and foldp(natSeq(t))._2.length() == 3 and sb(honest, "U").key == "T1")
   run poolRetractedRunsTest = sPoolRetracted.expect(signed.length() == 5)
+  run shortExtendRunsTest = sShortExtend.expect(signed.length() == 2 and foldp(natSeq(t))._2.length() == 1 and er(honest, 0).term == 8)
+  // A carried Extend that does not lengthen the term is refused, though it changes no field.
+  run shortExtendTest = sShortExtend.then(deliverAll(true, fg("force", 1, 0, ""), NOF)).fail()
+  run missingRunsTest = sMissing.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 1 and not(isEra(honest, 1)))
+  // A carried op that names a record the state lacks is refused, though it changes no field.
+  run missingRevokeTest = sMissing.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).fail()
+  run missingExtendTest = sMissing.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
+  run missingNoneTest = sMissing.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
+  run ghostEraRunsTest = sGhostEra.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3 and t == 7)
+  // A carried op under an era the state lacks is refused, though the record it names is not checked.
+  run ghostEraTest = sGhostEra.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
+  run ghostEraNoneTest = sGhostEra.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
+  run eraRevokeSubjRunsTest = sEraRevokeSubj.expect(signed.length() == 3 and foldp(natSeq(t))._2.length() == 2 and invLive)
+  // A RevokeSubject or a control op that carries an era is refused, as the chain refuses it.
+  run eraRevokeSubjTest = sEraRevokeSubj.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).fail()
+  run eraControlRunsTest = sEraControl.expect(signed.length() == 2 and foldp(natSeq(t))._2.length() == 1 and honest.root == "r1" and invLive)
+  run eraControlTest = sEraControl.then(deliverAll(true, fg("force", 1, 0, ""), NOF)).fail()
+  // A RevokeSubject closes the subject's expired eras too, as the chain does.
+  run subjExpiredTest = sSubjExpired.expect(signed.length() == 2 and foldp(natSeq(t))._2.length() == 2
+    and er(honest, 0).closedAt == 3 and sb(honest, "A").revokedAt == 3)
+  run subjExpiredHonestTest = sSubjExpired.then(deliverAll(false, NOF, NOF)).expect(acc.on and inv)
+  // A Revoke has no Counter: carried after a later op of its key it is accepted, carried twice it is refused.
+  run revokeReorderRunsTest = sRevokeReorder.expect(signed.length() == 5 and foldp(natSeq(t))._2.length() == 5
+    and build(ALL, 0, t).ops.select(q => q._1.k == "revokeEra").length() == 1)
+  run revokeReorderTest = sRevokeReorder.then(deliverAll(true, fg("time", 3, 1, ""), NOF))
+    .expect(acc.on and acc.sn.ops.foldl(List(), (z, q) => z.append(q._1.id)) == [0, 1, 2, 4, 3] and inv)
+  run revokeTwiceTest = sRevokeReorder.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
   // Members: an honest anchor's proofs; withheld rule only removes flows; stale and old-root proofs are rejected; the view
   // is dropped after TTL; a quorum's view is checked like a snapshot.
   run memberTest = sPool.then(member(false, 0, 0, NOF, 4, 4, 1, -1)).expect(mem.on and flowsFrom(restrict(mem.sn.st, mem.view), mem.at, 1) == Set((1, 2)) and inv)
@@ -1464,4 +1559,24 @@ module mNoOrphanProofs {
   import snapshot(MUTANTS = Set("noOrphanProofs")).*
   run caughtTest = sIncr.expect(not(incremental(3, 5)) and not(invIncremental))
   run stillLiveTest = sIncr.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
+}
+// The next four are caught by invSigned alone: the op they let in grants nothing beyond a fork (it changes no field, only
+// the term of a revoked era, or only narrows), so no independent invariant sees it; the chain refuses such an op, and the
+// differential test holds the client to that.
+module mExtendNoLonger {
+  import snapshot(MUTANTS = Set("extendNoLonger")).*
+  run caughtTest = sShortExtend.then(deliverAll(true, fg("force", 1, 0, ""), NOF)).expect(not(inv))
+}
+module mNoRecordRef {
+  import snapshot(MUTANTS = Set("noRecordRef")).*
+  run caughtTest = sMissing.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
+  run revokeTest = sMissing.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).expect(not(inv))
+}
+module mNoAuthorEraRef {
+  import snapshot(MUTANTS = Set("noAuthorEraRef")).*
+  run caughtTest = sGhostEra.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
+}
+module mRevokeSubjAnyEra {
+  import snapshot(MUTANTS = Set("revokeSubjAnyEra")).*
+  run caughtTest = sEraRevokeSubj.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).expect(not(inv))
 }

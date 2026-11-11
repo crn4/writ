@@ -97,6 +97,15 @@ func TestScenarioStates(t *testing.T) {
 			u, ok := n.era(t, 1)
 			return ok && u.Term == At(7)
 		}},
+		{"sShortExtend", func(t *testing.T, n *Net) bool {
+			a, ok := n.era(t, 0)
+			return ok && a.Term == At(8)
+		}},
+		{"sSubjExpired", func(t *testing.T, n *Net) bool {
+			a, ok := n.era(t, 0)
+			k, _ := n.S.KeyByID(n.identity("A"))
+			return ok && a.ClosedAt == At(3) && n.S.Key(k).RevokedAt == At(3)
+		}},
 		{"sEarlyRevoke", func(t *testing.T, n *Net) bool {
 			lim := n.S.Params().Limits
 			var e op.Envelope

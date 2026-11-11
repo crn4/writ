@@ -19,7 +19,6 @@ var (
 	ErrNarrow    = errors.New("snapshot: a narrowing field is outside its bounds")
 	ErrLimitNow  = errors.New("snapshot: an era in force is over its limits")
 	ErrUniqueNow = errors.New("snapshot: a name, IPv4 or label has two holders now")
-	ErrReplaced  = errors.New("snapshot: a carried Enroll replaces a node whose creation is not carried before it")
 )
 
 type RecordKind uint8
@@ -489,13 +488,6 @@ func (r *rights) carried(p uint32) error {
 		return r.revokeEra(p, c)
 	case op.KindRevokeSubject:
 		return r.revokeSubject(p, c)
-	case op.KindEnroll:
-		if c.Target == NoOp {
-			return nil
-		}
-		if cr, ok := r.ix.Created(state.FID(c.Target)); !ok || cr >= p {
-			return factErr(state.FID(c.Target), p, ErrReplaced)
-		}
 	}
 	return nil
 }

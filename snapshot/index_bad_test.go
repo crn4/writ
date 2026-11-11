@@ -197,6 +197,66 @@ func TestIndexRefuses(t *testing.T) {
 	}
 }
 
+func TestIndexReplaceNotNode(t *testing.T) {
+	p := DefaultParams()
+	pool := func(key string) opgen.P {
+		q := opgen.PEnroll(0, "", key)
+		q.K = "pool"
+		return q
+	}
+	base := func(t testing.TB) *opgen.Net {
+		return netOf(t, func(n *opgen.Net) {
+			n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", opgen.Admin("t1"), 8, 10))
+			n.Hon("A", opgen.PEnroll(0, "", "n1"))
+			for _, k := range []string{"p1", "p2", "p3"} {
+				n.Hon("A", pool(k))
+			}
+			for range 3 {
+				n.Hon("A", opgen.PAllow(0, "t1", "t1"))
+			}
+			applied(t, n)
+		})
+	}
+	of := func(s opgen.Signed) op.FactRef { return op.FactRef{Author: s.Author, Counter: s.Counter} }
+	for _, c := range []struct {
+		name   string
+		target func(t testing.TB, fx *forged) op.FactRef
+	}{
+		{"the first pool, at a node's place in its own table", func(t testing.TB, fx *forged) op.FactRef { return of(fx.full.Ops[2]) }},
+		{"a pool past the nodes", func(t testing.TB, fx *forged) op.FactRef { return of(fx.full.Ops[4]) }},
+		{"an Allow past the nodes", func(t testing.TB, fx *forged) op.FactRef { return of(fx.full.Ops[7]) }},
+		{"a tag on a node", func(t testing.TB, fx *forged) op.FactRef {
+			tx := fx.craft("A", fx.era(0), op.KindAssert, func(b *op.Body) {
+				b.Assert.Fact = op.Fact{Kind: op.FactTag, Node: of(fx.full.Ops[1]), Tag: opgen.Path("t1", "x")}
+			})
+			fx.forceTx(tx, true)
+			o := decodeTx(t, tx).Op
+			return op.FactRef{Author: o.Author, Counter: o.Counter}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := base(t)
+			fx := newForged(t, n, nil)
+			old := c.target(t, fx)
+			fx.forceTx(fx.craft("A", fx.era(0), op.KindEnroll, enrollBody("n9", "t1", func(e *op.Enroll) {
+				e.HasReplace, e.Replace = true, op.Replace{Node: old, Transfer: true}
+			}), nodeKey("n9"), n.Keys.Get("n1")), true)
+			b, tr, err := fx.snapshot(&p)
+			if err != nil {
+				t.Fatalf("build: %v", err)
+			}
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("panic: %v", r)
+				}
+			}()
+			if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpRef) {
+				t.Errorf("%v, want %v", err, ErrOpRef)
+			}
+		})
+	}
+}
+
 func regenNet(t *testing.T) *opgen.Net {
 	n := opgen.NewNet()
 	n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", opgen.Admin("t1"), 2, 10))

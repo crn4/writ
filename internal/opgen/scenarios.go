@@ -288,6 +288,42 @@ var Scenarios = []Scenario{
 		n.Thief("A", 1, "r1", PEnroll(0, "", "r1"))
 		n.Hon(Root, PK("rootKeys"))
 	}, 5, 4},
+	{"sShortExtend", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
+		n.Thief(Root, 1, "", withD(PX("extend", NoEra, 0), 4))
+	}, 2, 1},
+	{"sMissing", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Without(Admin("t1"), Cap{"pool", "t1"}), 2, 6))
+		n.Thief("A", 1, "T1", PGrant(0, "U", []Cap{{"pool", "t1"}}, 1, 4))
+		n.Thief(Root, 1, "", PX("revokeEra", NoEra, 1))
+		n.Thief(Root, 1, "", withD(PX("extend", NoEra, 1), 5))
+	}, 4, 1},
+	{"sGhostEra", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 10))
+		n.Hon("A", PGrant(0, "U", enr, 1, 8))
+		n.Hon("A", PX("revokeEra", 0, 1))
+		ticks(n, 3)
+		n.Thief("A", 1, "", withD(PX("extend", 3, 1), 4))
+	}, 4, 3},
+	{"sEraRevokeSubj", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
+		n.Hon("A", PEnroll(0, "", "n1"))
+		p := pRevokeSubj("A")
+		p.Era = 0
+		n.Thief("A", 1, "", p)
+	}, 3, 2},
+	{"sSubjExpired", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 2))
+		ticks(n, 2)
+		n.Hon(Root, pRevokeSubj("A"))
+	}, 2, 2},
+	{"sRevokeReorder", func(n *Net) {
+		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 3, 10))
+		n.Hon("A", PGrant(0, "U", enr, 1, 9))
+		n.Hon("U", PEnroll(1, "", "n1"))
+		n.Hon("A", PX("revokeEra", 0, 1))
+		n.Hon("A", PEnroll(0, "", "n2"))
+	}, 5, 5},
 	{"seedNet", func(n *Net) { n.Seed(SeedNet) }, 4, 4},
 	{"seedAdopt", func(n *Net) { n.Seed(SeedAdopt) }, 3, 3},
 	{"seedAdopt2", func(n *Net) { n.Seed(SeedAdopt2) }, 5, 5},
@@ -419,6 +455,10 @@ var Refusals = map[string]map[int]error{
 	"sPrevWide":      {2: fold.ErrRight, 3: fold.ErrRef, 5: fold.ErrRef},
 	"sDeadKey":       {2: fold.ErrTaken},
 	"sLiveKey":       {3: fold.ErrTaken},
+	"sShortExtend":   {1: fold.ErrState},
+	"sMissing":       {1: fold.ErrRight, 2: fold.ErrRef, 3: fold.ErrRef},
+	"sGhostEra":      {3: fold.ErrRef},
+	"sEraRevokeSubj": {2: fold.ErrRight},
 	"seedFiat":       {3: fold.ErrState},
 	"seedFiatChain":  {4: fold.ErrState},
 	"seedCreate":     {2: fold.ErrAuthor, 4: fold.ErrRef},

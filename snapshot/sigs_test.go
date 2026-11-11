@@ -571,6 +571,26 @@ func TestVerifyTransfer(t *testing.T) {
 	}
 }
 
+func TestVerifyTransferFromRemoved(t *testing.T) {
+	p := DefaultParams()
+	nn := newNodeNet(t)
+	nn.next()
+	tx1, c1 := nn.enroll("n1", nil)
+	nn.commit(tx1)
+	old := op.Replace{Node: op.FactRef{Author: nn.a.ID, Counter: c1}, Transfer: true}
+	n1 := opgen.NewEd25519("ctl/n1")
+	nn.next()
+	tx2, _ := nn.enroll("n2", &old, n1)
+	nn.commit(tx2)
+	tx3, _ := nn.enroll("n3", &old, n1)
+	forceOp(t, nn.st, tx3, nn.tm, true)
+	nn.src = append(nn.src, Entry{Height: nn.height, Time: nn.tm, Tx: tx3})
+	s := honestSnap(t, nn.after(), &p)
+	if _, err := Verify(s.b, &s.trust, &p); !errors.Is(err, ErrOpSigner) {
+		t.Fatalf("a second transfer co-signed by the key of the node the first one removed: %v, want %v", err, ErrOpSigner)
+	}
+}
+
 func TestVerifyRevokeAtRevocation(t *testing.T) {
 	p := DefaultParams()
 	nn := newNodeNet(t)

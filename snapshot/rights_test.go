@@ -30,10 +30,12 @@ func forceOp(t testing.TB, st *state.State, tx []byte, tm uint64, use bool) {
 	}
 	if o.HasEra {
 		x, ok := st.EraByRef(o.Era)
-		if !ok {
+		switch {
+		case ok:
+			era = x
+		case !sdEraFree(o.Kind):
 			t.Fatalf("force: unknown era")
 		}
-		era = x
 	}
 	base := state.Fact{RefAuthor: author, RefCounter: o.Counter, Basis: era, Author: subject}
 	b := &o.Body
@@ -47,11 +49,13 @@ func forceOp(t testing.TB, st *state.State, tx []byte, tm uint64, use bool) {
 		st.AddEra(state.Era{RefAuthor: author, RefCounter: o.Counter, Subject: s, Issuer: era, Author: subject,
 			NodeLimit: g.NodeLimit, DeviceLimit: g.DeviceLimit, FactLimit: g.FactLimit, Term: g.Term}, g.Caps.Bytes())
 	case op.KindExtend:
-		x, _ := st.EraByRef(b.Extend.Era)
-		st.ExtendEra(x, b.Extend.Term)
+		if x, ok := st.EraByRef(b.Extend.Era); ok && b.Extend.Term > st.Era(x).Term {
+			st.ExtendEra(x, b.Extend.Term)
+		}
 	case op.KindRevokeEra:
-		x, _ := st.EraByRef(b.RevokeEra.Era)
-		st.CloseEra(x, tm)
+		if x, ok := st.EraByRef(b.RevokeEra.Era); ok {
+			st.CloseEra(x, tm)
+		}
 	case op.KindRevokeSubject:
 		k, _ := st.KeyByID(b.RevokeSubject.Subject)
 		st.RevokeSubject(k, tm)
@@ -524,6 +528,12 @@ func TestVerifyModelTable(t *testing.T) {
 		tc{"seedMidRejectedTest", with("seedMid", forceAll(3, 5)), ErrOrphan, true},
 		tc{"seedWideRejectedTest", with("seedWide", forceAll(2, 3, 5)), ErrOpRight, true},
 		tc{"seedFiatRejectedTest", with("seedFiat", func(fx *forged) *forged { return fx.force(3, 0).edit(closeAt(fx, 1, 3)) }), ErrOrphan, true},
+		tc{"shortExtendTest", with("sShortExtend", forceAll(1)), ErrOpRight, true},
+		tc{"missingRevokeTest", with("sMissing", forceAll(2)), ErrOpRef, true},
+		tc{"missingExtendTest", with("sMissing", forceAll(3)), ErrOpRef, true},
+		tc{"ghostEraTest", with("sGhostEra", forceAll(3)), ErrOpRef, true},
+		tc{"eraRevokeSubjTest", with("sEraRevokeSubj", forceAll(2)), ErrOpRight, true},
+		tc{"revokeTwiceTest", with("sRevokeReorder", forceAll(3)), ErrOpDuplicate, true},
 	)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -796,6 +806,17 @@ func TestVerifyRightsGoMore(t *testing.T) {
 				applied(t, n)
 			}), nil)
 		}, nil},
+		{"an Adopt of an era whose own term has ended", func(t testing.TB) *forged {
+			n := netOf(t, func(n *opgen.Net) {
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10))
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "B", admin, 2, 10))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "enroll", Area: "t1"}}, 1, 3))
+				n.Hon("U", opgen.PEnroll(2, "", "n1"))
+				n.Hon(opgen.Root, opgen.PX("revokeEra", opgen.NoEra, 0))
+				n.Hon("B", opgen.PX("adoptEra", 1, 2))
+			})
+			return newForged(t, n, nil).force(5, 0)
+		}, ErrOrphan},
 		{"an Extend by the root of an era already dead", func(t testing.TB) *forged {
 			return newForged(t, scenario(t, "sTermNow"), nil).force(2, 0)
 		}, ErrOpRight},
@@ -928,7 +949,46 @@ func TestVerifyRightsGoMore(t *testing.T) {
 			u := eraByOp(t, fx.st, n.Ops[1])
 			tx := fx.craft("A", 0, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: opgen.EraRefOf(fx.st, u)} })
 			forceOp(t, fx.st, tx, fx.T, true)
-			return fx.keep(0).carry(tx)
+			return fx.keep(0).keep(1).carry(tx)
+		}, ErrOpRight},
+		{"an Adopt whose death proof is a RevokeEra under another subject's era", func(t testing.TB) *forged {
+			n := netOf(t, func(n *opgen.Net) {
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10))
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "B", admin, 2, 10))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "enroll", Area: "t1"}}, 1, 9))
+				n.Hon("U", opgen.PEnroll(2, "", "n1"))
+				applied(t, n)
+			})
+			fx := newForged(t, n, nil)
+			a, b, u := eraByOp(t, fx.st, n.Ops[0]), eraByOp(t, fx.st, n.Ops[1]), eraByOp(t, fx.st, n.Ops[2])
+			fx.forceTx(fx.craft("B", a, op.KindRevokeEra, func(body *op.Body) { body.RevokeEra = op.RevokeEra{Era: opgen.EraRefOf(fx.st, u)} }), true)
+			return fx.forceTx(fx.craft("B", b, op.KindAdopt, func(body *op.Body) {
+				body.Adopt = op.Adopt{Eras: refs(), Facts: factRefs(op.FactRef{Author: n.Ops[3].Author, Counter: n.Ops[3].Counter})}
+			}), true)
+		}, ErrOpRight},
+		{"a RevokeEra by an era only the unchecked record's field names as its issuer", func(t testing.TB) *forged {
+			n := netOf(t, func(n *opgen.Net) {
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10))
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "B", admin, 2, 10))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "enroll", Area: "t1"}}, 1, 9))
+				applied(t, n)
+			})
+			fx := newForged(t, n, nil)
+			b, u := eraByOp(t, fx.st, n.Ops[1]), eraByOp(t, fx.st, n.Ops[2])
+			fx.edit(func(st *state.State) { st.AdoptEra(u, b, st.Era(b).Subject) })
+			tx := fx.craft("B", b, op.KindRevokeEra, func(body *op.Body) { body.RevokeEra = op.RevokeEra{Era: opgen.EraRefOf(fx.st, u)} })
+			forceOp(t, fx.st, tx, fx.T, true)
+			return fx.keep(2).carry(tx)
+		}, ErrOpRight},
+		{"a subject's RevokeEra of its era carried without the era's Grant", func(t testing.TB) *forged {
+			n := netOf(t, func(n *opgen.Net) {
+				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "enroll", Area: "t1"}}, 1, 9))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "rule", Area: "t1"}}, 1, 9))
+				n.Hon("U", opgen.PX("revokeEra", opgen.NoEra, 2))
+				applied(t, n)
+			})
+			return newForged(t, n, nil).keep(3)
 		}, ErrOpRight},
 		{"a RevokeSubject by a stranger subject", func(t testing.TB) *forged {
 			fx := newForged(t, scenario(t, "sNet"), nil)
@@ -1140,48 +1200,44 @@ func TestVerifyReplace(t *testing.T) {
 		}
 		return fx
 	}
+	beside := func(t testing.TB, transfer bool) *forged {
+		n := netOf(t, func(n *opgen.Net) {
+			n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 3, 10))
+			n.Hon("A", opgen.PEnroll(0, "", "n1"))
+			applied(t, n)
+		})
+		fx := newForged(t, n, nil)
+		old := op.FactRef{Author: n.Ops[1].Author, Counter: n.Ops[1].Counter}
+		signers := []*opgen.Key{nodeKey("n2")}
+		if transfer {
+			signers = append(signers, n.Keys.Get("n1"))
+		}
+		return fx.forceTx(fx.craft("A", fx.era(0), op.KindEnroll, enrollBody("n2", "t1", func(e *op.Enroll) {
+			e.HasReplace, e.Replace = true, op.Replace{Node: old, Transfer: transfer}
+			if transfer {
+				e.Name = []byte("n1")
+			}
+		}), signers...), true)
+	}
 	cases := []struct {
 		name    string
 		make    func(t testing.TB) *forged
 		want    error
 		carried int
 	}{
-		{"an honest replace chain of two", func(t testing.TB) *forged {
+		{"an honest replace chain of two carries no replaced node's Enroll", func(t testing.TB) *forged {
 			n := netOf(t, func(n *opgen.Net) { chain(n); applied(t, n) })
 			return newForged(t, n, nil)
-		}, nil, 4},
-		{"a replaced node's key stolen, its Enroll left out", func(t testing.TB) *forged { return stolen(t, false) }, ErrReplaced, 0},
-		{"a replaced node's key stolen, its Enroll carried", func(t testing.TB) *forged { return stolen(t, true) }, ErrOpKey, 0},
-		{"an Enroll replacing itself", func(t testing.TB) *forged {
-			fx := newForged(t, scenario(t, "sNet"), nil)
-			a := fx.full.Keys.Get(fx.full.SubjectKey("A"))
-			k, _ := fx.st.KeyByID(a.ID)
-			self := op.FactRef{Author: a.ID, Counter: fx.st.Key(k).Counter + 1}
-			return fx.forceTx(fx.craft("A", fx.era(0), op.KindEnroll, enrollBody("n7", "t1", func(e *op.Enroll) {
-				e.HasReplace, e.Replace = true, op.Replace{Node: self}
-			}), nodeKey("n7")), true)
-		}, ErrReplaced, 0},
-		{"a replaced node created after its replacer", func(t testing.TB) *forged {
-			fx := newForged(t, scenario(t, "sNet"), nil)
-			u := fx.full.Keys.Get(fx.full.SubjectKey("U"))
-			ku, _ := fx.st.KeyByID(u.ID)
-			old := op.FactRef{Author: u.ID, Counter: fx.st.Key(ku).Counter + 1}
-			t0, h0 := fx.T, fx.H
-			fx.T = t0 + opgen.Unit
-			first := fx.craft("U", fx.era(1), op.KindEnroll, enrollBody("n7", "t1", nil), nodeKey("n7"))
-			fx.T = t0
-			second := fx.craft("A", fx.era(0), op.KindEnroll, enrollBody("n8", "t1", func(e *op.Enroll) {
-				e.HasReplace, e.Replace = true, op.Replace{Node: old}
-			}), nodeKey("n8"))
-			forceOp(t, fx.st, first, t0+opgen.Unit, true)
-			forceOp(t, fx.st, second, t0, true)
-			f1, _ := fx.st.FactByRef(old)
-			fx.edit(func(st *state.State) { st.Retire(f1, t0) })
-			fx.insert(Entry{Height: h0, Time: t0, Tx: second})
-			fx.insert(Entry{Height: h0 + 1, Time: t0 + opgen.Unit, Tx: first})
-			fx.H, fx.T = h0+2, t0+2*opgen.Unit
-			return fx
-		}, ErrReplaced, 0},
+		}, nil, 2},
+		{"a replaced node shown in force, the replacing Enroll left out", func(t testing.TB) *forged {
+			return newForged(t, netOf(t, func(n *opgen.Net) { chain(n); applied(t, n) }), without(2, 3))
+		}, nil, 2},
+		{"a replaced node shown in force beside its carried replacing Enroll", func(t testing.TB) *forged { return beside(t, false) }, nil, 3},
+		{"a replaced node shown in force beside a replacing Enroll that took over its name", func(t testing.TB) *forged {
+			return beside(t, true)
+		}, ErrUniqueNow, 0},
+		{"a replaced node's key introduced again, its Enroll left out", func(t testing.TB) *forged { return stolen(t, false) }, nil, 3},
+		{"a replaced node's key introduced again, its Enroll carried", func(t testing.TB) *forged { return stolen(t, true) }, ErrOpKey, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
