@@ -54,6 +54,7 @@ module freshness {
   var byWall: bool
   var aheadBad: bool
   var behindBad: bool
+  var wallEp: int
 
   def c: int = now - bootAt
   def eps: int = if (mut("bigSlack")) HALF else if (mut("zeroSlack")) 0 else EPS
@@ -88,7 +89,7 @@ module freshness {
     boot' = 0, bootAt' = 0, proc' = 0, ref' = NOREF, credit' = 0, freshUntil' = -1,
     lastNonce' = -1, lastFailed' = false, failedTime' = false,
     clockErr' = 0, badClock' = false, firstOk' = true, wallAt' = -1, wallBt' = 0, wallAge' = 0, wallBad' = false,
-    liveAt' = 1, startAt' = 1, byWall' = false, aheadBad' = false, behindBad' = false,
+    liveAt' = 1, startAt' = 1, byWall' = false, aheadBad' = false, behindBad' = false, wallEp' = -1,
   }
 
   action tick(nh: int, nbt: int, nstall: int, ncrawl: int, nhalt: int, bad: bool): bool = all {
@@ -100,7 +101,7 @@ module freshness {
     lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
     clockErr' = clockErr, badClock' = badClock, firstOk' = firstOk,
     wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, startAt' = startAt, byWall' = byWall, aheadBad' = aheadBad, behindBad' = behindBad,
-    liveAt' = if (bad) -1 else if (liveAt < 0) now + 1 else liveAt,
+    liveAt' = if (bad) -1 else if (liveAt < 0) now + 1 else liveAt, wallEp' = wallEp,
   }
   action honestLag(lag: int): bool = tick(h + 1, if (bt > now + 1 - lag) bt else now + 1 - lag, -1, -1, -1, false)
   action honestBlock = nondet lag = 0.to(LAG).oneOf() honestLag(lag)
@@ -128,6 +129,7 @@ module freshness {
         wallAt' = now, wallBt' = bt, wallAge' = now - btSince, wallBad' = abs(clockErr) > TOL,
       } else all { wallAt' = if (vouched) -1 else wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad },
       liveAt' = if (deny) -1 else liveAt,
+      wallEp' = if (wallGrant and now - bt > LAG and wallEp < 0) now else if (vouched) -1 else wallEp,
       byWall' = if (pass and grants) (if (not(sameClock)) walls else not(replaces or ref.checked)) else byWall,
       aheadBad' = aheadBad,
       behindBad' = (behindBad or (clockErr < -TOL and (now - bt > LAG or (not(sameClock) and not(headOk))))),
@@ -142,20 +144,20 @@ module freshness {
     boot' = boot, bootAt' = bootAt, ref' = ref, credit' = credit, faulty' = faulty,
     clockErr' = clockErr, badClock' = badClock,
     firstOk' = (firstOk and (not(ref.ok) or ref.checked or (ref.elig and ref.boot == boot))),
-    wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = now, byWall' = false, aheadBad' = aheadBad, behindBad' = behindBad, keepChain,
+    wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = now, byWall' = false, aheadBad' = aheadBad, behindBad' = behindBad, keepChain, wallEp' = wallEp,
   }
   action reboot = all {
     boot' = boot + 1, bootAt' = now, proc' = proc + 1, freshUntil' = -1, lastNonce' = -1, lastFailed' = false,
     failedTime' = false, ref' = ref, credit' = credit, faulty' = faulty,
     clockErr' = clockErr, badClock' = badClock, firstOk' = (not(ref.ok) or ref.checked),
-    wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = now, byWall' = false, aheadBad' = aheadBad, behindBad' = behindBad, keepChain,
+    wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = now, byWall' = false, aheadBad' = aheadBad, behindBad' = behindBad, keepChain, wallEp' = wallEp,
   }
   action skew(e: int): bool = all {
     clockErr' = e, badClock' = (badClock or abs(e) > TOL), aheadBad' = (aheadBad or e > TOL), behindBad' = behindBad,
     now' = now, h' = h, bt' = bt, btSince' = btSince, stallAt' = stallAt, crawlAt' = crawlAt, haltAt' = haltAt,
     faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, credit' = credit,
     freshUntil' = freshUntil, lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
-    firstOk' = firstOk, wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = startAt, byWall' = byWall,
+    firstOk' = firstOk, wallAt' = wallAt, wallBt' = wallBt, wallAge' = wallAge, wallBad' = wallBad, liveAt' = liveAt, startAt' = startAt, byWall' = byWall, wallEp' = wallEp,
   }
 
   action step = any {
@@ -177,9 +179,13 @@ module freshness {
   // grant's episode (vouched) and lets the next reboot use the wall clock again; the freshness after it is
   // bounded by invStall, invCrawl and invHalt. A wall grant on live block time is an ordinary grant: a
   // freeze right after it is bounded by invStall, with the credit of a reboot round taken during the freeze.
-  val invStall: bool = (stallAt >= 0 and fresh) implies now < stallAt + TTL + EPS + LAG + credit
-  val invCrawl: bool = (crawlAt >= 0 and fresh) implies now < crawlAt + TTL + HALF + credit
-  val invHalt: bool = (haltAt >= 0 and fresh) implies now < haltAt + HALF + TTL + credit
+  // The first wall grant of an episode (wallEp: from a wall grant on a stale time until a round vouched by
+  // the continuous clock) may rest on a time the adversary moved on during a stall or crawl; it lasts at
+  // most TTL (the residual of docs/freshness.md), so each bound also admits that one window.
+  def wallWin: bool = wallEp >= 0 and now < wallEp + TTL
+  val invStall: bool = (stallAt >= 0 and fresh) implies (now < stallAt + TTL + EPS + LAG + credit or wallWin)
+  val invCrawl: bool = (crawlAt >= 0 and fresh) implies (now < crawlAt + TTL + HALF + credit or wallWin)
+  val invHalt: bool = (haltAt >= 0 and fresh) implies (now < haltAt + HALF + TTL + credit or wallWin)
   val invHonestTime: bool = not(faulty) implies not(failedTime)
   val invHonestFresh: bool = (not(faulty) and lastNonce >= 0 and not(lastFailed) and not(due) and c >= 2 * HALF) implies fresh
   val invHonestFirst: bool = (not(faulty) and not(badClock) and firstOk and lastNonce >= 0 and not(lastFailed)) implies fresh
@@ -327,6 +333,11 @@ module cleanf {
     .then(stallN(2)).then(skew(-MAXERR)).then(rebootRound).expect(fresh and wallAt == 20 and bt == wallBt and inv)
     .then(stallN(HALF)).then(round(false)).then(stallN(HALF - 1)).expect(fresh and now == 31 and inv)
     .then(stallBlock).expect(not(fresh) and inv)
+  run stallCrawlRebootTest = pStart.then(stallBlock).then(5.reps(_ => crawlBlock)).then(round(false))
+    .then(crawled(2)).then(skew(-10)).then(rebootRound).then(haltN(HALF)).then(round(false)).then(haltN(4))
+    .expect(now == 35 and fresh and wallWin and inv)
+  run longCrawlRebootTest = pStart.then(crawled(4)).then(skew(-15)).then(rebootRound).then(haltN(HALF)).then(round(false))
+    .then(haltN(5)).expect(now == 42 and fresh and wallWin and inv)
   run creditRearmNoGrantTest = pCreditRearmNoGrant.expect(fresh and wallAt == 20 and credit == 7 and inv)
     .then(stallN(HALF)).then(round(false)).then(stallN(HALF - 1)).expect(fresh and now == 31 and inv)
     .then(stallBlock).expect(not(fresh) and inv)
