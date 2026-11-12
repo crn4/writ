@@ -415,9 +415,15 @@ func TestSeconds(t *testing.T) {
 
 func TestSameSecondBlocks(t *testing.T) {
 	w := newNet(t, 4)
+	a, b := key(t, "a"), key(t, "b")
+	blocks := [][][]byte{{w.grant(&a, 1)}, {w.grant(&b, 2)}}
 	for i, at := range []time.Time{time.Unix(start+10, 0), time.Unix(start+10, 500_000_000)} {
-		if _, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Time: at, Height: int64(i + 1)}); err != nil {
-			t.Fatalf("block %d: %v", i+1, err)
+		res, err := w.app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: blocks[i], Time: at, Height: int64(i + 1)})
+		if err != nil || len(res.TxResults) != 1 || !res.TxResults[0].IsOK() {
+			t.Fatalf("block %d: %v %v", i+1, res, err)
+		}
+		if _, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -517,4 +523,42 @@ func TestProposalBounds(t *testing.T) {
 		t.Fatalf("a block above the halt height: %v", err)
 	}
 	w.app.cfg.HaltHeight = 0
+}
+
+func TestNoOpsInASecondTaken(t *testing.T) {
+	w := newNet(t, 4)
+	a, b := key(t, "a"), key(t, "b")
+	w.block(w.grant(&a, 1))
+	ga := w.grant(&b, 2)
+	next := w.app.height + 1
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		keep int
+	}{
+		{"same second", time.Unix(int64(w.time), 0), 0},
+		{"same second, later millisecond", time.Unix(int64(w.time), 900_000_000), 0},
+		{"next second", time.Unix(int64(w.time)+1, 0), 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{ga}, MaxTxBytes: 1 << 20, Time: c.at, Height: next})
+			if err != nil || len(prep.Txs) != c.keep {
+				t.Fatalf("prepare kept %d txs, want %d: %v", len(prep.Txs), c.keep, err)
+			}
+			r, err := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Txs: [][]byte{ga}, Time: c.at, Height: next})
+			if err != nil || r.IsAccepted() != (c.keep == 1) {
+				t.Fatalf("a proposal with an operation accepted %v: %v", r.IsAccepted(), err)
+			}
+			r, err = w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Time: c.at, Height: next})
+			if err != nil || !r.IsAccepted() {
+				t.Fatalf("an empty proposal refused: %v", err)
+			}
+		})
+	}
+	g := time.Unix(start, 0)
+	fresh := newNet(t, 4)
+	prep, err := fresh.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{fresh.grant(&a, 1)}, MaxTxBytes: 1 << 20, Time: g, Height: 1})
+	if err != nil || len(prep.Txs) != 0 {
+		t.Fatalf("the first block at the genesis time kept %d txs: %v", len(prep.Txs), err)
+	}
 }

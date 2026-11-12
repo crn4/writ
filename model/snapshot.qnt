@@ -16,7 +16,7 @@
 // Carried ops: every widening op of every record (a superset of the rule by verifiable records) and, for every Adopt,
 // the Revokes (of the era or its subject) of the eras in the previous basis's chain; an Adopt counts the previous chain
 // dead only by a carried Revoke or by the term of a carried Grant/Extend, and its window runs from that time.
-// Out of scope: names, IPv4, labels, quarantine; Retire/Retract rights beyond fold; tags as facts; Route; the
+// A subject's name stands for its label. Out of scope: node names, IPv4, quarantine; Retire/Retract rights beyond fold; tags as facts; Route; the
 // tail after the snapshot (5.6c, sparse.qnt) and the anchors' own snapshot policy.
 // Replace: an Enroll that replaces a node is that Enroll plus a removal of the old node, a narrowing like retire.
 module snapshot {
@@ -238,7 +238,7 @@ module snapshot {
   def topUp(sn: Snap, ap: List[COp]): Snap = {
     val idx = { ...sn, ops: mergeOps(sn.ops, ap) }
     val orph = orphanEras(sn.st, sn.T)
-    val fin = 0.to(MAXOPS).fold((verEras(idx), verFacts(idx)),
+    val fin = 0.to(MAXOPS).fold((verEras(idx).union(introEras(idx)), verFacts(idx)),
       (c, _) => proofStep({ ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, c._1, c._2, sn.ops, orph)) }, c._1, c._2))
     { ...sn, ops: mergeOps(sn.ops, carryFor(sn.st, ap, fin._1, fin._2, sn.ops, orph)) }
   }
@@ -423,6 +423,7 @@ module snapshot {
   })
   def controlOk(sn: Snap, hk: bool): bool = all {
     hm(hk, "noKeyOp") or sn.st.root == rootAt(sn.ops, sn.ops.length()),
+    hm(hk, "noIntro") or sn.st.subjs.keys().forall(s => sb(sn.st, s).key == keyAt(sn.ops, s, sn.ops.length())),
     hm(hk, "noAnchorSetOp") or sn.st.anchors == countBefore(sn.ops, "anchorSet", sn.ops.length()),
     hm(hk, "anyChainID") or sn.st.chain == 1 + countBefore(sn.ops, "regen", sn.ops.length()),
   }
@@ -454,7 +455,13 @@ module snapshot {
   def closure(sn: Snap, es: Set[int], fs: Set[int]): (Set[int], Set[int]) =
     0.to(MAXOPS - 1).fold((es, fs), (c, _) => proofStep(sn, c._1, c._2))
   def verified(sn: Snap, hk: bool): (Set[int], Set[int]) =
-    if (hm(hk, "noClosure")) (verEras(sn), verFacts(sn)) else closure(sn, verEras(sn), verFacts(sn))
+    val es = verEras(sn).union(if (hm(hk, "noIntro")) Set() else introEras(sn))
+    if (hm(hk, "noClosure")) (es, verFacts(sn)) else closure(sn, es, verFacts(sn))
+  // The era of each subject's first carried Grant, which binds the subject's name (its label) to its key: verified for
+  // every subject of the state, so that no name is bound to a key without the Grant the subject co-signed.
+  pure def firstGrant(ops: List[COp], s: str): int =
+    ops.foldl(NOERA, (r, q) => if (r == NOERA and q._1.k == "grant" and q._1.subj == s) q._1.id else r)
+  def introEras(sn: Snap): Set[int] = sn.st.subjs.keys().map(s => firstGrant(sn.ops, s)).filter(x => isEra(sn.st, x))
   def verEras(sn: Snap): Set[int] = {
     val st = sn.st
     val base = st.eras.keys().filter(x => ownAliveAt(st, x, sn.T) and (aliveAt(st, x, sn.T) or sn.T < death(st, x) + ORPH))
@@ -543,7 +550,6 @@ module snapshot {
     eras.forall(x => eraOk(sn, x, hk)),
     facts.forall(i => factOk(sn, i, hk)),
     sn.ops.indices().forall(p => sn.ops[p]._1.k != "extend" or not(eras.contains(sn.ops[p]._1.x)) or extendOk(sn, p, hk)),
-    eras.map(x => er(sn.st, x).subj).forall(s => hm(hk, "noKeyOp") or sb(sn.st, s).key == keyAt(sn.ops, s, sn.ops.length())),
   }
   // Step 7.
   pure def limitsNow(st: State, T: int): bool = st.eras.keys().forall(x => aliveAt(st, x, T) implies under(st, x, T) <= er(st, x).lim)
@@ -1159,14 +1165,15 @@ module snapshot {
     .then(thief("A", 1, "T1", pGrant(0, "U", Set(("pool", "t1")), 1, 4)))
     .then(thief(ROOT, 1, "", pX("revokeEra", NOERA, 1)))
     .then(thief(ROOT, 1, "", { ...pX("extend", NOERA, 1), d: 5 }))
-  // A grants U era 1 and revokes it at 2; at 6, U's era out of its window and so unchecked, the thief (as A) extends it
-  // under "era 3", the reference of the Extend itself, which names no era (op 3, rejected).
+  // A grants U era 1 and era 2 and revokes era 2 at 3; at 7, era 2 out of its window and so unchecked, the thief (as A)
+  // extends it under "era 4", the reference of the Extend itself, which names no era (op 4, rejected).
   run sGhostEra = init
     .then(hon(ROOT, pGrant(NOERA, "A", admin("t1"), 2, 10)))
     .then(hon("A", pGrant(0, "U", ENR, 1, 8)))
-    .then(hon("A", pX("revokeEra", 0, 1)))
+    .then(hon("A", pGrant(0, "U", ENR, 1, 8)))
+    .then(hon("A", pX("revokeEra", 0, 2)))
     .then(tick).then(tick).then(tick)
-    .then(thief("A", 1, "", { ...pX("extend", 3, 1), d: 4 }))
+    .then(thief("A", 1, "", { ...pX("extend", 4, 2), d: 4 }))
   // A enrolls n1 (op 1), which keeps A's era checked after A's revocation; the thief (as A) revokes subject A under A's
   // era 0 (op 2, rejected: a RevokeSubject carries no era).
   run sEraRevokeSubj = init
@@ -1280,7 +1287,10 @@ module cleank {
   run liveKeyRunsTest = sLiveKey.expect(signed.length() == 5 and foldp(natSeq(t))._2.length() == 4 and honest.root == "r2")
   run dupKeyGoneTest = sDupKeyGone.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
   run dupKeyGoneRunsTest = sDupKeyGone.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3)
-  run narrowCarryTest = sDeadOld.then(deliverAll(true, NOF, NOF)).expect(acc.on and acc.sn.ops.length() == 1 and inv)
+  run narrowCarryTest = sDeadOld.then(deliverAll(true, NOF, NOF)).expect(acc.on and acc.sn.ops.length() == 2 and inv)
+  // A subject outside the checked records keeps the key its first Grant binds to its name: the Grant is carried.
+  run introKeyTest = sDeadOld.then(deliverAll(true, fg("key", 0, 0, "U"), NOF)).fail()
+  run introDropTest = sDeadOld.then(deliverAll(true, fg("key", 0, 0, "U"), fg("drop", 1, 0, ""))).fail()
   // The snapshot at 3 (U's era an orphan, no Adopt yet) carries Revoke of A's era; the one at 5 builds from it.
   run incrementalTest = sIncr.expect(t == 5 and er(honest, 1).issuer == 3 and incremental(3, 5) and invIncremental
     and build(ALL, 0, 3).ops.select(q => q._1.k == "revokeEra").length() == 1)
@@ -1324,9 +1334,9 @@ module cleank {
   run missingRevokeTest = sMissing.then(deliverAll(true, fg("force", 2, 0, ""), NOF)).fail()
   run missingExtendTest = sMissing.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
   run missingNoneTest = sMissing.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
-  run ghostEraRunsTest = sGhostEra.expect(signed.length() == 4 and foldp(natSeq(t))._2.length() == 3 and t == 7)
+  run ghostEraRunsTest = sGhostEra.expect(signed.length() == 5 and foldp(natSeq(t))._2.length() == 4 and t == 8)
   // A carried op under an era the state lacks is refused, though the record it names is not checked.
-  run ghostEraTest = sGhostEra.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).fail()
+  run ghostEraTest = sGhostEra.then(deliverAll(true, fg("force", 4, 0, ""), NOF)).fail()
   run ghostEraNoneTest = sGhostEra.then(deliverAll(true, NOF, NOF)).expect(acc.on and inv)
   run eraRevokeSubjRunsTest = sEraRevokeSubj.expect(signed.length() == 3 and foldp(natSeq(t))._2.length() == 2 and invLive)
   // A RevokeSubject or a control op that carries an era is refused, as the chain refuses it.
@@ -1381,8 +1391,8 @@ module mNoAdoptOp {
 }
 module mNoKeyOp {
   import snapshot(MUTANTS = Set("noKeyOp")).*
-  run caughtTest = sNet.then(deliverAll(true, fg("key", 0, 0, "U"), NOF)).expect(not(inv))
-  run indepTest = sNet.then(deliverAll(true, fg("key", 0, 0, "U"), NOF)).expect(not(invIndep))
+  run caughtTest = sNet.then(deliverAll(true, fg("key", 0, 0, ROOT), NOF)).expect(not(inv))
+  run indepTest = sNet.then(deliverAll(true, fg("key", 0, 0, ROOT), NOF)).expect(not(invIndep))
 }
 module mNoCaps {
   import snapshot(MUTANTS = Set("noCaps")).*
@@ -1574,7 +1584,13 @@ module mNoRecordRef {
 }
 module mNoAuthorEraRef {
   import snapshot(MUTANTS = Set("noAuthorEraRef")).*
-  run caughtTest = sGhostEra.then(deliverAll(true, fg("force", 3, 0, ""), NOF)).expect(not(inv))
+  run caughtTest = sGhostEra.then(deliverAll(true, fg("force", 4, 0, ""), NOF)).expect(not(inv))
+}
+// Caught by invSigned alone: the key it lets a subject without an era in force hold grants nothing in the model; in the
+// code that binding names the subject's devices (its label), which the Go tests hold.
+module mNoIntro {
+  import snapshot(MUTANTS = Set("noIntro")).*
+  run caughtTest = sDeadOld.then(deliverAll(true, fg("key", 0, 0, "U"), fg("drop", 1, 0, ""))).expect(not(inv))
 }
 module mRevokeSubjAnyEra {
   import snapshot(MUTANTS = Set("revokeSubjAnyEra")).*

@@ -71,6 +71,12 @@ func (v *Verifier) rights(st *state.State, t uint64) error {
 	r.cl.checked(t)
 	r.cl.run()
 	r.eras, r.facts = 0, 0
+	for i := range st.Keys() {
+		k := state.KID(i)
+		if st.Key(k).Role == state.RoleSubject && r.ix.Introduced(k) == NoOp {
+			return &RecordError{Kind: RecordSubject, ID: uint32(k), Op: NoOp, Err: ErrRecordOps}
+		}
+	}
 	for i := range st.Eras() {
 		e := state.EID(i)
 		if r.cl.eras.has(uint32(e)) {

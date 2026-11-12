@@ -548,6 +548,9 @@ func (ix *Index) grant(pos uint32, c *Carried, o *op.Op) error {
 	if !ok || ix.st.Key(k).Role != state.RoleSubject {
 		return ErrOpRef
 	}
+	if g.Label == nil && ix.introAt[k] == NoOp {
+		return ErrOpKey
+	}
 	if g.Label != nil {
 		if _, err := ix.introduce(id, state.RoleSubject, uint32(k), pos); err != nil {
 			return err

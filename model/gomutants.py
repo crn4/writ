@@ -105,6 +105,9 @@ MUTANTS = {
     "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
     "retirePoolAnyFact": [("cli/ops.go", "if f, ok := st.FactByRef(r); !ok || st.Fact(f).Kind != state.FactPool {", "if _, ok := st.FactByRef(r); !ok {")],
     "retirePoolAnyKey": [("cli/ops.go", "if !ok || st.Key(k).Role != state.RolePool {", "if !ok {")],
+    "sameSecondPrepare": [("anchor/app.go", "\tif t <= a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t < a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "sameSecondProcess": [("anchor/app.go", "\tif len(req.Txs) > 0 && t <= a.time {", "\tif len(req.Txs) > 0 && t < a.time {")],
+    "sameSecondEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && t <= a.time {", "\tif t <= a.time {")],
     "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
     "hurryNoBlockBound": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif !block.Before(n.since) {")],
     "hurryNoTimeEnd": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif n.left <= 0 {")],
@@ -339,6 +342,9 @@ MUTANTS = {
     "snapNoRouteDNS": [("snapshot/rights.go", " || !authz.RouteDNS(b.Prefixes, b.DNS, st.Params().NetworkPrefix)) {", ") {")],
     "pathAtFirst": [("snapshot/rights.go", "\t\tif p := c.Path(); n == i {\n\t\t\treturn p, true", "\t\tif n == i {\n\t\t\treturn c.Path(), true")],
     "snapNoLabelMatch": [("snapshot/index.go", "\t\tif !bytes.Equal(ix.st.Bytes(ix.st.Key(k).Label), g.Label) {", "\t\tif !bytes.Equal(ix.st.Bytes(ix.st.Key(k).Label), g.Label) && false {")],
+    "introNoCarry": [("snapshot/closure.go", "\t\tif p := c.ix.Introduced(k); p != NoOp {", "\t\tif p := c.ix.Introduced(k); p != NoOp && false {")],
+    "introUnchecked": [("snapshot/rights.go", "\t\tif st.Key(k).Role == state.RoleSubject && r.ix.Introduced(k) == NoOp {", "\t\tif st.Key(k).Role == state.RoleSubject && r.ix.Introduced(k) == NoOp && false {")],
+    "introAnyOrder": [("snapshot/index.go", "\tif g.Label == nil && ix.introAt[k] == NoOp {", "\tif g.Label == nil && ix.introAt[k] == NoOp && false {")],
     "baseAnyRegenesis": [("ledger/ledger.go", "\tif m.Regenesis != 0 {", "\tif m.Regenesis != 0 && false {")],
     "baseGenesisChain": [("ledger/ledger.go", " || !bytes.Equal(s.ChainID(), []byte(g.ChainID)) {", " {")],
     "baseGenesisFileAny": [("ledger/ledger.go", "\t\tif !bytes.Equal(g, canon) {", "\t\tif !bytes.Equal(g, canon) && false {")],
@@ -458,11 +464,13 @@ PACKAGES = {name: "./cli/" for name in ("recentAnyAge", "orphanRevokedByRefAutho
                                          "showNoAnchors", "shortKeyNames", "retirePoolAnyFact", "retirePoolAnyKey")}
 PACKAGES["followIgnoresHash"] = "./ledger/"
 PACKAGES["factAsOpNoDNS"] = "./snapshot/"
-PACKAGES.update({name: "./snapshot/" for name in ("snapNoRouteDNS", "pathAtFirst", "snapNoLabelMatch")})
+PACKAGES.update({name: "./snapshot/" for name in ("snapNoRouteDNS", "pathAtFirst", "snapNoLabelMatch", "introNoCarry", "introUnchecked",
+                                                  "introAnyOrder")})
 PACKAGES.update({name: "agent/follow:TestBoot.*" for name in ("bootAtOrAboveRoot", "bootNoSizeCap", "bootNoMarker", "bootIgnoresMarker",
                                                             "bootNoLastBlock", "bootUnsigned", "bootInstallBeforeRoot", "bootKeepsStaging",
                                                             "bootMarkerDeferred", "bootAnyAppHashLength", "bootPieceHeight", "bootPieceSize",
                                                             "bootPieceOverrun", "bootFirstSourceOnly", "bootAnyNextSet")})
+PACKAGES.update({name: "anchor:TestNoOpsInASecondTaken" for name in ("sameSecondPrepare", "sameSecondProcess", "sameSecondEmptyRefused")})
 PACKAGES["bootKeepsStaleHead"] = "agent/relayd:TestRelayStartsFromASnapshot"
 PACKAGES.update({name: "agent/mobile:TestPhoneStartsFromASnapshot" for name in ("phoneBootNoTrust", "phoneBootOff", "phoneBootNoSave", "phoneSnapshotAlways")})
 PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis", "baseAnyChain", "baseAnyAnchorKey", "baseBesideOld",

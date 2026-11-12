@@ -2338,8 +2338,14 @@ func (c *sdCase) final() string {
 				return "dangling"
 			}
 		}
-		if x.Kind == op.KindGrant && x.Body.Grant.Label != nil {
-			labels[x.Body.Grant.Subject.ID()]++
+		if x.Kind == op.KindGrant {
+			id := x.Body.Grant.Subject.ID()
+			if x.Body.Grant.Label == nil && labels[id] == 0 {
+				return "intro"
+			}
+			if x.Body.Grant.Label != nil {
+				labels[id]++
+			}
 		}
 	}
 	for _, n := range labels {
@@ -2362,37 +2368,6 @@ func (c *sdCase) representable() string {
 		}
 		if !dup {
 			return "structure"
-		}
-	}
-	at, w := opgen.At(c.now), st.Params().OrphanWindow
-	in := func(e state.EID) bool {
-		d := st.Death(e)
-		return at < d || at-d < w
-	}
-	base := map[state.EID]bool{}
-	for i := range st.Eras() {
-		if e := state.EID(i); st.OwnAlive(e, at) && in(e) {
-			base[e] = true
-		}
-	}
-	for i := range st.Facts() {
-		if f := st.Fact(state.FID(i)); f.GoneAt == 0 && f.Basis != state.NoEra && in(f.Basis) {
-			base[f.Basis] = true
-		}
-	}
-	checked := map[state.KID]bool{}
-	for e := range base {
-		checked[st.Era(e).Subject] = true
-		if iss := st.Era(e).Issuer; iss != state.NoEra {
-			checked[st.Era(iss).Subject] = true
-		}
-	}
-	for _, f := range c.forgs {
-		if f.k != "key" || f.s == opgen.Root {
-			continue
-		}
-		if k, ok := c.subject(f.s); ok && !checked[k] {
-			return "unresolved"
 		}
 	}
 	return ""

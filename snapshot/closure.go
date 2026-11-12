@@ -86,6 +86,15 @@ func (c *closure) checked(t uint64) {
 			c.orphan(fact.Basis)
 		}
 	}
+	for i := range st.Keys() {
+		k := state.KID(i)
+		if st.Key(k).Role != state.RoleSubject {
+			continue
+		}
+		if p := c.ix.Introduced(k); p != NoOp {
+			c.era(state.EID(c.ix.Op(p - 1).First))
+		}
+	}
 }
 
 func (c *closure) orphan(x state.EID) {

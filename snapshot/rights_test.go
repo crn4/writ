@@ -501,10 +501,10 @@ func TestVerifyModelTable(t *testing.T) {
 		tc{"fiatTimeShiftTest", with("sAdoptLate", func(fx *forged) *forged { return fx.force(4, 0).edit(closeAt(fx, 0, 6)) }), ErrOrphan, true},
 		tc{"fiatTimeShiftSubjTest", with("sAdoptLateSubj", func(fx *forged) *forged { return fx.force(4, 0).edit(closeAt(fx, 0, 6)) }), ErrOrphan, true},
 		tc{"lateAdoptNoRevokeTest", with("sAdoptLate", forceAll(4)), ErrOrphan, true},
-		tc{"missingGrantTest", with("sFiat2", func(fx *forged) *forged { return fx.force(4, 0).edit(closeAt(fx, 1, 3)).drop(1) }), ErrRecordOps, true},
+		tc{"missingGrantTest", with("sFiat2", func(fx *forged) *forged { return fx.force(4, 0).edit(closeAt(fx, 1, 3)).drop(1) }), ErrOpKey, true},
 		tc{"missingGrantDoubleTest", with("sDoubleAdopt", func(fx *forged) *forged {
 			return fx.force(4, 0).force(5, 0).edit(closeAt(fx, 0, 5)).drop(0)
-		}), ErrRecordOps, true},
+		}), ErrOpKey, true},
 		tc{"thiefRevokeTest", with("sThiefRevoke", forceAll(3, 4)), ErrOpRight, true},
 		tc{"dropRevokeTest", with("sAdopt", func(fx *forged) *forged { return fx.drop(3) }), ErrOrphan, true},
 		tc{"prevExtendDroppedTest", with("sPrevExtended", func(fx *forged) *forged { return fx.drop(1) }), ErrRecordOps, true},
@@ -531,7 +531,7 @@ func TestVerifyModelTable(t *testing.T) {
 		tc{"shortExtendTest", with("sShortExtend", forceAll(1)), ErrOpRight, true},
 		tc{"missingRevokeTest", with("sMissing", forceAll(2)), ErrOpRef, true},
 		tc{"missingExtendTest", with("sMissing", forceAll(3)), ErrOpRef, true},
-		tc{"ghostEraTest", with("sGhostEra", forceAll(3)), ErrOpRef, true},
+		tc{"ghostEraTest", with("sGhostEra", forceAll(4)), ErrOpRef, true},
 		tc{"eraRevokeSubjTest", with("sEraRevokeSubj", forceAll(2)), ErrOpRight, true},
 		tc{"revokeTwiceTest", with("sRevokeReorder", forceAll(3)), ErrOpDuplicate, true},
 	)
@@ -970,15 +970,16 @@ func TestVerifyRightsGoMore(t *testing.T) {
 			n := netOf(t, func(n *opgen.Net) {
 				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "A", admin, 2, 10))
 				n.Hon(opgen.Root, opgen.PGrant(opgen.NoEra, "B", admin, 2, 10))
+				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "rule", Area: "t1"}}, 1, 9))
 				n.Hon("A", opgen.PGrant(0, "U", []opgen.Cap{{Act: "enroll", Area: "t1"}}, 1, 9))
 				applied(t, n)
 			})
 			fx := newForged(t, n, nil)
-			b, u := eraByOp(t, fx.st, n.Ops[1]), eraByOp(t, fx.st, n.Ops[2])
+			b, u := eraByOp(t, fx.st, n.Ops[1]), eraByOp(t, fx.st, n.Ops[3])
 			fx.edit(func(st *state.State) { st.AdoptEra(u, b, st.Era(b).Subject) })
 			tx := fx.craft("B", b, op.KindRevokeEra, func(body *op.Body) { body.RevokeEra = op.RevokeEra{Era: opgen.EraRefOf(fx.st, u)} })
 			forceOp(t, fx.st, tx, fx.T, true)
-			return fx.keep(2).carry(tx)
+			return fx.keep(3).carry(tx)
 		}, ErrOpRight},
 		{"a subject's RevokeEra of its era carried without the era's Grant", func(t testing.TB) *forged {
 			n := netOf(t, func(n *opgen.Net) {

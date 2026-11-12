@@ -179,6 +179,9 @@ func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposa
 	if err != nil {
 		return nil, err
 	}
+	if t <= a.time {
+		return &abci.ResponsePrepareProposal{}, nil
+	}
 	txs := fit(req.Txs, req.MaxTxBytes)
 	for len(txs) > 0 {
 		errs := a.errsFor(len(txs))
@@ -212,6 +215,9 @@ func (a *App) ProcessProposal(_ context.Context, req *abci.RequestProcessProposa
 	}
 	t, err := seconds(req.Time)
 	if err != nil {
+		return reject, nil
+	}
+	if len(req.Txs) > 0 && t <= a.time {
 		return reject, nil
 	}
 	errs := a.errsFor(len(req.Txs))

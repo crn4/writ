@@ -301,10 +301,11 @@ var Scenarios = []Scenario{
 	{"sGhostEra", func(n *Net) {
 		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 10))
 		n.Hon("A", PGrant(0, "U", enr, 1, 8))
-		n.Hon("A", PX("revokeEra", 0, 1))
+		n.Hon("A", PGrant(0, "U", enr, 1, 8))
+		n.Hon("A", PX("revokeEra", 0, 2))
 		ticks(n, 3)
-		n.Thief("A", 1, "", withD(PX("extend", 3, 1), 4))
-	}, 4, 3},
+		n.Thief("A", 1, "", withD(PX("extend", 4, 2), 4))
+	}, 5, 4},
 	{"sEraRevokeSubj", func(n *Net) {
 		n.Hon(Root, PGrant(NoEra, "A", Admin("t1"), 2, 8))
 		n.Hon("A", PEnroll(0, "", "n1"))
@@ -457,7 +458,7 @@ var Refusals = map[string]map[int]error{
 	"sLiveKey":       {3: fold.ErrTaken},
 	"sShortExtend":   {1: fold.ErrState},
 	"sMissing":       {1: fold.ErrRight, 2: fold.ErrRef, 3: fold.ErrRef},
-	"sGhostEra":      {3: fold.ErrRef},
+	"sGhostEra":      {4: fold.ErrRef},
 	"sEraRevokeSubj": {2: fold.ErrRight},
 	"seedFiat":       {3: fold.ErrState},
 	"seedFiatChain":  {4: fold.ErrState},

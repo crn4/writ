@@ -114,7 +114,7 @@ Unknown fields and trailing data are refused.
 | `local_peers` | false | allow several peers on one IP address (local networks) |
 | `empty_blocks_seconds` | 10 | empty block interval when idle; 0 makes empty blocks without a pause; block time trails real time by up to about 2 × this interval + `commit_timeout_ms`, which must stay below the agents' `freshness.slack` (30 s), or idle freshness rounds fail. An anchor that is the chain's only validator makes blocks without the pause after a start until it finalizes one whose time is not before the start: the first carries the time of its last commit before the stop, the next the current time, so a block with the current time comes about 2 × `commit_timeout_ms` after the start instead of two intervals later; the pause also comes back after `hurry_blocks` blocks finalized since the start, whatever their time, so a clock stepped back or a start that replays old blocks does not leave the anchor making empty blocks without a pause |
 | `hurry_blocks` | 3 | at most this many blocks are made without the pause after a start (at least 1) |
-| `commit_timeout_ms` | 1000 | CometBFT commit timeout |
+| `commit_timeout_ms` | 1000 | CometBFT commit timeout; below 1000 an operation can wait for the next second, since a block carries operations only when its second is later than the previous block's |
 | `sig_cache_log` | 16 | signature cache of 2^k entries (k ≤ 24) |
 | `app.dir` | `HOME/writ` | snapshot directory (absolute) |
 | `app.snapshot_ops` | 5000 | a snapshot is written after the Commit of a block once this many applied operations follow the last attempt… |

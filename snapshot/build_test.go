@@ -98,49 +98,49 @@ var modelCarried = map[string][]int{
 	"sExtended":      {0, 1, 2},
 	"sCosig":         {0},
 	"sWide":          {0},
-	"sDead":          {},
-	"sTermNow":       {},
+	"sDead":          {0},
+	"sTermNow":       {0},
 	"sChain":         {0, 1, 2, 3, 5},
-	"sDeadExtend":    {1},
-	"sExtendOther":   {0},
+	"sDeadExtend":    {0, 1, 2, 3, 5},
+	"sExtendOther":   {0, 1},
 	"sForeign":       {0, 1},
 	"sArea":          {0},
 	"sDupKey":        {0, 1},
 	"sDupKeyGone":    {0},
-	"sDeadOld":       {0},
+	"sDeadOld":       {0, 1},
 	"sAdoptPre":      {0, 1, 2, 3},
-	"sAdoptLate":     {},
+	"sAdoptLate":     {0, 1, 2},
 	"sPool":          {0, 1, 2, 3},
 	"sPoolRetracted": {0, 1, 2},
 	"sFiat":          {0, 1, 2},
 	"sFiatChain":     {0, 1, 2, 3},
 	"sFiat2":         {0, 1, 2, 3},
 	"sThiefRevoke":   {0, 1, 2},
-	"sAdoptLateSubj": {},
+	"sAdoptLateSubj": {0, 1, 2},
 	"sPrevExtended":  {0, 1, 2, 3, 4, 5},
 	"sAdoptSubj":     {0, 1, 2, 3, 4},
 	"sEarlyRevoke":   {0, 2, 3},
 	"sDoubleAdopt":   {0, 1, 2, 3},
-	"sMidAdopt":      {1, 2},
+	"sMidAdopt":      {0, 1, 2},
 	"sTwoAdopts":     {0, 1, 2, 3, 4, 5},
-	"sInvalidCreate": {3},
-	"sPrevWide":      {0, 4},
+	"sInvalidCreate": {0, 3},
+	"sPrevWide":      {0, 1, 4},
 	"sDeadKey":       {0, 1},
 	"sLiveKey":       {0, 1, 2, 4},
 	"sShortExtend":   {0},
 	"sMissing":       {0},
-	"sGhostEra":      {0},
+	"sGhostEra":      {0, 1},
 	"sEraRevokeSubj": {0, 1},
-	"sSubjExpired":   {},
+	"sSubjExpired":   {0},
 	"sRevokeReorder": {0, 1, 2, 3, 4},
 	"seedNet":        {0, 1, 2, 3},
 	"seedAdopt":      {0, 1, 2},
 	"seedAdopt2":     {0, 1, 2, 3, 4},
 	"seedFiat":       {0, 1, 2},
 	"seedFiatChain":  {0, 1, 2, 3},
-	"seedCreate":     {3},
-	"seedMid":        {1, 2},
-	"seedWide":       {0, 4},
+	"seedCreate":     {0, 3},
+	"seedMid":        {0, 1, 2},
+	"seedWide":       {0, 1, 4},
 	"seedPool":       {0, 1, 2, 3},
 }
 
@@ -359,21 +359,23 @@ func TestBuildRuleCases(t *testing.T) {
 			return m.tm + 1, []int{a, u, n, rev, b, ad}
 		}},
 		{"author's era of a forced Extend", func(m *miniNet) (int, []int) {
-			c := m.grant("", -1, "C1", "c", opgen.Admin("t1"), 2)
+			ci := m.grant("", -1, "C1", "c", opgen.Admin("t1"), 30)
+			c := m.grant("", -1, "C1", "", opgen.Admin("t1"), 2)
 			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
 			term := opgen.At(m.tm + 40)
 			ext := m.do("C1", c, op.KindExtend, func(b *op.Body) { b.Extend = op.Extend{Era: m.refs[a], Term: term} }, nil, true)
-			return m.tm + 8, []int{c, a, ext}
+			return m.tm + 8, []int{ci, c, a, ext}
 		}},
 		{"author's era of a carried Revoke", func(m *miniNet) (int, []int) {
-			c := m.grant("", -1, "C1", "c", opgen.Admin("t1"), 2)
+			ci := m.grant("", -1, "C1", "c", opgen.Admin("t1"), 30)
+			c := m.grant("", -1, "C1", "", opgen.Admin("t1"), 2)
 			a := m.grant("", -1, "A1", "a", opgen.Admin("t1"), 30)
 			u := m.grant("A1", a, "U1", "u", enrollT1, 30)
 			rev := m.do("", -1, op.KindRevokeEra, func(b *op.Body) { b.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, false)
 			b := m.grant("", -1, "B1", "b", opgen.Admin("t1"), 30)
 			ad := m.do("B1", b, op.KindAdopt, func(bd *op.Body) { bd.Adopt = op.Adopt{Eras: refs(m.refs[u]), Facts: noFacts()} }, nil, false)
 			forced := m.do("C1", c, op.KindRevokeEra, func(bd *op.Body) { bd.RevokeEra = op.RevokeEra{Era: m.refs[a]} }, nil, true)
-			return m.tm + 8, []int{c, a, u, rev, b, ad, forced}
+			return m.tm + 8, []int{ci, c, a, u, rev, b, ad, forced}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -633,7 +635,7 @@ func TestBuildControl(t *testing.T) {
 		}
 	}
 	f := mustBuild(t, netBuildInput(t, n), &p)
-	if got, want := carriedIDs(t, n, &f, &p), []int{0, 1, 2, 4}; !slices.Equal(got, want) {
+	if got, want := carriedIDs(t, n, &f, &p), []int{0, 1, 2, 3, 4}; !slices.Equal(got, want) {
 		t.Fatalf("carried %v, want %v", got, want)
 	}
 	if len(f.Control.Ops) != 1 || len(f.Control.Regenesis) != 1 || f.Manifest.Regenesis != 1 {
