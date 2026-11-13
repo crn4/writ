@@ -149,7 +149,6 @@ MUTANTS = {
     "guardNoUpper": [("anchor/config.go", "c.GuardSeconds > 86400 || ", "")],
     "clockErrorZero": [("anchor/config.go", "c.ClockError < 1 || ", "")],
     "pulseNoUpper": [("anchor/node.go", "c.PulseSeconds > 3600 || ", "")],
-    "freshAnyVersionIsHead": [("anchor/freshness.go", "\tif v != fresh.HeadVersion {", "\tif false && v != fresh.HeadVersion {")],
     "ruleNoTimeCheck": [('fresh/rule.go', '|| !r.heightOK(h) || !r.timeOK(h, boot) {', '|| !r.heightOK(h) {')],
     "ruleNoLag": [('fresh/rule.go', 'if h.Time+r.p.Lag < anchorClock || ', 'if ')],
     "ruleNoHeadAge": [('fresh/rule.go', 'h.Time > h.HeadTime+r.p.Trust || ', '')],
@@ -600,7 +599,7 @@ PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
 PACKAGES["pulseUncheckedPeriod"] = "anchor:TestPaceConfig.*"
-PACKAGES.update({name: "anchor:TestPulse.*|TestSignGate.*|TestMonoClock|TestFreshnessDispatch" for name in ("gateTimeOutsideLock", "pulseWhileSyncing", "zeroLeaseAccepted", "freshAnyVersionIsHead")})
+PACKAGES.update({name: "anchor:TestPulse.*|TestSignGate.*|TestMonoClock|TestFreshnessDispatch" for name in ("gateTimeOutsideLock", "pulseWhileSyncing", "zeroLeaseAccepted")})
 PACKAGES["movedWhileSyncing"] = "anchor:TestRecentByTheAnchorsClock"
 PACKAGES["heldNoReconcile"] = "anchor:TestHeldReconcilesWithTheMempool"
 PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in ("guardNoUpper", "clockErrorZero", "pulseNoUpper")})

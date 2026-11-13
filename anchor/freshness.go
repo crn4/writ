@@ -1,7 +1,6 @@
 package anchor
 
 import (
-	"crypto/rand"
 	"errors"
 	"io"
 	"net"
@@ -81,23 +80,10 @@ func (r *responder) respond(req []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if v != fresh.HeadVersion {
-		if r.pulse == nil {
-			return nil, ErrNoPulse
-		}
-		return r.pulse.answer(&nonce, v == fresh.PeerVersion)
+	if r.pulse == nil {
+		return nil, ErrNoPulse
 	}
-	h := r.blocks.Height()
-	meta := r.blocks.LoadBlockMeta(h)
-	if h < 1 || meta == nil || len(meta.BlockID.Hash) != 32 {
-		return nil, errors.New("anchor: no committed block yet")
-	}
-	res := fresh.Response{Anchor: r.id, Height: uint64(h)}
-	copy(res.HeaderHash[:], meta.BlockID.Hash)
-	if res.Sig, err = r.key.Sign(rand.Reader, fresh.AppendMessage(nil, r.chainID, &nonce, &res.HeaderHash)); err != nil {
-		return nil, err
-	}
-	return res.Append(nil), nil
+	return r.pulse.answer(&nonce, v == fresh.PeerVersion)
 }
 
 func (r *responder) ServeHTTP(w http.ResponseWriter, req *http.Request) {

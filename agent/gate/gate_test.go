@@ -42,8 +42,8 @@ func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
 	if a.silent {
 		return nil, errors.New("down")
 	}
-	v, nonce, err := fresh.DecodeAnyRequest(req)
-	if err != nil || v == fresh.HeadVersion {
+	_, nonce, err := fresh.DecodeAnyRequest(req)
+	if err != nil {
 		return nil, errors.New("bad request")
 	}
 	p := a.w.pulse()
