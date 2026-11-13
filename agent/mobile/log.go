@@ -2,12 +2,18 @@ package mobile
 
 import (
 	"bytes"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
 )
 
-const maxLine = 512
+const (
+	maxLine  = 512
+	maxLog   = 128 << 10
+	LogFile  = "core.log"
+	runStart = "--- core started ---"
+)
 
 type entry struct {
 	line, key, until string
@@ -19,9 +25,77 @@ type ring struct {
 	entries []entry
 	next    int
 	full    bool
+	path    string
+	file    *os.File
+	size    int64
 }
 
 func newRing(n int) *ring { return &ring{entries: make([]entry, n)} }
+
+func openRing(n int, path string) *ring {
+	r := newRing(n)
+	r.path = path
+	var lines []string
+	for _, p := range []string{path + ".1", path} {
+		if b, err := os.ReadFile(p); err == nil {
+			lines = append(lines, strings.Split(strings.TrimRight(string(b), "\n"), "\n")...)
+		}
+	}
+	for _, l := range lines[max(0, len(lines)-(n-1)):] {
+		if l != "" {
+			r.add(strings.Clone(l))
+		}
+	}
+	r.reopen()
+	r.add(runStart)
+	r.persist(runStart)
+	return r
+}
+
+func (r *ring) reopen() {
+	f, err := os.OpenFile(r.path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	r.file = f
+	if st, err := f.Stat(); err == nil {
+		r.size = st.Size()
+	}
+}
+
+func (r *ring) close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		r.file.Close()
+		r.file = nil
+	}
+}
+
+func (r *ring) persist(line string) {
+	if r.file == nil {
+		return
+	}
+	if r.size+int64(len(line))+1 > maxLog {
+		r.file.Close()
+		r.file = nil
+		os.Rename(r.path, r.path+".1")
+		r.reopen()
+		if r.file == nil {
+			return
+		}
+	}
+	n, _ := r.file.WriteString(line + "\n")
+	r.size += int64(n)
+}
+
+func (r *ring) add(line string) {
+	key, _ := untimed(line)
+	n := len(r.entries)
+	r.entries[r.next] = entry{line: line, key: key, repeat: 1}
+	r.next = (r.next + 1) % n
+	r.full = r.full || r.next == 0
+}
 
 func untimed(line string) (string, string) {
 	if rest, ok := strings.CutPrefix(line, "time="); ok {
@@ -56,6 +130,7 @@ func (r *ring) Write(p []byte) (int, error) {
 	r.entries[r.next] = entry{line: line, key: key, repeat: 1}
 	r.next = (r.next + 1) % n
 	r.full = r.full || r.next == 0
+	r.persist(line)
 	return len(p), nil
 }
 

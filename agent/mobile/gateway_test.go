@@ -134,7 +134,7 @@ func trustAt(c *anchortest.Cluster, l *config.Light, fr *config.Freshness) {
 	l.TrustHeight, l.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
 	l.ClockDrift = config.Duration(60 * time.Second)
 	fr.TTL, fr.Slack, fr.Timeout = config.Duration(ttl), config.Duration(12*time.Second), config.Duration(2*time.Second)
-	fr.Lag = config.Duration(8*time.Second)
+	fr.Lag = config.Duration(8 * time.Second)
 }
 
 func startRelay(t *testing.T, c *anchortest.Cluster, gen string) *relayd.Relay {

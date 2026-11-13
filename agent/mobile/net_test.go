@@ -296,7 +296,7 @@ func (n *network) startServer() {
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(n.c.BlockHash(0, 2))
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(ttl), config.Duration(12*time.Second), config.Duration(2*time.Second)
-	cfg.Freshness.Lag = config.Duration(8*time.Second)
+	cfg.Freshness.Lag = config.Duration(8 * time.Second)
 	cfg.Filter.Capacity, cfg.Filter.PerPeer = 1<<14, 1<<12
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Tunnel.ListenPort = n.srvPort
@@ -462,7 +462,7 @@ func TestPhone(t *testing.T) {
 	if took > 2*time.Second {
 		t.Fatalf("the server reached %v after a restart, want at most 2s", took)
 	}
-	for _, line := range p.core.Status().Log {
+	for _, line := range thisRun(p.core.Status().Log) {
 		if strings.Contains(line, "a new ledger") {
 			t.Fatalf("the restart started over: %s", line)
 		}
@@ -747,7 +747,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 		return false
 	}
 	newLedger := func(p *phone) bool {
-		return slices.ContainsFunc(p.core.Status().Log, func(l string) bool { return strings.Contains(l, "a new ledger") })
+		return slices.ContainsFunc(thisRun(p.core.Status().Log), func(l string) bool { return strings.Contains(l, "a new ledger") })
 	}
 	old := pkgAt(n.c.Height(0) - 1)
 	p := run(old)
@@ -842,7 +842,7 @@ func TestPhoneStartsFromASnapshot(t *testing.T) {
 	again := n.startPhone(dir, b, &sleepClock{})
 	defer again.core.Stop()
 	within(t, 10*time.Second, "the server after a restart", func() bool { return again.get(n.srvAddr, 300*time.Millisecond) })
-	logs := strings.Join(again.core.logs.snapshot(), "\n")
+	logs := strings.Join(thisRun(again.core.logs.snapshot()), "\n")
 	if strings.Contains(logs, "replaying it") || strings.Contains(logs, "snapshot") {
 		t.Fatalf("the restart did not keep the ledger:\n%s", logs)
 	}

@@ -126,5 +126,11 @@ enum Store {
         try removePackage()
         try removeGateways()
         try removeKeys()
+        for name in ["core.log", "core.log.1"] {
+            do {
+                try FileManager.default.removeItem(at: directory().appendingPathComponent(name))
+            } catch CocoaError.fileNoSuchFile {
+            }
+        }
     }
 }

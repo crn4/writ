@@ -137,7 +137,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if set.Procs > 0 {
 		runtime.GOMAXPROCS(set.Procs)
 	}
-	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: newRing(set.LogLines), done: make(chan struct{}),
+	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: openRing(set.LogLines, filepath.Join(dir, LogFile)), done: make(chan struct{}),
 		kick: make(chan struct{}, 1), looped: make(chan struct{}), served: make(chan struct{}), applied: &sync.Mutex{}, changed: newChange()}
 	node := k.Node
 	c.signer = &node
@@ -145,6 +145,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	defer func() {
 		if err != nil {
 			c.cancel()
+			c.logs.close()
 		}
 	}()
 	c.log = slog.New(slog.NewTextHandler(c.logs, nil))
@@ -356,6 +357,7 @@ func (c *Core) Stop() {
 		<-c.served
 		c.tun.Close()
 		c.http.CloseIdleConnections()
+		c.logs.close()
 	})
 }
 
