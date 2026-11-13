@@ -29,7 +29,7 @@ type Testnet struct {
 	Anchors     int
 	Host        string
 	BasePort    int
-	EmptyBlocks int64
+	Renewal     int64
 	CommitMS    int64
 	Snapshots   int64
 	Keep        int
@@ -168,7 +168,9 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	nc.Service = tn.Service(i)
 	nc.Reflect = tn.Reflect(i)
 	nc.LocalPeers = true
-	nc.EmptyBlocksSeconds = tn.EmptyBlocks
+	if tn.Renewal > 0 {
+		nc.App.RenewalSeconds = uint64(tn.Renewal)
+	}
 	if tn.SourceConns > 0 {
 		nc.ServiceSourceConns = tn.SourceConns
 	}

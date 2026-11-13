@@ -64,6 +64,7 @@ type responder struct {
 	key     sig.PrivateKey
 	id      op.KeyID
 	blocks  *store.BlockStore
+	pulse   *pulser
 }
 
 func newResponder(chainID string, key sig.PrivateKey, blocks *store.BlockStore) (*responder, error) {
@@ -76,9 +77,15 @@ func newResponder(chainID string, key sig.PrivateKey, blocks *store.BlockStore) 
 }
 
 func (r *responder) respond(req []byte) ([]byte, error) {
-	nonce, err := fresh.DecodeRequest(req)
+	v, nonce, err := fresh.DecodeAnyRequest(req)
 	if err != nil {
 		return nil, err
+	}
+	if v != fresh.HeadVersion {
+		if r.pulse == nil {
+			return nil, ErrNoPulse
+		}
+		return r.pulse.answer(&nonce)
 	}
 	h := r.blocks.Height()
 	meta := r.blocks.LoadBlockMeta(h)
@@ -109,7 +116,7 @@ func (r *responder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	w.Header().Set("Content-Type", "application/cbor")

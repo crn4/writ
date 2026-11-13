@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	wireVersion = 1
+	HeadVersion = 1
+	wireVersion = HeadVersion
 	NonceSize   = 32
 	domain      = "writ/fresh\x00"
 )
@@ -37,18 +38,31 @@ func AppendRequest(dst []byte, nonce *Nonce) []byte {
 }
 
 func DecodeRequest(b []byte) (Nonce, error) {
+	v, n, err := DecodeAnyRequest(b)
+	if err != nil || v != wireVersion {
+		return Nonce{}, ErrWire
+	}
+	return n, nil
+}
+
+func AppendPulseRequest(dst []byte, nonce *Nonce) []byte {
+	return codec.AppendBytes(codec.AppendUint(codec.AppendArray(dst, 2), pulseVersion), nonce[:])
+}
+
+func DecodeAnyRequest(b []byte) (uint64, Nonce, error) {
 	var n Nonce
 	d := codec.NewDecoder(b)
 	if d.ArrayOf(2) != nil {
-		return n, ErrWire
+		return 0, n, ErrWire
 	}
-	if v, err := d.Uint(); err != nil || v != wireVersion {
-		return n, ErrWire
+	v, err := d.Uint()
+	if err != nil || v != wireVersion && v != pulseVersion {
+		return 0, n, ErrWire
 	}
 	if d.FixedBytes(n[:]) != nil || d.Done() != nil {
-		return n, ErrWire
+		return 0, n, ErrWire
 	}
-	return n, nil
+	return v, n, nil
 }
 
 func (r *Response) Append(dst []byte) []byte {

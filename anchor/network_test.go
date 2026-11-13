@@ -90,6 +90,10 @@ func newCluster(t *testing.T, n, followers int, snapshots int64) *cluster {
 }
 
 func newClusterOf(t *testing.T, n, followers int, snapshots int64, rootKey op.PubKey, root *sig.PrivateKey) *cluster {
+	return newClusterPaced(t, n, followers, snapshots, rootKey, root, 1)
+}
+
+func newClusterPaced(t *testing.T, n, followers int, snapshots int64, rootKey op.PubKey, root *sig.PrivateKey, renew int64) *cluster {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
@@ -100,7 +104,7 @@ func newClusterOf(t *testing.T, n, followers int, snapshots int64, rootKey op.Pu
 	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(rootKey)}}
 	c := &cluster{t: t, w: w, bin: anchorBin, tn: Testnet{Dir: t.TempDir(), Anchors: n, Host: "127.0.0.1", BasePort: freeBase(t, n+followers),
-		CommitMS: 300, EmptyBlocks: 1, Snapshots: snapshots, Keep: 20}}
+		CommitMS: 300, Renewal: renew, Snapshots: snapshots, Keep: 20}}
 	if err := c.tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +251,37 @@ func TestNetworkOfFour(t *testing.T) {
 	c.start(3)
 	c.waitHeight(3, h2+1)
 	c.sameHashes(h2+1, 0, 1, 2, 3)
+}
+
+func TestQuietChain(t *testing.T) {
+	root := key(t, "root")
+	c := newClusterPaced(t, 4, 0, 0, pub(&root), &root, 0)
+	c.waitHeight(0, 1)
+	time.Sleep(3 * time.Second)
+	idle := c.height(0)
+	time.Sleep(14 * time.Second)
+	if h := c.height(0); h != idle {
+		t.Fatalf("an idle chain made blocks: %d -> %d", idle, h)
+	}
+	k := key(t, "member")
+	c.w.time = uint64(time.Now().Unix())
+	h := c.submit(0, c.w.grant(&k, 1))
+	if h < idle+2 {
+		t.Fatalf("the operation after silence went into block %d, the head was %d: no wake block", h, idle)
+	}
+	b, err := c.client(0).Block(context.Background(), &h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lag := time.Since(b.Block.Time); lag > 15*time.Second {
+		t.Fatalf("the operation's block is %v behind the clock", lag)
+	}
+	time.Sleep(4 * time.Second)
+	settled := c.height(0)
+	time.Sleep(5 * time.Second)
+	if h := c.height(0); h != settled {
+		t.Fatalf("the chain kept making blocks after the operation: %d -> %d", settled, h)
+	}
 }
 
 func (c *cluster) validator(i int) op.ValidatorKey {

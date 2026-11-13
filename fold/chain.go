@@ -40,6 +40,10 @@ func (c *Chain) Check(tx []byte) error {
 	return c.check.Check(tx)
 }
 
+func (c *Chain) CheckAt(tx []byte, t, tol uint64) (uint64, error) {
+	return c.check.CheckAt(tx, t, tol)
+}
+
 func (c *Chain) ResetPool() {
 	c.check.Reset()
 }

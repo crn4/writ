@@ -365,3 +365,53 @@ func FuzzEndpoints(f *testing.F) {
 		}
 	})
 }
+
+func TestRecentByTheAnchorsClock(t *testing.T) {
+	p := newPeerNet(t)
+	window := time.Duration(p.e.cfg.MaxAgeSeconds) * time.Second
+	hashOf := func(h int64) *[32]byte {
+		var x [32]byte
+		copy(x[:], p.heads[h].BlockID.Hash)
+		return &x
+	}
+	p.e.moved(false)
+	if !p.e.recent(100, hashOf(100)) {
+		t.Fatal("the head is not recent")
+	}
+	p.clock = p.clock.Add(time.Hour)
+	p.heads[101] = meta(101, 10_000+3600)
+	p.e.moved(false)
+	for _, c := range []struct {
+		name   string
+		after  time.Duration
+		height int64
+		want   bool
+	}{
+		{"the head replaced after an hour of silence, just now", 0, 100, true},
+		{"within the window", window - time.Second, 100, true},
+		{"past the window", window + time.Second, 100, false},
+		{"replaced before the anchor started, by block times", 0, 90, false},
+		{"the new head", window + time.Hour, 101, true},
+	} {
+		saved := p.clock
+		p.clock = p.clock.Add(c.after)
+		if got := p.e.recent(uint64(c.height), hashOf(c.height)); got != c.want {
+			t.Fatalf("%s: recent %v", c.name, got)
+		}
+		p.clock = saved
+	}
+	p.clock = p.clock.Add(window + time.Second)
+	p.heads[102] = meta(102, 10_000+7200)
+	p.e.moved(false)
+	if p.e.recent(100, hashOf(100)) {
+		t.Fatal("a block replaced longer ago than the window, its record dropped, is recent")
+	}
+	if !p.e.recent(101, hashOf(101)) {
+		t.Fatal("the block just replaced is not recent")
+	}
+	p.heads[103] = meta(103, 10_000+7300)
+	p.e.moved(true)
+	if p.e.recent(101, hashOf(101)) {
+		t.Fatal("a block replaced while catching up counts as just replaced")
+	}
+}

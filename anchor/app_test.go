@@ -107,7 +107,7 @@ func newApp(t testing.TB, dir string, v fold.Verifier) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.clock = func() time.Time { return time.Unix(start+1_000_000, 0) }
+	a.clock = func() time.Time { return time.Unix(int64(a.time)+2, 0) }
 	return a
 }
 
@@ -560,5 +560,229 @@ func TestNoOpsInASecondTaken(t *testing.T) {
 	prep, err := fresh.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{fresh.grant(&a, 1)}, MaxTxBytes: 1 << 20, Time: g, Height: 1})
 	if err != nil || len(prep.Txs) != 0 {
 		t.Fatalf("the first block at the genesis time kept %d txs: %v", len(prep.Txs), err)
+	}
+}
+
+func TestNextBlock(t *testing.T) {
+	w := newNet(t, 7)
+	var got time.Duration
+	w.app.pace = func(d time.Duration) { got = d }
+	w.app.cfg.RenewalSeconds = 100
+	w.block()
+	head := time.Unix(int64(w.app.time), 0)
+	for _, c := range []struct {
+		name string
+		now  time.Time
+		want time.Duration
+	}{
+		{"at the head", head, 100 * time.Second},
+		{"halfway", head.Add(40 * time.Second), 60 * time.Second},
+		{"renewal due", head.Add(100 * time.Second), time.Millisecond},
+		{"renewal overdue", head.Add(time.Hour), time.Millisecond},
+	} {
+		if d := w.app.nextBlock(c.now); d != c.want {
+			t.Fatalf("%s: next block in %v, want %v", c.name, d, c.want)
+		}
+	}
+	if got != w.app.nextBlock(w.app.clock()) {
+		t.Fatalf("commit paced %v", got)
+	}
+	nv, nf := key(t, "new validator"), key(t, "new freshness")
+	w.block(w.anchorSet([]op.ValidatorKey{validatorOf(&w.anchors[3])}, []op.Anchor{{Validator: validatorOf(&nv), Freshness: pub(&nf)}}, 1, &nf))
+	for i := range 2 {
+		if got != time.Millisecond {
+			t.Fatalf("block %d after the anchor set paced %v", i, got)
+		}
+		w.block()
+	}
+	if got != 98*time.Second {
+		t.Fatalf("after the update took effect paced %v", got)
+	}
+}
+
+func TestWakeBound(t *testing.T) {
+	w := newNet(t, 4)
+	w.block()
+	admin := key(t, "admin")
+	grant := w.grant(&admin, 1)
+	now := time.Unix(int64(w.app.time)+100, 0)
+	w.app.clock = func() time.Time { return now }
+	bound := time.Duration(w.app.cfg.WakeBound) * time.Second
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		ops  bool
+	}{
+		{"current", now.Add(-time.Second), true},
+		{"at the bound", now.Add(-bound), true},
+		{"asleep", now.Add(-bound - time.Second), false},
+	} {
+		prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{grant}, MaxTxBytes: 1 << 20, Time: c.at, Height: w.app.height + 1})
+		if err != nil || (len(prep.Txs) == 1) != c.ops {
+			t.Fatalf("%s: prepare kept %d txs: %v", c.name, len(prep.Txs), err)
+		}
+		proc, err := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Txs: [][]byte{grant}, Time: c.at, Height: w.app.height + 1})
+		if err != nil || proc.IsAccepted() != c.ops {
+			t.Fatalf("%s: process accepted %v: %v", c.name, proc.IsAccepted(), err)
+		}
+		empty, err := w.app.ProcessProposal(ctx, &abci.RequestProcessProposal{Time: c.at, Height: w.app.height + 1})
+		if err != nil || !empty.IsAccepted() {
+			t.Fatalf("%s: an empty wake block refused", c.name)
+		}
+	}
+}
+
+func TestGuard(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.guards = true
+	w.app.cfg.RenewalSeconds = 10 * params.Day
+	w.block()
+	admin := key(t, "admin")
+	grant := w.grant(&admin, 1)
+	now := time.Unix(int64(w.app.time)+1, 0)
+	w.app.clock = func() time.Time { return now }
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant, Type: abci.CheckTxType_New}); !r.IsOK() {
+		t.Fatalf("grant: %s", r.Log)
+	}
+	x := time.Duration(w.app.cfg.GuardSeconds) * time.Second
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+		held bool
+	}{
+		{"just submitted", 0, false},
+		{"at X", x, false},
+		{"past X", x + time.Second, true},
+	} {
+		if got := w.app.held(now.Add(c.at)); got != c.held {
+			t.Fatalf("%s: held %v", c.name, got)
+		}
+	}
+	if !w.app.held(now.Add(time.Hour)) {
+		t.Fatal("an includable operation stopped holding the guard")
+	}
+	if w.app.held(now.Add(time.Duration(params.Day)*time.Second + time.Hour)) {
+		t.Fatal("an operation past its NotAfter (a poison) holds the guard")
+	}
+	w.app.guard.keep(now.Add(x+time.Second), x, func([32]byte) bool { return true })
+	if !w.app.held(now.Add(x + time.Second)) {
+		t.Fatal("an operation still in the mempool was dropped")
+	}
+	w.app.guard.keep(now.Add(x), x, func([32]byte) bool { return false })
+	if !w.app.held(now.Add(x + time.Second)) {
+		t.Fatal("an operation not yet past X was dropped while it may still be entering the mempool")
+	}
+	w.app.guard.keep(now.Add(x+time.Second), x, func([32]byte) bool { return false })
+	if w.app.held(now.Add(x + time.Second)) {
+		t.Fatal("an operation gone from the mempool holds the guard")
+	}
+	w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant, Type: abci.CheckTxType_Recheck})
+	w.app.guard.add(grant, now, uint64(now.Unix())+params.Day)
+	w.app.cfg.RenewalSeconds = 1000
+	w.block(grant)
+	if w.app.held(now.Add(x + time.Second)) {
+		t.Fatal("a committed operation holds the guard")
+	}
+	head := time.Unix(int64(w.app.time), 0)
+	due := head.Add(1000 * time.Second)
+	for _, c := range []struct {
+		name string
+		at   time.Time
+		held bool
+	}{
+		{"before the renewal", due.Add(-time.Second), false},
+		{"renewal due", due, false},
+		{"renewal overdue by X", due.Add(x), true},
+	} {
+		if got := w.app.held(c.at); got != c.held {
+			t.Fatalf("%s: held %v", c.name, got)
+		}
+	}
+}
+
+func TestGuardDropsRecheckFailures(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.guards = true
+	w.block()
+	admin := key(t, "admin")
+	grant := w.grant(&admin, 1)
+	now := time.Unix(int64(w.app.time)+1, 0)
+	w.app.clock = func() time.Time { return now }
+	w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant, Type: abci.CheckTxType_New})
+	w.block(grant)
+	w.app.guard.add(grant, now, uint64(now.Unix())+params.Day)
+	if r, _ := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: grant, Type: abci.CheckTxType_Recheck}); r.IsOK() {
+		t.Fatal("a committed operation passed the recheck")
+	}
+	if w.app.held(now.Add(time.Hour)) {
+		t.Fatal("an operation evicted by the recheck holds the guard")
+	}
+}
+
+func TestNextBlockDeadlines(t *testing.T) {
+	p := newPeerNet(t)
+	a := p.app
+	a.cfg.RenewalSeconds = 100 * params.Day
+	head := time.Unix(int64(a.time), 0)
+	death := time.Unix(int64(start+30*params.Day), 0)
+	if d := a.nextBlock(head); d != death.Sub(head) {
+		t.Fatalf("the era's death is %v away, paced %v", death.Sub(head), d)
+	}
+	if d := a.nextBlock(death); d != time.Millisecond {
+		t.Fatalf("at the death paced %v", d)
+	}
+	a.cfg.RenewalSeconds = ^uint64(0)
+	if d := a.nextBlock(head); d != death.Sub(head) {
+		t.Fatalf("an overflowing renewal paced %v", d)
+	}
+	a.cfg.HaltHeight = a.height + 3
+	if d := a.nextBlock(head); d != time.Millisecond {
+		t.Fatalf("below the halt height paced %v", d)
+	}
+	a.cfg.HaltHeight = a.height
+	if d := a.nextBlock(head); d != death.Sub(head) {
+		t.Fatalf("at the halt height paced %v", d)
+	}
+}
+
+func TestNextBlockFar(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.RenewalSeconds = ^uint64(0)
+	w.block()
+	if d := w.app.nextBlock(time.Unix(int64(w.app.time), 0)); d < 100*365*24*time.Hour {
+		t.Fatalf("no deadline paced %v", d)
+	}
+}
+
+func TestPaceConfigRelations(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		edit func(c *NodeConfig)
+		ok   bool
+	}{
+		{"default", func(*NodeConfig) {}, true},
+		{"wake bound below the commit timeout and clock error", func(c *NodeConfig) { c.App.WakeBound, c.CommitTimeoutMS = 11, 1000 }, false},
+		{"wake bound just above", func(c *NodeConfig) { c.App.WakeBound, c.CommitTimeoutMS = 12, 1000 }, true},
+		{"alarm within the wake bound", func(c *NodeConfig) { c.ClockAlarmSeconds = c.App.WakeBound }, false},
+		{"clock error too large", func(c *NodeConfig) { c.App.ClockError = 3601 }, false},
+		{"pulse period past the nodes' lag", func(c *NodeConfig) { c.PulseSeconds = 10 }, false},
+		{"pulse period within it", func(c *NodeConfig) { c.PulseSeconds = 9 }, true},
+		{"pulse period overflowing", func(c *NodeConfig) { c.PulseSeconds = 1<<63 - 1 }, false},
+	} {
+		n := DefaultNodeConfig(t.TempDir())
+		c.edit(&n)
+		if err := n.Validate(); (err == nil) != c.ok {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestGuardOnlyOnAPulsingAnchor(t *testing.T) {
+	w := newNet(t, 4)
+	w.block()
+	admin := key(t, "admin")
+	w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: w.grant(&admin, 1), Type: abci.CheckTxType_New})
+	if len(w.app.guard.wait) != 0 {
+		t.Fatal("a follower without a pulse keeps a guard table")
 	}
 }

@@ -17,8 +17,8 @@ func TestFreshAfterAnchorReboot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	const emptyBlocks, commitMS = 10, 1000
-	c := anchortest.NewPaced(t, anchorBin, 1, "127.0.0.1", anchortest.FreeBase(t, 1), emptyBlocks, commitMS)
+	const renewal, commitMS = 10, 1000
+	c := anchortest.NewPaced(t, anchorBin, 1, "127.0.0.1", anchortest.FreeBase(t, 1), renewal, commitMS)
 	c.WaitHeight(0, 2)
 	srv := newNode(t, c, writeGenesis(t, &c.G))
 	srv.cfg.Freshness = config.Default().Freshness
@@ -60,10 +60,10 @@ func TestFreshAfterAnchorReboot(t *testing.T) {
 	h, _ := head()
 	seen := start.Add(current)
 	c.WaitHeight(0, h+1)
-	if gap := time.Since(seen); gap < emptyBlocks*time.Second-time.Second {
+	if gap := time.Since(seen); gap < renewal*time.Second-time.Second {
 		t.Fatalf("the block after the first current one came %v after it, before the empty block interval", gap)
 	}
-	if limit := emptyBlocks * time.Second; current > limit || fresh > limit {
+	if limit := renewal * time.Second; current > limit || fresh > limit {
 		t.Fatalf("a current block %v and freshness %v after the anchor's start, not within %v", current, fresh, limit)
 	}
 }
@@ -72,8 +72,8 @@ func TestFreshRestartWithinBlock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	const emptyBlocks, commitMS = 10, 1000
-	c := anchortest.NewPaced(t, anchorBin, 1, "127.0.0.1", anchortest.FreeBase(t, 1), emptyBlocks, commitMS)
+	const renewal, commitMS = 10, 1000
+	c := anchortest.NewPaced(t, anchorBin, 1, "127.0.0.1", anchortest.FreeBase(t, 1), renewal, commitMS)
 	c.WaitHeight(0, 2)
 	srv := newNode(t, c, writeGenesis(t, &c.G))
 	srv.cfg.Freshness = config.Default().Freshness
@@ -103,7 +103,7 @@ func TestFreshRestartWithinBlock(t *testing.T) {
 		srv.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
 		start := time.Now()
 		srv.start()
-		d := since(t, start, 2*emptyBlocks*time.Second, "fresh after a restart within one block", func() bool { return srv.status().Fresh })
+		d := since(t, start, 2*renewal*time.Second, "fresh after a restart within one block", func() bool { return srv.status().Fresh })
 		if h := head(); h != s.Head.Height {
 			t.Logf("attempt %d: a block came before freshness (head %d, saved %d)", attempt, h, s.Head.Height)
 			continue

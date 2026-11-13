@@ -105,14 +105,53 @@ MUTANTS = {
     "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
     "retirePoolAnyFact": [("cli/ops.go", "if f, ok := st.FactByRef(r); !ok || st.Fact(f).Kind != state.FactPool {", "if _, ok := st.FactByRef(r); !ok {")],
     "retirePoolAnyKey": [("cli/ops.go", "if !ok || st.Key(k).Role != state.RolePool {", "if !ok {")],
-    "sameSecondPrepare": [("anchor/app.go", "\tif t <= a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t < a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
-    "sameSecondProcess": [("anchor/app.go", "\tif len(req.Txs) > 0 && t <= a.time {", "\tif len(req.Txs) > 0 && t < a.time {")],
-    "sameSecondEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && t <= a.time {", "\tif t <= a.time {")],
+    "sameSecondPrepare": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t < a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "sameSecondProcess": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && (t < a.time || a.asleep(req.Time)) {")],
+    "sameSecondEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif t <= a.time || len(req.Txs) > 0 && a.asleep(req.Time) {")],
+    "wakePrepareIgnored": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t <= a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "wakeProcessIgnored": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && t <= a.time {")],
+    "wakeEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && t <= a.time || a.asleep(req.Time) {")],
+    "paceNoUpdateBlocks": [("anchor/app.go", "\tif a.update > 0 && a.height < a.update+2 || a.cfg.HaltHeight > a.height {", "\tif a.update > 0 && a.height < a.update+1 || a.cfg.HaltHeight > a.height {")],
+    "paceNoRenewal": [("anchor/app.go", "\treturn min(a.chain.Table().ValidUntil(), renew)", "\treturn a.chain.Table().ValidUntil()")],
+    "paceNotOnCommit": [("anchor/app.go", "\tif a.pace != nil {\n\t\ta.pace(a.nextBlock(a.clock()))\n\t}", "")],
+    "checkNoTolerance": [("fold/check.go", "\tps := probes(t, tol, c.f.last)", "\tps := probes(t, 0, c.f.last)")],
+    "checkAtHead": [("fold/check.go", "\tps := probes(t, tol, c.f.last)", "\tps := probes(c.f.last, tol, c.f.last)")],
+    "guardIgnoresNotAfter": [("anchor/guard.go", "\t\tif w.notAfter >= t && now.Sub(w.seen) > x {", "\t\tif (w.notAfter >= t || t > 0) && now.Sub(w.seen) > x {")],
+    "guardNoDeadline": [("anchor/app.go", "\treturn due > 0 && head < due && due < farFuture && now.Unix() >= int64(due)+a.cfg.GuardSeconds", "\treturn false && due > 0 && head < due")],
+    "guardKeepsCommitted": [("anchor/app.go", "\tfor _, tx := range req.Txs {\n\t\ta.guard.drop(tx)\n\t}\n", "")],
+    "guardKeepsEvicted": [("anchor/app.go", "\t\tif req.Type == abci.CheckTxType_Recheck {\n\t\t\ta.guard.drop(req.Tx)\n\t\t}\n", "")],
+    "guardKeepsGone": [("anchor/guard.go", "\t\tif now.Sub(w.seen) > x && !inPool(h) {", "\t\tif false && now.Sub(w.seen) > x && !inPool(h) {")],
+    "guardDropsEntering": [("anchor/guard.go", "\t\tif now.Sub(w.seen) > x && !inPool(h) {", "\t\tif (now.Sub(w.seen) > x || true) && !inPool(h) {")],
+    "guardOnFollower": [("anchor/app.go", "\tif req.Type == abci.CheckTxType_New && a.guards {", "\tif req.Type == abci.CheckTxType_New {")],
+    "pulseLaterRound": [("anchor/pulse.go", "s.Height == height+1 && (s.Step >= stepPrecommit || s.Round > 0) {", "s.Height == height+1 && s.Step >= stepPrecommit {")],
+    "pulseAtHalt": [("anchor/pulse.go", "\tif p.halted(h + 1) {\n\t\treturn nil\n\t}", "")],
+    "pulseClockLeaseAhead": [("anchor/pulse.go", "last: lease - leaseAhead, lease: lease}", "last: lease, lease: lease}")],
+    "recentByBlockTime": [("anchor/endpoints.go", "\tif replaced, known := e.replacedAt(int64(height)); known {", "\tif replaced, known := e.replacedAt(int64(height)); false && known {")],
+    "pulseUncheckedPeriod": [("anchor/node.go", "c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= nodeLag || ", "")],
+    "pulseAfterPrecommit": [("anchor/pulse.go", "s.Height == height+1 && (s.Step >= stepPrecommit || s.Round > 0) {", "s.Height == height+1 && s.Round > 0 {")],
+    "pulseClockBack": [("anchor/pulse.go", "\tt := max(uint64(max(now.Unix(), 0)), m.last)", "\tt := uint64(max(now.Unix(), 0))")],
+    "pulseClockNoLease": [("anchor/pulse.go", "\treturn &mono{path: path, last: lease - leaseAhead, lease: lease}, nil", "\treturn &mono{path: path, lease: lease - lease}, nil")],
+    "pulseWhileHeld": [("anchor/pulse.go", "\tif p.held(now) {\n\t\treturn nil\n\t}", "\t_ = now")],
+    "pulseUnsynced": [("anchor/pulse.go", "\tif p.syncing() || !p.synced() {", "\tif p.syncing() {")],
+    "answerUnsynced": [("anchor/pulse.go", "\tif !p.synced() {\n\t\treturn nil, ErrUnsynced\n\t}", "")],
+    "memberWindowAtHead": [("anchor/member.go", "\tat := uint64(max(e.now().Unix(), 0))", "\tat := uint64(max(e.blocks.LoadBlockMeta(e.blocks.Height()).Header.Time.Unix(), 0))")],
+    "paceNoValidUntil": [("anchor/app.go", "\treturn min(a.chain.Table().ValidUntil(), renew)", "\treturn renew")],
+    "paceNoHalt": [("anchor/app.go", "\tif a.update > 0 && a.height < a.update+2 || a.cfg.HaltHeight > a.height {", "\tif a.update > 0 && a.height < a.update+2 {")],
+    "paceRenewOverflow": [("anchor/app.go", "\tif renew < a.time {\n\t\trenew = ^uint64(0)\n\t}", "")],
+    "paceUpdateLostOnStart": [("anchor/app.go", "\t\ta.update = a.height\n", "")],
+    "paceWakeUnchecked": [("anchor/node.go", " || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) ||", " ||")],
+    "probesNoFloor": [("fold/check.go", "\treturn [3]uint64{max(t, floor), lo, hi}", "\treturn [3]uint64{t, lo, hi}")],
+    "gateTimeOutsideLock": [("anchor/pulse.go", "\tg.mu.Lock()\n\tdefer g.mu.Unlock()\n\ts := g.pv.LastSignState", "\tg.mu.Lock()\n\ts := g.pv.LastSignState\n\tg.mu.Unlock()")],
+    "pulseWhileSyncing": [("anchor/pulse.go", "\tif p.syncing() || !p.synced() {", "\tif !p.synced() {")],
+    "movedWhileSyncing": [("anchor/endpoints.go", "\tif e.moves == nil || syncing {", "\tif e.moves == nil {")],
+    "heldNoReconcile": [("anchor/app.go", "\t\ta.guard.keep(now, x, func(h [32]byte) bool { _, ok := in[h]; return ok })\n", "\t\t_ = in\n")],
+    "zeroLeaseAccepted": [("anchor/pulse.go", "\tif lease < leaseAhead {\n\t\treturn nil, ErrPulseClock\n\t}\n", "")],
+    "guardNoUpper": [("anchor/config.go", "c.GuardSeconds > 86400 || ", "")],
+    "clockErrorZero": [("anchor/config.go", "c.ClockError < 1 || ", "")],
+    "pulseNoUpper": [("anchor/node.go", "c.PulseSeconds > 3600 || ", "")],
+    "freshAnyVersionIsHead": [("anchor/freshness.go", "\tif v != fresh.HeadVersion {", "\tif false && v != fresh.HeadVersion {")],
+    "checkReplayAtHead": [("fold/check.go", "c.f.Apply(e, c.at[i]) != nil {", "c.f.Apply(e, c.f.last) != nil {"), ("fold/check.go", "\tfor i, end := range c.ends {", "\tfor _, end := range c.ends {")],
     "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
-    "hurryNoBlockBound": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif !block.Before(n.since) {")],
-    "hurryNoTimeEnd": [("anchor/node.go", "\tif !block.Before(n.since) || n.left <= 0 {", "\tif n.left <= 0 {")],
-    "hurryNoCount": [("anchor/node.go", "n.idle, n.since, n.left = n.pace.CreateEmptyBlocksInterval, now, n.cfg.HurryBlocks", "n.idle, n.since = n.pace.CreateEmptyBlocksInterval, now")],
-    "hurryBlocksUnchecked": [("anchor/node.go", "c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 ||", "c.EmptyBlocksSeconds < 0 ||")],
     "haltIgnored": [("anchor/app.go", "return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }", "return false }")],
     "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
     "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
@@ -548,7 +587,22 @@ FOLLOW_MUTANTS = {
 }
 MUTANTS.update(FOLLOW_MUTANTS)
 PACKAGES.update({name: "agent" for name in FOLLOW_MUTANTS})
-PACKAGES.update({name: "anchor:TestHurry.*" for name in ("hurryNoBlockBound", "hurryNoTimeEnd", "hurryNoCount", "hurryBlocksUnchecked")})
+PACKAGES.update({name: "anchor:TestWakeBound" for name in ("wakePrepareIgnored", "wakeProcessIgnored", "wakeEmptyRefused")})
+PACKAGES.update({name: "anchor:TestNextBlock" for name in ("paceNoUpdateBlocks", "paceNoRenewal", "paceNotOnCommit")})
+PACKAGES.update({name: "fold:TestCheckAtClockWithTolerance" for name in ("checkNoTolerance", "checkAtHead", "checkReplayAtHead")})
+PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardIgnoresNotAfter", "guardNoDeadline", "guardKeepsCommitted", "guardKeepsEvicted", "guardKeepsGone")})
+PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseAfterPrecommit", "pulseClockBack", "pulseClockNoLease", "pulseWhileHeld", "pulseUnsynced", "answerUnsynced")})
+PACKAGES["memberWindowAtHead"] = "anchor:TestMemberDelegationByClockOnAQuietChain"
+PACKAGES.update({name: "anchor:TestNextBlock.*|TestRestartFromSnapshot|TestPaceConfig.*" for name in ("paceNoValidUntil", "paceNoHalt", "paceRenewOverflow", "paceUpdateLostOnStart", "paceWakeUnchecked")})
+PACKAGES["probesNoFloor"] = "fold:TestProbes"
+PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
+PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
+PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
+PACKAGES["pulseUncheckedPeriod"] = "anchor:TestPaceConfig.*"
+PACKAGES.update({name: "anchor:TestPulse.*|TestSignGate.*|TestMonoClock|TestFreshnessDispatch" for name in ("gateTimeOutsideLock", "pulseWhileSyncing", "zeroLeaseAccepted", "freshAnyVersionIsHead")})
+PACKAGES["movedWhileSyncing"] = "anchor:TestRecentByTheAnchorsClock"
+PACKAGES["heldNoReconcile"] = "anchor:TestHeldReconcilesWithTheMempool"
+PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in ("guardNoUpper", "clockErrorZero", "pulseNoUpper")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",

@@ -133,7 +133,7 @@ func network(name string, args []string) (*anchor.Testnet, *flag.FlagSet, func()
 		if err != nil {
 			return err
 		}
-		*tn = anchor.Testnet{Dir: abs, Anchors: *n, Host: *host, BasePort: *port, EmptyBlocks: 10, CommitMS: 1000}
+		*tn = anchor.Testnet{Dir: abs, Anchors: *n, Host: *host, BasePort: *port, CommitMS: 1000}
 		return nil
 	}
 }

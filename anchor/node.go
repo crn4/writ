@@ -21,6 +21,7 @@ import (
 	"github.com/cometbft/cometbft/privval"
 	"github.com/cometbft/cometbft/proxy"
 	"github.com/cometbft/cometbft/types"
+	cmttypes "github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
@@ -29,6 +30,8 @@ import (
 )
 
 const NodeFile = "node.json"
+
+const nodeLag = 20
 
 type NodeConfig struct {
 	App                Config         `json:"app"`
@@ -40,11 +43,10 @@ type NodeConfig struct {
 	ReflectRate        int            `json:"reflect_rate"`
 	Peers              []string       `json:"peers"`
 	LocalPeers         bool           `json:"local_peers"`
-	EmptyBlocksSeconds int64          `json:"empty_blocks_seconds"`
-	HurryBlocks        int            `json:"hurry_blocks"`
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
+	PulseSeconds       int64          `json:"pulse_seconds"`
 	LogLevel           LogLevel       `json:"log_level"`
 	ServiceTimeoutMS   int64          `json:"service_timeout_ms"`
 	ServiceMaxConns    int            `json:"service_max_conns"`
@@ -61,12 +63,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		EmptyBlocksSeconds: 10, HurryBlocks: 3, CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.EmptyBlocksSeconds < 0 || c.HurryBlocks < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if err := c.Endpoints.Validate(); err != nil {
@@ -78,7 +80,13 @@ func (c *NodeConfig) Validate() error {
 	if err := c.Mailbox.Validate(c.ServiceTimeoutMS, c.ServiceMaxConns); err != nil {
 		return err
 	}
-	return c.App.Validate()
+	if err := c.App.Validate(); err != nil {
+		return err
+	}
+	if c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= nodeLag || c.App.WakeBound > 1<<30 || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) || c.ClockAlarmSeconds <= c.App.WakeBound {
+		return ErrConfig
+	}
+	return nil
 }
 
 func (n *Node) handler() http.Handler {
@@ -130,7 +138,7 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.RPC.ListenAddress = c.RPC
 	cfg.Consensus.TimeoutCommit = time.Duration(c.CommitTimeoutMS) * time.Millisecond
 	cfg.Consensus.CreateEmptyBlocks = true
-	cfg.Consensus.CreateEmptyBlocksInterval = time.Duration(c.EmptyBlocksSeconds) * time.Second
+	cfg.Consensus.CreateEmptyBlocksInterval = time.Millisecond
 	cfg.Mempool.Recheck = true
 	cfg.TxIndex.Indexer = "null"
 	return cfg
@@ -152,9 +160,6 @@ type Node struct {
 	Comet *node.Node
 	cfg   NodeConfig
 	pace  *cmtcfg.ConsensusConfig
-	idle  time.Duration
-	since time.Time
-	left  int
 	srv   *http.Server
 	cert  atomic.Pointer[tls.Certificate]
 	stop  chan struct{}
@@ -187,29 +192,10 @@ func (n *Node) Start() error {
 	return nil
 }
 
-func (n *Node) hurry() {
-	if n.pace.CreateEmptyBlocksInterval > 0 && !n.Comet.ConsensusReactor().WaitSync() {
-		n.hurryFrom(time.Now())
-	}
-}
-
-func (n *Node) hurryFrom(now time.Time) {
-	n.idle, n.since, n.left = n.pace.CreateEmptyBlocksInterval, now, n.cfg.HurryBlocks
-	n.pace.CreateEmptyBlocksInterval = 0
-}
-
-func (n *Node) finalized(block time.Time) {
-	if n.idle == 0 {
-		return
-	}
-	n.left--
-	if !block.Before(n.since) || n.left <= 0 {
-		n.pace.CreateEmptyBlocksInterval, n.idle = n.idle, 0
-	}
-}
-
 func (n *Node) start() error {
-	n.hurry()
+	n.App.mark()
+	n.pace.CreateEmptyBlocksInterval = n.App.nextBlock(n.App.clock())
+	n.App.pace = func(d time.Duration) { n.pace.CreateEmptyBlocksInterval = d }
 	if n.resp == nil {
 		return n.Comet.Start()
 	}
@@ -226,6 +212,10 @@ func (n *Node) start() error {
 	}
 	n.stop = make(chan struct{})
 	go n.rotate()
+	n.ends.moved(n.Comet.ConsensusReactor().WaitSync())
+	if p := n.resp.pulse; p != nil {
+		go p.run(n.stop, time.Duration(n.cfg.PulseSeconds)*time.Second, func(err error) { n.log.Error("pulse", "err", err) })
+	}
 	go n.index.extend(n.Comet.BlockStore().Height())
 	n.srv = serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond)
 	return nil
@@ -305,9 +295,6 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	alarm := time.Duration(c.ClockAlarmSeconds) * time.Second
 	var last time.Time
 	app.onBlock = func(block time.Time) {
-		if nd != nil {
-			nd.finalized(block)
-		}
 		if n == nil || n.ConsensusReactor().WaitSync() || time.Since(last) < alarm {
 			return
 		}
@@ -316,7 +303,8 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			logger.Error("clock alarm: block time and the anchor's clock diverge", "block_time", block, "offset", d)
 		}
 	}
-	n, err = node.NewNode(cfg, pv, nodeKey, proxy.NewLocalClientCreator(app),
+	gate := &signGate{pv: pv}
+	n, err = node.NewNode(cfg, gate, nodeKey, proxy.NewLocalClientCreator(app),
 		node.DefaultGenesisDocProviderFunc(cfg), cmtcfg.DefaultDBProvider, node.DefaultMetricsProvider(cfg.Instrumentation), logger)
 	if err != nil {
 		return nil, err
@@ -325,6 +313,23 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if answers {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
 			return nil, err
+		}
+		clock, err := openMono(filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile))
+		if err != nil {
+			return nil, err
+		}
+		pool := n.Mempool()
+		p := &pulser{chainID: nd.resp.chainID, key: key, id: nd.resp.id, gate: gate, clock: clock, now: time.Now,
+			head: blockHead{n.BlockStore()}, kick: make(chan struct{}, 1),
+			halted:  app.halted,
+			syncing: func() bool { return n.ConsensusReactor().WaitSync() },
+			synced:  clockWatch(time.Duration(app.cfg.ClockError)*time.Second, logger),
+			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) }}
+		app.guards = true
+		nd.resp.pulse = p
+		app.committed = func() {
+			p.poke()
+			nd.ends.moved(n.ConsensusReactor().WaitSync())
 		}
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
 		nd.index = newBlockIndex(c.Blocks, n.BlockStore())

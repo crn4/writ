@@ -98,14 +98,6 @@ func (s *sources) take(ip netip.Addr, now int64) bool {
 
 func (e *endpoints) mono() int64 { return int64(e.now().Sub(e.start)) }
 
-func (e *endpoints) headTime() (uint64, bool) {
-	head := e.blocks.LoadBlockMeta(e.blocks.Height())
-	if head == nil {
-		return 0, false
-	}
-	return uint64(max(head.Header.Time.Unix(), 0)), true
-}
-
 func inWindow(t, notAfter uint64) bool {
 	return t < notAfter && notAfter-t <= delegation.MaxLifetime
 }
@@ -155,8 +147,8 @@ func (e *endpoints) memberQuery(b []byte) ([]byte, error) {
 	if !ok {
 		return nil, ErrNotPool
 	}
-	at, ok := e.headTime()
-	if !ok || !inWindow(at, dl.NotAfter) {
+	at := uint64(max(e.now().Unix(), 0))
+	if !inWindow(at, dl.NotAfter) {
 		return nil, ErrExpired
 	}
 	if !e.recent(q.Height, &q.HeaderHash) {

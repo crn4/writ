@@ -87,6 +87,9 @@ func TestRestartFromSnapshot(t *testing.T) {
 	if info.LastBlockHeight != 4 || string(info.LastBlockAppHash) != string(w.log[3].hash) {
 		t.Fatalf("info after restart: %v", info)
 	}
+	if d := a.nextBlock(time.Unix(int64(a.time), 0)); d != time.Millisecond {
+		t.Fatalf("a start from a snapshot does not make the blocks a validator update there may need: paced %v", d)
+	}
 	if _, err := a.InitChain(ctx, w.initRequest()); err != ErrStarted {
 		t.Fatalf("InitChain on a loaded chain: %v", err)
 	}
@@ -486,6 +489,12 @@ func TestConfigValidate(t *testing.T) {
 		func(c *Config) { c.VerifyThreads = 65 },
 		func(c *Config) { c.TimeTolerance = 0 },
 		func(c *Config) { c.HaltHeight = -1 },
+		func(c *Config) { c.WakeBound = 0 },
+		func(c *Config) { c.RenewalSeconds = 0 },
+		func(c *Config) { c.GuardSeconds = 0 },
+		func(c *Config) { c.GuardSeconds = 86401 },
+		func(c *Config) { c.ClockError = 0 },
+		func(c *Config) { c.ClockError = 3601 },
 	} {
 		c := good
 		edit(&c)

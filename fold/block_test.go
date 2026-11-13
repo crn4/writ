@@ -624,3 +624,69 @@ func TestReplayTableFollowsEachBlock(t *testing.T) {
 		t.Fatal("the scenario never let the nodes expire")
 	}
 }
+
+func TestCheckAtClockWithTolerance(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		shift func(base, window uint64) uint64
+		tol   uint64
+		ok    bool
+	}{
+		{"current", func(base, _ uint64) uint64 { return base }, 0, true},
+		{"expired by 3 s, no tolerance", func(base, _ uint64) uint64 { return base - day - 3 }, 0, false},
+		{"expired by 3 s, tolerance 2", func(base, _ uint64) uint64 { return base - day - 3 }, 2, false},
+		{"expired by 3 s, tolerance 4", func(base, _ uint64) uint64 { return base - day - 3 }, 4, true},
+		{"3 s past the window, no tolerance", func(base, w uint64) uint64 { return base + w - day + 3 }, 0, false},
+		{"3 s past the window, tolerance 4", func(base, w uint64) uint64 { return base + w - day + 3 }, 4, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNet(t)
+			n.admin("A", "a", "t1", 4, 6)
+			base := n.now + 100
+			ch := NewChain(n.s, n.f.verify, base-10)
+			n.hold = true
+			n.now = c.shift(base, n.s.Params().NotAfterWindow)
+			n.okErr(n.enroll("A", "a", "n1", "t1"))
+			n.now = base
+			n.okErr(n.enroll("A", "a", "n2", "t1"))
+			txs := n.take()
+			_, err := ch.CheckAt(txs[0], base, c.tol)
+			if (err == nil) != c.ok {
+				t.Fatalf("check: %v", err)
+			}
+			if !c.ok {
+				return
+			}
+			if _, err := ch.CheckAt(txs[1], base, c.tol); err != nil {
+				t.Fatalf("the next operation: %v", err)
+			}
+			errs := make([]error, 1)
+			if err := ch.Propose(txs[1:], base, errs); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ch.CheckAt(txs[1], base, c.tol); err != ErrCounter {
+				t.Fatalf("the pool was not replayed at its own times: %v", err)
+			}
+		})
+	}
+}
+
+func TestProbes(t *testing.T) {
+	const maxU = ^uint64(0)
+	for _, c := range []struct {
+		name          string
+		t, tol, floor uint64
+		want          [3]uint64
+	}{
+		{"no tolerance", 100, 0, 50, [3]uint64{100, 100, 100}},
+		{"inside", 100, 4, 50, [3]uint64{100, 96, 104}},
+		{"below the head", 40, 4, 50, [3]uint64{50, 50, 54}},
+		{"low edge at the head", 52, 4, 50, [3]uint64{52, 50, 56}},
+		{"tolerance above the time", 3, 4, 0, [3]uint64{3, 0, 7}},
+		{"overflow", maxU - 1, 4, 0, [3]uint64{maxU - 1, maxU - 5, maxU}},
+	} {
+		if got := probes(c.t, c.tol, c.floor); got != c.want {
+			t.Fatalf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}

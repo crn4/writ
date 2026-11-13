@@ -37,22 +37,29 @@ var (
 
 type App struct {
 	abci.BaseApplication
-	cfg     Config
-	store   *Store
-	verify  fold.Verifier
-	s       *state.State
-	chain   *fold.Chain
-	height  int64
-	time    uint64
-	hash    [32]byte
-	skipped []Skipped
-	snaps   snapshots
-	onBlock func(time.Time)
-	recheck bool
-	errs    []error
-	keep    [][]byte
-	clock   func() time.Time
-	view    atomic.Pointer[directory]
+	cfg       Config
+	store     *Store
+	verify    fold.Verifier
+	s         *state.State
+	chain     *fold.Chain
+	height    int64
+	time      uint64
+	hash      [32]byte
+	skipped   []Skipped
+	snaps     snapshots
+	onBlock   func(time.Time)
+	pace      func(time.Duration)
+	committed func()
+	update    int64
+	guard     *guard
+	guards    bool
+	dueAt     atomic.Uint64
+	headAt    atomic.Uint64
+	recheck   bool
+	errs      []error
+	keep      [][]byte
+	clock     func() time.Time
+	view      atomic.Pointer[directory]
 }
 
 func New(v fold.Verifier, cfg Config) (*App, error) {
@@ -63,13 +70,14 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now}
+	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now, guard: newGuard()}
 	a.snaps.p = cfg.snapshotParams()
 	if err := a.loadSnapshot(); err != nil {
 		return nil, err
 	}
 	if a.s != nil {
 		a.chain = fold.NewChain(a.s, v, a.time)
+		a.update = a.height
 	}
 	a.publish()
 	return a, nil
@@ -162,8 +170,20 @@ func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.Respon
 		a.chain.ResetPool()
 		a.recheck = false
 	}
-	if err := a.chain.Check(req.Tx); err != nil {
+	clock := a.clock()
+	now, err := seconds(clock)
+	if err != nil {
+		return nil, err
+	}
+	notAfter, err := a.chain.CheckAt(req.Tx, now, 2*a.cfg.ClockError)
+	if err != nil {
+		if req.Type == abci.CheckTxType_Recheck {
+			a.guard.drop(req.Tx)
+		}
 		return &abci.ResponseCheckTx{Code: codeError, Codespace: codespace, Log: err.Error()}, nil
+	}
+	if req.Type == abci.CheckTxType_New && a.guards {
+		a.guard.add(req.Tx, clock, notAfter)
 	}
 	return &abci.ResponseCheckTx{}, nil
 }
@@ -179,7 +199,7 @@ func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposa
 	if err != nil {
 		return nil, err
 	}
-	if t <= a.time {
+	if t <= a.time || a.asleep(req.Time) {
 		return &abci.ResponsePrepareProposal{}, nil
 	}
 	txs := fit(req.Txs, req.MaxTxBytes)
@@ -217,7 +237,7 @@ func (a *App) ProcessProposal(_ context.Context, req *abci.RequestProcessProposa
 	if err != nil {
 		return reject, nil
 	}
-	if len(req.Txs) > 0 && t <= a.time {
+	if len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {
 		return reject, nil
 	}
 	errs := a.errsFor(len(req.Txs))
@@ -253,9 +273,16 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		return nil, err
 	}
 	a.height, a.time, a.hash, a.recheck = req.Height, t, h, true
+	for _, tx := range req.Txs {
+		a.guard.drop(tx)
+	}
 	a.snaps.before = before
 	a.snaps.record(uint64(req.Height), t, req.Txs, errs)
-	if a.onBlock != nil {
+	updates := validatorUpdates(before, a.s.Control().Anchors)
+	if len(updates) > 0 {
+		a.update = req.Height
+	}
+	if a.onBlock != nil && len(req.Txs) > 0 {
 		a.onBlock(req.Time)
 	}
 	results := make([]*abci.ExecTxResult, len(req.Txs))
@@ -267,7 +294,7 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	}
 	return &abci.ResponseFinalizeBlock{
 		TxResults:        results,
-		ValidatorUpdates: validatorUpdates(before, a.s.Control().Anchors),
+		ValidatorUpdates: updates,
 		AppHash:          slices.Clone(a.hash[:]),
 	}, nil
 }
@@ -280,7 +307,69 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 		a.snapshot()
 	}
 	a.publish()
+	a.mark()
+	if a.pace != nil {
+		a.pace(a.nextBlock(a.clock()))
+	}
+	if a.committed != nil {
+		a.committed()
+	}
 	return &abci.ResponseCommit{}, nil
+}
+
+const farFuture = uint64(1 << 62)
+
+func (a *App) asleep(block time.Time) bool {
+	return block.Before(a.clock().Add(-time.Duration(a.cfg.WakeBound) * time.Second))
+}
+
+func (a *App) due() uint64 {
+	if a.update > 0 && a.height < a.update+2 || a.cfg.HaltHeight > a.height {
+		return 0
+	}
+	return a.deadline()
+}
+
+func (a *App) deadline() uint64 {
+	renew := a.time + a.cfg.RenewalSeconds
+	if renew < a.time {
+		renew = ^uint64(0)
+	}
+	return min(a.chain.Table().ValidUntil(), renew)
+}
+
+func (a *App) mark() {
+	if a.chain == nil {
+		return
+	}
+	a.dueAt.Store(a.deadline())
+	a.headAt.Store(a.time)
+}
+
+func (a *App) heldWith(now time.Time, reap func() cmttypes.Txs) bool {
+	x := time.Duration(a.cfg.GuardSeconds) * time.Second
+	if a.guard.old(now, x) {
+		in := poolHashes(reap())
+		a.guard.keep(now, x, func(h [32]byte) bool { _, ok := in[h]; return ok })
+	}
+	return a.held(now)
+}
+
+func (a *App) held(now time.Time) bool {
+	x := time.Duration(a.cfg.GuardSeconds) * time.Second
+	if a.guard.stuck(now, x) {
+		return true
+	}
+	due, head := a.dueAt.Load(), a.headAt.Load()
+	return due > 0 && head < due && due < farFuture && now.Unix() >= int64(due)+a.cfg.GuardSeconds
+}
+
+func (a *App) nextBlock(now time.Time) time.Duration {
+	if a.chain == nil {
+		return time.Millisecond
+	}
+	due := min(a.due(), farFuture)
+	return max(time.Millisecond, time.Unix(int64(due), 0).Sub(now))
 }
 
 func (a *App) VerifyVoteExtension(_ context.Context, req *abci.RequestVerifyVoteExtension) (*abci.ResponseVerifyVoteExtension, error) {

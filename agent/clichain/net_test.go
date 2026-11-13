@@ -326,7 +326,7 @@ func TestRegenesis(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: 4, Host: "127.0.0.1", BasePort: anchortest.FreeBase(t, 4), CommitMS: 300, EmptyBlocks: 1}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: 4, Host: "127.0.0.1", BasePort: anchortest.FreeBase(t, 4), CommitMS: 300, Renewal: 1}
 	for i := range 2 {
 		for _, f := range []string{"config/priv_validator_key.json", anchor.FreshnessFile} {
 			copyFile(t, filepath.Join(c.TN.Home(i), f), filepath.Join(tn.Home(i), f))

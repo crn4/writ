@@ -2,6 +2,8 @@ package anchor
 
 import (
 	"bytes"
+	"cmp"
+	"slices"
 	"errors"
 	"io"
 	"net/http"
@@ -98,6 +100,15 @@ type endpoints struct {
 	mu       sync.Mutex
 	slots    []slot
 	replays  map[op.KeyID]replay
+	movesMu  sync.Mutex
+	moves    []move
+	base     int64
+	dropped  int64
+}
+
+type move struct {
+	height int64
+	at     time.Time
 }
 
 func newEndpoints(chainID string, cfg EndpointConfig, blocks heads, view *atomic.Pointer[directory]) *endpoints {
@@ -115,7 +126,53 @@ func (e *endpoints) recent(height uint64, hash *[32]byte) bool {
 	if head == nil || at == nil || !bytes.Equal(at.BlockID.Hash, hash[:]) {
 		return false
 	}
-	return head.Header.Time.Sub(at.Header.Time) <= time.Duration(e.cfg.MaxAgeSeconds)*time.Second
+	if height == uint64(top) {
+		return true
+	}
+	window := time.Duration(e.cfg.MaxAgeSeconds) * time.Second
+	if replaced, known := e.replacedAt(int64(height)); known {
+		return e.now().Sub(replaced) <= window
+	}
+	return head.Header.Time.Sub(at.Header.Time) <= window
+}
+
+func (e *endpoints) moved(syncing bool) {
+	top, now := e.blocks.Height(), e.now()
+	window := time.Duration(e.cfg.MaxAgeSeconds) * time.Second
+	e.movesMu.Lock()
+	defer e.movesMu.Unlock()
+	if e.moves == nil || syncing {
+		e.base, e.dropped = top, -1
+		if e.moves == nil {
+			e.moves = make([]move, 0, 8)
+		}
+		e.moves = e.moves[:0]
+	}
+	if n := len(e.moves); n == 0 && top > e.base || n > 0 && top > e.moves[n-1].height {
+		e.moves = append(e.moves, move{height: top, at: now})
+	}
+	k := 0
+	for k < len(e.moves) && now.Sub(e.moves[k].at) > window {
+		e.dropped = e.moves[k].height
+		k++
+	}
+	e.moves = append(e.moves[:0], e.moves[k:]...)
+}
+
+func (e *endpoints) replacedAt(height int64) (time.Time, bool) {
+	e.movesMu.Lock()
+	defer e.movesMu.Unlock()
+	if e.moves == nil || height < e.base {
+		return time.Time{}, false
+	}
+	if height < e.dropped {
+		return time.Time{}, true
+	}
+	i, _ := slices.BinarySearchFunc(e.moves, height+1, func(m move, h int64) int { return cmp.Compare(m.height, h) })
+	if i < len(e.moves) {
+		return e.moves[i].at, true
+	}
+	return time.Time{}, false
 }
 
 func (e *endpoints) slot(f state.FID) *slot {

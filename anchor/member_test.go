@@ -27,6 +27,7 @@ type poolNet struct {
 
 func newPoolNet(t testing.TB) *poolNet {
 	p := &poolNet{peerNet: newPeerNet(t), pool: key(t, "ci"), other: key(t, "lonely"), member: key(t, "member"), phone: key(t, "phone")}
+	p.clock = p.heads[p.top].Header.Time
 	phoneTags, _ := op.NewPaths(mustPath(t, "t1", "phone"))
 	tags, _ := op.NewPaths(mustPath(t, "t1", "ci"))
 	none, _ := op.NewPaths()
@@ -311,4 +312,16 @@ func FuzzMemberQuery(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestMemberDelegationByClockOnAQuietChain(t *testing.T) {
+	p := newPoolNet(t)
+	p.clock = p.clock.Add(48 * time.Hour)
+	now := uint64(p.clock.Unix())
+	if _, err := p.e.memberQuery(p.memberQuery(p.delegation(&p.pool, now+3600, nil), p.top, &p.member, &p.srv)); err != nil {
+		t.Fatalf("a delegation current by the anchor's clock on a quiet chain: %v", err)
+	}
+	if _, err := p.e.memberQuery(p.memberQuery(p.delegation(&p.pool, p.headTime()+3600, nil), p.top, &p.member, &p.srv)); err != ErrExpired {
+		t.Fatalf("a delegation that ended by the anchor's clock: %v", err)
+	}
 }

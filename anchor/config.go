@@ -17,6 +17,10 @@ type Config struct {
 	SnapshotKeep       int    `json:"snapshot_keep"`
 	VerifyThreads      int    `json:"verify_threads"`
 	TimeTolerance      int64  `json:"block_time_tolerance_seconds"`
+	WakeBound          int64  `json:"wake_bound_seconds"`
+	ClockError         uint64 `json:"clock_error_seconds"`
+	GuardSeconds       int64  `json:"guard_seconds"`
+	RenewalSeconds     uint64 `json:"renewal_seconds"`
 	HaltHeight         int64  `json:"halt_height"`
 }
 
@@ -24,12 +28,13 @@ const maxSnapshotKeep = 64
 
 func DefaultConfig(dir string) Config {
 	return Config{Dir: dir, SnapshotOps: 5000, SnapshotSeconds: 86400, SnapshotMinSeconds: 600, SnapshotKeep: 2,
-		VerifyThreads: 4, TimeTolerance: 60}
+		VerifyThreads: 4, TimeTolerance: 60, WakeBound: 15, ClockError: 5, GuardSeconds: 30, RenewalSeconds: 15 * 86400}
 }
 
 func (c *Config) Validate() error {
 	if !filepath.IsAbs(c.Dir) || c.SnapshotOps < 1 || c.SnapshotSeconds < 1 || c.SnapshotMinSeconds > c.SnapshotSeconds ||
-		c.SnapshotKeep < 2 || c.SnapshotKeep > maxSnapshotKeep || c.TimeTolerance < 1 || c.HaltHeight < 0 {
+		c.SnapshotKeep < 2 || c.SnapshotKeep > maxSnapshotKeep || c.TimeTolerance < 1 || c.HaltHeight < 0 ||
+		c.WakeBound < 1 || c.RenewalSeconds < 1 || c.GuardSeconds < 1 || c.GuardSeconds > 86400 || c.ClockError < 1 || c.ClockError > 3600 {
 		return ErrConfig
 	}
 	p := c.snapshotParams()

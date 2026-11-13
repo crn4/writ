@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/crn4/writ/anchor"
 )
 
 const sample = `{
@@ -251,15 +249,6 @@ func TestLoadAnchorCount(t *testing.T) {
 				t.Fatalf("%d anchors: %v", len(got.Anchors), err)
 			}
 		})
-	}
-}
-
-func TestBlockTrailWithinSlack(t *testing.T) {
-	nc := anchor.DefaultNodeConfig("/")
-	slack := time.Duration(Default().Freshness.Slack)
-	trail := 2*time.Duration(nc.EmptyBlocksSeconds)*time.Second + time.Duration(nc.CommitTimeoutMS)*time.Millisecond
-	if trail >= slack {
-		t.Fatalf("block time trails real time by up to %v when idle, not within the freshness slack %v", trail, slack)
 	}
 }
 

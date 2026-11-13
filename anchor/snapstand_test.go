@@ -86,7 +86,7 @@ func standOnce(t *testing.T, bin string, on bool, admins, nodes, rate int, floor
 	root := key(t, "stand root")
 	w := &testNet{t: t, root: root, time: uint64(time.Now().Unix())}
 	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}
-	tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: freeBase(t, 1), CommitMS: 1000, EmptyBlocks: 10}
+	tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: freeBase(t, 1), CommitMS: 1000, Renewal: 10}
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}

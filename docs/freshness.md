@@ -24,3 +24,15 @@ The boot id is `/proc/sys/kernel/random/boot_id` on Linux and `kern.bootsessionu
 
 Headers are checked by the node's follower (`follow.Pinned`, `docs/agent.md`) with a trusting period P, a per-call timeout and a bound on clock drift; the anchor's tests check the same answers with the CometBFT light client (`anchor.LightCheck`). The follower is given as `now` the saved round's block time plus the continuous-clock time since its nonce when the saved round is checked and of this boot: `now` only bounds how far into the future a header may be. While the saved round is of this boot but unchecked, `now` is the later of that projection and the device's wall clock: an unchecked round may carry an old block time (the first block after the anchors restart), and `now` projected from it alone would refuse the chain's current headers as from the future, while the wall clock alone would do the same when it is behind real time by more than the drift bound. Otherwise — nothing saved (before the first round, or when the saved round is damaged; the node then starts as on a first start) or a saved round of another boot — the wall clock is used, but not earlier than the saved round's block time. A trusted header or a ledger older than P makes the follower refuse, and the node stays stale until a human hands it a new trusted header (`docs/architecture.md`, Freshness).
 
+
+## Pulse (version 2)
+
+```
+Request  = [2, nonce(32)]
+Pulse    = [2, height, header hash(32), [[anchor(32), T, signature(64)], ...]]
+Answer   = [2, anchor(32), Pulse, A, signature(64)]
+pulse    = "writ/pulse" 0x00 ‖ bytes(ChainID) ‖ uint(height) ‖ header hash ‖ uint(T)
+answer   = "writ/fresh-answer" 0x00 ‖ bytes(ChainID) ‖ nonce ‖ SHA-256(Pulse) ‖ uint(A)
+```
+
+A pulse lists one signature per anchor, at most 1024, in ascending order of the anchor's key id; T and A are whole seconds of the signing anchor's monotone clock. The rule a node applies to answers is in `docs/architecture.md`, "Freshness"; in v1 an anchor's pulse carries its own signature only. Version 1 requests are still answered as above until every node uses version 2.

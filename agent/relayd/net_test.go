@@ -240,7 +240,7 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 	root := anchortest.Key(t, "root")
 	now := uint64(time.Now().Unix())
 	g := genesis.Genesis{ChainID: anchortest.ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(anchortest.Pub(&root))}}
-	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: anchortest.FreeBase(t, 1), CommitMS: 300, EmptyBlocks: 1, Snapshots: 1, Keep: 64, SourceConns: 64}
+	tn := anchor.Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: anchortest.FreeBase(t, 1), CommitMS: 300, Renewal: 1, Snapshots: 1, Keep: 64, SourceConns: 64}
 	if err := tn.Generate(&g); err != nil {
 		t.Fatal(err)
 	}
