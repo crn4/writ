@@ -220,7 +220,7 @@ func Read(path string) ([]byte, error) {
 	} else if !info.Mode().IsRegular() {
 		return nil, ErrFormat
 	}
-	f, err := os.Open(path)
+	f, err := osfile.OpenNoFollow(path)
 	if err != nil {
 		return nil, err
 	}

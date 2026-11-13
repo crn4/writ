@@ -50,9 +50,8 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestHeightAndBlock(t *testing.T) {
+func TestBlock(t *testing.T) {
 	c := server(t, map[string]string{
-		"/status":          `{"result":{"sync_info":{"latest_block_height":"42"}}}`,
 		"/block?height=7":  block("7", hash),
 		"/block?height=8":  block("9", hash),
 		"/block?height=10": block("10", "zz"),
@@ -61,9 +60,6 @@ func TestHeightAndBlock(t *testing.T) {
 		"/block?height=13": `not json`,
 	})
 	ctx := context.Background()
-	if h, err := c.Height(ctx); err != nil || h != 42 {
-		t.Fatalf("height: %d %v", h, err)
-	}
 	b, err := c.Block(ctx, 7)
 	if err != nil || b.Time != 1800000001 || hex.EncodeToString(b.AppHash[:]) != hash || len(b.Txs) != 1 || b.Txs[0][1] != 2 {
 		t.Fatalf("block: %+v %v", b, err)

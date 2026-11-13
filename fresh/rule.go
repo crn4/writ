@@ -110,8 +110,6 @@ func (r *Rule) Scheduled(clock uint64) bool {
 	return !r.nonced || clock >= r.lastNonce+r.p.TTL/2 || !r.failed && r.freshUntil > 0 && clock < r.freshUntil && clock+r.p.TTL/2 >= r.freshUntil
 }
 
-func (r *Rule) Due(clock uint64) bool { return r.failed || r.Scheduled(clock) }
-
 func (r *Rule) onBoot(boot BootID) {
 	if r.s.Boot != boot {
 		r.s.Boot, r.s.Counted, r.s.Ref = boot, nil, Base{}

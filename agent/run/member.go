@@ -150,8 +150,6 @@ func (m *Member) activity(dst []member.Activity) []member.Activity {
 	return dst
 }
 
-func (m *Member) Port() (uint16, error) { return m.tun.Port() }
-
 func (m *Member) Address() netip.Addr { return m.addr }
 
 func (m *Member) close() {

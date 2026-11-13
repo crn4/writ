@@ -66,7 +66,7 @@ func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
 		CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
-		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_tx_sync", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
+		RPCMethods: []string{"status", "block", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
@@ -313,7 +313,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	}
 	nd = &Node{App: app, Comet: n, cfg: c, pace: cfg.Consensus, log: logger}
 	if answers {
-		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key, n.BlockStore()); err != nil {
+		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key); err != nil {
 			return nil, err
 		}
 		clock, err := openMono(filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile))

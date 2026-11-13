@@ -54,9 +54,6 @@ type Carried struct {
 	First   uint32
 	N       uint32
 	Target  uint32
-	Lo      uint32
-	Mid     uint32
-	Hi      uint32
 	Part    uint32
 	Off     uint32
 	Len     uint32
@@ -88,7 +85,6 @@ type Index struct {
 	env      op.Envelope
 	scratch  []byte
 	ops      []Carried
-	refs     []uint32
 	eras     table
 	facts    table
 	subjects table
@@ -169,10 +165,6 @@ func (ix *Index) Len() int {
 
 func (ix *Index) Op(i uint32) *Carried {
 	return &ix.ops[i]
-}
-
-func (ix *Index) Refs(lo, hi uint32) []uint32 {
-	return ix.refs[lo:hi]
 }
 
 func (ix *Index) Tx(i uint32) []byte {
@@ -303,7 +295,7 @@ func (ix *Index) reset(st *state.State, c *Control, pages [][]byte, b Bounds) er
 	ix.st, ix.control, ix.pages, ix.bounds = st, c, pages, b
 	prm := st.Params()
 	ix.lim, ix.window = prm.Limits, prm.NotAfterWindow
-	ix.ops, ix.refs, ix.revokes = ix.ops[:0], ix.refs[:0], ix.revokes[:0]
+	ix.ops, ix.revokes = ix.ops[:0], ix.revokes[:0]
 	ix.eras.reset()
 	ix.facts.reset()
 	ix.subjects.reset()
@@ -340,8 +332,7 @@ func (ix *Index) add(e *Entry, part, off uint32) error {
 	}
 	o := &env.Op
 	c := Carried{Height: e.Height, Time: e.Time, Counter: o.Counter, Author: state.NoKey, Subject: state.NoKey, Era: state.NoEra,
-		First: NoOp, Target: NoOp, Lo: uint32(len(ix.refs)), Part: part, Off: off, Len: uint32(len(e.Tx)), Kind: o.Kind}
-	c.Mid, c.Hi = c.Lo, c.Lo
+		First: NoOp, Target: NoOp, Part: part, Off: off, Len: uint32(len(e.Tx)), Kind: o.Kind}
 	if err := ix.envelope(pos, &c, o, part == ControlPart); err != nil {
 		return ix.fail(pos, e.Height, err)
 	}
@@ -512,13 +503,10 @@ func (ix *Index) body(pos uint32, c *Carried, o *op.Op) error {
 		ix.createFacts(pos, c)
 	case op.KindRetract:
 		for r := b.Retract.Facts.Cursor(); r.Next(); {
-			f, err := ix.fact(r.FactRef())
-			if err != nil {
+			if _, err := ix.fact(r.FactRef()); err != nil {
 				return err
 			}
-			ix.refs = append(ix.refs, uint32(f))
 		}
-		c.Hi = uint32(len(ix.refs))
 	case op.KindRetire:
 		f, err := ix.fact(b.Retire.Node)
 		if err != nil {
@@ -596,18 +584,14 @@ func (ix *Index) adopt(pos uint32, c *Carried, b *op.Adopt) error {
 		if err != nil {
 			return err
 		}
-		ix.refs = append(ix.refs, uint32(e))
 		ix.eras.add(uint32(e), Event{Op: pos, Kind: EvAdopt, Ref: uint32(c.Era)})
 	}
-	c.Mid = uint32(len(ix.refs))
 	for r := b.Facts.Cursor(); r.Next(); {
 		f, err := ix.fact(r.FactRef())
 		if err != nil {
 			return err
 		}
-		ix.refs = append(ix.refs, uint32(f))
 		ix.facts.add(uint32(f), Event{Op: pos, Kind: EvAdopt, Ref: uint32(c.Era)})
 	}
-	c.Hi = uint32(len(ix.refs))
 	return nil
 }

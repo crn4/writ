@@ -1319,7 +1319,7 @@ SPARSE_MUTANTS = {
     'checkpointAnyState': [('ledger/ledger.go', 't >= l.time && h == l.s.AppHash() {', 't >= l.time && h == h {')],
     'checkpointOlder': [('ledger/ledger.go', 'if err == nil && height > l.height && t >= l.time', 'if err == nil && t >= l.time')],
     'replayHeightsAnyOrder': [('ledger/ledger.go', '\tif err != nil || height <= l.height {\n\t\treturn ErrLog', '\tif err != nil {\n\t\treturn ErrLog')],
-    'catchUpIndexed': [('ledger/ledger.go', '\tif caught {\n\t\treturn h, nil\n\t}\n', '')],
+    'catchUpIndexed': [('ledger/ledger.go', '\tif caught || l.included == nil {', '\tif l.included == nil {')],
     'catchUpWritesBlocks': [('ledger/ledger.go', '\tc.log, c.caught, c.parent = CatchUpFile, true, l', '\tc.caught, c.parent = true, l')],
     'parentNotFrozen': [('ledger/ledger.go', '\tif l.catching {\n\t\treturn ErrCatchUp\n\t}\n', '')],
     'catchUpOfCatchUp': [('ledger/ledger.go', '\tif err := l.writable(); err != nil || l.caught {', '\tif err := l.writable(); err != nil {')],
@@ -1332,7 +1332,7 @@ SPARSE_MUTANTS = {
     'promoteAppendsTwice': [('ledger/ledger.go', '\tif len(caught) > 0 && !bytes.HasSuffix(blocks, caught) {', '\tif len(caught) > 0 || bytes.HasSuffix(blocks, caught) {')],
     'discardTwice': [('ledger/ledger.go', '\tl.broken, l.parent.catching, l.parent = true, false, nil', '\tl.broken, l.parent.catching = true, false')],
     'anchorsAfterAlwaysKnown': [('ledger/ledger.go', '\treturn l.before, height+1 == l.block', '\treturn l.before, true')],
-    'openKeepsCatchUp': [('ledger/ledger.go', '\tif err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {\n\t\treturn nil, err\n\t}\n\treturn open(dir, v, true)', '\treturn open(dir, v, true)')],
+    'openKeepsCatchUp': [('ledger/ledger.go', '\tif err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {\n\t\treturn nil, err\n\t}\n\treturn open(dir, v, true, track)', '\treturn open(dir, v, true, track)')],
     'tornNeverCut': [('ledger/ledger.go', '\t\t\tif !repair || !torn(log[start:], l.height) {', '\t\t\tif true {')],
     'tornAnyFailure': [('ledger/ledger.go', '\t\t\tif !repair || !torn(log[start:], l.height) {', '\t\t\tif !repair {')],
     'tornLengthToo': [('ledger/ledger.go', '\tif _, _, _, _, _, err := decodeBlock(&d, prev); !errors.Is(err, codec.ErrShort) {', '\tif _, _, _, _, _, err := decodeBlock(&d, prev); err == nil {')],
@@ -1755,7 +1755,6 @@ PACKAGES.update({name: "./snapshot/" for name in BUILD_MUTANTS})
 
 VERIFY_MUTANTS = {
     'snapNoAppHash': [('snapshot/verify.go', '\tif t.HasAppHash && m.AppHash != t.AppHash {', '\tif false {')],
-    'snapVerifyNoManifestHash': [('snapshot/verify.go', '\t\tif ManifestHash(v.buf) != t.ManifestHash {', '\t\tif false {')],
     'snapVerifyNoTrustChainID': [('snapshot/verify.go', '\tif string(m.ChainID) != string(t.ChainID) {', '\tif false {')],
     'snapVerifyNotBound': [('snapshot/verify.go', 'Bound: t.HasAppHash,', 'Bound: true,')],
     'snapVerifyNoHeaderTime': [('snapshot/verify.go', '\tif m.Height != t.Height || m.Time != t.Time {', '\tif m.Height != t.Height {')],
@@ -1773,9 +1772,6 @@ VERIFY_MUTANTS = {
     'snapVerifyAnchorsPrevCount': [('snapshot/verify.go', '\tif m.AnchorsPrev.Len() != len(set) {\n\t\treturn false\n\t}\n', '')],
     'snapNoGenesisParams': [('snapshot/timeline.go', '\tif ix.st.Params() != o.params {', '\tif false {')],
     'snapNoAppVersion': [('snapshot/timeline.go', '\t\tix.tl.appVersion != c.AppVersion,\n', '')],
-    'snapInclAnyCounter': [('snapshot/verify.go', '\tif i == len(ps) || ix.ops[ps[i]].Counter != counter {', '\tif i == len(ps) {')],
-    'snapInclRevokes': [('snapshot/verify.go', '\tcase o.Kind.IsRevoke():\n\t\treturn 0, false\n', '')],
-    'snapInclRootAsKey': [('snapshot/verify.go', '\t\treturn in.keys, true', '\t\treturn int(o.Author) % (in.keys + 1), true')],
 }
 MUTANTS.update(VERIFY_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in VERIFY_MUTANTS})
@@ -2046,9 +2042,6 @@ PHONE_MUTANTS = {
     "phoneLegacyAsCurrent": [("agent/mobile/root.go", "identityOf(n, k, version == legacyRoot)", "identityOf(n, k, false)")],
     "phoneIdentityWithTrust": [("agent/mobile/root.go", "\tif legacy {\n", "\tif true {\n")],
     "phoneIdentityNoWireGuard": [("agent/mobile/root.go", "\th.Write(wg[:])\n", "\t_ = wg\n")],
-    "phoneSignsAnyNode": [("agent/mobile/enrol.go", " || o.Body.Enroll.Node.ID() != k.NodePublic().ID() ||", " ||")],
-    "phoneSignsAnyWireGuard": [("agent/mobile/enrol.go", " ||\n\t\to.Body.Enroll.WireGuard != k.WireGuardPublic() {", " {")],
-    "phoneSignsAnyChain": [("agent/mobile/enrol.go", "if !bytes.Equal(o.ChainID, n.ChainID()) || ", "if len(o.ChainID) < 0 && !bytes.Equal(o.ChainID, n.ChainID()) || ")],
     "phoneEndpointAnyPeer": [("agent/mobile/mobile.go", "if s := e.key.Load(); s != nil && *s == *key {", "if s := e.key.Load(); s != nil {")],
     "phoneAnswerUnbounded": [("agent/mobile/settings.go", " || s.MaxAnswer > 64<<20 ||", " ||")],
     "phoneWakeKeepsTunnel": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n", "")],
@@ -2067,7 +2060,6 @@ MUTANTS.update(PHONE_MUTANTS)
 PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*" for name in ("phoneLowerTrustTaken", "phoneNewTrustIgnored", "phoneLegacyAsCurrent", "phoneIdentityWithTrust", "phoneTrustBelowLedger", "phonePackageWritesRoot", "phoneFreshRootTakesPackage", "phoneNoUnverifiedRoot", "phoneUnverifiedKept", "phoneLegacyKeepsBlock", "phoneRootZeroLegacy", "phoneRootZeroWithHash")})
 PACKAGES.update({name: "agent/mobile:TestPhoneBackAfterTheTrustingPeriod" for name in ("phonePackageNotToFollower", "phonePackageIgnoredAtStart")})
 PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
-                 "phoneSignsAnyNode": "agent/mobile:TestSign", "phoneSignsAnyWireGuard": "agent/mobile:TestSign", "phoneSignsAnyChain": "agent/mobile:TestSign",
                  "phoneEndpointAnyPeer": "agent/mobile:TestEndpointOnlyForTheServer", "phoneAnswerUnbounded": "agent/mobile:TestSettings",
                  "phoneWakeKeepsTunnel": "agent/mobile:TestPhone", "phoneNoRoundRetry": "agent/mobile:TestRoundRetry", "phoneServerAnyPeer": "agent/mobile:TestServerKeyByNode", "bundleTrailingSlash": "./bundle/", "phoneForgetsHead": "agent/mobile:TestPhone",
                  "phoneRefusalIgnored": "agent/mobile:TestPhoneRefusesForgedHistory",

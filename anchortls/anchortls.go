@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
-	"encoding/pem"
 	"errors"
 	"io"
 	"math/big"
@@ -199,28 +198,6 @@ func Server(get func() *tls.Certificate) *tls.Config {
 			return get(), nil
 		},
 	}
-}
-
-func EncodePEM(c *tls.Certificate) ([]byte, []byte, error) {
-	key, err := x509.MarshalPKCS8PrivateKey(c.PrivateKey)
-	if err != nil {
-		return nil, nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Certificate[0]}),
-		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}), nil
-}
-
-func DecodePEM(cert, key []byte) (tls.Certificate, error) {
-	c, err := tls.X509KeyPair(cert, key)
-	if err != nil {
-		return tls.Certificate{}, err
-	}
-	if c.Leaf == nil {
-		if c.Leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
-			return tls.Certificate{}, err
-		}
-	}
-	return c, nil
 }
 
 func Anchors(s *state.State) ([]fresh.Anchor, error) {

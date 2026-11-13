@@ -29,7 +29,7 @@ func follower(t *testing.T, src *dev) (string, *Ledger) {
 
 func reopened(t *testing.T, dir string) *Ledger {
 	t.Helper()
-	l, err := Open(dir, fold.Ed25519P256{})
+	l, err := OpenTracked(dir, fold.Ed25519P256{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestTamperedHeightsAreRejected(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, BlocksFile), c.log, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(dir, fold.Ed25519P256{}); err != ErrLog {
+		if _, err := OpenTracked(dir, fold.Ed25519P256{}); err != ErrLog {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}

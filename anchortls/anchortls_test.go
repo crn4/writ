@@ -175,22 +175,6 @@ func TestHandshake(t *testing.T) {
 	}
 }
 
-func TestPEM(t *testing.T) {
-	a := newAnchor(t, sig.Ed25519)
-	c := a.cert(t, chain, time.Hour)
-	cp, kp, err := EncodePEM(&c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	back, err := DecodePEM(cp, kp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Verify(back.Leaf, chain, []fresh.Anchor{a.public()}, now); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func FuzzDecode(f *testing.F) {
 	a := newAnchor(f, sig.Ed25519)
 	c := a.cert(f, chain, time.Hour)

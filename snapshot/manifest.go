@@ -17,7 +17,6 @@ const (
 	FileVersionV2  = 2
 	manifestFields = 11
 	maxHeight      = 1 << 62
-	manifestDomain = "writ/snapshot/v2\x00"
 	partDomain     = "writ/snapshot/part\x00"
 )
 
@@ -82,19 +81,6 @@ func (m *Manifest) Append(dst []byte) []byte {
 		dst = codec.AppendUint(dst, uint64(c))
 	}
 	return dst
-}
-
-func (m *Manifest) Hash() [sha256.Size]byte {
-	return ManifestHash(m.Append(nil))
-}
-
-func ManifestHash(b []byte) [sha256.Size]byte {
-	h := sha256.New()
-	h.Write([]byte(manifestDomain))
-	h.Write(b)
-	var out [sha256.Size]byte
-	h.Sum(out[:0])
-	return out
 }
 
 func anchorLimits(p *Params) op.Limits {

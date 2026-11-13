@@ -82,11 +82,6 @@ func ParseCaps(raw []byte) (Caps, error) {
 	return Caps{l}, err
 }
 
-func ParsePaths(raw []byte) (Paths, error) {
-	l, err := parse(raw, elemPath, set)
-	return Paths{l}, err
-}
-
 func ParsePrefixes(raw []byte) (Prefixes, error) {
 	l, err := parse(raw, elemPrefix, set)
 	return Prefixes{l}, err
@@ -119,12 +114,6 @@ func DecodeCaps(d *codec.Decoder, lim *Limits) (Caps, error) {
 	var c Caps
 	err := c.decode(d, lim, elemCap, set)
 	return c, err
-}
-
-func DecodePaths(d *codec.Decoder, lim *Limits) (Paths, error) {
-	var p Paths
-	err := p.decode(d, lim, elemPath, set)
-	return p, err
 }
 
 func DecodePrefixes(d *codec.Decoder, lim *Limits) (Prefixes, error) {

@@ -29,9 +29,8 @@ const (
 )
 
 type upstream struct {
-	servers  []netip.Addr
-	prefixes []op.Prefix
-	src      netip.Addr
+	servers []netip.Addr
+	src     netip.Addr
 }
 
 type inflight struct {
@@ -135,7 +134,6 @@ func gatewayDNS(s *state.State, t *access.Table, c *dataplane.Config, choice []d
 			continue
 		}
 		gw := state.FID(s.Key(kid).Owner)
-		up.prefixes = append(up.prefixes, choice[i].Prefix)
 		for j := range s.Facts() {
 			f := state.FID(j)
 			if s.Fact(f).Kind != state.FactRoute || s.Attached(f).Node != gw || !s.FactInForce(f, t.Time()) {

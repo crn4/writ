@@ -61,7 +61,6 @@ type Tunnel struct {
 	closed    bool
 	fw        *filter.Forward
 	view      *filter.View
-	guard     *guard
 }
 
 type Stat struct {
@@ -91,7 +90,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		dev.Close()
 		return nil, err
 	}
-	t := &Tunnel{dev: dev, set: dev.IpcSet, guard: g, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n", retry: cfg.Retry}
+	t := &Tunnel{dev: dev, set: dev.IpcSet, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n", retry: cfg.Retry}
 	t.timer = time.AfterFunc(time.Hour, t.retryDue)
 	t.timer.Stop()
 	return t, nil

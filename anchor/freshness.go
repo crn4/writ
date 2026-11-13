@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cometbft/cometbft/store"
-
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/internal/osfile"
@@ -62,17 +60,16 @@ type responder struct {
 	chainID []byte
 	key     sig.PrivateKey
 	id      op.KeyID
-	blocks  *store.BlockStore
 	pulse   *pulser
 }
 
-func newResponder(chainID string, key sig.PrivateKey, blocks *store.BlockStore) (*responder, error) {
+func newResponder(chainID string, key sig.PrivateKey) (*responder, error) {
 	p := key.Public()
 	pk, err := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
 	if err != nil {
 		return nil, err
 	}
-	return &responder{chainID: []byte(chainID), key: key, id: pk.ID(), blocks: blocks}, nil
+	return &responder{chainID: []byte(chainID), key: key, id: pk.ID()}, nil
 }
 
 func (r *responder) respond(req []byte) ([]byte, error) {

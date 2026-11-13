@@ -259,7 +259,7 @@ func FuzzSnapshotQuery(f *testing.F) {
 func TestServiceLimitsHeavyRequests(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(3)
-	resp, err := newResponder(chainID, key(t, "fresh"), nil)
+	resp, err := newResponder(chainID, key(t, "fresh"))
 	if err != nil {
 		t.Fatal(err)
 	}

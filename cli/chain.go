@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
@@ -295,7 +296,7 @@ func writeChainConfig(path string, c *chainConfig) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(b, '\n'), 0o600)
+	return osfile.WriteAtomic(path, append(b, '\n'), 0o600)
 }
 
 func writeExclusive(path string, b []byte) error {
@@ -311,11 +312,7 @@ func writeExclusive(path string, b []byte) error {
 }
 
 func writeReplace(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return osfile.WriteAtomic(path, b, 0o644)
 }
 
 func (e *Env) chainGenesis(args []string) error {
@@ -456,7 +453,7 @@ func (e *Env) chainTrust(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := ledger.Open(e.Config.Chain(), v)
+	l, err := ledger.OpenTracked(e.Config.Chain(), v)
 	if err != nil {
 		return err
 	}

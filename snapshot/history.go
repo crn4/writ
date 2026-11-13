@@ -138,28 +138,6 @@ func (ix *Index) IssuerAt(e state.EID, p uint32) (state.EID, state.KID, bool) {
 	return issuer, author, ok
 }
 
-func (ix *Index) EraRevokes(e state.EID, p uint32, yield func(op uint32) bool) {
-	for _, ev := range ix.EraEvents(e) {
-		if ev.Op >= p {
-			return
-		}
-		if ev.Kind == EvRevoke && !yield(ev.Op) {
-			return
-		}
-	}
-}
-
-func (ix *Index) SubjectRevokes(s state.KID, p uint32, yield func(op uint32) bool) {
-	for _, ev := range ix.SubjectEvents(s) {
-		if ev.Op >= p {
-			return
-		}
-		if ev.Kind == EvRevoke && !yield(ev.Op) {
-			return
-		}
-	}
-}
-
 func (ix *Index) Created(f state.FID) (uint32, bool) {
 	for _, ev := range ix.FactEvents(f) {
 		if ev.Kind == EvCreate {
@@ -199,8 +177,4 @@ func (ix *Index) Introduced(k state.KID) uint32 {
 		return NoOp
 	}
 	return ix.introAt[k]
-}
-
-func (ix *Index) KeyFreeAt(k state.KID, p uint32) bool {
-	return ix.Introduced(k) > p
 }

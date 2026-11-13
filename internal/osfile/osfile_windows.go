@@ -64,6 +64,10 @@ func CreatePrivate(path string) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 
+func OpenNoFollow(path string) (*os.File, error) {
+	return os.Open(path)
+}
+
 func CheckPrivate(path string, _ os.FileInfo) error {
 	user, err := currentUser()
 	if err != nil {

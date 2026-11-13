@@ -116,8 +116,8 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return c.Gate.Now()
 	}
 	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
-	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}}
-	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout)}
+	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}, CheckRedirect: refuseRedirect}
+	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: refuseRedirect}
 	var sources []follow.Through
 	var endpoints []gate.Endpoint
 	for _, an := range p.Anchors {
@@ -260,7 +260,7 @@ func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) {
 	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
 	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr}
+	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
 	var sources []follow.SnapshotSource
 	for _, an := range p.Anchors {
 		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
@@ -334,3 +334,5 @@ func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
 	}
 	return l, nil
 }
+
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

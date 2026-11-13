@@ -100,7 +100,7 @@ func BenchmarkManifestDecode(b *testing.B) {
 }
 
 func (ix *Index) footprint() int {
-	n := cap(ix.ops)*int(unsafe.Sizeof(Carried{})) + cap(ix.refs)*4 + cap(ix.introAt)*4 + cap(ix.counters)*8 +
+	n := cap(ix.ops)*int(unsafe.Sizeof(Carried{})) + cap(ix.introAt)*4 + cap(ix.counters)*8 +
 		cap(ix.revokes)*int(unsafe.Sizeof(revokeID{}))
 	for _, t := range []*table{&ix.eras, &ix.facts, &ix.subjects} {
 		n += cap(t.start)*4 + cap(t.pos)*4 + cap(t.events)*int(unsafe.Sizeof(Event{})) + cap(t.raw)*int(unsafe.Sizeof(rawEvent{}))

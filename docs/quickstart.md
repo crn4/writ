@@ -184,7 +184,7 @@ writ queue
 writ chain submit
 ```
 
-`writ-agent sign` shows the operation and asks before the running agent adds the node's signature, then writes the file back with its owner and mode. On the server, `sudo writ-agent status` shows `fresh true`, `tunnel up true` and `dns integrated` within a few seconds of its first freshness round (the first round of a boot is checked against the wall clock), and the node's address appears on `writ0`:
+`writ-agent sign` shows the operation and asks before the running agent adds the node's signature, then writes the file back with its owner and mode. On the server, `sudo writ-agent status` shows `fresh true`, `tunnel up true` and `dns integrated` within a few seconds of its first freshness round, and the node's address appears on `writ0`:
 
 ```sh
 sudo writ-agent status

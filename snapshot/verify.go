@@ -13,28 +13,20 @@ import (
 )
 
 var (
-	ErrManifestHash = errors.New("snapshot: manifest does not match the hash the anchors sign")
-	ErrHeader       = errors.New("snapshot: manifest ChainID, height, time or AppHash differs from the verified headers")
-	ErrOrigin       = errors.New("snapshot: genesis document is not the pinned origin genesis")
-	ErrHead         = errors.New("snapshot: manifest ChainID differs from the restored state")
-	ErrControlSig   = errors.New("snapshot: control operation is not signed by the root threshold of its height and its new keys")
-	ErrAnchorsPrev  = errors.New("snapshot: anchor set after H-1 differs from the control timeline")
+	ErrHeader      = errors.New("snapshot: manifest ChainID, height, time or AppHash differs from the verified headers")
+	ErrOrigin      = errors.New("snapshot: genesis document is not the pinned origin genesis")
+	ErrHead        = errors.New("snapshot: manifest ChainID differs from the restored state")
+	ErrControlSig  = errors.New("snapshot: control operation is not signed by the root threshold of its height and its new keys")
+	ErrAnchorsPrev = errors.New("snapshot: anchor set after H-1 differs from the control timeline")
 )
 
 type Trust struct {
-	OriginGenesis   [sha256.Size]byte
-	ChainID         []byte
-	Height          uint64
-	Time            uint64
-	AppHash         [sha256.Size]byte
-	HasAppHash      bool
-	ManifestHash    [sha256.Size]byte
-	HasManifestHash bool
-}
-
-type Inclusion struct {
-	Height uint64
-	Time   uint64
+	OriginGenesis [sha256.Size]byte
+	ChainID       []byte
+	Height        uint64
+	Time          uint64
+	AppHash       [sha256.Size]byte
+	HasAppHash    bool
 }
 
 type Report struct {
@@ -59,11 +51,6 @@ type Result struct {
 	AnchorsPrev op.Anchors
 	Bound       bool
 	Report      Report
-	incl        *inclusions
-}
-
-func (r *Result) Included(author op.KeyID, counter uint64) (Inclusion, bool) {
-	return r.incl.find(r.Index, author, counter)
 }
 
 type Verifier struct {
@@ -71,7 +58,6 @@ type Verifier struct {
 	file FileV2
 	ix   Index
 	res  Result
-	incl inclusions
 	env  op.Envelope
 	msg  []byte
 	pubs []op.PubKey
@@ -133,21 +119,14 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	if !v.anchorsPrev(st, m) {
 		return nil, ErrAnchorsPrev
 	}
-	v.incl.build(&v.ix, st.Keys())
 	c := &v.file.Control
-	v.res = Result{State: st, Index: &v.ix, Manifest: m, Control: c, AnchorsPrev: m.AnchorsPrev, Bound: t.HasAppHash, incl: &v.incl,
+	v.res = Result{State: st, Index: &v.ix, Manifest: m, Control: c, AnchorsPrev: m.AnchorsPrev, Bound: t.HasAppHash,
 		Report: Report{Bytes: len(b), Records: st.Keys() + st.Eras() + st.Facts(), Ops: v.ix.Len(), ControlOps: len(c.Ops),
 			Regenesis: len(c.Regenesis), ControlSigs: sigs, PageSigs: pageSigs, CheckedEras: v.rt.eras, CheckedFacts: v.rt.facts, SigTime: sigTime, Time: time.Since(begin)}}
 	return &v.res, nil
 }
 
 func (v *Verifier) trusted(m *Manifest, t *Trust) error {
-	if t.HasManifestHash {
-		v.buf = m.Append(v.buf[:0])
-		if ManifestHash(v.buf) != t.ManifestHash {
-			return ErrManifestHash
-		}
-	}
 	if string(m.ChainID) != string(t.ChainID) {
 		return ErrHeader
 	}
@@ -244,64 +223,4 @@ func anchorIn(st *state.State, set []state.Anchor, v op.ValidatorKey, id op.KeyI
 		}
 	}
 	return false
-}
-
-type inclusions struct {
-	start []uint32
-	pos   []uint32
-	fill  []uint32
-	keys  int
-}
-
-func (in *inclusions) bucket(o *Carried) (int, bool) {
-	switch {
-	case o.Kind.IsRevoke():
-		return 0, false
-	case o.Flags&FlagRoot != 0:
-		return in.keys, true
-	}
-	return int(o.Author), true
-}
-
-func (in *inclusions) build(ix *Index, keys int) {
-	in.keys = keys
-	in.start = grow(in.start, keys+2)
-	clear(in.start)
-	n := 0
-	for i := range ix.ops {
-		if b, ok := in.bucket(&ix.ops[i]); ok {
-			in.start[b+1]++
-			n++
-		}
-	}
-	for i := 1; i < len(in.start); i++ {
-		in.start[i] += in.start[i-1]
-	}
-	in.fill = grow(in.fill, keys+1)
-	copy(in.fill, in.start[:keys+1])
-	in.pos = grow(in.pos, n)
-	for i := range ix.ops {
-		if b, ok := in.bucket(&ix.ops[i]); ok {
-			in.pos[in.fill[b]] = uint32(i)
-			in.fill[b]++
-		}
-	}
-}
-
-func (in *inclusions) find(ix *Index, author op.KeyID, counter uint64) (Inclusion, bool) {
-	b := in.keys
-	if !author.IsRoot() {
-		k, ok := ix.st.KeyByID(author)
-		if !ok {
-			return Inclusion{}, false
-		}
-		b = int(k)
-	}
-	ps := in.pos[in.start[b]:in.start[b+1]]
-	i := sort.Search(len(ps), func(i int) bool { return ix.ops[ps[i]].Counter >= counter })
-	if i == len(ps) || ix.ops[ps[i]].Counter != counter {
-		return Inclusion{}, false
-	}
-	o := &ix.ops[ps[i]]
-	return Inclusion{Height: o.Height, Time: o.Time}, true
 }

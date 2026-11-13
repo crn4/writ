@@ -85,23 +85,34 @@ func Init(dir string, g *genesis.Genesis) error {
 }
 
 func Open(dir string, v fold.Verifier) (*Ledger, error) {
+	return openLedger(dir, v, false)
+}
+
+func OpenTracked(dir string, v fold.Verifier) (*Ledger, error) {
+	return openLedger(dir, v, true)
+}
+
+func openLedger(dir string, v fold.Verifier, track bool) (*Ledger, error) {
 	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return open(dir, v, true)
+	return open(dir, v, true, track)
 }
 
-func open(dir string, v fold.Verifier, repair bool) (*Ledger, error) {
+func open(dir string, v fold.Verifier, repair, track bool) (*Ledger, error) {
 	st, err := startState(dir)
 	if err != nil {
 		return nil, err
 	}
 	g, s, height, t := st.genesis, st.s, st.height, st.time
-	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, included: map[opKey]Included{}, lim: s.Params().Limits, v: v, log: BlocksFile,
+	l := &Ledger{dir: dir, genesis: g, s: s, height: height, time: t, lim: s.Params().Limits, v: v, log: BlocksFile,
 		block: height, before: st.before}
+	if track {
+		l.included = map[opKey]Included{}
+	}
 	l.chain = fold.NewReplica(s, v, t)
 	if err := l.replay(BlocksFile, repair); errors.Is(err, errCut) {
-		again, err := open(dir, v, false)
+		again, err := open(dir, v, false, track)
 		if err != nil {
 			return nil, err
 		}
@@ -370,7 +381,7 @@ func (l *Ledger) apply(height uint64, txs [][]byte, t uint64, errs []error, repl
 		return h, err
 	}
 	l.height, l.time, l.block, l.before = height, t, height, before
-	if caught {
+	if caught || l.included == nil {
 		return h, nil
 	}
 	var e op.Envelope
@@ -418,10 +429,6 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 		return ErrBroken
 	}
 	return nil
-}
-
-func (l *Ledger) Apply(txs [][]byte, t uint64) error {
-	return l.ApplyAt(l.height+1, txs, t)
 }
 
 func (l *Ledger) ApplyAt(height uint64, txs [][]byte, t uint64) error {
@@ -509,7 +516,7 @@ func (l *Ledger) CatchUp() (*Ledger, error) {
 	if err := writeNew(path, nil); err != nil {
 		return nil, err
 	}
-	c, err := open(l.dir, l.v, false)
+	c, err := open(l.dir, l.v, false, l.included != nil)
 	if err != nil {
 		os.Remove(path)
 		return nil, err

@@ -44,7 +44,6 @@ func (s *snap) withOps(t testing.TB, p *Params, edit func(es []Entry) []Entry) (
 		t.Fatalf("reseal: %v", err)
 	}
 	tr := s.trust
-	tr.ManifestHash = g.Manifest.Hash()
 	return g.Append(nil), tr
 }
 
@@ -439,7 +438,7 @@ func TestVerifyDeadByCarriedOps(t *testing.T) {
 		}},
 	} {
 		b, tr := c.make()
-		tr.HasAppHash, tr.HasManifestHash = false, false
+		tr.HasAppHash = false
 		if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpSigner) {
 			t.Errorf("%s: %v, want %v", c.name, err, ErrOpSigner)
 		}
@@ -485,7 +484,7 @@ func TestVerifyGrantee(t *testing.T) {
 	b, tr := s.withOps(t, &p, func(es []Entry) []Entry {
 		return moveBefore(t, es, revoked.Ops[1].Tx, regranted.Ops[1].Tx)
 	})
-	tr.HasAppHash, tr.HasManifestHash = false, false
+	tr.HasAppHash = false
 	if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpSigner) {
 		t.Errorf("a Grant to a subject revoked before it: %v, want %v", err, ErrOpSigner)
 	}
@@ -562,7 +561,7 @@ func TestVerifyTransfer(t *testing.T) {
 		}},
 	} {
 		b, tr := s.withOps(t, &p, c.edit)
-		tr.HasAppHash, tr.HasManifestHash = false, false
+		tr.HasAppHash = false
 		if _, err := Verify(b, &tr, &p); err == nil || !typed(err) {
 			t.Errorf("%s: %v", c.name, err)
 		} else {

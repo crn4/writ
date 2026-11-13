@@ -81,18 +81,6 @@ func (s int64s) value() (int64, error) {
 	return strconv.ParseInt(string(s), 10, 64)
 }
 
-func (c *Client) Height(ctx context.Context) (int64, error) {
-	var st struct {
-		SyncInfo struct {
-			LatestBlockHeight int64s `json:"latest_block_height"`
-		} `json:"sync_info"`
-	}
-	if err := c.call(ctx, "status", nil, &st); err != nil {
-		return 0, err
-	}
-	return st.SyncInfo.LatestBlockHeight.value()
-}
-
 type Block struct {
 	Height  int64
 	Time    uint64

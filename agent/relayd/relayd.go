@@ -36,7 +36,7 @@ type Config struct {
 }
 
 func (c *Config) valid() bool {
-	return c.Epoch > 0 && c.Session > 0 && c.MaxPacket >= relay.MinPacket && c.NodeRate >= 1 && c.NodeBytes >= float64(c.MaxPacket) &&
+	return c.Epoch > 0 && c.Session > 0 && c.MaxPacket >= relay.MaxHandshake && c.MaxPacket <= 65535 && c.NodeRate >= 1 && c.NodeBytes >= float64(c.MaxPacket) &&
 		c.HelloRate >= 1 && c.RegisterRate >= 1 && c.Buckets >= 1 && c.Buckets <= 1<<16 &&
 		c.SourceShare > 0 && c.SourceShare <= 1 && c.RegisterRate*c.SourceShare >= 1 && c.SourceFloor > 0 && float64(c.Buckets)*c.SourceFloor <= 4*c.HelloRate
 }

@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	Day  = 86400
-	Hour = 3600
+	Day = 86400
 )
 
 var ErrInvalid = errors.New("params: invalid network parameters")

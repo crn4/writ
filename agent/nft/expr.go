@@ -11,7 +11,6 @@ const (
 	MetaL4Proto = 16
 	MetaIIFName = 6
 	MetaOIFName = 7
-	MetaPktType = 19
 	MetaSKUID   = 10
 	MetaMark    = 3
 
@@ -25,7 +24,6 @@ const (
 	CtInvalid     = 1
 	CtEstablished = 2
 	CtRelated     = 4
-	CtNew         = 8
 
 	TCPOptMaxSeg = 2
 

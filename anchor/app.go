@@ -96,8 +96,6 @@ func (a *App) publish() {
 
 func (a *App) Skipped() []Skipped { return a.skipped }
 
-func (a *App) Chain() *fold.Chain { return a.chain }
-
 func (a *App) halted(height int64) bool { return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }
 
 func (a *App) initResponse() *abci.ResponseInitChain {

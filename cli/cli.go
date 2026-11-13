@@ -289,15 +289,15 @@ func (e *Env) verifier() (fold.Verifier, error) {
 }
 
 func (e *Env) ledger() (*ledger.Ledger, error) {
-	v, err := e.verifier()
-	if err != nil {
-		return nil, err
-	}
 	if e.chainMode() {
 		l, _, err := e.ledgerAt()
 		return l, err
 	}
-	l, err := ledger.Open(e.Config.Dev(), v)
+	v, err := e.verifier()
+	if err != nil {
+		return nil, err
+	}
+	l, err := ledger.OpenTracked(e.Config.Dev(), v)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("no dev chain: run writ dev init")
 	}
@@ -309,7 +309,7 @@ func (e *Env) ledgerAt() (*ledger.Ledger, Head, error) {
 	if err != nil {
 		return nil, Head{}, err
 	}
-	l, err := ledger.Open(e.Config.Chain(), v)
+	l, err := ledger.OpenTracked(e.Config.Chain(), v)
 	if err != nil {
 		return nil, Head{}, err
 	}

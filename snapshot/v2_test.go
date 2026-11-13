@@ -74,11 +74,8 @@ func TestManifestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(back.Append(nil), b) || back.Hash() != m.Hash() || back.Hash() != ManifestHash(b) {
+	if !bytes.Equal(back.Append(nil), b) {
 		t.Fatal("manifest does not round-trip")
-	}
-	if ManifestHash(b) == sha256.Sum256(b) {
-		t.Fatal("manifest hash has no domain")
 	}
 	if back.Height != m.Height || back.Time != m.Time || back.OpsCount != m.OpsCount || back.Counts != m.Counts ||
 		back.AppHash != m.AppHash || back.MetaHash != m.MetaHash || !slices.Equal(back.PartHashes, m.PartHashes) ||
@@ -499,7 +496,7 @@ func TestFileV2RoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(back.Append(nil), b) || back.Manifest.Hash() != file.Manifest.Hash() {
+		if !bytes.Equal(back.Append(nil), b) {
 			t.Fatal("file does not round-trip")
 		}
 		if v, err := FileVersion(b); err != nil || v != FileVersionV2 {

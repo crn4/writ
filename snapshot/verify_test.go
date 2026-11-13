@@ -19,7 +19,7 @@ import (
 
 func trustOf(f *FileV2, genesis []byte) Trust {
 	return Trust{OriginGenesis: sha256.Sum256(genesis), ChainID: f.Manifest.ChainID, Height: f.Manifest.Height, Time: f.Manifest.Time,
-		AppHash: f.Manifest.AppHash, HasAppHash: true, ManifestHash: f.Manifest.Hash(), HasManifestHash: true}
+		AppHash: f.Manifest.AppHash, HasAppHash: true}
 }
 
 type snap struct {
@@ -48,7 +48,6 @@ func (s *snap) reseal(t testing.TB, p *Params, edit func(c *Control, pages [][]b
 		t.Fatalf("reseal: %v", err)
 	}
 	tr := s.trust
-	tr.ManifestHash = g.Manifest.Hash()
 	return g.Append(nil), tr
 }
 
@@ -272,7 +271,7 @@ func TestVerifyHonest(t *testing.T) {
 		s := honestSnap(t, c.in, &p)
 		for _, partial := range []bool{false, true} {
 			tr := s.trust
-			tr.HasAppHash, tr.HasManifestHash = !partial, !partial
+			tr.HasAppHash = !partial
 			r, err := v.Verify(s.b, &tr)
 			if err != nil {
 				t.Fatalf("%s: refused: %v", c.name, err)
@@ -319,7 +318,6 @@ func TestVerifyRefuses(t *testing.T) {
 		tr := s.trust
 		if rehash {
 			f.Manifest.PartHashes[i] = PartHash(kind, i, f.Parts[i])
-			tr.ManifestHash = f.Manifest.Hash()
 		}
 		return f.Append(nil), tr
 	}
@@ -353,11 +351,6 @@ func TestVerifyRefuses(t *testing.T) {
 			b[at] ^= 1
 			return b, base.trust
 		}, nil},
-		{"manifest of another snapshot", func() ([]byte, Trust) {
-			tr := base.trust
-			tr.ManifestHash[0] ^= 1
-			return base.b, tr
-		}, ErrManifestHash},
 		{"AppHash of header H+1", func() ([]byte, Trust) {
 			tr := base.trust
 			tr.AppHash[3] ^= 1
@@ -534,7 +527,7 @@ func typed(err error) bool {
 	for _, e := range []error{ErrFile, ErrVersion, ErrManifest, ErrLimit, ErrParts, ErrPartHash, ErrControl, ErrGenesis,
 		ErrSequence, ErrPage, ErrMeta, ErrChunk, ErrOrder, ErrState, ErrGenesisDoc, ErrTimeline, ErrControlEnd, ErrParamsDoc,
 		ErrOpDecode, ErrOpChain, ErrOpNotAfter, ErrOpKind, ErrOpAuthor, ErrOpCounter, ErrOpDuplicate, ErrOpRef, ErrOpKey,
-		ErrManifestHash, ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev, ErrOpSigner, ErrOpSignature, ErrRecordOps, ErrOpRight, ErrOrphan, ErrBinding, ErrNarrow, ErrLimitNow, ErrUniqueNow} {
+		ErrHeader, ErrOrigin, ErrHead, ErrControlSig, ErrAnchorsPrev, ErrOpSigner, ErrOpSignature, ErrRecordOps, ErrOpRight, ErrOrphan, ErrBinding, ErrNarrow, ErrLimitNow, ErrUniqueNow} {
 		if errors.Is(err, e) {
 			return true
 		}
@@ -599,55 +592,6 @@ func TestVerifyAnchorsPrev(t *testing.T) {
 	}
 }
 
-type opKey struct {
-	author  op.KeyID
-	counter uint64
-}
-
-func TestVerifyIncluded(t *testing.T) {
-	p := DefaultParams()
-	full, _ := fullCtlNet(t)
-	ins := []*Input{full.after(), netBuildInput(t, regenScenario(t))}
-	for _, mode := range []opgen.Mode{opgen.Growth, opgen.Churn} {
-		ins = append(ins, loadBuildInput(t, mode, 500, 5000))
-	}
-	lim := op.Limits{MaxList: 256, MaxPathDepth: 8}
-	var e op.Envelope
-	for k, in := range ins {
-		history := map[opKey]Inclusion{}
-		for _, en := range in.Source.(sliceSource) {
-			if err := e.Decode(en.Tx, &lim); err != nil {
-				t.Fatal(err)
-			}
-			if !e.Op.Kind.IsRevoke() {
-				history[opKey{e.Op.Author, e.Op.Counter}] = Inclusion{Height: en.Height, Time: en.Time}
-			}
-		}
-		s := honestSnap(t, in, &p)
-		r := mustVerify(t, s.b, &s.trust, &p)
-		found := 0
-		for pos := range uint32(r.Index.Len()) {
-			if err := e.Decode(r.Index.Tx(pos), &lim); err != nil {
-				t.Fatal(err)
-			}
-			got, ok := r.Included(e.Op.Author, e.Op.Counter)
-			if e.Op.Kind.IsRevoke() {
-				continue
-			}
-			found++
-			if want := history[opKey{e.Op.Author, e.Op.Counter}]; !ok || got != want {
-				t.Fatalf("input %d op %d: included %v %v, history %v", k, pos, got, ok, want)
-			}
-			if _, ok := r.Included(e.Op.Author, 0); ok {
-				t.Fatalf("input %d: Counter 0 is included", k)
-			}
-		}
-		if _, ok := r.Included(opgen.NewEd25519("stranger").ID, 1); ok || found == 0 {
-			t.Fatalf("input %d: a stranger is included or nothing is (%d)", k, found)
-		}
-	}
-}
-
 func TestVerifyReuseAllocs(t *testing.T) {
 	p := DefaultParams()
 	full, _ := fullCtlNet(t)
@@ -677,7 +621,6 @@ func reuseAllocs(t *testing.T, s *snap, p *Params) float64 {
 		if !v.anchorsPrev(r.State, r.Manifest) {
 			t.Fatal("anchorsPrev")
 		}
-		v.incl.build(&v.ix, r.State.Keys())
 	})
 }
 
@@ -733,7 +676,6 @@ func FuzzVerify(f *testing.F) {
 				g.Manifest.MetaHash = sha256.Sum256(c)
 			}
 			b = g.Append(nil)
-			tr.HasManifestHash = false
 		} else {
 			b = slices.Clone(s.b)
 			b[int(at)%len(b)] ^= x
@@ -754,7 +696,7 @@ func FuzzVerify(f *testing.F) {
 func TestVerifyStale(t *testing.T) {
 	p := DefaultParams()
 	deferred := func(tr Trust) Trust {
-		tr.HasAppHash, tr.HasManifestHash = false, false
+		tr.HasAppHash = false
 		return tr
 	}
 	asHeader := func(stale, cur *snap) []byte {

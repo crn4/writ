@@ -158,7 +158,7 @@ func TestLimitedServiceRefusesOverTheLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := newResponder("writ-test", key, nil)
+	resp, err := newResponder("writ-test", key)
 	if err != nil {
 		t.Fatal(err)
 	}

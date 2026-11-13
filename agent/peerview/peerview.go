@@ -36,7 +36,7 @@ type named struct {
 	name string
 }
 
-func Addrs(v6 [16]byte, has4 bool, v4 [4]byte) (string, string) {
+func addrs(v6 [16]byte, has4 bool, v4 [4]byte) (string, string) {
 	if !has4 {
 		return netip.AddrFrom16(v6).String(), ""
 	}
@@ -54,11 +54,11 @@ func New(c *dataplane.Config, table *dns.Table, protocol uint64) *View {
 func newView(c *dataplane.Config, names []named, protocol uint64) *View {
 	slices.SortFunc(names, func(a, b named) int { return bytes.Compare(a.v6[:], b.v6[:]) })
 	v := &View{Name: nameOf(names, c.IPv6), Protocol: protocol, peers: make([]Peer, len(c.Peers))}
-	v.IPv6, v.IPv4 = Addrs(c.IPv6, c.HasIPv4, c.IPv4)
+	v.IPv6, v.IPv4 = addrs(c.IPv6, c.HasIPv4, c.IPv4)
 	for i := range c.Peers {
 		p := &c.Peers[i]
 		v.peers[i] = Peer{wg: p.WireGuard, status: statusd.Peer{Name: nameOf(names, p.IPv6)}}
-		v.peers[i].status.IPv6, v.peers[i].status.IPv4 = Addrs(p.IPv6, p.HasIPv4, p.IPv4)
+		v.peers[i].status.IPv6, v.peers[i].status.IPv4 = addrs(p.IPv6, p.HasIPv4, p.IPv4)
 	}
 	slices.SortFunc(v.peers, func(a, b Peer) int { return bytes.Compare(a.wg[:], b.wg[:]) })
 	v.short = abbreviate(v.peers)

@@ -145,10 +145,6 @@ func (r *PageReader) Count() uint64 {
 	return r.count
 }
 
-func (r *PageReader) Last() Bounds {
-	return Bounds{Height: r.seq.height, Time: r.seq.time}
-}
-
 type PageWriter struct {
 	seq       sequence
 	pageBytes int
