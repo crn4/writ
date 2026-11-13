@@ -7,21 +7,27 @@
 // rewind steps are such an anchor (or a faulty quorum); the halt is a quorum that no longer forms; `top` is the
 // newest pulse the quorum signed. The set of anchors is abstracted to one served pulse per round: an answer
 // carrying `top` that is fresh by its anchor's own clock (within LAG + DA) is an honest answer that counts toward
-// coverage; a round grants only if such an answer came within the last W (covered), and only a covered round is
-// saved or moves the reference. The reference decays at the drift rate (score); a pulse passes if pt - c is at
-// least score - EPS. After a reboot the window is empty, so the first grant needs a fresh honest answer.
+// coverage; a round grants only if such an answer came within the last W (covered). Weights: such an answer from
+// an anchor with a third of the power or less (roundSmall) covers only with a counted answer of another anchor
+// within W, and an answer without the newest pulse is a faulty anchor's, which never covers alone. A round that
+// hears only a small anchor is, for liveness, a network that withholds the others (like a denied round). Every counted
+// answer, covered or not, counts toward coverage and may move the reference (rb); only a grant saves the head and
+// the pulse time (ref) with the reference it had. The reference decays at the drift rate (score); a pulse passes if
+// pt - c is at least score - EPS. After a reboot the window is empty, so the first grant needs a fresh honest answer.
 // The chain makes blocks only with operations and at deadlines: while it is quiet the head stays and the pulse
 // time moves (quietLag). An honest anchor stops signing pulses while an operation that can be included has
 // waited longer than XG uncommitted, or a deadline of the state is XG overdue (the guard); an operation that can
 // never be included (poison) does not count. Consensus may get stuck while the anchors still reach each other
 // (stuck). The trusting period PT counts from the saved pulse.
-// The light client is modelled only by its `now` (lcNow: the reference projected by the continuous clock, or the
-// covered pulse itself after a reboot) and the bound it puts on a pulse's time (headOk, DRIFT). Time unit: 5 s.
+// The light client is modelled only by its `now` (lcNow: the reference of the boot's last grant projected by the
+// continuous clock, or before the boot's first grant the pulse being checked) and the bound it puts on a pulse's
+// time (headOk, DRIFT). Time unit: 5 s.
 // Assumptions: an honest pulse trails real time by at most LAG; an honest anchor's clock by at most DA;
-// EPS >= LAG + DA; the continuous clock runs fast or slow by at most one unit per K (drift, slow); DRIFT = 4
-// units is below HALF; rounds run every HALF, earlier when freshness would end before the next one, and may be
+// EPS >= LAG + DA; the continuous clock runs fast or slow by at most one unit per K (drift, slow); DRIFT = 6
+// units covers LAG + DA + 2 W / K plus the discrete worst case (W is not a multiple of K) and is at most HALF; rounds run every HALF, earlier when freshness would end before the next one, and may be
 // retried after a failure; a round is instant.
-// Out of scope: signatures, anchor set changes, Regenesis, which anchors the node asks.
+// Out of scope: signatures, anchor set changes, Regenesis, which anchors the node asks, two small honest answers
+// covering together.
 module pulse {
   const MUTANTS: Set[str]
   def mut(x: str): bool = MUTANTS.contains(x)
@@ -30,9 +36,8 @@ module pulse {
   pure val HALF = 6
   pure val EPS = 2
   pure val LAG = 1
-  pure val TOL = EPS - LAG
   pure val MAXERR = 60
-  pure val DRIFT = 4
+  pure val DRIFT = 6
   pure val MAXT = 220
   pure val XG = 4
   pure val PT = 50
@@ -42,6 +47,8 @@ module pulse {
   pure val DA = 1
 
   type Ref = { ok: bool, h: int, t: int, c: int, best: int, cb: int, boot: int, proc: int, checked: bool }
+  type Rb = { ok: bool, best: int, cb: int, boot: int, proc: int }
+  pure val NORB: Rb = { ok: false, best: 0, cb: 0, boot: 0, proc: 0 }
   pure val NOREF: Ref = { ok: false, h: 0, t: 0, c: 0, best: 0, cb: 0, boot: 0, proc: 0, checked: false }
 
   var now: int
@@ -82,6 +89,10 @@ module pulse {
   var grantC: int
   var grantCb: int
   var grantCredit: int
+  var rb: Rb
+  var lastSmall: int
+  var lastBad: int
+  var covBoot: bool
 
   def c: int = now - bootAt
   def eps: int = if (mut("bigSlack")) HALF else if (mut("zeroSlack")) 0 else EPS
@@ -89,6 +100,8 @@ module pulse {
   def dueAt(x: int): bool = x >= lastNonce + HALF or (not(mut("dueIgnoresCap")) and not(lastFailed) and freshUntil >= 0 and x < freshUntil and x + HALF >= freshUntil)
   def due: bool = lastNonce < 0 or dueAt(c)
   def sameClock: bool = ref.ok and ref.boot == boot and (not(mut("restartIsReboot")) or ref.proc == proc)
+  // The reference (rb) is the boot's time base; the saved record (ref) is the last granted head and pulse time.
+  def rbClock: bool = rb.ok and rb.boot == boot and (not(mut("restartIsReboot")) or rb.proc == proc)
   def sameHead: bool = h == ref.h and pt == ref.t and not(mut("noSameHead")) and (sameClock or mut("sameHeadAnyBoot"))
   def quietOk: bool = h == ref.h and (pt > ref.t or mut("quietAnyTime")) and not(mut("noQuiet"))
   def heightOk: bool = mut("noHeightCheck") or not(ref.ok) or h > ref.h or quietOk or sameHead
@@ -98,33 +111,43 @@ module pulse {
   def deadlineDue: bool = blockAt < DL and now + 1 >= DL
   def pOld: bool = if (mut("pFromBlock")) lcNow - blockAt >= PT
     else not(mut("noP")) and ref.ok and h > ref.h and lcNow - ref.t >= PT
-  def timeOk: bool = mut("noTimeCheck") or not(sameClock) or (mut("sameHeadNoTime") and sameHead) or (mut("quietNoTime") and quietOk) or pt >= (if (mut("rebase")) ref.t - ref.c else score) + c - eps
+  def timeOk: bool = mut("noTimeCheck") or (mut("sameHeadNoTime") and sameHead) or (mut("quietNoTime") and quietOk)
+    or (if (mut("rebase")) not(sameClock) or pt >= ref.t - ref.c + c - eps else not(rbClock) or pt >= score + c - eps)
   def replaces: bool = not(sameClock) or mut("alwaysReplace") or c >= ref.c + HALF
-  // With coverage a boot's first grant needs the quorum's newest pulse (the window is empty after a reboot),
-  // so a stale first round can never become the base the continuous-clock check measures from.
+  // After a reboot the window is empty, so a boot's first grant needs an honest answer within W: alone, or a
+  // small one with another anchor's (which may carry an older pulse, held to the reference by the time check).
   // Coverage (one anchor stands for the set in this model): a round grants only if an answer carrying the
   // quorum's newest pulse (`top`, which only an honest anchor is sure to serve) passed within the last W.
   // An answer counts toward coverage only if its pulse is fresh by its anchor's own signed clock, which for an
   // honest anchor may trail real time by up to DA: an honest anchor of a halted or guarded quorum says its
   // pulse is old, and a slow honest clock vouches for a pulse up to DA older (the declared assumption).
   def honNow: bool = pt == top and (now - pt <= LAG + DA or mut("staleCounts"))
-  def covered: bool = mut("noCover") or honNow or (lastHon >= 0 and c - lastHon <= W)
+  def within(x: int): bool = x >= 0 and c - x <= W
+  // Weights: an answer carrying the newest pulse from an anchor with a third of the power or less (small)
+  // covers only together with a counted answer of another anchor within W; an answer that does not carry
+  // it comes from a faulty anchor, which holds less than a third and never covers alone.
+  def coveredW(small: bool): bool = mut("noCover") or (honNow and not(small)) or within(lastHon)
+    or (((honNow and small) or within(lastSmall)) and (not(honNow) or within(lastBad)))
   // The reference decays at the drift rate; any answer scoring at least as high replaces it.
-  def score: int = if (mut("rawRecord")) ref.best else ref.best - (c - ref.cb) / K
+  def score: int = if (mut("rawRecord")) rb.best else rb.best - (c - rb.cb) / K
   // Equivalent under coverage (no trace in 280 s quint run searches, 13.11): noHeightCheck, sameHeadAnyBoot,
   // quietAnyTime (vacuous here: the head never decreases and a covered round carries the newest pulse).
   // No wall clock: coverage alone admits a grant (after a reboot the window is empty, so the first grant
   // needs a fresh honest answer).
   // Also equivalent once the wall path is gone (no trace in 280 s searches): alwaysReplace (replacing the saved
-  // round every round) and savedOnly (moving the reference only on saved rounds) — counted answers keep both safe.
-  def grants: bool = covered
+  // round on every grant).
   def until: int = c + TTL
-  // The light client's `now` runs from the reference (not the last saved round, which an anchor may have
-  // made trail by up to eps), plus the drift for a slow continuous clock.
-  def projected: int = ref.best + c + (if (mut("noSlowNow")) 0 else (c - ref.cb) / K)
-  // After a reboot there is no reference yet: the light client's `now` is the pulse itself, which coverage
-  // vouches for (no wall clock).
-  def lcNow: int = if (sameClock and c >= ref.c) projected else pt
+  // The light client's `now` runs from the reference saved with the boot's last grant (not the pulse of that
+  // round, which an anchor may have made trail by up to eps, and not the current reference, which a faulty anchor
+  // alone can keep replacing at its decayed score, so it would fall without bound), plus the drift for a slow
+  // continuous clock.
+  def projOf(b: int, cb: int): int = b + c + (if (mut("noSlowNow")) 0 else (c - cb) / K)
+  def projected: int = projOf(ref.best, ref.cb)
+  // Before the boot's first grant `now` is the pulse being checked (no wall clock), so a reference from a
+  // faulty answer never holds honest heads back.
+  def lcNow: int = if (mut("nowFromRb")) (if (rbClock and covBoot) projOf(rb.best, rb.cb) else pt)
+    else if (mut("nowFromUncovered")) (if (rbClock) projOf(rb.best, rb.cb) else pt)
+    else if (sameClock) projected else pt
   def headOk: bool = pt <= lcNow + DRIFT
   def abs(x: int): int = if (x < 0) -x else x
 
@@ -134,23 +157,23 @@ module pulse {
 
   action init = all {
     now' = 1, h' = 1, pt' = 1, ptSince' = 1, stallAt' = -1, crawlAt' = -1, haltAt' = -1, faulty' = false,
-    boot' = 0, bootAt' = 0, proc' = 0, ref' = NOREF, credit' = 0, freshUntil' = -1,
+    boot' = 0, bootAt' = 0, proc' = 0, ref' = NOREF, rb' = NORB, credit' = 0, freshUntil' = -1,
     lastNonce' = -1, lastFailed' = false, failedTime' = false,
     clockErr' = 0, 
     liveAt' = 1, startAt' = 1, 
-    pendingAt' = -1, stuckAt' = -1, poisonAt' = -1, blockAt' = 1, refAt' = 0, oldWalk' = false, human' = false, top' = 1, grantPt' = 0, gained' = 0, driftC' = 0, slowC' = 0, slowNext' = false, slowed' = 0, lastHon' = -1, grantC' = 0, grantCb' = 0, grantCredit' = 0,
+    pendingAt' = -1, stuckAt' = -1, poisonAt' = -1, blockAt' = 1, refAt' = 0, oldWalk' = false, human' = false, top' = 1, grantPt' = 0, gained' = 0, driftC' = 0, slowC' = 0, slowNext' = false, slowed' = 0, lastHon' = -1, lastSmall' = -1, lastBad' = -1, covBoot' = false, grantC' = 0, grantCb' = 0, grantCredit' = 0,
   }
 
   action tick(nh: int, npt: int, ntop: int, nb: int, nstall: int, ncrawl: int, nhalt: int, bad: bool): bool = all {
     now < MAXT,
     top' = ntop, grantPt' = grantPt, gained' = gained, driftC' = driftC, slowC' = slowC, slowNext' = false,
-    slowed' = if (slowNext) slowed + 1 else slowed, lastHon' = lastHon, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit,
+    slowed' = if (slowNext) slowed + 1 else slowed, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit,
     pendingAt' = if (nb > blockAt and stuckAt < 0) -1 else pendingAt, stuckAt' = stuckAt, poisonAt' = poisonAt,
     blockAt' = nb, refAt' = refAt, oldWalk' = oldWalk,
     lastNonce >= 0 and not(dueAt(c)),
     now' = now + 1, h' = nh, pt' = npt, ptSince' = if (npt != pt) now + 1 else ptSince,
     stallAt' = nstall, crawlAt' = ncrawl, haltAt' = nhalt, faulty' = (faulty or bad),
-    boot' = boot, bootAt' = if (slowNext) bootAt + 1 else bootAt, proc' = proc, ref' = ref, credit' = credit, freshUntil' = freshUntil,
+    boot' = boot, bootAt' = if (slowNext) bootAt + 1 else bootAt, proc' = proc, ref' = ref, rb' = rb, credit' = credit, freshUntil' = freshUntil,
     lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
     clockErr' = clockErr, 
     startAt' = startAt, 
@@ -172,40 +195,47 @@ module pulse {
   action crawlBlock = tick(h + 1, min2(if (now % 3 == 0) pt + 1 else pt, live(0)), live(0), if (made) now + 1 else blockAt, stallAt, if (crawlAt < 0) now + 1 else crawlAt, -1, true)
   action haltTick = tick(h, pt, top, blockAt, stallAt, crawlAt, if (haltAt < 0) now else haltAt, true)
 
-  action round(deny: bool): bool = all {
+  action round(deny: bool): bool = roundW(deny, false)
+  action roundSmall = roundW(false, true)
+  action roundW(deny: bool, small: bool): bool = all {
     due or lastFailed,
     lastNonce' = c,
     val pass = not(deny) and heightOk and timeOk and headOk and not(pOld)
-    val keepRef = sameClock and (if (mut("rawReplace")) ref.best > pt - c else score > pt - c)
-    val nb = if (keepRef) ref.best else pt - c
-    val ncb = if (keepRef) ref.cb else c
-    // Only an answer that counts (a covered round) is saved or moves the reference.
-    val counts = pass and (covered or mut("uncoveredBase"))
-    val saved = if (counts and replaces) { ok: true, h: h, t: pt, c: c, best: nb, cb: ncb, boot: boot, proc: proc, checked: sameClock }
-      else if (counts and not(mut("savedOnly"))) ref.with("best", nb).with("cb", ncb) else ref
-    val pending = not(saved.checked) and saved.boot == boot
+    val keepRef = rbClock and (if (mut("rawReplace")) rb.best > pt - c else score > pt - c)
+    val nb = if (keepRef) rb.best else pt - c
+    val ncb = if (keepRef) rb.cb else c
+    // Every counted answer may move the reference (a higher score), covered or not; only a covered round (a
+    // grant) moves the head and the saved pulse time.
+    val cov = coveredW(small)
+    val counts = pass and (cov or not(mut("refOnlyCovered")))
+    val heads = pass and (cov or mut("headUncovered"))
+    val saved = if (heads and replaces) { ok: true, h: h, t: pt, c: c, best: nb, cb: ncb, boot: boot, proc: proc, checked: sameClock } else ref
     all {
-      lastFailed' = (not(pass) or (not(grants) and (pending or not(covered)))),
+      lastFailed' = (not(pass) or not(cov)),
       failedTime' = (not(deny) and not(timeOk)),
       ref' = saved,
-      if (counts and replaces) credit' = (if (not(sameClock)) now - pt else if (now - pt - LAG < credit) max2(0, now - pt - LAG) else credit)
+      rb' = if (counts) { ok: true, best: nb, cb: ncb, boot: boot, proc: proc } else rb,
+      if (heads and replaces) credit' = (if (not(sameClock)) now - pt else if (now - pt - LAG < credit) max2(0, now - pt - LAG) else credit)
       else credit' = credit,
-      freshUntil' = if (pass and grants) until else if (deny and mut("denyRenews")) c + TTL else freshUntil,
-      liveAt' = if (deny) -1 else liveAt,
+      freshUntil' = if (pass and cov) until else if (deny and mut("denyRenews")) c + TTL else freshUntil,
+      liveAt' = if (deny or small) -1 else liveAt,
       
-      grantPt' = if (pass and grants) pt else grantPt,
-      lastHon' = if (pass and honNow) c else lastHon,
-      grantC' = if (pass and grants) c else grantC,
-      grantCb' = if (pass and grants) (if (sameClock) ref.cb else c) else grantCb, slowed' = slowed,
-      grantCredit' = if (pass and grants) (if (replaces) (if (not(sameClock)) now - pt else if (now - pt - LAG < credit) max2(0, now - pt - LAG) else credit) else credit) else grantCredit,
+      grantPt' = if (pass and cov) pt else grantPt,
+      lastHon' = if (pass and honNow and not(small)) c else lastHon,
+      lastSmall' = if (pass and honNow and small) c else lastSmall,
+      lastBad' = if (pass and not(honNow)) c else lastBad,
+      covBoot' = (covBoot or (pass and cov)),
+      grantC' = if (pass and cov) c else grantC,
+      grantCb' = if (pass and cov) (if (rbClock) rb.cb else c) else grantCb, slowed' = slowed,
+      grantCredit' = if (pass and cov) (if (replaces) (if (not(sameClock)) now - pt else if (now - pt - LAG < credit) max2(0, now - pt - LAG) else credit) else credit) else grantCredit,
       human' = (human or (not(deny) and pOld and not(mut("pFromBlock")))),
       
       
       
-      refAt' = if (counts and replaces) now else refAt,
-      oldWalk' = (oldWalk or (counts and ref.ok and h > ref.h and now - refAt >= PT + TOL + 2)),
+      refAt' = if (heads and replaces) now else refAt,
+      oldWalk' = (oldWalk or (heads and ref.ok and h > ref.h and now - refAt >= PT + EPS + LAG + DA + 2 * (W / K) + 2)),
     },
-    faulty' = (faulty or deny),
+    faulty' = (faulty or deny or small),
     boot' = boot, bootAt' = bootAt, proc' = proc, clockErr' = clockErr, 
     startAt' = startAt, keepChain,
     pendingAt' = pendingAt, stuckAt' = stuckAt, poisonAt' = poisonAt, blockAt' = blockAt, top' = top, gained' = gained, driftC' = driftC, slowC' = slowC, slowNext' = slowNext,
@@ -213,49 +243,49 @@ module pulse {
 
   action restart = all {
     proc' = proc + 1, freshUntil' = -1, lastNonce' = -1, lastFailed' = false, failedTime' = false,
-    boot' = boot, bootAt' = bootAt, ref' = ref, credit' = credit, faulty' = faulty,
+    boot' = boot, bootAt' = bootAt, ref' = ref, rb' = rb, credit' = credit, faulty' = faulty,
     clockErr' = clockErr, 
     
-    liveAt' = liveAt, startAt' = now, keepChain, keepNew, human' = human, gained' = gained, driftC' = driftC, slowC' = slowC, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon,
+    liveAt' = liveAt, startAt' = now, keepChain, keepNew, human' = human, gained' = gained, driftC' = driftC, slowC' = slowC, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot,
   }
   action reboot = all {
     boot' = boot + 1, bootAt' = now, proc' = proc + 1, freshUntil' = -1, lastNonce' = -1, lastFailed' = false,
-    failedTime' = false, ref' = ref, credit' = credit, faulty' = faulty,
+    failedTime' = false, ref' = ref, rb' = rb, credit' = credit, faulty' = faulty,
     clockErr' = clockErr, 
-    liveAt' = liveAt, startAt' = now, keepChain, keepNew, human' = human, gained' = 0, driftC' = 0, slowC' = 0, slowed' = 0, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = -1,
+    liveAt' = liveAt, startAt' = now, keepChain, keepNew, human' = human, gained' = 0, driftC' = 0, slowC' = 0, slowed' = 0, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = -1, lastSmall' = -1, lastBad' = -1, covBoot' = false,
   }
   action skew(e: int): bool = all {
     clockErr' = e, 
     now' = now, h' = h, pt' = pt, ptSince' = ptSince, stallAt' = stallAt, crawlAt' = crawlAt, haltAt' = haltAt,
-    faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, credit' = credit,
+    faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, rb' = rb, credit' = credit,
     freshUntil' = freshUntil, lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
-    liveAt' = liveAt, startAt' = startAt, keepNew, human' = human, gained' = gained, driftC' = driftC, slowC' = slowC, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon,
+    liveAt' = liveAt, startAt' = startAt, keepNew, human' = human, gained' = gained, driftC' = driftC, slowC' = slowC, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot,
   }
 
   action world(p: int, s: int, q: int): bool = all {
     top' = top, grantPt' = grantPt, gained' = gained, driftC' = driftC, slowC' = slowC, slowNext' = slowNext, pendingAt' = p, stuckAt' = s, poisonAt' = q, blockAt' = blockAt, refAt' = refAt, oldWalk' = oldWalk,
     now' = now, h' = h, pt' = pt, ptSince' = ptSince, stallAt' = stallAt, crawlAt' = crawlAt, haltAt' = haltAt,
-    faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, credit' = credit,
+    faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, rb' = rb, credit' = credit,
     freshUntil' = freshUntil, lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
-    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon,
+    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot,
   }
   action drift = all {
     driftC + K <= c, not(slowNext),
     bootAt' = bootAt - 1, gained' = gained + 1, driftC' = c + 1, slowC' = slowC, slowNext' = slowNext,
     top' = top, grantPt' = grantPt, pendingAt' = pendingAt, stuckAt' = stuckAt, poisonAt' = poisonAt, blockAt' = blockAt,
     refAt' = refAt, oldWalk' = oldWalk, now' = now, h' = h, pt' = pt, ptSince' = ptSince, stallAt' = stallAt,
-    crawlAt' = crawlAt, haltAt' = haltAt, faulty' = faulty, boot' = boot, proc' = proc, ref' = ref, credit' = credit,
+    crawlAt' = crawlAt, haltAt' = haltAt, faulty' = faulty, boot' = boot, proc' = proc, ref' = ref, rb' = rb, credit' = credit,
     freshUntil' = freshUntil, lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
-    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon,
+    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot,
   }
   action slow = all {
     slowC + K <= c, not(slowNext),
     slowNext' = true, slowC' = c, driftC' = driftC, gained' = gained,
     top' = top, grantPt' = grantPt, pendingAt' = pendingAt, stuckAt' = stuckAt, poisonAt' = poisonAt, blockAt' = blockAt,
     refAt' = refAt, oldWalk' = oldWalk, now' = now, h' = h, pt' = pt, ptSince' = ptSince, stallAt' = stallAt,
-    crawlAt' = crawlAt, haltAt' = haltAt, faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref,
+    crawlAt' = crawlAt, haltAt' = haltAt, faulty' = faulty, boot' = boot, bootAt' = bootAt, proc' = proc, ref' = ref, rb' = rb,
     credit' = credit, freshUntil' = freshUntil, lastNonce' = lastNonce, lastFailed' = lastFailed, failedTime' = failedTime,
-    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon,
+    clockErr' = clockErr, keepWall, human' = human, slowed' = slowed, grantC' = grantC, grantCb' = grantCb, grantCredit' = grantCredit, lastHon' = lastHon, lastSmall' = lastSmall, lastBad' = lastBad, covBoot' = covBoot,
   }
   action submit = all { pendingAt < 0, world(now, stuckAt, poisonAt) }
   action submitPoison = all { poisonAt < 0, world(pendingAt, stuckAt, now) }
@@ -263,7 +293,7 @@ module pulse {
 
   action step = any {
     honestBlock, nondet r = max2(ref.t, 0).to(max2(ref.t, pt)).oneOf() rewind(r), stallBlock, crawlBlock, quietCrawl, crawl23, quietCrawl23, replayBlock, quietReplay, haltTick, drift, slow, submit, submitPoison, stuck,
-    nondet deny = Set(false, true).oneOf() round(deny),
+    nondet deny = Set(false, true).oneOf() round(deny), roundSmall,
     restart, reboot,
     nondet e = (-MAXERR).to(MAXERR).oneOf() skew(e),
   }
@@ -289,15 +319,18 @@ module pulse {
   val invLive: bool = (not(human) and liveAt >= 0 and now >= max2(liveAt, startAt) + 2 * HALF + 2) implies fresh
   // An operation that can be included but waits on a stuck chain stops the pulses after XG; the node
   // is then stale as after a halt at that moment. A node never walks to a newer head from a saved
-  // pulse older than the trusting period (TOL + 2 is rounding slack).
+  // pulse older than the trusting period plus the bound (see invP).
   val invPending: bool = (pendingAt >= 0 and stuckAt >= 0 and fresh) implies (now < pendingAt + XG + HALF + TTL + credit + DT)
+  // P is read from pulse times, so a walk may come up to the bound after P of real time.
   val invP: bool = not(oldWalk)
+  // An honest fresh pulse always passes the light client's bound on header time (the clock-drift condition).
+  val invHonestHead: bool = (pt == top and now - pt <= LAG + DA) implies headOk
   // A deadline of the state (DL) reaches the head's block time, or the node goes stale as after a halt at
   // DL + XG: on a stuck chain the anchors stop the pulses once the deadline is XG overdue.
   val invDeadline: bool = (blockAt < DL and fresh) implies (now < DL + XG + HALF + TTL + credit + DT)
   // The plan's bound: the relied-on pulse trails real time by at most EPS + LAG + DA + the drift of two windows.
   val invTight: bool = fresh implies now < grantPt + TTL + EPS + LAG + DA + 2 * (W / K) + 2
-  val inv: bool = invTight and invAge and invAgeW and invHalt and invHonestTime and invHonestFresh
+  val inv: bool = invHonestHead and invTight and invAge and invAgeW and invHalt and invHonestTime and invHonestFresh
     and invHonestRetry and invLive and invPending and invP and invDeadline
   def max2(a: int, b: int): int = if (a > b) a else b
 
@@ -353,7 +386,8 @@ module pulse {
   run pStaleBase = pStart.then(stalled(4)).then(stallBlock).then(rebootRound).then(HALF.reps(_ => crawl23)).then(round(false))
   run pReplay = pStart.then(stalled(4)).then(stallBlock).then(rebootRound).then(12.reps(_ => HALF.reps(_ => replayBlock).then(round(false))))
   run pDrift = pStart.then(4.reps(_ => honest(3).then(drift).then(honestN(HALF - 1)).then(round(false)))).then(honest(2))
-  run pSlowOffline = pStart.then(5.reps(_ => 4.reps(_ => quietN(HALF).then(round(true))).then(slow))).then(quietR(2))
+  action slowOffline(n: int): bool = pStart.then(n.reps(_ => 4.reps(_ => quietN(HALF).then(round(true))).then(slow))).then(quietR(2))
+  run pSlowOffline = slowOffline(5)
   action creep(n: int): bool = n.reps(_ => (HALF - 1).reps(_ => replayBlock).then(stallBlock).then(round(false))
     .then(3.reps(_ => HALF.reps(_ => replayBlock).then(round(false)))))
   run pCreep = pStart.then(creep(7))
@@ -366,10 +400,21 @@ module pulse {
   run pOfflineBack = pStart.then(9.reps(_ => honestN(HALF).then(round(true)))).then(skew(-MAXERR)).then(honestLag(0)).then(round(false))
   run pStuckPending = pStart.then(stuck).then(submit).then(quietR(5))
   run pPoison = pStart.then(submitPoison).then(quietR(6))
-  run pOffline = pStart.then(9.reps(_ => honestN(HALF).then(round(true)))).then(honestLag(0)).then(round(false))
+  action offline(n: int): bool = pStart.then(n.reps(_ => honestN(HALF).then(round(true)))).then(honestLag(0)).then(round(false))
+  run pOffline = offline(9)
   run pQuietOffline = pStart.then(9.reps(_ => quietN(HALF).then(round(true)))).then(quietLag(0)).then(round(false))
   action lag1R(n: int): bool = n.reps(_ => HALF.reps(_ => honestLag(1)).then(round(false)))
   action repR(n: int): bool = n.reps(_ => HALF.reps(_ => replayBlock).then(round(false)))
+  // A small honest answer after a reboot does not cover alone but becomes the reference; a faulty anchor that
+  // later serves the old pulse within W completes coverage with it and must fail the time check.
+  run pSmallThenOld = pStart.then(reboot).then(round(true)).then(honestLag(0)).then(roundSmall)
+    .then(3.reps(_ => honestN(HALF).then(round(true)))).then(honestN(3))
+    .then(nondet r = ref.t.to(ref.t).oneOf() rewind(r)).then(round(false))
+  action qrp(n: int): bool = n.reps(_ => quietReplay)
+  action dec = haltTick.then(qrp(5)).then(round(false)).then(qrp(6)).then(round(false)).then(qrp(6)).then(round(false))
+    .then(qrp(2)).then(round(false))
+  run pRatchet = pStart.then(haltTick).then(qrp(5)).then(round(false)).then(qrp(6)).then(round(false)).then(qrp(6)).then(round(false))
+    .then(qrp(6)).then(round(false))
   run pSlowWall = pStart.then(stallBlock).then(reboot).then(round(true))
     .then(3.reps(_ => stallN(HALF).then(round(true)))).then(stallN(2)).then(slow).then(stallBlock)
     .then(stallN(4)).then(round(true)).then(stallN(HALF)).then(skew(-40)).then(round(false))
@@ -441,6 +486,8 @@ module cleanpu {
   run replayTest = pReplay.expect(not(fresh) and inv)
   run driftTest = pDrift.expect(fresh and gained == 4 and inv)
   run slowOfflineTest = pSlowOffline.expect(fresh and h == ref.h and inv)
+  run slowOfflineLongTest = slowOffline(7).expect(headOk and inv)
+  run ratchetLongTest = pRatchet.then(6.reps(_ => dec)).then(quietN(6)).then(round(false)).then(quietN(6)).then(round(false)).then(quietN(3)).expect(fresh and inv)
   run laggedSaveTest = pStart.then(10.reps(_ => HALF.reps(_ => honestLag(1)).then(round(false))))
     .then(honestLag(1)).then(honestLag(1)).then(stallN(4)).then(round(false))
     .then(honestN(HALF)).then(round(false)).expect(fresh and inv)
@@ -466,6 +513,33 @@ module cleanpu {
   run stuckPendingTest = pStuckPending.expect(not(fresh) and pendingAt >= 0 and inv)
   run poisonTest = pPoison.expect(fresh and inv)
   run offlineTest = pOffline.expect(not(fresh) and lastFailed and not(oldWalk) and inv)
+  // A small honest answer and a faulty anchor's frozen pulse for a newer head make the boot's first grant;
+  // P counts from that pulse's time, so the walk comes at most the bound after P of real time.
+  run walkTest = pStart.then(reboot).then(round(true)).then(8.reps(_ => honestN(6).then(round(true))))
+    .then(honestN(1)).then(haltTick).then(haltTick).then(roundSmall).then(stallBlock).then(stallBlock).then(round(false))
+    .expect(fresh and inv)
+  run headUncoveredCleanTest = pStart.then(reboot).then(round(true)).then(10.reps(_ => stallN(6).then(round(true)))).then(round(false))
+    .expect(not(fresh) and inv)
+  run smallThenOldTest = pSmallThenOld.expect(not(fresh) and failedTime and inv)
+  run smallAloneTest = pStart.then(reboot).then(round(true)).then(honestLag(0)).then(roundSmall).expect(not(fresh) and rbClock and ref.boot != boot and inv)
+  run smallThenOtherTest = pStart.then(reboot).then(round(true)).then(honestLag(0)).then(roundSmall).then(stallBlock).then(round(false))
+    .expect(fresh and lastHon < 0 and lastBad >= 0 and inv)
+  run otherThenSmallTest = pStart.then(reboot).then(round(true)).then(stallBlock).then(round(false)).then(honestLag(0)).then(roundSmall)
+    .expect(fresh and lastHon < 0 and inv)
+  // A faulty anchor that alone answers keeps replacing the reference at its decayed score; `now` runs from the
+  // reference of the last grant, so honest heads pass once they return.
+  run ratchetTest = pStart.then(haltTick).then(qrp(5)).then(round(false)).then(qrp(6)).then(round(false)).then(qrp(6)).then(round(false))
+    .then(qrp(6)).then(round(false)).then(dec).then(dec).then(dec).then(dec).expect(rb.best == -5 and now == 111 and inv)
+    .then(quietN(6)).then(round(false)).expect(fresh and inv)
+    .then(quietN(6)).then(round(false)).then(quietN(3)).expect(now == 126 and fresh and inv)
+  // An honest reference trailing by LAG + DA, replaced within W by a covered faulty answer at its decayed score,
+  // with a continuous clock slow at the bound: DRIFT covers LAG + DA + 2 W / K.
+  run withinWTest = pStart.then(reboot).then(round(true))
+    .then(honestN(6)).then(round(true)).then(honestN(6)).then(round(true)).then(honestN(6)).then(round(true))
+    .then(honestN(1)).then(haltTick).then(haltTick).then(slow).then(round(false)).then(haltTick).then(haltTick)
+    .then(qrp(5)).then(round(false)).then(qrp(6)).then(round(false)).then(qrp(6)).then(round(false)).then(qrp(2))
+    .then(slow).then(haltTick).then(qrp(4)).then(round(false)).expect(fresh and rb.best == 4 and rb.cb == 45 and inv)
+    .then(quietN(6)).then(round(false)).then(quietN(6)).then(round(false)).then(quietN(3)).expect(fresh and inv)
   run quietOfflineTest = pQuietOffline.expect(fresh and now > PT and inv)
 }
 module mNoTimeCheck {
@@ -583,7 +657,7 @@ module mGuardPoison {
 }
 module mNoP {
   import pulse(MUTANTS = Set("noP")).*
-  run caughtTest = pOffline.expect(not(invP))
+  run caughtTest = offline(10).expect(not(invP))
 }
 module mPFromBlock {
   import pulse(MUTANTS = Set("pFromBlock")).*
@@ -648,7 +722,7 @@ module mRebase {
 }
 module mNoSlowNow {
   import pulse(MUTANTS = Set("noSlowNow")).*
-  run caughtTest = pSlowOffline.expect(not(fresh) and not(headOk))
+  run caughtTest = slowOffline(7).expect(not(fresh) and not(headOk))
 }
 module mNoCover {
   import pulse(MUTANTS = Set("noCover")).*
@@ -667,7 +741,21 @@ module mRawReplace {
   run caughtTest = pStart.then(lag1R(24)).then(stallN(6)).then(round(true)).then(stallN(2)).then(round(false))
     .then(stallN(6)).then(round(true)).then(stallN(5)).expect(fresh and not(invTight))
 }
-module mUncoveredBase {
-  import pulse(MUTANTS = Set("uncoveredBase")).*
+module mNowFromUncovered {
+  import pulse(MUTANTS = Set("nowFromUncovered")).*
   run caughtTest = pStall.then(stallBlock).then(rebootRound).then(honest(3)).expect(not(fresh) and not(invLive))
+}
+module mRefOnlyCovered {
+  import pulse(MUTANTS = Set("refOnlyCovered")).*
+  run caughtTest = pSmallThenOld.expect(fresh and not(invTight))
+}
+module mHeadUncovered {
+  import pulse(MUTANTS = Set("headUncovered")).*
+  run caughtTest = pStart.then(reboot).then(round(true)).then(10.reps(_ => stallN(6).then(round(true)))).then(round(false))
+    .expect(oldWalk and not(inv))
+}
+module mNowFromRb {
+  import pulse(MUTANTS = Set("nowFromRb")).*
+  run caughtTest = pRatchet.then(6.reps(_ => dec))
+    .then(quietN(6)).then(round(false)).then(quietN(6)).then(round(false)).then(quietN(3)).expect(not(fresh) and not(invLive))
 }
