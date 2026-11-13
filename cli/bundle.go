@@ -111,7 +111,7 @@ func (e *Env) buildBundle(l *ledger.Ledger, head Head, cfg *chainConfig, url str
 	if head.Height == 0 {
 		return nil, nil, errNoHead
 	}
-	if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {
+	if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, e.chainTime(l)) {
 		return nil, nil, errors.New("the server is not a node in force")
 	}
 	name, ok := dns.Name(s, f)

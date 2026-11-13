@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -102,11 +103,17 @@ func TestPinnedOneAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fp := fresh.Params{TTL: 8, Slack: 3}
+	fp := fresh.RuleParams{TTL: 8, Eps: 12, Lag: 8, Window: 60, PPM: 100, Trust: 3600}
 	ttl := time.Duration(fp.TTL) * time.Second
 	endpoint := gate.NewHTTP(c.URL(0), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}})
-	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: fp, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(t.TempDir(), "fresh")}, []gate.Endpoint{endpoint}, p.HeaderCheck(5*time.Second), osClock{}, time.Now)
+	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Rule: fp, Timeout: 2 * time.Second,
+		SavePath: filepath.Join(t.TempDir(), "fresh")}, []gate.Endpoint{endpoint}, p.HeaderCheck(5*time.Second), func(h uint64) ([]fresh.Signer, bool) {
+		as, ok := l.AnchorsAfter(h)
+		if !ok {
+			return nil, false
+		}
+		return anchortls.Signers(l.State(), as)
+	}, osClock{}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -90,13 +90,13 @@ func (p *phases) report(t *testing.T, what string, access time.Duration) {
 	t.Logf("%s:%s access %v", what, b.String(), access.Round(time.Millisecond))
 }
 
-func savedRound(t *testing.T, n *node) fresh.Saved {
+func savedRound(t *testing.T, n *node) fresh.RuleState {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(n.cfg.Dir, "fresh"))
 	if err != nil {
-		return fresh.Saved{}
+		return fresh.RuleState{}
 	}
-	s, err := fresh.DecodeSaved(b)
+	s, err := fresh.DecodeRuleState(b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,8 +131,8 @@ func TestFreshAtStart(t *testing.T) {
 	start := time.Now()
 	cli.start()
 	first := since(t, start, 10*time.Second, "first start fresh", func() bool { return cli.status().Fresh })
-	if s := savedRound(t, cli); !s.OK || s.Checked {
-		t.Fatalf("the first round was not a wall-checked one: %+v", s)
+	if s := savedRound(t, cli); !s.Grant.OK {
+		t.Fatalf("the first round saved no grant: %+v", s)
 	}
 	within(t, 30*time.Second, "server fresh", func() bool { return srv.status().Fresh })
 
@@ -154,7 +154,7 @@ func TestFreshAtStart(t *testing.T) {
 	submit(c, allow.Append(nil))
 	srv.serve(22)
 	within(t, 60*time.Second, "reached after enrollment", func() bool { return cli.reaches(srv, 22) })
-	within(t, 30*time.Second, "a checked saved round", func() bool { return savedRound(t, cli).Checked })
+	within(t, 30*time.Second, "a saved grant", func() bool { return savedRound(t, cli).Grant.OK })
 
 	access := func(what string, watch, peer *node, start time.Time, limit time.Duration) time.Duration {
 		t.Helper()
@@ -185,15 +185,12 @@ func TestFreshAtStart(t *testing.T) {
 	start = time.Now()
 	cli.start()
 	freshReboot := since(t, start, 10*time.Second, "fresh after a reboot", func() bool { return cli.status().Fresh })
-	if s := savedRound(t, cli); s.Checked {
-		t.Fatalf("fresh after a reboot without a wall-checked round: %+v", s)
+	if s := savedRound(t, cli); !s.Grant.OK || s.Grant.Base.Boot != s.Boot {
+		t.Fatalf("fresh after a reboot without a grant of this boot: %+v", s)
 	}
 	rebootAccess := access("access after a reboot", cli, srv, start, 10*time.Second)
 
 	cli.stop()
-	if s := savedRound(t, cli); s.Checked || !s.Wall {
-		t.Fatalf("the saved round is no longer the reboot's wall-checked one: %+v", s)
-	}
 	cli.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
 	start = time.Now()
 	cli.start()

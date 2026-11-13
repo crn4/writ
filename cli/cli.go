@@ -35,10 +35,12 @@ type Env struct {
 	Passphrase func(name string, confirm bool) ([]byte, error)
 	Prompt     func(name string) ([]byte, error)
 	Chain      Follower
+	Pulse      func(l *ledger.Ledger) (uint64, error)
 	In         io.Reader
 	System     System
 	Paint      tint.Painter
 	names      map[op.KeyID]string
+	chainNow   uint64
 }
 
 const usage = `writ [--color=auto|always|never] COMMAND …

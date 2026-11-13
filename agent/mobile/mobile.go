@@ -209,6 +209,14 @@ func (c *Core) check(height uint64, hash [32]byte) (fresh.Head, error) {
 	return c.pinned.Head(ctx, height, hash)
 }
 
+func (c *Core) sets(height uint64) ([]fresh.Signer, bool) {
+	anchors, ok := c.l.AnchorsAfter(height)
+	if !ok {
+		return nil, false
+	}
+	return anchortls.Signers(c.l.State(), anchors)
+}
+
 func (c *Core) boot(r *root) {
 	dir := filepath.Join(c.dir, ledgerDir)
 	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
@@ -272,10 +280,11 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	}
 	c.pinned.SetLog(c.log)
 	fc := &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: refuseRedirect}
-	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Params: s.fresh(), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile)},
-		[]gate.Endpoint{gate.NewHTTP(c.net.URL, fc)}, c.check, clk, time.Now); err != nil {
+	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0))},
+		[]gate.Endpoint{gate.NewHTTP(c.net.URL, fc)}, c.check, c.sets, clk, time.Now); err != nil {
 		return err
 	}
+	c.pinned.SetBase(c.gate.Granted)
 	if c.gate.Damaged() {
 		c.log.Warn("the saved freshness round is damaged; starting stale")
 	}

@@ -1,12 +1,17 @@
 package anchor
 
 import (
+	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +31,9 @@ const (
 	PulseClockFile = "pulse_clock"
 	stepPrecommit  = 3
 	leaseAhead     = 1
+	maxPeerAnswer  = 1 << 18
+	gatherTries    = 5
+	gatherPause    = 200 * time.Millisecond
 )
 
 var (
@@ -112,25 +120,58 @@ type headSource interface {
 	Hash(height int64) ([32]byte, bool)
 }
 
+type asker interface {
+	Ask(ctx context.Context, req []byte) ([]byte, error)
+}
+
+type peerHTTP struct {
+	url    string
+	client *http.Client
+}
+
+func (h *peerHTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/fresh", bytes.NewReader(req))
+	if err != nil {
+		return nil, err
+	}
+	r.Header.Set("Content-Type", "application/cbor")
+	res, err := h.client.Do(r)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, ErrNoPulse
+	}
+	return io.ReadAll(io.LimitReader(res.Body, maxPeerAnswer))
+}
+
 type signedPulse struct {
 	pulse  fresh.Pulse
 	digest [32]byte
 }
 
 type pulser struct {
-	chainID []byte
-	key     sig.PrivateKey
-	id      op.KeyID
-	gate    *signGate
-	clock   *mono
-	now     func() time.Time
-	head    headSource
-	held    func(time.Time) bool
-	halted  func(int64) bool
-	syncing func() bool
-	synced  func() bool
-	cur     atomic.Pointer[signedPulse]
-	kick    chan struct{}
+	chainID  []byte
+	key      sig.PrivateKey
+	id       op.KeyID
+	gate     *signGate
+	clock    *mono
+	now      func() time.Time
+	head     headSource
+	held     func(time.Time) bool
+	halted   func(int64) bool
+	syncing  func() bool
+	synced   func() bool
+	cur      atomic.Pointer[signedPulse]
+	whole    atomic.Pointer[signedPulse]
+	kick     chan struct{}
+	peers    []asker
+	keys     func() []fresh.Anchor
+	mu       sync.Mutex
+	at       uint64
+	atHash   [32]byte
+	peerSigs map[op.KeyID]fresh.Signed
 }
 
 func (p *pulser) step() error {
@@ -157,17 +198,115 @@ func (p *pulser) step() error {
 	if err != nil {
 		return err
 	}
-	sp := &signedPulse{pulse: fresh.Pulse{Height: uint64(h), Hash: hash, Sigs: []fresh.Signed{{Anchor: p.id, Time: t, Sig: s}}}}
-	sp.digest = sp.pulse.Digest()
-	p.cur.Store(sp)
+	p.keep(uint64(h), hash, fresh.Signed{Anchor: p.id, Time: t, Sig: s})
 	return nil
 }
 
-func (p *pulser) answer(nonce *fresh.Nonce) ([]byte, error) {
+func (p *pulser) keep(height uint64, hash [32]byte, sigs ...fresh.Signed) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if height < p.at || height == p.at && hash != p.atHash {
+		return
+	}
+	if height > p.at {
+		p.at, p.atHash, p.peerSigs = height, hash, map[op.KeyID]fresh.Signed{}
+	}
+	for _, s := range sigs {
+		if old, ok := p.peerSigs[s.Anchor]; ok && s.Time > old.Time || !ok && len(p.peerSigs) < fresh.MaxSigners {
+			p.peerSigs[s.Anchor] = s
+		}
+	}
+	sp := &signedPulse{pulse: fresh.Pulse{Height: p.at, Hash: p.atHash, Sigs: make([]fresh.Signed, 0, len(p.peerSigs))}}
+	for _, s := range p.peerSigs {
+		sp.pulse.Sigs = append(sp.pulse.Sigs, s)
+	}
+	slices.SortFunc(sp.pulse.Sigs, func(a, b fresh.Signed) int { return bytes.Compare(a.Anchor[:], b.Anchor[:]) })
+	sp.digest = sp.pulse.Digest()
+	p.cur.Store(sp)
+	if p.complete(&sp.pulse) {
+		p.whole.Store(sp)
+	}
+}
+
+func (p *pulser) complete(pulse *fresh.Pulse) bool {
+	if p.keys == nil {
+		return true
+	}
+	keys := p.keys()
+	n := 0
+	for _, s := range pulse.Sigs {
+		if slices.ContainsFunc(keys, func(k fresh.Anchor) bool { return k.ID == s.Anchor }) {
+			n++
+		}
+	}
+	return 3*n > 2*len(keys)
+}
+
+func (p *pulser) serving() *signedPulse {
+	if sp := p.cur.Load(); sp != nil && p.complete(&sp.pulse) {
+		return sp
+	}
+	if w := p.whole.Load(); w != nil {
+		return w
+	}
+	return p.cur.Load()
+}
+
+func (p *pulser) gather(ctx context.Context, timeout time.Duration) {
+	if len(p.peers) == 0 {
+		return
+	}
+	h := p.head.Height()
+	hash, ok := p.head.Hash(h)
+	if h < 1 || !ok {
+		return
+	}
+	keys := p.keys()
+	var wg sync.WaitGroup
+	for _, e := range p.peers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var nonce fresh.Nonce
+			if _, err := rand.Read(nonce[:]); err != nil {
+				return
+			}
+			actx, cancel := context.WithTimeout(ctx, timeout)
+			b, err := e.Ask(actx, fresh.AppendPeerRequest(nil, &nonce))
+			cancel()
+			if err != nil {
+				return
+			}
+			a, err := fresh.DecodeAnswer(b)
+			if err != nil || a.Pulse.Height != uint64(h) || a.Pulse.Hash != hash {
+				return
+			}
+			var msg []byte
+			var good []fresh.Signed
+			for _, s := range a.Pulse.Sigs {
+				j := slices.IndexFunc(keys, func(k fresh.Anchor) bool { return k.ID == s.Anchor })
+				if j < 0 || s.Anchor == p.id {
+					continue
+				}
+				msg = fresh.AppendPulseMessage(msg[:0], p.chainID, a.Pulse.Height, &a.Pulse.Hash, s.Time)
+				if keys[j].Key.Verify(msg, &s.Sig) {
+					good = append(good, s)
+				}
+			}
+			p.keep(uint64(h), hash, good...)
+		}()
+	}
+	wg.Wait()
+}
+
+func (p *pulser) answer(nonce *fresh.Nonce, peer bool) ([]byte, error) {
 	if !p.synced() {
 		return nil, ErrUnsynced
 	}
-	sp := p.cur.Load()
+	sp := p.serving()
+	if peer {
+		sp = p.cur.Load()
+	}
 	if sp == nil {
 		return nil, ErrNoPulse
 	}
@@ -186,9 +325,26 @@ func (p *pulser) answer(nonce *fresh.Nonce) ([]byte, error) {
 func (p *pulser) run(stop <-chan struct{}, period time.Duration, fail func(error)) {
 	t := time.NewTicker(period)
 	defer t.Stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		<-stop
+		cancel()
+	}()
 	for {
 		if err := p.step(); err != nil {
 			fail(err)
+		}
+		for try := 0; try < gatherTries; try++ {
+			p.gather(ctx, period/2)
+			if sp := p.cur.Load(); sp == nil || p.complete(&sp.pulse) || len(p.peers) == 0 {
+				break
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(gatherPause):
+			}
 		}
 		select {
 		case <-stop:

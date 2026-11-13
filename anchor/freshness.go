@@ -85,7 +85,7 @@ func (r *responder) respond(req []byte) ([]byte, error) {
 		if r.pulse == nil {
 			return nil, ErrNoPulse
 		}
-		return r.pulse.answer(&nonce)
+		return r.pulse.answer(&nonce, v == fresh.PeerVersion)
 	}
 	h := r.blocks.Height()
 	meta := r.blocks.LoadBlockMeta(h)

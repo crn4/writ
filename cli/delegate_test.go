@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"github.com/crn4/writ/ledger"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,9 +145,9 @@ func TestPoolDelegate(t *testing.T) {
 		}
 	}
 
-	s.e.Now = func() uint64 { return genesisTime + 1000 }
-	if _, err := s.exec("pool delegate ci -member " + member + " -wg " + wgHex); err == nil || !strings.Contains(err.Error(), "differs from the clock") {
-		t.Fatalf("a stale chain: %v", err)
+	s.e.Pulse = func(*ledger.Ledger) (uint64, error) { return 0, ErrNoPulse }
+	if _, err := s.exec("pool delegate ci -member " + member + " -wg " + wgHex); !errors.Is(err, ErrNoPulse) {
+		t.Fatalf("no pulse: %v", err)
 	}
 }
 

@@ -64,7 +64,7 @@ func (e *Env) delegate(args []string) error {
 	}
 	s := l.State()
 	k, ok := s.KeyByID(pub.ID())
-	if !ok || s.Key(k).Role != state.RolePool || !s.FactInForce(state.FID(s.Key(k).Owner), l.Time()) {
+	if !ok || s.Key(k).Role != state.RolePool || !s.FactInForce(state.FID(s.Key(k).Owner), e.chainTime(l)) {
 		return fmt.Errorf("pool delegate: %s is not the key of a pool in force", name)
 	}
 	if _, known := s.KeyByID(mk.ID()); known || mk.ID() == pub.ID() {
@@ -77,7 +77,7 @@ func (e *Env) delegate(args []string) error {
 	if err != nil {
 		return err
 	}
-	d := delegation.Delegation{ChainID: s.ChainID(), Pool: pub, Member: mk, WireGuard: w, NotAfter: head.Time + life,
+	d := delegation.Delegation{ChainID: s.ChainID(), Pool: pub, Member: mk, WireGuard: w, NotAfter: max(e.chainTime(l), head.Time) + life,
 		TrustHeight: head.Height, TrustHash: head.Hash, Label: []byte(*label)}
 	if err := d.Sign(&key, e.Rand); err != nil {
 		return err

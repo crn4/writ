@@ -148,9 +148,10 @@ func TestRelayFollowsTheChain(t *testing.T) {
 		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: c.URL(i)})
 	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
-	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
-	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
-	cfg.Light.ClockDrift = config.Duration(10 * time.Second)
+	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
+	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(12*time.Second), config.Duration(2*time.Second)
+	cfg.Freshness.Lag = config.Duration(8*time.Second)
+	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Relay.Listen = "127.0.0.1:0"
 	r, err := Open(cfg, slog.New(slog.DiscardHandler))
@@ -270,8 +271,9 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 		}
 		cfg.Anchors = []config.Anchor{{URL: c.URL(0)}}
 		cfg.Light.TrustHeight, cfg.Light.TrustHash = top, hex.EncodeToString(c.BlockHash(0, top))
-		cfg.Light.ClockDrift, cfg.Light.Snapshot = config.Duration(10*time.Second), snapshot
-		cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(3*time.Second), config.Duration(2*time.Second)
+		cfg.Light.ClockDrift, cfg.Light.Snapshot = config.Duration(60*time.Second), snapshot
+		cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(12*time.Second), config.Duration(2*time.Second)
+		cfg.Freshness.Lag = config.Duration(8*time.Second)
 		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 		cfg.Relay.Listen = "127.0.0.1:0"
 		log := &logLines{}

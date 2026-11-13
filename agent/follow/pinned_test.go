@@ -215,9 +215,16 @@ func TestPinnedLedgerPastTheTrustedBlock(t *testing.T) {
 	late := func() time.Time { return c.headers[c.top].Time.Add(trust) }
 	s = &source{c: c}
 	p = c.pinned(t, l, c.trust(13), late, s)
-	standing(t, p, Refused, ErrOld)
 	if _, err := c.fresh(t, p, c.top); !errors.Is(err, ErrOld) || s.calls != 0 {
 		t.Fatalf("a ledger older than the trusting period: %v after %d calls", err, s.calls)
+	}
+	standing(t, p, Refused, ErrOld)
+	l = reopen()
+	s = &source{c: c}
+	p = c.pinned(t, l, c.trust(13), late, s)
+	p.SetBase(func() uint64 { return uint64(late().Add(-time.Hour).Unix()) })
+	if _, err := c.fresh(t, p, c.top); errors.Is(err, ErrOld) {
+		t.Fatalf("an old ledger with a recent grant: %v", err)
 	}
 	l = reopen()
 	p = c.pinned(t, l, c.trust(13), func() time.Time { return c.headers[c.top].Time.Add(trust - time.Second) }, &source{c: c})

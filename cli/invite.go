@@ -157,7 +157,7 @@ func (r *inviter) check(head Head) (uint64, []byte, *bundle.Network, error) {
 		return 0, nil, nil, errors.New("invite: the key is not a subject of this network")
 	}
 	era, ok := s.EraByRef(r.era)
-	if !ok || s.Death(era) <= l.Time()+r.life {
+	if !ok || s.Death(era) <= e.chainTime(l)+r.life {
 		return 0, nil, nil, fmt.Errorf("invite: era %s is no longer in force for an Enroll made now", e.refString(r.era.Author, r.era.Counter))
 	}
 	last := e.last(s, r.author.ID())
@@ -169,7 +169,7 @@ func (r *inviter) check(head Head) (uint64, []byte, *bundle.Network, error) {
 		return 0, nil, nil, errors.New("invite: this key has queued operations; submit or drop them first")
 	}
 	ahead := int64((invite.Lifetime+time.Minute)/time.Second) - boxGrace - int64(e.Config.Invite)
-	skew := int64(e.Now()) - int64(l.Time())
+	skew := int64(e.Now()) - int64(e.chainTime(l))
 	if skew > ahead {
 		return 0, nil, nil, fmt.Errorf("invite: this clock is %d s ahead of the chain; the anchor accepts an invitation only %d s ahead", skew, ahead)
 	}
@@ -467,7 +467,7 @@ func (r *inviter) draft(req *invite.Request, last uint64) (*draft.Draft, error) 
 	en := r.en
 	en.Node, en.WireGuard, en.Name = req.Node, req.WireGuard, req.Name
 	o := op.Op{ChainID: s.ChainID(), Author: r.author.ID(), HasEra: true, Era: r.era, Counter: last + 1,
-		NotAfter: r.l.Time() + r.life, Kind: op.KindEnroll}
+		NotAfter: r.e.chainTime(r.l) + r.life, Kind: op.KindEnroll}
 	o.Body.Enroll = en
 	lim := s.Params().Limits
 	return draft.New(&o, op.KeyID{}, &lim)
@@ -556,7 +556,7 @@ type anySignature struct{}
 func (anySignature) Verify(sig.Alg, []byte, []byte, *sig.Signature) bool { return true }
 
 func (e *Env) enrollCheck(l *ledger.Ledger, d *draft.Draft) error {
-	err := precheck(l, d)
+	err := precheck(l, d, e.chainTime(l))
 	if errors.Is(err, fold.ErrTaken) {
 		if why := e.whyTaken(l, &d.Op.Body.Enroll); why != fold.ErrTaken {
 			return fmt.Errorf("%w: %v", err, why)
@@ -565,13 +565,13 @@ func (e *Env) enrollCheck(l *ledger.Ledger, d *draft.Draft) error {
 	return err
 }
 
-func precheck(l *ledger.Ledger, d *draft.Draft) error {
+func precheck(l *ledger.Ledger, d *draft.Draft, now uint64) error {
 	var blank sig.Signature
 	sigs := make([]*sig.Signature, len(d.Slots()))
 	for i := range sigs {
 		sigs[i] = &blank
 	}
-	return fold.NewChecker(l.State(), anySignature{}, l.Time()).Check(op.AppendEnvelope(nil, &d.Op, nil, sigs))
+	return fold.NewChecker(l.State(), anySignature{}, now).Check(op.AppendEnvelope(nil, &d.Op, nil, sigs))
 }
 
 func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, timeout time.Duration) (op.PubKey, error) {
@@ -640,7 +640,7 @@ func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byt
 }
 
 func (e *Env) whyTaken(l *ledger.Ledger, en *op.Enroll) error {
-	s, t := l.State(), l.Time()
+	s, t := l.State(), e.chainTime(l)
 	for _, id := range [2]op.KeyID{en.Node.ID(), op.WireGuardID(&en.WireGuard)} {
 		if k, ok := s.KeyByID(id); ok {
 			return fmt.Errorf("the device's keys are already in the network%s; make new keys on the device", e.keyHolder(s, k))
@@ -730,7 +730,7 @@ type eraChoice struct {
 }
 
 func (r *inviter) pick() error {
-	e, s, t := r.e, r.l.State(), r.l.Time()
+	e, s, t := r.e, r.l.State(), r.e.chainTime(r.l)
 	if r.flags.era != "" {
 		ref, err := e.eraRef(r.flags.era)
 		if err != nil {

@@ -150,15 +150,42 @@ MUTANTS = {
     "clockErrorZero": [("anchor/config.go", "c.ClockError < 1 || ", "")],
     "pulseNoUpper": [("anchor/node.go", "c.PulseSeconds > 3600 || ", "")],
     "freshAnyVersionIsHead": [("anchor/freshness.go", "\tif v != fresh.HeadVersion {", "\tif false && v != fresh.HeadVersion {")],
+    "ruleNoTimeCheck": [('fresh/rule.go', '|| !r.heightOK(h) || !r.timeOK(h, boot) {', '|| !r.heightOK(h) {')],
+    "ruleNoLag": [('fresh/rule.go', 'if h.Time+r.p.Lag < anchorClock || ', 'if ')],
+    "ruleNoHeadAge": [('fresh/rule.go', 'h.Time > h.HeadTime+r.p.Trust || ', '')],
+    "ruleNoTrust": [('fresh/rule.go', '\t\tr.human = true\n\t\treturn false\n', '\t\tr.human = true\n')],
+    "ruleRawReplace": [('fresh/rule.go', '|| o >= r.score(h.Clock) {', '|| o >= r.s.Ref.Offset {')],
+    "ruleNowFromRef": [('fresh/rule.go', '\tb := r.s.Grant.Base\n', '\tb := r.s.Ref\n')],
+    "ruleNoSlowNow": [('fresh/rule.go', '\tnow := b.Offset + int64(clock) + r.decay(b, clock)', '\tnow := b.Offset + int64(clock)')],
+    "ruleRawScore": [('fresh/rule.go', '\treturn r.s.Ref.Offset - r.decay(r.s.Ref, clock)', '\treturn r.s.Ref.Offset')],
+    "ruleCoverAny": [('fresh/rule.go', 'return total > 0 && 3*got > total', 'return total > 0 && got > 0')],
+    "ruleCoverStale": [('fresh/rule.go', 'if c.Anchor == w.Anchor && c.Clock+r.p.Window >= clock {', 'if c.Anchor == w.Anchor {')],
+    "ruleKeepsAcrossBoot": [('fresh/rule.go', '\t\tr.s.Boot, r.s.Counted, r.s.Ref = boot, nil, Base{}', '\t\tr.s.Boot = boot')],
+    "ruleHeightAny": [('fresh/rule.go', '\treturn !g.OK || h.Height > g.Height || h.Height == g.Height && (h.Time > g.Time || h.Time == g.Time && g.Base.Boot == r.s.Boot)', '\treturn g.OK || true')],
+    "ruleGrantUncovered": [('fresh/rule.go', '\tif newest == nil || !r.Covered(nonce, set) {', '\tif newest == nil {')],
+    "pulseTimeAny": [('fresh/verify.go', '\t\tif 3*acc > 2*total {', '\t\tif acc > 0 {')],
+    "pulseTimeNoSig": [('fresh/verify.go', '\t\tif !set[j].Anchor.Key.Verify(msg, &s.Sig) {', '\t\tif false {')],
+    "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) {', '\tif j < 0 {')],
+    "gateIgnoresApplied": [('agent/gate/gate.go', '\tif newest != nil && height() < newest.Height {', '\tif false {')],
+    "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
+    "gateNeverSaves": [('agent/gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
+    "gateKeepsOldGrant": [('agent/gate/gate.go', '\tif saved.Grant.OK && saved.Grant.Height < cfg.Trusted {', '\tif false {')],
+    "exchangeNoVerify": [('anchor/pulse.go', '\t\t\t\tif keys[j].Key.Verify(msg, &s.Sig) {', '\t\t\t\tif true {')],
+    "exchangeOtherHash": [('anchor/pulse.go', '\tif height < p.at || height == p.at && hash != p.atHash {', '\tif height < p.at {')],
+    "exchangeKeepsOld": [('anchor/pulse.go', '\t\tp.at, p.atHash, p.peerSigs = height, hash, map[op.KeyID]fresh.Signed{}', '\t\tp.at, p.atHash = height, hash')],
+    "gateNowFromAnswer": [('agent/gate/gate.go', '\tg.provisional = t0\n', '\tg.provisional = a.Clock\n')],
+    "gateSetsAtHead": [('agent/gate/gate.go', '\tset, ok := g.sets(a.Pulse.Height - 1)\n', '\tset, ok := g.sets(a.Pulse.Height)\n')],
+    "gateKnownSetAtHead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n', '\tknown, ok := g.sets(a.Pulse.Height)\n')],
+    "gateSavesOnlyGrants": [('agent/gate/gate.go', '\tif b := after.Append(nil); !bytes.Equal(b, before) {', '\tif b := after.Append(nil); passed && !bytes.Equal(b, before) {')],
+    "ruleSameHeadAnyBoot": [('fresh/rule.go', 'h.Time == g.Time && g.Base.Boot == r.s.Boot)', 'h.Time == g.Time)')],
+    "pinnedAgedFromLedger": [('agent/follow/pinned.go', '\tif p.base != nil {\n\t\tbase = max(base, p.base())\n\t}\n', '\t_ = p.base\n')],
+    "anchorNoMarkAtStart": [('anchor/app.go', '\ta.publish()\n\ta.mark()\n\treturn a, nil', '\ta.publish()\n\treturn a, nil')],
     "checkReplayAtHead": [("fold/check.go", "c.f.Apply(e, c.at[i]) != nil {", "c.f.Apply(e, c.f.last) != nil {"), ("fold/check.go", "\tfor i, end := range c.ends {", "\tfor _, end := range c.ends {")],
     "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
     "haltIgnored": [("anchor/app.go", "return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }", "return false }")],
     "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
     "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
     "exportUnlocked": [("anchor/regenesis.go", "\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(", "\tif _, err := New(fold.Ed25519P256{}, nc.App); err != nil {\n\t\treturn nil, err\n\t}\n\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(")],
-    "gateIgnoresApplied": [("agent/gate/gate.go", "\tquorum = quorum && applied >= head.Height\n", "")],
-    "gateNowWall": [("agent/gate/gate.go", "if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock {", "if err1 == nil && err2 == nil && saved.OK && saved.Boot == boot && clock >= saved.Clock && false {")],
-    "gateNeverSaves": [("agent/gate/gate.go", "\tif after := g.node.Saved(); after != before || g.dirty {", "\tif after := g.node.Saved(); (after != before || g.dirty) && false {")],
     "dpNoOutbound": [("dataplane/dataplane.go", "\t\tif peer[f] || f == self || !t.InForce(f) {\n\t\t\tcontinue", "\t\tif true {\n\t\t\tcontinue")],
     "dpSelfNotInForce": [("dataplane/dataplane.go", "\tif !t.InForce(self) {\n\t\treturn nil, ErrNotInForce", "\tif false {\n\t\treturn nil, ErrNotInForce")],
     "dpAddressNoDomain": [("dataplane/dataplane.go", "\th.Write([]byte(addressDomain))\n", "")],
@@ -309,8 +336,6 @@ MUTANTS = {
     "netwatchAnyRoute": [("agent/netwatch/netwatch_darwin.go", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn false", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn true")],
     "daemonRetryWhileBehind": [("agent/daemon/daemon.go", "\tapplied := uint64(0)\n\tif caught {", "\tapplied := d.src.Height()\n\tif caught {")],
     "configPerPeerAboveCapacity": [("agent/config/config.go", ", c.Filter.PerPeer > c.Filter.Capacity,", ",")],
-    "gateRetriesEveryTick": [("agent/gate/gate.go", "g.node.Failed() && applied > g.failedAt", "g.node.Failed()")],
-    "configSlackHalf": [("agent/config/config.go", ", f.Slack >= f.TTL/2,", ",")],
     "configCapacityPow2": [("agent/config/config.go", ", c.Filter.Capacity&(c.Filter.Capacity-1) != 0,", ",")],
     "reflexKeepAll": [("agent/reflex/relay.go", "\t\tif _, ok := peers[k.peer]; ok {\n", "\t\tif true {\n")],
     "reflexNoHello": [("agent/reflex/relay.go", "\t\t\tb.Bind.Send([][]byte{hello}, dst)\n", "\t\t\t_, _ = dst, hello\n")],
@@ -414,33 +439,6 @@ MUTANTS = {
     "bootInstallBeforeRoot": [("agent/follow/boot.go", "\tif err := pin.trusted(ctx); err != nil {\n\t\treturn 0, err\n\t}\n\tif int64(l.Height()) < b.Root.Height {\n\t\treturn 0, ErrPending\n\t}\n", "\t_ = pin\n")],
     "bootKeepsStaging": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tif ctx.Err() != nil {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
-    "freshAlwaysReplace": [("fresh/fresh.go", "replaces := !same || clock >= n.saved.Clock+n.p.TTL/2", "replaces := true")],
-    "freshRebootGrants": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked)", "grants := replaces || n.saved.Checked")],
-    "freshNoTimeCheck": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "")],
-    "freshNoHeightCheck": [("fresh/fresh.go", "\treturn !n.saved.OK || h.Height > n.saved.Head.Height || h == n.saved.Head && n.sameClock(boot)\n", "\treturn true\n")],
-    "freshNoSameHead": [("fresh/fresh.go", " || h == n.saved.Head && n.sameClock(boot)\n", "\n")],
-    "freshSameHeadAnyBoot": [("fresh/fresh.go", "h == n.saved.Head && n.sameClock(boot)", "h == n.saved.Head")],
-    "freshSameHeightAnyTime": [("fresh/fresh.go", "h == n.saved.Head && n.sameClock(boot)", "h.Height == n.saved.Head.Height && n.sameClock(boot)")],
-    "freshSameHeadNoCap": [("fresh/fresh.go", "(!n.saved.Checked || h == n.saved.Head)", "!n.saved.Checked")],
-    "freshSameHeadNoTime": [("fresh/fresh.go", "&& n.timeOK(h, clock, boot)", "&& (h == n.saved.Head || n.timeOK(h, clock, boot))")],
-    "freshDenyPasses": [("fresh/fresh.go", "pass := quorum && ", "pass := ")],
-    "freshNoWallPath": [("fresh/fresh.go", "grants := same && (replaces || n.saved.Checked) || byWall", "grants := same && (replaces || n.saved.Checked) || byWall && false")],
-    "freshNoWallCheck": [("fresh/fresh.go", " && h.Time+n.p.Slack >= wall\n", "\n")],
-    "freshWallAfterWall": [("fresh/fresh.go", "first := !same && (!n.saved.OK || n.saved.Checked)", "first := !same")],
-    "freshWallBeforeSaved": [("fresh/fresh.go", "return (!n.saved.OK || h.Time >= n.saved.Head.Time) && ", "return ")],
-    "freshNoSameBootWall": [("fresh/fresh.go", "byWall := (first || same && !n.saved.Checked && n.saved.Wall) && ", "byWall := first && ")],
-    "freshSameWallAnyBoot": [("fresh/fresh.go", "same && !n.saved.Checked && n.saved.Wall)", "same && !n.saved.Checked)")],
-    "freshSameWallNoCap": [("fresh/fresh.go", "\t\tuntil = n.saved.Clock + n.p.TTL\n", "")],
-    "freshNoWallRetry": [("fresh/fresh.go", "\t\tn.failed = !n.saved.Checked\n", "")],
-    "freshDueIgnoresCap": [("fresh/fresh.go", " || !n.failed && n.freshUntil > 0 && clock < n.freshUntil && clock+n.p.TTL/2 >= n.freshUntil\n", "\n")],
-    "freshWallAlwaysEligible": [("fresh/fresh.go", "Checked: same, Wall: first}", "Checked: same, Wall: true}")],
-    "freshSavedDropsWall": [("fresh/fresh.go", "\treturn codec.AppendBool(dst, s.Wall)\n", "\treturn codec.AppendBool(dst, false)\n")],
-    "gateNowUnchecked": [("agent/gate/gate.go", "if saved.Checked || wall.Before(projected) {", "if true {")],
-    "gateNowWallOnly": [("agent/gate/gate.go", "if saved.Checked || wall.Before(projected) {", "if saved.Checked {")],
-    "gateRetryAnyTick": [("agent/gate/gate.go", "\tif g.node.Failed() {\n\t\tg.failedAt = applied", "\tif !passed {\n\t\tg.failedAt = applied")],
-    "gateGrantsUnsaved": [("agent/gate/gate.go", " && !(g.dirty && !g.node.Saved().Checked)", "")],
-    "gateNoWall": [("agent/gate/gate.go", "wall := uint64(max(g.wall().Unix(), 0))", "wall := uint64(0)")],
-    "chainTimeIgnored": [("cli/chain.go", "\tif t > now+lag || now > t+lag {", "\tif lag > 1<<62 {")],
     "followSwallowsAll": [("cli/cli.go", "\t\tif !errors.Is(err, ErrUnreachable) {\n\t\t\treturn nil, Head{}, err", "\t\tif false {\n\t\t\treturn nil, Head{}, err")],
     "submitTrustsAnchor": [("cli/chain.go", "\t\tcase !ok:\n", "\t\tcase false && !ok:\n")],
     "submitRevokeEraAnyState": [("cli/chain.go", "\t\treturn 0, ok && s.Era(x).ClosedAt != 0", "\t\treturn 0, ok && (s.Era(x).ClosedAt != 0 || true)")],
@@ -453,9 +451,6 @@ MUTANTS = {
     "configNoAnchor": [("agent/config/config.go", "!filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1,", "!filepath.IsAbs(gen), l.TrustHeight < 1,")],
     "rpcDuplicates": [("cli/chain.go", " || slices.Contains(rpc[:i], u) {", " || slices.Contains(rpc[:i], u) && false {")],
     "trustHeightWithoutHash": [("cli/chain.go", " ||\n\t\tc.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == \"\") {", " ||\n\t\tc.MaxAnswerBytes < 1 {")],
-    "collectNoSignature": [("fresh/wire.go", "\t\tif !anchors[a].Key.Verify(msg, &r.Sig) {", "\t\tif false {")],
-    "collectAnyQuorum": [("fresh/wire.go", "return best, 3*n > 2*len(anchors)", "return best, n > 0")],
-    "collectNoHeaderCheck": [("fresh/wire.go", "\t\tif err != nil || h.Height != r.Height {", "\t\tif err != nil && false {")],
     "anchorWithoutKey": [("anchor/node.go", "\tif !answers && isAnchor(app, pv, cfg) {", "\tif !answers && false {")],
     "regenAnySignatures": [("regen/regen.go", "\tif valid < int(threshold) {\n\t\treturn ErrSignature", "\tif valid < int(threshold)-int(threshold) {\n\t\treturn ErrSignature")],
     "regenAnyNumber": [("regen/regen.go", "\tif r.Number != prevNumber+1 {", "\tif r.Number == 0 {")],
@@ -558,7 +553,6 @@ PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexSendWaits", "re
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachReflexiveIgnored", "reachReflexiveUnchecked", "reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})
 PACKAGES.update({name: "anchor:TestEndpoints.*" for name in ("endpointsAnyTarget", "endpointsAnyHeight", "endpointsAnyAge", "endpointsAnyHash", "endpointsUnsigned", "endpointsQueryUnsigned", "endpointsSameSeq", "endpointsServeStale", "endpointsNoRate", "endpointsNoQueryRate")})
 PACKAGES.update({name: "./endpoint/" for name in ("endpointNoChain", "endpointLinkLocal", "endpointReserved", "endpointUnorderedTargets", "endpointAnyPort", "endpointDupAddrs", "endpointUnsignedTargets")})
-PACKAGES.update({name: "agent" for name in ("gateIgnoresApplied", "gateNowWall", "gateNeverSaves")})
 FOLLOW_MUTANTS = {
     'followNoTopHash': [('agent/follow/follow.go', '\tif k == top.Height && hash != *topHash {', '\tif k == top.Height && len(hash) < 0 {')],
     'followNoDataHash': [('agent/follow/follow.go', '\tif data := block.DataHash(d.Txs); !bytes.Equal(data[:], h.Data) {', '\tif data := block.DataHash(d.Txs); len(data) < 0 {')],
@@ -583,7 +577,6 @@ FOLLOW_MUTANTS = {
     'followBlockBelowLedger': [('agent/follow/follow.go', '\tif k <= int64(l.Height()) || k > last {', '\tif k > last {')],
     'followBlockAbovePage': [('agent/follow/follow.go', '\tif k <= int64(l.Height()) || k > last {', '\tif k <= int64(l.Height()) {')],
     'blocksPreallocates': [('agent/follow/blocks.go', '\tp := Page{Last: int64(last)}\n', '\tp := Page{Last: int64(last), Blocks: make([]Delivered, 0, n)}\n')],
-    'gateReadsHeightEarly': [('agent/gate/gate.go', '\thead, quorum := fresh.Collect(g.cfg.ChainID, &nonce, anchors, resps, g.check)\n\tapplied := height()\n', '\tapplied := height()\n\thead, quorum := fresh.Collect(g.cfg.ChainID, &nonce, anchors, resps, g.check)\n')],
 }
 MUTANTS.update(FOLLOW_MUTANTS)
 PACKAGES.update({name: "agent" for name in FOLLOW_MUTANTS})
@@ -595,6 +588,14 @@ PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseAft
 PACKAGES["memberWindowAtHead"] = "anchor:TestMemberDelegationByClockOnAQuietChain"
 PACKAGES.update({name: "anchor:TestNextBlock.*|TestRestartFromSnapshot|TestPaceConfig.*" for name in ("paceNoValidUntil", "paceNoHalt", "paceRenewOverflow", "paceUpdateLostOnStart", "paceWakeUnchecked")})
 PACKAGES["probesNoFloor"] = "fold:TestProbes"
+PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNowFromAnswer", "gateSetsAtHead", "gateKnownSetAtHead", "gateSavesOnlyGrants")})
+PACKAGES["ruleSameHeadAnyBoot"] = "./fresh/"
+PACKAGES["pinnedAgedFromLedger"] = "agent/follow:TestPinned.*"
+PACKAGES["anchorNoMarkAtStart"] = "anchor:Test.*"
+PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
+PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
+PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
+PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateIgnoresApplied", "gateRetriesEveryTick", "gateNeverSaves")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
@@ -605,20 +606,9 @@ PACKAGES["heldNoReconcile"] = "anchor:TestHeldReconcilesWithTheMempool"
 PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in ("guardNoUpper", "clockErrorZero", "pulseNoUpper")})
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
-PACKAGES.update({name: "./cli/" for name in ("chainTimeIgnored", "followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
+PACKAGES.update({name: "./cli/" for name in ("followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
                                          "submitRevokeSubjectAnyState", "submitFirstAnchorOnly", "submitNoWait", "rootEveryTime",
                                          "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
-PACKAGES.update({name: "./fresh/" for name in ("collectNoSignature", "collectAnyQuorum", "collectNoHeaderCheck")})
-PACKAGES.update({name: "./fresh/" for name in ("freshAlwaysReplace", "freshRebootGrants", "freshNoTimeCheck", "freshNoHeightCheck", "freshDenyPasses",
-                                                "freshNoWallPath", "freshNoWallCheck", "freshWallAfterWall", "freshWallBeforeSaved",
-                                                "freshNoSameBootWall", "freshSameWallAnyBoot", "freshSameWallNoCap", "freshNoWallRetry",
-                                                "freshWallAlwaysEligible", "freshSavedDropsWall", "freshDueIgnoresCap",
-                                                "freshNoSameHead", "freshSameHeadAnyBoot", "freshSameHeightAnyTime", "freshSameHeadNoTime", "freshSameHeadNoCap")})
-PACKAGES["gateNoWall"] = "agent/gate:Test.*"
-PACKAGES["gateGrantsUnsaved"] = "agent/gate:Test.*"
-PACKAGES["gateNowUnchecked"] = "agent/gate:Test.*"
-PACKAGES["gateRetryAnyTick"] = "agent/gate:Test.*"
-PACKAGES["gateNowWallOnly"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
                                           "startIgnoresSnapshot", "loadAnyHeight", "keepAll", "anchorWithoutKey",
                                           "chunksIgnoreLimit", "snapRecordsRefused", "snapAnchorsAfter", "snapWriteBeforeVerify",
@@ -1427,7 +1417,7 @@ DELEGATION_MUTANTS = {
     'delegationMemberUnparsed': [('delegation/delegation.go', '\tif _, err := sig.ParsePublicKey(d.Member.Alg, d.Member.Bytes); err != nil {\n\t\treturn err\n\t}\n', '')],
     'delegationSignAnyKey': [('delegation/delegation.go', 'if key.Alg() != d.Pool.Alg || !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {', 'if false && !bytes.Equal(pub.AppendBytes(nil), d.Pool.Bytes) {')],
     'delegateAnyRole': [('cli/delegate.go', 'if !ok || s.Key(k).Role != state.RolePool || !s.FactInForce(', 'if !ok || !s.FactInForce(')],
-    'delegateRetiredPool': [('cli/delegate.go', ' || !s.FactInForce(state.FID(s.Key(k).Owner), l.Time()) {', ' {')],
+    'delegateRetiredPool': [('cli/delegate.go', ' || !s.FactInForce(state.FID(s.Key(k).Owner), e.chainTime(l)) {', ' {')],
     'delegateKnownWireGuard': [('cli/delegate.go', 'if _, known := s.KeyByID(op.WireGuardID(&w)); known {', 'if false {')],
     'delegateKnownMember': [('cli/delegate.go', 'if _, known := s.KeyByID(mk.ID()); known || mk.ID() == pub.ID() {', 'if false {')],
     'delegateNoClockCheck': [('cli/delegate.go', '\tif err := e.current(l); err != nil {\n\t\treturn err\n\t}\n\ts := l.State()', '\ts := l.State()')],
@@ -1946,7 +1936,7 @@ PINNED_MUTANTS = {
     "pinnedRootUnchecked": [("agent/follow/pinned.go", "\tif hash != want {\n\t\tif f.signed(l, top) {", "\tif false {\n\t\tif f.signed(l, top) {")],
     "pinnedRootUnsigned": [("agent/follow/pinned.go", "\t\tif f.signed(l, top) {\n\t\t\treturn n, nil, ErrRoot", "\t\tif true {\n\t\t\treturn n, nil, ErrRoot")],
     "pinnedTrustedAtStart": [("agent/follow/pinned.go", "\tif int64(l.Height()) >= root.Height {\n\t\tp.verdict.Store(&verdict{standing: Trusted})", "\tif true {\n\t\tp.verdict.Store(&verdict{standing: Trusted})")],
-    "pinnedLedgerNoAge": [("agent/follow/pinned.go", "\tif p.f.now().Sub(time.Unix(int64(p.f.l.Time()), 0)) >= p.f.trust {", "\tif p.f.now().Sub(time.Unix(int64(p.f.l.Time()), 0)) > 2*p.f.trust {")],
+    "pinnedLedgerNoAge": [("agent/follow/pinned.go", "\tif p.f.now().Sub(time.Unix(int64(base), 0)) >= p.f.trust {", "\tif p.f.now().Sub(time.Unix(int64(base), 0)) > 2*p.f.trust {")],
     "pinnedRootNoAge": [("agent/follow/pinned.go", "\t\tif p.f.now().Sub(time.Unix(top.Time.Seconds, 0)) >= p.f.trust {", "\t\tif p.f.now().Sub(time.Unix(top.Time.Seconds, 0)) > 2*p.f.trust {")],
     "pinnedRefusalForgotten": [("agent/follow/pinned.go", "\tcase Refused:\n\t\treturn v.refusal\n", "")],
     "pinnedSkipsRoot": [("agent/follow/pinned.go", "\tif err := p.trusted(ctx); err != nil {\n\t\treturn fresh.Head{}, err\n\t}\n", "")],
@@ -2071,7 +2061,7 @@ PHONE_MUTANTS = {
     "bundleAnyAddress": [("bundle/bundle.go", "err != nil || a != n.Address {", "err != nil || a != n.Address && false {")],
     "bundleAnyName": [("bundle/bundle.go", "\tif !ValidName(b.Server.Name, b.Network) {", "\tif false {")],
     "bundleAnyEndpoint": [("bundle/bundle.go", "err != nil || !endpoint.Valid(n.Endpoint) {", "err != nil || !endpoint.Valid(n.Endpoint) && false {")],
-    "cliBundleAnyFact": [("cli/bundle.go", "if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, l.Time()) {", "if !found {")],
+    "cliBundleAnyFact": [("cli/bundle.go", "if !found || s.Fact(f).Kind != state.FactNode || !s.FactInForce(f, e.chainTime(l)) {", "if !found {")],
     "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn nil, nil, errNoHead", "\tif false {\n\t\treturn nil, nil, errNoHead")],
 }
 MUTANTS.update(PHONE_MUTANTS)
@@ -2104,8 +2094,6 @@ STATUS_MUTANTS = {
     "statusNoCache": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif false {")],
     "statusCacheForever": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif s.last != nil {")],
     "statusForMembers": [("agent/cmd/writ-agent/serve.go", "\tif !serves || path == \"\" {", "\tif path == \"\" {")],
-    "freshLeftOtherBoot": [("fresh/fresh.go", "\tif !n.Fresh(clock, boot) {\n\t\treturn 0", "\tif clock >= n.freshUntil {\n\t\treturn 0")],
-    "gateLastRoundPassed": [("agent/gate/gate.go", "time.Unix(int64(wall), 0), passed", "time.Unix(int64(wall), 0), true")],
     "daemonFollowErrSticky": [("agent/daemon/daemon.go", "\t\td.errs[0] = err\n", "\t\tif err != nil {\n\t\t\td.errs[0] = err\n\t\t}\n")],
     "daemonRoundErrSticky": [("agent/daemon/daemon.go", "\t\tif d.errs[1] = err; err != nil {", "\t\tif err != nil {\n\t\t\td.errs[1] = err")],
     "publicPeersByKey": [("agent/statusd/peers.go", "\tslices.SortStableFunc(peers, order)\n", "\tslices.SortStableFunc(peers[:0], order)\n")],

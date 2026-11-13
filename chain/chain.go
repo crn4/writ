@@ -138,6 +138,13 @@ type Result struct {
 	OK       bool
 }
 
+func (c *Client) Send(ctx context.Context, tx []byte) error {
+	var r struct {
+		Code uint32 `json:"code"`
+	}
+	return c.call(ctx, "broadcast_tx_sync", url.Values{"tx": {"0x" + hex.EncodeToString(tx)}}, &r)
+}
+
 func (c *Client) Commit(ctx context.Context, tx []byte) (Result, error) {
 	var r struct {
 		CheckTx struct {

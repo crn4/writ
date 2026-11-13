@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"io"
 	"math"
@@ -64,6 +65,18 @@ type Freshness struct {
 	TTL     Duration `json:"ttl"`
 	Slack   Duration `json:"slack"`
 	Timeout Duration `json:"timeout"`
+	Lag     Duration `json:"lag"`
+	Window  Duration `json:"window"`
+	PPM     uint64   `json:"drift_ppm"`
+}
+
+func (f *Freshness) DriftFloor() Duration {
+	return f.Lag + f.Timeout + Duration(2*time.Duration(f.PPM)*time.Duration(f.Window)/1_000_000)
+}
+
+func (f *Freshness) Rule(trust Duration) fresh.RuleParams {
+	s := func(d Duration) uint64 { return uint64(time.Duration(d) / time.Second) }
+	return fresh.RuleParams{TTL: s(f.TTL), Eps: s(f.Slack), Lag: s(f.Lag), Window: s(f.Window), PPM: f.PPM, Trust: s(trust)}
 }
 
 type Filter struct {
@@ -225,9 +238,10 @@ type Config struct {
 
 func Default() Config {
 	return Config{
-		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(30 * time.Second), Timeout: Duration(5 * time.Second),
+		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(60 * time.Second), Timeout: Duration(5 * time.Second),
 			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute)},
-		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(30 * time.Second), Timeout: Duration(5 * time.Second)},
+		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(40 * time.Second), Timeout: Duration(5 * time.Second),
+			Lag: Duration(20 * time.Second), Window: Duration(24 * time.Hour), PPM: 100},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
@@ -309,7 +323,9 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !pos(f.TTL, f.Slack, f.Timeout),
-		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Slack >= f.TTL/2, !pos(lp.Tick, lp.Sweep, lp.Step):
+		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Timeout,
+		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
+		!pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid
 	}
 	for _, a := range anchors {

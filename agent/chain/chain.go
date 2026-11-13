@@ -115,7 +115,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		}
 		return c.Gate.Now()
 	}
-	tc := anchortls.Client(c.ChainID, c.Keys, c.Now)
+	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
 	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}}
 	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout)}
 	var sources []follow.Through
@@ -143,11 +143,11 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if saved.Root == root {
 		c.Pinned.Resume(saved.Head)
 	}
-	fp := fresh.Params{TTL: uint64(time.Duration(p.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(p.Freshness.Slack) / time.Second)}
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Params: fp, Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile)},
-		endpoints, c.headerCheck, system{}, time.Now); err != nil {
+	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: p.Freshness.Rule(p.Light.TrustPeriod), Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile), Trusted: uint64(max(p.Light.TrustHeight, 0))},
+		endpoints, c.headerCheck, c.sets, system{}, time.Now); err != nil {
 		return nil, err
 	}
+	c.Pinned.SetBase(c.Gate.Granted)
 	if c.Gate.Damaged() {
 		log.Warn("the saved freshness round is damaged; starting stale")
 	}
@@ -184,6 +184,14 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 		return false, serr
 	}
 	return ok, err
+}
+
+func (c *Chain) sets(height uint64) ([]fresh.Signer, bool) {
+	anchors, ok := c.Ledger.AnchorsAfter(height)
+	if !ok {
+		return nil, false
+	}
+	return anchortls.Signers(c.Ledger.State(), anchors)
 }
 
 func (c *Chain) headerCheck(height uint64, hash [32]byte) (fresh.Head, error) {

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"net/netip"
 	"os"
@@ -28,7 +29,7 @@ func TestFreshAfterAnchorReboot(t *testing.T) {
 	}
 	srv.start()
 	within(t, 60*time.Second, "fresh before the reboot", func() bool { return srv.status().Fresh })
-	within(t, 90*time.Second, "a checked saved round before the reboot", func() bool { return savedRound(t, srv).Checked })
+	within(t, 90*time.Second, "a checked saved round before the reboot", func() bool { return savedRound(t, srv).Grant.OK })
 	srv.stop()
 	c.Kill(0)
 	time.Sleep(time.Duration(srv.cfg.Freshness.Slack) + 5*time.Second)
@@ -91,12 +92,12 @@ func TestFreshRestartWithinBlock(t *testing.T) {
 	}
 	srv.start()
 	defer func() { srv.stop() }()
-	within(t, 90*time.Second, "a checked saved round", func() bool { return savedRound(t, srv).Checked })
+	within(t, 90*time.Second, "a checked saved round", func() bool { return savedRound(t, srv).Grant.OK })
 	for attempt := range 4 {
 		before := savedRound(t, srv)
-		var s fresh.Saved
-		within(t, 90*time.Second, "a new saved round", func() bool { s = savedRound(t, srv); return s != before })
-		if !s.Checked || head() != s.Head.Height {
+		var s fresh.RuleState
+		within(t, 90*time.Second, "a new saved round", func() bool { s = savedRound(t, srv); return !bytes.Equal(s.Append(nil), before.Append(nil)) })
+		if !s.Grant.OK || head() != s.Grant.Height {
 			continue
 		}
 		srv.stop()
@@ -104,8 +105,8 @@ func TestFreshRestartWithinBlock(t *testing.T) {
 		start := time.Now()
 		srv.start()
 		d := since(t, start, 2*renewal*time.Second, "fresh after a restart within one block", func() bool { return srv.status().Fresh })
-		if h := head(); h != s.Head.Height {
-			t.Logf("attempt %d: a block came before freshness (head %d, saved %d)", attempt, h, s.Head.Height)
+		if h := head(); h != s.Grant.Height {
+			t.Logf("attempt %d: a block came before freshness (head %d, saved %d)", attempt, h, s.Grant.Height)
 			continue
 		}
 		if limit := 2 * time.Second; d > limit {

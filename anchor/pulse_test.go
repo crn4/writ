@@ -2,10 +2,12 @@ package anchor
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,8 @@ import (
 	cmttypes "github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
 )
 
 type fixedHead struct {
@@ -164,12 +168,12 @@ func TestPulseAnswer(t *testing.T) {
 	p, _, now, _, synced := newPulser(t, head)
 	var nonce fresh.Nonce
 	nonce[0] = 1
-	if _, err := p.answer(&nonce); err != ErrNoPulse {
+	if _, err := p.answer(&nonce, false); err != ErrNoPulse {
 		t.Fatalf("before a pulse: %v", err)
 	}
 	p.step()
 	*now = now.Add(3 * time.Second)
-	b, err := p.answer(&nonce)
+	b, err := p.answer(&nonce, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +187,7 @@ func TestPulseAnswer(t *testing.T) {
 		t.Fatalf("answer %d", a.Clock)
 	}
 	*synced = false
-	if _, err := p.answer(&nonce); err != ErrUnsynced {
+	if _, err := p.answer(&nonce, false); err != ErrUnsynced {
 		t.Fatalf("unsynchronized: %v", err)
 	}
 }
@@ -263,5 +267,57 @@ func TestFreshnessDispatch(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/fresh", bytes.NewReader(fresh.AppendPulseRequest(nil, &nonce))))
 	if rec.Code != http.StatusServiceUnavailable || strings.TrimSpace(rec.Body.String()) != "unavailable" {
 		t.Fatalf("unsynchronized: %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+type fakePeer struct{ b []byte }
+
+func (f *fakePeer) Ask(context.Context, []byte) ([]byte, error) { return f.b, nil }
+
+func TestPulseExchange(t *testing.T) {
+	head := &fixedHead{h: 5}
+	head.hash[0] = 7
+	p, _, _, _, _ := newPulser(t, head)
+	other := key(t, "other anchor")
+	stranger := key(t, "stranger")
+	oid, sid := pub(&other).ID(), pub(&stranger).ID()
+	p.keys = func() []fresh.Anchor {
+		return []fresh.Anchor{{ID: p.id, Key: p.key.Public()}, {ID: oid, Key: other.Public()}}
+	}
+	signed := func(k *sig.PrivateKey, id op.KeyID, h uint64, hash [32]byte, tm uint64) fresh.Signed {
+		s, _ := k.Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), h, &hash, tm))
+		return fresh.Signed{Anchor: id, Time: tm, Sig: s}
+	}
+	answer := func(sigs ...fresh.Signed) []byte {
+		slices.SortFunc(sigs, func(a, b fresh.Signed) int { return bytes.Compare(a.Anchor[:], b.Anchor[:]) })
+		a := fresh.Answer{Anchor: oid, Pulse: fresh.Pulse{Height: 5, Hash: head.hash, Sigs: sigs}}
+		return a.Append(nil)
+	}
+	p.step()
+	forged := signed(&other, oid, 5, head.hash, 1_800_000_009)
+	forged.Time++
+	p.peers = []asker{&fakePeer{answer(signed(&other, oid, 5, head.hash, 1_800_000_009), signed(&stranger, sid, 5, head.hash, 1_800_000_009))}}
+	p.gather(context.Background(), time.Second)
+	got := p.cur.Load().pulse.Sigs
+	if len(got) != 2 || !slices.ContainsFunc(got, func(s fresh.Signed) bool { return s.Anchor == oid }) {
+		t.Fatalf("after the exchange: %d signatures", len(got))
+	}
+	p.peers = []asker{&fakePeer{answer(forged)}}
+	p.gather(context.Background(), time.Second)
+	for _, s := range p.cur.Load().pulse.Sigs {
+		if s.Anchor == oid && s.Time != 1_800_000_009 {
+			t.Fatal("a forged signature replaced a verified one")
+		}
+	}
+	var otherHash [32]byte
+	otherHash[0] = 8
+	p.keep(5, otherHash, signed(&other, oid, 5, otherHash, 1_800_000_020))
+	if cur := p.cur.Load().pulse; cur.Hash != head.hash || slices.ContainsFunc(cur.Sigs, func(s fresh.Signed) bool { return s.Time == 1_800_000_020 }) {
+		t.Fatal("a signature for another block at the same height entered the pulse")
+	}
+	head.h, head.hash = 6, otherHash
+	p.keep(6, otherHash, signed(&other, oid, 6, otherHash, 1_800_000_030))
+	if cur := p.cur.Load().pulse; cur.Height != 6 || len(cur.Sigs) != 1 {
+		t.Fatalf("a new head kept old signatures: height %d, %d signatures", cur.Height, len(cur.Sigs))
 	}
 }

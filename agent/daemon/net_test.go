@@ -26,6 +26,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -66,7 +67,7 @@ func (s static) Endpoint(key *[32]byte) (string, bool) {
 	return a.String(), ok
 }
 
-var fp = fresh.Params{TTL: 8, Slack: 3}
+var fp = fresh.RuleParams{TTL: 8, Eps: 12, Lag: 8, Window: 60, PPM: 100, Trust: 3600}
 
 type agent struct {
 	t      *testing.T
@@ -156,8 +157,14 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	f := climber{p: p, tips: tips}
-	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Params: fp, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, p.HeaderCheck(5*time.Second), osClock{}, time.Now)
+	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Rule: fp, Timeout: 2 * time.Second,
+		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, p.HeaderCheck(5*time.Second), func(h uint64) ([]fresh.Signer, bool) {
+		as, ok := l.AnchorsAfter(h)
+		if !ok {
+			return nil, false
+		}
+		return anchortls.Signers(l.State(), as)
+	}, osClock{}, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +443,7 @@ func TestAgents(t *testing.T) {
 	c.Kill(2)
 	c.Kill(3)
 	halted := time.Now()
-	within(t, time.Duration(fp.TTL+fp.TTL/2+3)*time.Second, "stale without anchors", func() bool { return broken(kept) })
+	within(t, time.Duration(fp.Eps+fp.Lag+fp.TTL+3)*time.Second, "stale without anchors", func() bool { return broken(kept) })
 	if !cli.refused(srv, 22) {
 		t.Fatal("a stale node opened a flow")
 	}

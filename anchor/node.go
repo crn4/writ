@@ -25,6 +25,7 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/regenfile"
 )
@@ -43,6 +44,7 @@ type NodeConfig struct {
 	ReflectRate        int            `json:"reflect_rate"`
 	Peers              []string       `json:"peers"`
 	LocalPeers         bool           `json:"local_peers"`
+	PulsePeers         []string       `json:"pulse_peers"`
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
 	ClockAlarmSeconds  int64          `json:"clock_alarm_seconds"`
@@ -64,7 +66,7 @@ func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
 		CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceMaxConns: 64, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
-		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
+		RPCMethods: []string{"status", "block", "header", "commit", "validators", "broadcast_tx_commit", "broadcast_tx_sync", "broadcast_evidence"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
@@ -324,7 +326,14 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			halted:  app.halted,
 			syncing: func() bool { return n.ConsensusReactor().WaitSync() },
 			synced:  clockWatch(time.Duration(app.cfg.ClockError)*time.Second, logger),
-			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) }}
+			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) },
+			keys:    app.anchorKeys}
+		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.anchorKeys(), nil }, time.Now),
+			MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for _, u := range c.PulsePeers {
+			p.peers = append(p.peers, &peerHTTP{url: u, client: pc})
+		}
 		app.guards = true
 		nd.resp.pulse = p
 		app.committed = func() {

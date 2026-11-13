@@ -14,6 +14,7 @@ const (
 	pulseDomain  = "writ/pulse\x00"
 	answerDomain = "writ/fresh-answer\x00"
 	MaxSigners   = 1 << 10
+	PeerVersion  = 3
 )
 
 type Signed struct {

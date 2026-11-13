@@ -79,7 +79,7 @@ func (e *Env) gateway(args []string) error {
 	if err != nil {
 		return err
 	}
-	if !s.NodeInForce(node, l.Time()) {
+	if !s.NodeInForce(node, e.chainTime(l)) {
 		return fmt.Errorf("gateway publish: this Mac's node is not in force")
 	}
 	out := map[string][]byte{}
@@ -119,7 +119,7 @@ func (e *Env) gateway(args []string) error {
 		return err
 	}
 	if !b.o.HasEra {
-		if b.o.Era, err = routeOwnEra(s, b.o.Author, node, l.Time()); err != nil {
+		if b.o.Era, err = routeOwnEra(s, b.o.Author, node, b.e.chainTime(l)); err != nil {
 			return err
 		}
 		b.o.HasEra = true
@@ -161,7 +161,7 @@ func (e *Env) routesOn(l *ledger.Ledger, node state.FID, want *op.Fact) (bool, [
 	var old []string
 	for i := range s.Facts() {
 		f := state.FID(i)
-		if s.Fact(f).Kind != state.FactRoute || s.Attached(f).Node != node || !s.FactInForce(f, l.Time()) {
+		if s.Fact(f).Kind != state.FactRoute || s.Attached(f).Node != node || !s.FactInForce(f, e.chainTime(l)) {
 			continue
 		}
 		if bytes.Equal(s.Bytes(s.Attached(f).Prefixes), want.Prefixes.Bytes()) && bytes.Equal(s.RouteDNS(f).Bytes(), want.DNS.Bytes()) {

@@ -245,11 +245,15 @@ func (e *Env) current(l *ledger.Ledger) error {
 	if err != nil {
 		return err
 	}
-	now, t, lag := e.Now(), l.Time(), uint64(c.MaxLagSeconds)
-	if t > now+lag || now > t+lag {
-		return fmt.Errorf("the chain's time %s differs from the clock %s by more than %d s: the anchors lag or the chain halted",
-			optext.Stamp(t), optext.Stamp(now), c.MaxLagSeconds)
+	pulse := e.Pulse
+	if pulse == nil {
+		pulse = func(l *ledger.Ledger) (uint64, error) { return e.pulseNow(l, &c) }
 	}
+	now, err := pulse(l)
+	if err != nil {
+		return err
+	}
+	e.chainNow = now
 	return nil
 }
 
@@ -570,14 +574,36 @@ func (e *Env) submit() error {
 
 func commit(clients []*chain.Client, tx []byte) (chain.Result, error) {
 	var errs []error
-	for _, c := range clients {
+	for i, c := range clients {
+		done := make(chan struct{})
+		go spread(clients, i, tx, done)
 		res, err := c.Commit(context.Background(), tx)
+		close(done)
 		if err == nil {
 			return res, nil
 		}
 		errs = append(errs, err)
 	}
 	return chain.Result{}, errors.Join(errs...)
+}
+
+const spreadDelay = 200 * time.Millisecond
+
+func spread(clients []*chain.Client, first int, tx []byte, done <-chan struct{}) {
+	select {
+	case <-done:
+		return
+	case <-time.After(spreadDelay):
+	}
+	for j, c := range clients {
+		if j != first {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), c.Timeout())
+				defer cancel()
+				c.Send(ctx, tx)
+			}()
+		}
+	}
 }
 
 func (e *Env) applied(l *ledger.Ledger, o *op.Op) (uint64, bool) {

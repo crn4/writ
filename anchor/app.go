@@ -12,7 +12,9 @@ import (
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	cmttypes "github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regenfile"
@@ -54,6 +56,8 @@ type App struct {
 	guard     *guard
 	guards    bool
 	dueAt     atomic.Uint64
+	keys      atomic.Pointer[[]fresh.Anchor]
+	prevKeys  atomic.Pointer[[]fresh.Anchor]
 	headAt    atomic.Uint64
 	recheck   bool
 	errs      []error
@@ -80,6 +84,7 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 		a.update = a.height
 	}
 	a.publish()
+	a.mark()
 	return a, nil
 }
 
@@ -131,6 +136,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 			a.s, a.chain, a.height, a.time, a.hash = nil, nil, 0, 0, [32]byte{}
 			return nil, ErrValidators
 		}
+		a.mark()
 		return a.initResponse(), nil
 	}
 	g, err := genesis.Parse(req.AppStateBytes)
@@ -159,6 +165,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	a.s, a.chain, a.height, a.time = s, fold.NewChain(s, a.verify, g.Time), req.InitialHeight-1, g.Time
 	a.hash = s.AppHash()
 	a.snaps.triedAt = g.Time
+	a.mark()
 	return a.initResponse(), nil
 }
 
@@ -344,6 +351,27 @@ func (a *App) mark() {
 	}
 	a.dueAt.Store(a.deadline())
 	a.headAt.Store(a.time)
+	if ks, err := anchortls.Anchors(a.s); err == nil {
+		if old := a.keys.Load(); old != nil && !slices.Equal(*old, ks) {
+			a.prevKeys.Store(old)
+		}
+		a.keys.Store(&ks)
+	}
+}
+
+func (a *App) anchorKeys() []fresh.Anchor {
+	var out []fresh.Anchor
+	if ks := a.keys.Load(); ks != nil {
+		out = append(out, *ks...)
+	}
+	if ks := a.prevKeys.Load(); ks != nil {
+		for _, k := range *ks {
+			if !slices.ContainsFunc(out, func(x fresh.Anchor) bool { return x.ID == k.ID }) {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
 }
 
 func (a *App) heldWith(now time.Time, reap func() cmttypes.Txs) bool {

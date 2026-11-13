@@ -31,7 +31,8 @@ func newShell(t *testing.T, keys ...string) *shell {
 	c.KDF = keyfile.KDF{Time: 1, MemoryKiB: 8 << 10, Threads: 1}
 	s := &shell{t: t}
 	s.e = &Env{Config: c, Out: &s.out, Rand: rand.Reader, Now: func() uint64 { return genesisTime },
-		Passphrase: func(string, bool) ([]byte, error) { return []byte("pw"), nil }}
+		Passphrase: func(string, bool) ([]byte, error) { return []byte("pw"), nil },
+		Pulse:      func(l *ledger.Ledger) (uint64, error) { return l.Time(), nil }}
 	for _, k := range append([]string{"root", "anchor"}, keys...) {
 		name := k
 		if k == "root" {

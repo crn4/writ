@@ -83,7 +83,7 @@ type Cluster struct {
 	procs []*exec.Cmd
 }
 
-const defaultRenewal, defaultCommitMS = 1, 300
+const defaultRenewal, defaultCommitMS = 10, 300
 
 func New(t testing.TB, bin string, n int) *Cluster {
 	t.Helper()
@@ -150,6 +150,13 @@ func Attach(t testing.TB, bin string, tn anchor.Testnet, g genesis.Genesis) *Clu
 	t.Cleanup(func() {
 		for i := range c.procs {
 			c.Kill(i)
+		}
+		if t.Failed() {
+			for i := range c.procs {
+				if b, err := os.ReadFile(filepath.Join(c.TN.Home(i), "anchor.log")); err == nil {
+					t.Logf("anchor %d log %s (%d bytes) tail:\n%s", i, c.TN.Home(i), len(b), b[max(0, len(b)-3000):])
+				}
+			}
 		}
 	})
 	return c

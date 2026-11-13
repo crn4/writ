@@ -236,6 +236,19 @@ func Anchors(s *state.State) ([]fresh.Anchor, error) {
 	return out, nil
 }
 
+func Signers(s *state.State, anchors []state.Anchor) ([]fresh.Signer, bool) {
+	out := make([]fresh.Signer, 0, len(anchors))
+	for _, a := range anchors {
+		k := s.Key(a.Freshness)
+		p, err := sig.ParsePublicKey(k.Alg, k.Raw())
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, fresh.Signer{Anchor: fresh.Anchor{ID: k.ID, Key: p}, Power: 1})
+	}
+	return out, len(out) > 0
+}
+
 func Pinned(keys []genesis.Key) ([]fresh.Anchor, error) {
 	out := make([]fresh.Anchor, 0, len(keys))
 	for _, k := range keys {

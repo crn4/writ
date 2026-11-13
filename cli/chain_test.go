@@ -149,11 +149,11 @@ func TestChainTimeIsChecked(t *testing.T) {
 	s := newShell(t, "a")
 	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
 	f.err = fmt.Errorf("%w: no anchor answered", ErrUnreachable)
-	s.e.Now = func() uint64 { return genesisTime + 1000 }
-	if _, err := s.exec("op " + grantCmd); err == nil || !strings.Contains(err.Error(), "differs from the clock") {
-		t.Fatalf("a stale chain: %v", err)
+	s.e.Pulse = func(*ledger.Ledger) (uint64, error) { return 0, ErrNoPulse }
+	if _, err := s.exec("op " + grantCmd); !errors.Is(err, ErrNoPulse) {
+		t.Fatalf("no pulse: %v", err)
 	}
-	s.e.Now = func() uint64 { return genesisTime + 10 }
+	s.e.Pulse = func(l *ledger.Ledger) (uint64, error) { return l.Time() + 5, nil }
 	if out, err := s.exec("op " + grantCmd); err != nil || !strings.Contains(out, "chain not reachable") || !strings.Contains(out, "queued") {
 		t.Fatalf("a current chain: %v\n%s", err, out)
 	}

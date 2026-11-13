@@ -49,6 +49,10 @@ func AppendPulseRequest(dst []byte, nonce *Nonce) []byte {
 	return codec.AppendBytes(codec.AppendUint(codec.AppendArray(dst, 2), pulseVersion), nonce[:])
 }
 
+func AppendPeerRequest(dst []byte, nonce *Nonce) []byte {
+	return codec.AppendBytes(codec.AppendUint(codec.AppendArray(dst, 2), PeerVersion), nonce[:])
+}
+
 func DecodeAnyRequest(b []byte) (uint64, Nonce, error) {
 	var n Nonce
 	d := codec.NewDecoder(b)
@@ -56,7 +60,7 @@ func DecodeAnyRequest(b []byte) (uint64, Nonce, error) {
 		return 0, n, ErrWire
 	}
 	v, err := d.Uint()
-	if err != nil || v != wireVersion && v != pulseVersion {
+	if err != nil || v != wireVersion && v != pulseVersion && v != PeerVersion {
 		return 0, n, ErrWire
 	}
 	if d.FixedBytes(n[:]) != nil || d.Done() != nil {
@@ -102,39 +106,3 @@ type Anchor struct {
 }
 
 type HeaderCheck func(height uint64, hash [32]byte) (Head, error)
-
-func Collect(chainID []byte, nonce *Nonce, anchors []Anchor, resps []Response, check HeaderCheck) (Head, bool) {
-	var best Head
-	seen := make([]bool, len(anchors))
-	n := 0
-	var msg []byte
-	for i := range resps {
-		r := &resps[i]
-		a := -1
-		for j := range anchors {
-			if anchors[j].ID == r.Anchor {
-				a = j
-				break
-			}
-		}
-		if a < 0 {
-			continue
-		}
-		msg = AppendMessage(msg[:0], chainID, nonce, &r.HeaderHash)
-		if !anchors[a].Key.Verify(msg, &r.Sig) {
-			continue
-		}
-		h, err := check(r.Height, r.HeaderHash)
-		if err != nil || h.Height != r.Height {
-			continue
-		}
-		if !seen[a] {
-			seen[a] = true
-			n++
-		}
-		if h.Height > best.Height {
-			best = h
-		}
-	}
-	return best, 3*n > 2*len(anchors)
-}

@@ -3,10 +3,10 @@ package anchor
 import (
 	"bytes"
 	"cmp"
-	"slices"
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"

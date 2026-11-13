@@ -33,7 +33,7 @@ import (
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
-const gatewaySettings = `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "loop": {"tick": "300ms", "sweep": "10s", "step": "2s"},
+const gatewaySettings = `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s", "window": "20s"}, "loop": {"tick": "300ms", "sweep": "10s", "step": "2s"},
 "header_check_timeout": "10s", "memory_limit": 0, "procs": 0, "relay_register": "2s", "relay_timeout": "1s"}`
 
 var (
@@ -132,8 +132,9 @@ func writeGenesis(t *testing.T, g *genesis.Genesis) string {
 
 func trustAt(c *anchortest.Cluster, l *config.Light, fr *config.Freshness) {
 	l.TrustHeight, l.TrustHash = 2, hex.EncodeToString(c.BlockHash(0, 2))
-	l.ClockDrift = config.Duration(10 * time.Second)
-	fr.TTL, fr.Slack, fr.Timeout = config.Duration(ttl), config.Duration(3*time.Second), config.Duration(2*time.Second)
+	l.ClockDrift = config.Duration(60 * time.Second)
+	fr.TTL, fr.Slack, fr.Timeout = config.Duration(ttl), config.Duration(12*time.Second), config.Duration(2*time.Second)
+	fr.Lag = config.Duration(8*time.Second)
 }
 
 func startRelay(t *testing.T, c *anchortest.Cluster, gen string) *relayd.Relay {

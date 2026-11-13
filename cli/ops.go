@@ -82,7 +82,11 @@ func (e *Env) op(args []string) error {
 }
 
 func (b *builder) now() uint64 {
-	return b.l.Time()
+	return b.e.chainTime(b.l)
+}
+
+func (e *Env) chainTime(l *ledger.Ledger) uint64 {
+	return max(e.chainNow, l.Time())
 }
 
 func (b *builder) header() error {
@@ -92,6 +96,9 @@ func (b *builder) header() error {
 	s := b.l.State()
 	b.o.ChainID = s.ChainID()
 	b.o.NotAfter = b.now() + s.Params().NotAfterWindow
+	if b.e.chainNow > 0 {
+		b.o.NotAfter -= notAfterMargin
+	}
 	if *b.as == "" {
 		return fmt.Errorf("%s: -as is required", b.fs.Name())
 	}

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/fresh"
 )
 
 const SettingsFile = "settings.json"
@@ -83,10 +82,6 @@ func loadSettings(path string) (Settings, error) {
 	return s, s.Validate()
 }
 
-func (s *Settings) fresh() fresh.Params {
-	return fresh.Params{TTL: uint64(time.Duration(s.Freshness.TTL) / time.Second), Slack: uint64(time.Duration(s.Freshness.Slack) / time.Second)}
-}
-
 func (s *Settings) Validate() error {
 	if s.ServerCheck < config.Duration(100*time.Millisecond) || s.ServerSwitch < config.Duration(8*time.Second) || s.ServerSwitch < s.ServerCheck || s.ServerSession < config.Duration(190*time.Second) || s.ServerLookup < config.Duration(2*time.Minute) || s.ServerLookup < s.RoundRetry {
 		return ErrSettings
@@ -101,7 +96,16 @@ func (s *Settings) Validate() error {
 			return ErrSettings
 		}
 	}
-	if s.fresh().Validate() != nil || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
+	whole := func(ds ...config.Duration) bool {
+		for _, d := range ds {
+			if d%config.Duration(time.Second) != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if s.Freshness.Rule(s.TrustPeriod).Validate() != nil || s.Freshness.Slack < s.Freshness.Lag+s.Freshness.Timeout || s.ClockDrift < s.Freshness.DriftFloor() ||
+		!whole(s.Freshness.TTL, s.Freshness.Slack, s.Freshness.Lag, s.Freshness.Window) || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
 		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.ReloadWait <= 0 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
 		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 || s.MaxSnapshot < 1 || s.MaxSnapshot > 256<<20 || s.SnapshotFor <= 0 || s.Procs > 64 {
 		return ErrSettings

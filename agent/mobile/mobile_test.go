@@ -124,13 +124,13 @@ func TestSettings(t *testing.T) {
 		name, body string
 		ok         bool
 	}{
-		{"a short TTL", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}}`, true},
+		{"a short TTL", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}}`, true},
 		{"an unknown field", `{"ttl": "8s"}`, false},
 		{"a second value", `{} {}`, false},
-		{"slack of half the TTL", `{"freshness": {"ttl": "8s", "slack": "4s", "timeout": "2s"}}`, false},
+		{"slack below the lag", `{"freshness": {"ttl": "8s", "slack": "4s", "timeout": "2s", "lag": "8s"}}`, false},
 		{"an answer bound below 64 KiB", `{"max_answer": 1000}`, false},
 		{"an answer bound above 64 MiB", `{"max_answer": 100000000}`, false},
-		{"snapshots off", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "snapshot": false}`, true},
+		{"snapshots off", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}, "snapshot": false}`, true},
 		{"no snapshot bound", `{"max_snapshot": 0}`, false},
 		{"a snapshot bound above 256 MiB", `{"max_snapshot": 268435457}`, false},
 		{"no snapshot timeout", `{"snapshot_timeout": "0s"}`, false},
@@ -151,12 +151,12 @@ func TestSettings(t *testing.T) {
 		{"a server switch below the check", `{"server_check": "9s", "server_switch": "8s"}`, false},
 		{"a server session below 190s", `{"server_session": "189s"}`, false},
 		{"server lookups below 2m", `{"server_lookup": "119s"}`, false},
-		{"the shortest server timers", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "server_check": "100ms", "server_switch": "8s", "server_session": "190s", "server_lookup": "2m"}`, true},
+		{"the shortest server timers", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}, "server_check": "100ms", "server_switch": "8s", "server_session": "190s", "server_lookup": "2m"}`, true},
 		{"no reload timeout", `{"reload_timeout": "0s"}`, false},
 		{"the removed public fallback", `{"dns_fallback": ["1.1.1.1"]}`, false},
 		{"no gateway wait", `{"dns_gateway_wait": "0s"}`, false},
 		{"no DNS queries in flight", `{"dns_inflight": 0}`, false},
-		{"an online threshold", `{"freshness": {"ttl": "8s", "slack": "3s", "timeout": "2s"}, "online": "90s"}`, true},
+		{"an online threshold", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}, "online": "90s"}`, true},
 		{"no online threshold", `{"online": "0s"}`, false},
 		{"an online threshold in parts of a second", `{"online": "1500ms"}`, false},
 	} {

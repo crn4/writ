@@ -168,6 +168,12 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	nc.Service = tn.Service(i)
 	nc.Reflect = tn.Reflect(i)
 	nc.LocalPeers = true
+	nc.PulsePeers = nil
+	for j := range tn.Anchors {
+		if j != i {
+			nc.PulsePeers = append(nc.PulsePeers, tn.URL(j))
+		}
+	}
 	if tn.Renewal > 0 {
 		nc.App.RenewalSeconds = uint64(tn.Renewal)
 	}

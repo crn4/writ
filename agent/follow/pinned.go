@@ -43,6 +43,7 @@ type verdict struct {
 }
 
 type Pinned struct {
+	base     func() uint64
 	f        *replay
 	sources  []Through
 	next     int
@@ -78,9 +79,12 @@ func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.
 	}
 	if int64(l.Height()) >= root.Height {
 		p.verdict.Store(&verdict{standing: Trusted})
-		p.aged()
 	}
 	return p, nil
+}
+
+func (p *Pinned) SetBase(base func() uint64) {
+	p.base = base
 }
 
 func (p *Pinned) Ledger() *ledger.Ledger { return p.f.l }
@@ -197,7 +201,11 @@ func (p *Pinned) refuse(err error) error {
 }
 
 func (p *Pinned) aged() error {
-	if p.f.now().Sub(time.Unix(int64(p.f.l.Time()), 0)) >= p.f.trust {
+	base := p.f.l.Time()
+	if p.base != nil {
+		base = max(base, p.base())
+	}
+	if p.f.now().Sub(time.Unix(int64(base), 0)) >= p.f.trust {
 		return p.refuse(ErrOld)
 	}
 	return nil

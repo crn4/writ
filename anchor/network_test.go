@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cometbft/cometbft/light"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
 	"github.com/crn4/writ/anchortls"
@@ -249,7 +248,9 @@ func TestNetworkOfFour(t *testing.T) {
 	k2 := key(t, "member 2")
 	h2 := c.submit(1, c.w.grant(&k2, 2))
 	c.start(3)
-	c.waitHeight(3, h2+1)
+	for i := range 4 {
+		c.waitHeight(i, h2+1)
+	}
 	c.sameHashes(h2+1, 0, 1, 2, 3)
 }
 
@@ -343,19 +344,20 @@ func (c *cluster) tlsClient(set []fresh.Anchor) *http.Client {
 	return &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: tc}}
 }
 
-func (c *cluster) ask(nonce *fresh.Nonce) []fresh.Response {
-	var out []fresh.Response
+func (c *cluster) askPulse() []fresh.Answer {
+	var out []fresh.Answer
 	cl := c.tlsClient(c.freshAnchors())
 	for i := range c.tn.Anchors {
-		res, err := cl.Post(c.tn.URL(i)+"/fresh", "application/cbor",
-			bytes.NewReader(fresh.AppendRequest(nil, nonce)))
+		var nonce fresh.Nonce
+		rand.Read(nonce[:])
+		res, err := cl.Post(c.tn.URL(i)+"/fresh", "application/cbor", bytes.NewReader(fresh.AppendPulseRequest(nil, &nonce)))
 		if err != nil {
 			continue
 		}
-		b, _ := io.ReadAll(io.LimitReader(res.Body, 1024))
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<18))
 		res.Body.Close()
-		if r, err := fresh.DecodeResponse(b); err == nil {
-			out = append(out, r)
+		if a, err := fresh.DecodeAnswer(b); err == nil {
+			out = append(out, a)
 		}
 	}
 	return out
@@ -479,49 +481,38 @@ func TestFreshnessRounds(t *testing.T) {
 		res.Body.Close()
 		t.Fatal("the service answered plain HTTP")
 	}
-	start := time.Now()
-	clock := func() uint64 { return uint64(time.Since(start) / time.Second) }
-	node, err := fresh.New(fresh.Params{TTL: 8, Slack: 2}, fresh.Saved{})
-	if err != nil {
-		t.Fatal(err)
+	var signers []fresh.Signer
+	for _, a := range c.freshAnchors() {
+		signers = append(signers, fresh.Signer{Anchor: a, Power: 1})
 	}
-	now := func() time.Time {
-		s := node.Saved()
-		if !s.OK {
-			return time.Now()
+	pulseTime := func() (uint64, bool) {
+		var best uint64
+		found := false
+		for _, a := range c.askPulse() {
+			if t, ok := fresh.PulseTime([]byte(chainID), &a.Pulse, signers); ok {
+				best, found = max(best, t), true
+			}
 		}
-		return time.Unix(int64(s.Head.Time+(clock()-s.Clock)+2), 0)
+		return best, found
 	}
-	lc, err := NewLightCheck(chainID, light.TrustOptions{Period: time.Hour, Height: 2, Hash: c.blockHashBytes(0, 2)},
-		c.tn.RPC(0), []string{c.tn.RPC(1), c.tn.RPC(2)}, LightConfig{Timeout: 5 * time.Second, ClockDrift: 10 * time.Second}, now)
-	if err != nil {
-		t.Fatal(err)
+	var t0 uint64
+	for start := time.Now(); ; time.Sleep(500 * time.Millisecond) {
+		if pt, ok := pulseTime(); ok {
+			t0 = pt
+			break
+		}
+		if time.Since(start) > 30*time.Second {
+			t.Fatal("no anchor served a pulse signed by more than 2/3 of the set")
+		}
 	}
-	var boot fresh.BootID
-	round := func() bool {
-		var nonce fresh.Nonce
-		rand.Read(nonce[:])
-		sent, wall := clock(), uint64(time.Now().Unix())
-		resps := c.ask(&nonce)
-		head, quorum := fresh.Collect([]byte(chainID), &nonce, c.freshAnchors(), resps, lc.Check)
-		t.Logf("round at %d s: %d responses, head %+v, quorum %v", clock(), len(resps), head, quorum)
-		return node.Round(head, quorum, sent, boot, wall)
-	}
-	if !round() || !node.Fresh(node.Saved().Clock, boot) || node.Saved().Checked {
-		t.Fatal("the first round must pass, save unchecked and make the node fresh by the wall clock")
-	}
-	time.Sleep(4500 * time.Millisecond)
-	if !round() || !node.Fresh(node.Saved().Clock, boot) || !node.Saved().Checked {
-		t.Fatal("the second round must replace the first and keep the node fresh")
+	if now := uint64(time.Now().Unix()); t0+20 < now {
+		t.Fatalf("the pulse time %d trails the clock %d", t0, now)
 	}
 	c.kill(2)
 	c.kill(3)
-	time.Sleep(4500 * time.Millisecond)
-	if round() {
-		t.Fatal("a round without a quorum passed")
-	}
-	time.Sleep(8 * time.Second)
-	if node.Fresh(clock(), boot) {
-		t.Fatal("still fresh after TTL without a quorum")
+	killed := uint64(time.Now().Unix())
+	time.Sleep(12 * time.Second)
+	if pt, ok := pulseTime(); ok && pt > killed+6 {
+		t.Fatalf("the pulse time moved to %d after a third or more of the anchors stopped at %d", pt, killed)
 	}
 }
