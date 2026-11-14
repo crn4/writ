@@ -52,7 +52,7 @@ Signer slots follow the operation's roles: the author (unless the root), then th
 
 The `writ` command is built in the agent's module (`cd agent && go build ./cmd/writ`): it follows a chain with the agent's follower (`agent/follow`); the core module has no CometBFT dependency.
 
-`writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE` writes a writ genesis without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix, the network name LABEL: the DNS label of the names `….LABEL.internal`, `[a-z0-9-]{1,63}`, never changed). `writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH]` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URLS the `https://` addresses of the TLS services of the anchors, comma-separated — list every anchor: the pulse needs answers from more than a third of the set, and with a third or fewer listed every command that signs refuses at once (one that only reads says so) (`docs/anchor.md`); an anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (`docs/agent.md`, the ledger), the last verified head `head` and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
+`writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] [-anchors SPECS] -out FILE` writes a writ genesis — with the anchors SPECS (`VALIDATOR:FRESHNESS,…` as `writ-anchor keys` prints them, none twice) for `writ-anchor init` on each anchor's host, or without anchors for `writ-anchor testnet` (chain id `writ` by default, a random network prefix, the network name LABEL: the DNS label of the names `….LABEL.internal`, `[a-z0-9-]{1,63}`, never changed). `writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH]` makes the home follow a real chain: FILE is an anchor's `config/genesis.json`, URLS the `https://` addresses of the TLS services of the anchors, comma-separated — list every anchor: the pulse needs answers from more than a third of the set, and with a third or fewer listed every command that signs refuses at once (one that only reads says so) (`docs/anchor.md`); an anchor's certificate is checked against the anchors of the home's own state. `chain/` then holds the writ genesis (or `base`, the state after H, for a chain started by Regenesis), the blocks applied so far (`docs/agent.md`, the ledger), the last verified head `head` and `chain.json`; the chain before a Regenesis is kept in `chain.N`:
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | poo
 writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME          DRAFT is NAME:COUNTER or NAME:revoke-ID
 writ queue | queue drop DRAFT [-later]
-writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
+writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] [-anchors SPECS] -out FILE
 writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
 writ chain regenesis -record FILE -rpc URLS
 writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] [-out FILE]

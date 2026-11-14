@@ -1,0 +1,209 @@
+package anchor
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	cmtcfg "github.com/cometbft/cometbft/config"
+	cmtjson "github.com/cometbft/cometbft/libs/json"
+	"github.com/cometbft/cometbft/p2p"
+	"github.com/cometbft/cometbft/privval"
+
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
+	"github.com/crn4/writ/op"
+)
+
+var (
+	ErrInitialized = errors.New("anchor: the home already has a genesis or a node.json")
+	ErrNoKeys      = errors.New("anchor: the home has no keys; run writ-anchor keys first")
+	ErrNotAnchor   = errors.New("anchor: the genesis does not name this home's validator and freshness keys")
+	ErrUsed        = errors.New("anchor: the home has signed or stored blocks; make a new home with writ-anchor keys in a new directory")
+	ErrPeers       = errors.New("anchor: every other anchor needs one peer ID@HOST:PORT and one pulse peer https://HOST:PORT")
+)
+
+type Setup struct {
+	P2P        string
+	RPC        string
+	Service    string
+	Reflect    string
+	Peers      []string
+	PulsePeers []string
+}
+
+type Initialized struct {
+	Anchor  genesis.Anchor
+	Node    p2p.ID
+	Genesis [32]byte
+}
+
+func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
+	var out Initialized
+	if !filepath.IsAbs(home) {
+		return out, ErrConfig
+	}
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(home)
+	for _, f := range []string{filepath.Join(home, NodeFile), cfg.GenesisFile()} {
+		if _, err := os.Lstat(f); err == nil {
+			return out, ErrInitialized
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return out, err
+		}
+	}
+	for _, f := range []string{cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile)} {
+		if _, err := os.Lstat(f); errors.Is(err, fs.ErrNotExist) {
+			return out, ErrNoKeys
+		} else if err != nil {
+			return out, err
+		}
+	}
+	if err := unused(home, cfg); err != nil {
+		return out, err
+	}
+	kb, err := os.ReadFile(cfg.PrivValidatorKeyFile())
+	if err != nil {
+		return out, err
+	}
+	var pv privval.FilePVKey
+	err = cmtjson.Unmarshal(kb, &pv)
+	clear(kb)
+	if err != nil || pv.PubKey == nil {
+		return out, ErrNoKeys
+	}
+	nk, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
+	if err != nil {
+		return out, err
+	}
+	fresh, err := LoadFreshness(filepath.Join(home, FreshnessFile))
+	if err != nil {
+		return out, err
+	}
+	pub := fresh.Public()
+	fresh.Wipe()
+	fp, err := op.NewPubKey(pub.Alg(), pub.AppendBytes(nil))
+	if err != nil {
+		return out, err
+	}
+	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(pv.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)}
+	out.Node = nk.ID()
+	if !slices.Contains(g.Anchors, out.Anchor) {
+		return out, ErrNotAnchor
+	}
+	if err := s.peers(len(g.Anchors)-1, out.Node); err != nil {
+		return out, err
+	}
+	doc, err := CometGenesis(g)
+	if err != nil {
+		return out, err
+	}
+	nc := DefaultNodeConfig(home)
+	if s.P2P != "" {
+		nc.P2P = s.P2P
+	}
+	if s.RPC != "" {
+		nc.RPC = s.RPC
+	}
+	if s.Service != "" {
+		nc.Service = s.Service
+	}
+	if s.Reflect != "" {
+		nc.Reflect = s.Reflect
+	}
+	nc.Peers, nc.PulsePeers = slices.Clone(s.Peers), slices.Clone(s.PulsePeers)
+	if len(g.Anchors) == 1 && !loopback(nc.P2P) {
+		return out, fmt.Errorf("%w: a single anchor has no peers; give -p2p on a loopback address", ErrConfig)
+	}
+	if !loopback(nc.RPC) {
+		return out, fmt.Errorf("%w: the RPC address %q is not a loopback address", ErrConfig, nc.RPC)
+	}
+	if err := nc.Validate(); err != nil {
+		return out, err
+	}
+	b, err := cmtjson.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return out, err
+	}
+	if err := osfile.WriteAtomic(cfg.GenesisFile(), b, 0o644); err != nil {
+		return out, err
+	}
+	if err := SaveNodeConfig(home, &nc); err != nil {
+		os.Remove(cfg.GenesisFile())
+		return out, err
+	}
+	out.Genesis = sha256.Sum256(b)
+	return out, nil
+}
+
+func unused(home string, cfg *cmtcfg.Config) error {
+	b, err := os.ReadFile(cfg.PrivValidatorStateFile())
+	if err != nil {
+		return err
+	}
+	var st privval.FilePVLastSignState
+	if err := cmtjson.Unmarshal(b, &st); err != nil || st.Height != 0 || st.Round != 0 || st.Step != 0 {
+		return ErrUsed
+	}
+	data, err := os.ReadDir(filepath.Dir(cfg.PrivValidatorStateFile()))
+	if err != nil {
+		return err
+	}
+	for _, e := range data {
+		if e.Name() != filepath.Base(cfg.PrivValidatorStateFile()) {
+			return ErrUsed
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(home, "writ")); !errors.Is(err, fs.ErrNotExist) {
+		return ErrUsed
+	}
+	return nil
+}
+
+func loopback(addr string) bool {
+	u, err := url.Parse(addr)
+	if err != nil || u.Scheme != "tcp" {
+		return false
+	}
+	ap, err := netip.ParseAddrPort(u.Host)
+	return err == nil && ap.Addr().IsLoopback()
+}
+
+func (s *Setup) peers(n int, own p2p.ID) error {
+	if len(s.Peers) != n || len(s.PulsePeers) != n {
+		return ErrPeers
+	}
+	ids := []string{strings.ToLower(string(own))}
+	for _, p := range s.Peers {
+		if strings.Contains(p, "://") {
+			return fmt.Errorf("%w: %q: write a peer as ID@HOST:PORT", ErrPeers, p)
+		}
+		a, err := p2p.NewNetAddressString(p)
+		if err != nil {
+			return fmt.Errorf("%w: %q: %v", ErrPeers, p, err)
+		}
+		id := strings.ToLower(string(a.ID))
+		if string(a.ID) != id || slices.Contains(ids, id) {
+			return fmt.Errorf("%w: %q: this anchor's own ID, an ID twice, or not in lower case", ErrPeers, p)
+		}
+		ids = append(ids, id)
+	}
+	var hosts []string
+	for _, p := range s.PulsePeers {
+		u, err := url.Parse(p)
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.User != nil ||
+			slices.Contains(hosts, strings.ToLower(u.Host)) {
+			return fmt.Errorf("%w: %q", ErrPeers, p)
+		}
+		hosts = append(hosts, strings.ToLower(u.Host))
+	}
+	return nil
+}

@@ -2319,6 +2319,31 @@ CLI_ANCHORS_MUTANTS = {
     "inviteOneMailbox": [("cli/invite.go", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc,", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs()[:1], tc,")],
 }
 MUTANTS.update(CLI_ANCHORS_MUTANTS)
+GENESIS_TOOLS_MUTANTS = {
+    "initAnyGenesis": [("anchor/init.go", "\tif !slices.Contains(g.Anchors, out.Anchor) {", "\tif false {")],
+    "initPeersUnchecked": [("anchor/init.go", "\tif err := s.peers(len(g.Anchors)-1, out.Node); err != nil {", "\tif err := error(nil); err != nil {")],
+    "initOwnPeer": [("anchor/init.go", "ids := []string{strings.ToLower(string(own))}", "ids := []string{}")],
+    "initPlainPulsePeer": [("anchor/init.go", "u.Scheme != \"https\" ||", "u.Scheme == \"\" ||")],
+    "initOverwrites": [("anchor/init.go", "\t\tif _, err := os.Lstat(f); err == nil {\n\t\t\treturn out, ErrInitialized", "\t\tif _, err := os.Lstat(f); err == nil && false {\n\t\t\treturn out, ErrInitialized")],
+    "initPulsePeersFromPeers": [("anchor/init.go", "nc.Peers, nc.PulsePeers = slices.Clone(s.Peers), slices.Clone(s.PulsePeers)", "nc.Peers, nc.PulsePeers = slices.Clone(s.Peers), slices.Clone(s.Peers)")],
+    "initUsedHome": [("anchor/init.go", "\tif err := unused(home, cfg); err != nil {", "\tif err := error(nil); err != nil {")],
+    "initRPCAnywhere": [("anchor/init.go", "\tif !loopback(nc.RPC) {", "\tif false {")],
+    "initGenesisOverwrite": [("anchor/init.go", "[]string{filepath.Join(home, NodeFile), cfg.GenesisFile()}", "[]string{filepath.Join(home, NodeFile)}")],
+    "initIDCase": [("anchor/init.go", "\t\tif string(a.ID) != id || slices.Contains(ids, id) {", "\t\tif slices.Contains(ids, string(a.ID)) {")],
+    "initHashesInput": [("anchor/init.go", "\tout.Genesis = sha256.Sum256(b)\n", "\tout.Genesis = sha256.Sum256(append(b, 0))\n")],
+    "pexOn": [("anchor/node.go", "\tcfg.P2P.PexReactor = false\n", "\tcfg.P2P.PexReactor = true\n")],
+    "inboundOpen": [("anchor/node.go", "\tif !c.LocalPeers {\n\t\tcfg.P2P.MaxNumInboundPeers = 0", "\tif false {\n\t\tcfg.P2P.MaxNumInboundPeers = 0")],
+    "noUnconditionalPeers": [("anchor/node.go", "\tcfg.P2P.UnconditionalPeerIDs = joinPeers(peerIDs(c.Peers))\n", "")],
+    "redialNotStarted": [("anchor/node.go", "\tgo n.rotate()\n\tgo n.redialing()\n", "\tgo n.rotate()\n")],
+    "initPeerScheme": [("anchor/init.go", "\t\tif strings.Contains(p, \"://\") {", "\t\tif false {")],
+    "initSingleOpen": [("anchor/init.go", "\tif len(g.Anchors) == 1 && !loopback(nc.P2P) {", "\tif false {")],
+    "redialConnected": [("anchor/node.go", "\t\tif d.IsDialingOrExistingAddress(addr) {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
+}
+MUTANTS.update(GENESIS_TOOLS_MUTANTS)
+PACKAGES.update({name: "anchor:TestInit$" for name in ("initAnyGenesis", "initPeersUnchecked", "initOwnPeer", "initPlainPulsePeer", "initOverwrites", "pexOn", "initPulsePeersFromPeers", "initUsedHome", "initRPCAnywhere", "initGenesisOverwrite", "initIDCase", "initHashesInput", "inboundOpen", "noUnconditionalPeers")})
+PACKAGES["redialConnected"] = "anchor:TestRedial$"
+PACKAGES["redialNotStarted"] = "anchor:TestAnchorRedialsItsPeers$"
+PACKAGES.update({name: "anchor:TestInit$" for name in ("initPeerScheme", "initSingleOpen")})
 PACKAGES.update({name: "cli:TestPulseFromSeveralAnchors" for name in ("cliPulseClimbsUnchecked", "cliPulseNoAskTimeout", "cliPulseSequential", "cliPulseFollowsRedirects", "cliPulseNoCoverage", "cliPulseNoRecoverage", "cliPulseNoDedupe", "cliPulseLagLate", "cliPulseFewAddresses")})
 PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteOneMailbox", "inviteNoFallbackAfterOpen")})
 BAR_MUTANTS = {

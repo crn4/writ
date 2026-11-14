@@ -71,30 +71,38 @@ func (e *Env) describeRecord(r *regen.Record) {
 }
 
 func parseAnchors(spec string) (op.Anchors, error) {
+	as, err := anchorList(spec)
+	if err != nil {
+		return op.Anchors{}, err
+	}
+	return op.NewAnchors(as...)
+}
+
+func anchorList(spec string) ([]op.Anchor, error) {
 	var as []op.Anchor
 	for _, item := range split(spec) {
 		v, f, ok := strings.Cut(item, ":")
 		if !ok {
-			return op.Anchors{}, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX: %w", item, ErrValue)
+			return nil, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX: %w", item, ErrValue)
 		}
 		key, err := validator(v)
 		if err != nil {
-			return op.Anchors{}, err
+			return nil, err
 		}
 		raw, err := hex.DecodeString(f)
 		if err != nil {
-			return op.Anchors{}, fmt.Errorf("freshness key %q: %w", f, ErrValue)
+			return nil, fmt.Errorf("freshness key %q: %w", f, ErrValue)
 		}
 		if _, err := sig.ParsePublicKey(sig.Ed25519, raw); err != nil {
-			return op.Anchors{}, fmt.Errorf("freshness key %q: %w", f, ErrValue)
+			return nil, fmt.Errorf("freshness key %q: %w", f, ErrValue)
 		}
 		pk, err := op.NewPubKey(sig.Ed25519, raw)
 		if err != nil {
-			return op.Anchors{}, err
+			return nil, err
 		}
 		as = append(as, op.Anchor{Validator: key, Freshness: pk})
 	}
-	return op.NewAnchors(as...)
+	return as, nil
 }
 
 func (e *Env) regenDraft(args []string) error {

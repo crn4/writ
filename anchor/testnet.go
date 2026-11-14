@@ -11,6 +11,7 @@ import (
 	"time"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/crypto/ed25519"
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
 	"github.com/cometbft/cometbft/types"
@@ -118,28 +119,50 @@ func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
 	return anchors, validators, nil
 }
 
+func (tn *Testnet) NodeIDs() []p2p.ID { return tn.ids }
+
 func (tn *Testnet) Generate(g *genesis.Genesis) error {
 	if g.Time == 0 {
 		return ErrConfig
 	}
-	anchors, validators, err := tn.Keys()
+	anchors, _, err := tn.Keys()
 	if err != nil {
 		return err
 	}
 	g.Anchors = anchors
-	if _, err := g.State(); err != nil {
+	doc, err := CometGenesis(g)
+	if err != nil {
 		return err
+	}
+	return tn.Write(doc)
+}
+
+func CometGenesis(g *genesis.Genesis) (*types.GenesisDoc, error) {
+	if g.Time == 0 || len(g.Anchors) == 0 {
+		return nil, ErrConfig
+	}
+	if _, err := g.State(); err != nil {
+		return nil, err
+	}
+	validators := make([]types.GenesisValidator, 0, len(g.Anchors))
+	for i, a := range g.Anchors {
+		raw, err := hex.DecodeString(a.Validator)
+		if err != nil || len(raw) != ed25519.PubKeySize {
+			return nil, ErrConfig
+		}
+		pk := ed25519.PubKey(raw)
+		validators = append(validators, types.GenesisValidator{Address: pk.Address(), PubKey: pk, Power: 1, Name: fmt.Sprintf("anchor-%d", i)})
 	}
 	appState, err := genesis.Marshal(g)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	doc := &types.GenesisDoc{GenesisTime: time.Unix(int64(g.Time), 0).UTC(), ChainID: g.ChainID, InitialHeight: 1,
 		ConsensusParams: types.DefaultConsensusParams(), Validators: validators, AppState: appState}
 	if err := doc.ValidateAndComplete(); err != nil {
-		return err
+		return nil, err
 	}
-	return tn.Write(doc)
+	return doc, nil
 }
 
 func (tn *Testnet) Write(doc *types.GenesisDoc) error {

@@ -7,10 +7,18 @@ writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
+writ-anchor init HOME -genesis FILE -peers ID@HOST:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]
 ```
 
-`export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`).
+`export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`). `keys` prints, for each home, its anchor as `VALIDATOR:FRESHNESS` (the hex validator key and freshness key) and its p2p node ID, then all anchors on one line.
+
+A network of anchors on separate hosts is made from public keys only, so no secret key leaves its host:
+
+1. On each host, `writ-anchor keys -dir DIR -n 1` makes the home `DIR/anchor-0` with its validator, node and freshness keys (kept when they are already there) and prints its anchor and node ID.
+2. On the owner's computer, `writ chain genesis -root NAMES -name LABEL -anchors SPECS -out FILE` (`docs/cli.md`) writes the writ genesis with every anchor, in the order given.
+3. On each host, `writ-anchor init HOME -genesis FILE -peers … -pulse-peers …` checks that the genesis names this home's validator and freshness keys, writes the CometBFT genesis built from it (the same on every host: the validators in the genesis's order with power 1, the genesis's time) and `node.json` with the listen addresses given (the defaults otherwise), the other anchors' p2p addresses as `peers` and their service URLs as `pulse_peers` — one of each per other anchor, none twice, not this home's own node ID, the service URLs `https://` without a path — and prints the SHA-256 of `config/genesis.json`, which must be the same on every host. It refuses a home without keys, one that already has a genesis or a `node.json`, and one that was used: a validator signing state above zero, anything else in `data/`, or a `writ/` directory (on a host that already runs an anchor, `keys` must be given a new DIR) — and writes nothing then; the genesis is written atomically and removed again when `node.json` cannot be written. The RPC address must be a loopback address, the other anchors' node IDs in lower case and without a scheme, and the p2p address of a genesis with a single anchor (no peers) a loopback address.
+4. The owner's CLI takes `config/genesis.json` of any anchor for `writ chain init`.
 
 `testnet` takes a writ genesis (`writ chain genesis`; its anchors are replaced), creates `n` anchor homes under the absolute form of DIR with validator, node and freshness keys (generated, or kept when the files are already there; `keys` does only this step), adds the anchors to the genesis and writes the CometBFT genesis with the writ genesis as its app state. Anchor `i` listens on `port+3i` (p2p), `port+3i+1` (RPC) and `port+3i+2` (the anchor's TLS service over TCP and the reflector over UDP). `-n 1` makes a single anchor, which is trusted entirely (`docs/architecture.md`, number of anchors).
 
@@ -111,9 +119,10 @@ Unknown fields and trailing data are refused.
 | `blocks.max_blocks`, `blocks.max_bytes` | 512, 4 MiB | blocks and bytes in one `POST /blocks` answer, and the bytes of one `POST /snapshot` piece; agents read at most their `light.max_answer` (64 MiB), so a larger page is refused by every agent |
 | `blocks.max_requests`, `blocks.max_requests_per_source` | 16, 4 | `POST /blocks` and `POST /snapshot` requests answered at once, in total (1–4096, below `service_max_conns`) and from one source (at most the total) |
 | `mailbox.max_boxes`, `mailbox.max_waits`, `mailbox.wait_ms` | 64, 16, 20000 | open invitation boxes (1–4096); reads waiting at once, below `service_max_conns` so waits never take every connection; longest wait of one read, below `service_timeout_ms` |
-| `peers` | — | persistent peers, `ID@host:port` |
-| `local_peers` | false | allow several peers on one IP address (local networks) |
-| `pulse_peers` | — | service URLs of the other anchors to exchange pulse signatures with (`writ-anchor testnet` fills them) |
+| `peers` | — | persistent peers, `ID@host:port`, the node ID in lower case and without a scheme |
+| `local_peers` | false | allow several peers on one IP address and inbound p2p connections from any node (local test networks) |
+| `redial_seconds` | 30 | how often the anchor dials each of its `peers` it is not connected to (1 to 3600); CometBFT's own reconnection of a persistent peer gives up after about a day, and it is started only by the side that dialed. CometBFT's peer exchange is always off: an anchor dials only its `peers`, tells no one about other addresses and, unless `local_peers` is set, accepts inbound p2p connections only from the node IDs in `peers` (CometBFT caps open inbound p2p connections, handshakes included, at the number of peers, so the firewall must open the p2p port to the other anchors only) |
+| `pulse_peers` | — | service URLs of the other anchors to exchange pulse signatures with (`writ-anchor testnet` and `writ-anchor init` fill them) |
 | `pulse_seconds` | 5 | pulse period (1–3600); `pulse_seconds` + 2 × `app.clock_error_seconds` must stay below the nodes' LAG (20 s), or honest answers do not count |
 | `commit_timeout_ms` | 1000 | CometBFT commit timeout; below 1000 an operation can wait for the next second, since a block carries operations only when its second is later than the previous block's |
 | `sig_cache_log` | 16 | signature cache of 2^k entries (k ≤ 24) |

@@ -21,6 +21,7 @@ const usage = `writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
+writ-anchor init HOME -genesis FILE -peers ID@HOST:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]`
 
 func main() {
@@ -42,6 +43,8 @@ func main() {
 		err = export(os.Args[2:])
 	case "keys":
 		err = keys(os.Args[2:])
+	case "init":
+		err = initHome(os.Args[2:])
 	case "regenesis":
 		err = regenesis(os.Args[2:])
 	default:
@@ -147,15 +150,15 @@ func keys(args []string) error {
 	if err != nil {
 		return err
 	}
+	ids := tn.NodeIDs()
 	var specs []string
 	for i, a := range anchors {
-		pk, err := a.Freshness.PubKey()
+		spec, err := anchorSpec(a)
 		if err != nil {
 			return err
 		}
-		spec := fmt.Sprintf("%s:%x", a.Validator, pk.Bytes)
 		specs = append(specs, spec)
-		fmt.Printf("%s %s\n", tn.Home(i), spec)
+		fmt.Printf("%s %s %s\n", tn.Home(i), spec, ids[i])
 	}
 	fmt.Println(strings.Join(specs, ","))
 	return nil
@@ -208,4 +211,65 @@ func regenesis(args []string) error {
 		fmt.Printf("%s rpc %s\n", tn.Home(i), tn.RPC(i))
 	}
 	return nil
+}
+
+func anchorSpec(a genesis.Anchor) (string, error) {
+	pk, err := a.Freshness.PubKey()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s:%x", a.Validator, pk.Bytes), nil
+}
+
+func initHome(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("%s", usage)
+	}
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
+	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@HOST:PORT, comma separated")
+	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated")
+	def := anchor.DefaultNodeConfig("")
+	p2pAddr := fs.String("p2p", def.P2P, "p2p listen address")
+	rpc := fs.String("rpc", def.RPC, "CometBFT RPC listen address, a loopback address")
+	service := fs.String("service", def.Service, "TLS service listen address")
+	reflect := fs.String("reflect", def.Reflect, "UDP reflector listen address")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *file == "" || fs.NArg() != 0 {
+		return fmt.Errorf("%s", usage)
+	}
+	home, err := filepath.Abs(args[0])
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	g, err := genesis.Parse(b)
+	if err != nil {
+		return err
+	}
+	done, err := anchor.Init(home, &g, &anchor.Setup{P2P: *p2pAddr, RPC: *rpc, Service: *service, Reflect: *reflect, Peers: list(*peers), PulsePeers: list(*pulse)})
+	if err != nil {
+		return err
+	}
+	spec, err := anchorSpec(done.Anchor)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s: anchor %s, node %s, chain %s with %d anchors, genesis.json sha256 %x\n", home, spec, done.Node, g.ChainID, len(g.Anchors), done.Genesis)
+	return nil
+}
+
+func list(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

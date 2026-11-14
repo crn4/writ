@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +45,7 @@ type NodeConfig struct {
 	ReflectRate        int            `json:"reflect_rate"`
 	Peers              []string       `json:"peers"`
 	LocalPeers         bool           `json:"local_peers"`
+	RedialSeconds      int64          `json:"redial_seconds"`
 	PulsePeers         []string       `json:"pulse_peers"`
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
@@ -66,12 +68,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		CommitTimeoutMS: 1000, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		CommitTimeoutMS: 1000, RedialSeconds: 30, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "block", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if err := c.Endpoints.Validate(); err != nil {
@@ -138,6 +140,11 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.P2P.PersistentPeers = joinPeers(c.Peers)
 	cfg.P2P.AllowDuplicateIP = c.LocalPeers
 	cfg.P2P.AddrBookStrict = !c.LocalPeers
+	cfg.P2P.PexReactor = false
+	cfg.P2P.UnconditionalPeerIDs = joinPeers(peerIDs(c.Peers))
+	if !c.LocalPeers {
+		cfg.P2P.MaxNumInboundPeers = 0
+	}
 	cfg.RPC.ListenAddress = c.RPC
 	cfg.Consensus.TimeoutCommit = time.Duration(c.CommitTimeoutMS) * time.Millisecond
 	cfg.Consensus.CreateEmptyBlocks = true
@@ -145,6 +152,52 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.Mempool.Recheck = true
 	cfg.TxIndex.Indexer = "null"
 	return cfg
+}
+
+func peerIDs(peers []string) []string {
+	var ids []string
+	for _, p := range peers {
+		if id, _, ok := strings.Cut(p, "@"); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+type dialer interface {
+	IsDialingOrExistingAddress(*p2p.NetAddress) bool
+	DialPeerWithAddress(*p2p.NetAddress) error
+}
+
+func redial(d dialer, peers []string, logger log.Logger) {
+	for _, p := range peers {
+		addr, err := p2p.NewNetAddressString(p)
+		if err != nil {
+			logger.Error("peer address", "peer", p, "err", err)
+			continue
+		}
+		if d.IsDialingOrExistingAddress(addr) {
+			continue
+		}
+		go func() {
+			if err := d.DialPeerWithAddress(addr); err != nil {
+				logger.Debug("redial", "peer", p, "err", err)
+			}
+		}()
+	}
+}
+
+func (n *Node) redialing() {
+	t := time.NewTicker(time.Duration(n.cfg.RedialSeconds) * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-n.stop:
+			return
+		case <-t.C:
+			redial(n.Comet.Switch(), n.cfg.Peers, n.log)
+		}
+	}
 }
 
 func joinPeers(peers []string) string {
@@ -215,6 +268,7 @@ func (n *Node) start() error {
 	}
 	n.stop = make(chan struct{})
 	go n.rotate()
+	go n.redialing()
 	n.ends.moved(n.Comet.ConsensusReactor().WaitSync())
 	if p := n.resp.pulse; p != nil {
 		go p.run(n.stop, time.Duration(n.cfg.PulseSeconds)*time.Second, func(err error) { n.log.Error("pulse", "err", err) })

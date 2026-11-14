@@ -342,6 +342,7 @@ func (e *Env) chainGenesis(args []string) error {
 	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
 	out := fs.String("out", "", "file to write")
 	name := fs.String("name", "", "the network's DNS label")
+	anchors := fs.String("anchors", "", "the anchors VALIDATOR:FRESHNESS,... from writ-anchor keys (default none, for writ-anchor testnet)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -372,6 +373,20 @@ func (e *Env) chainGenesis(args []string) error {
 	if len(g.RootKeys) == 0 || int(g.Threshold)*2 <= len(g.RootKeys) {
 		return fmt.Errorf("chain genesis: the threshold must be above half of the root keys: %w", ErrValue)
 	}
+	with := "without anchors"
+	if *anchors != "" {
+		as, err := anchorList(*anchors)
+		if err != nil {
+			return err
+		}
+		for _, a := range as {
+			g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(a.Validator[:]), Freshness: genesis.KeyOf(a.Freshness)})
+		}
+		if _, err := g.State(); err != nil {
+			return fmt.Errorf("chain genesis: %w", err)
+		}
+		with = fmt.Sprintf("with %d anchors", len(g.Anchors))
+	}
 	b, err := genesis.Marshal(&g)
 	if err != nil {
 		return err
@@ -379,7 +394,7 @@ func (e *Env) chainGenesis(args []string) error {
 	if err := writeExclusive(*out, b); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "genesis of %s at %s, without anchors, in %s\n", g.ChainID, optext.Stamp(g.Time), *out)
+	fmt.Fprintf(e.Out, "genesis of %s at %s, %s, in %s\n", g.ChainID, optext.Stamp(g.Time), with, *out)
 	return nil
 }
 
