@@ -109,12 +109,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if err := c.publish(); err != nil {
 		return nil, err
 	}
-	c.Now = func() time.Time {
-		if c.Gate == nil {
-			return time.Now()
-		}
-		return c.Gate.Now()
-	}
+	c.Now = func() time.Time { return c.Gate.Now() }
 	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
 	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}, CheckRedirect: refuseRedirect}
 	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: refuseRedirect}

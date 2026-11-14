@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/relay"
@@ -175,27 +175,8 @@ func OpenSeq(path string) (*Seq, error) {
 
 func (s *Seq) Next() (uint64, error) {
 	s.next++
-	tmp := s.path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
+	if err := osfile.WriteAtomic(s.path, []byte(strconv.FormatUint(s.next, 10)), 0o600); err != nil {
 		return 0, err
-	}
-	_, err = f.WriteString(strconv.FormatUint(s.next, 10))
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, s.path)
-	}
-	if err != nil {
-		return 0, err
-	}
-	if d, err := os.Open(filepath.Dir(s.path)); err == nil {
-		d.Sync()
-		d.Close()
 	}
 	return s.next, nil
 }

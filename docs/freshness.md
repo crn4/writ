@@ -13,7 +13,7 @@ The node's rule state (`fresh.Rule`): the boot it belongs to, the last counted a
 
 ## Header check
 
-The follower checks a header's time against the node's `now`: the projection of the boot's last grant by the continuous clock, and before the boot's first grant the time of the pulse whose head is being checked, for that check only. The device's wall clock takes no part.
+The follower checks a header's time against the node's `now`: the projection of the boot's last grant by the continuous clock, and before the boot's first grant the time of the pulse whose head is being checked, for that check only. The device's wall clock takes no part, with one exception: a start from a snapshot, before the node has any ledger, judges the age of its trusted block (against the trusting period) and refuses headers ahead of now by the wall clock, the assumption a light client makes at its first start; a wrong clock there only makes the node replay from the genesis.
 
 ## Pulse (version 2)
 

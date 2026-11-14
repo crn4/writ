@@ -3,9 +3,9 @@ package follow
 import (
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -78,29 +78,5 @@ func (p *Pinned) Saved(prev Saved) Saved {
 }
 
 func SaveSaved(path string, s Saved) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(s.Append(nil)); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	d, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return osfile.WriteAtomic(path, s.Append(nil), 0o600)
 }

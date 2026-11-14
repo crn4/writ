@@ -51,7 +51,7 @@ func TestTestnetSourceConns(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg, err := LoadNodeConfig(tn.Home(0))
-		if err != nil || cfg.ServiceSourceConns != c.want || cfg.ServiceMaxConns != 64 {
+		if err != nil || cfg.ServiceSourceConns != c.want || cfg.ServiceMaxConns != DefaultNodeConfig(tn.Home(0)).ServiceMaxConns {
 			t.Errorf("%s: %d of %d, %v", c.name, cfg.ServiceSourceConns, cfg.ServiceMaxConns, err)
 		}
 	}

@@ -3,16 +3,14 @@
 package routes
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/params"
 	"golang.org/x/sys/unix"
 )
@@ -70,43 +68,5 @@ func Write(path string, owner uint32, choice []dataplane.Choice) error {
 	if err := checkDir(dir, owner); err != nil {
 		return err
 	}
-	var suffix [8]byte
-	if _, err := rand.Read(suffix[:]); err != nil {
-		return err
-	}
-	tmp := path + ".tmp." + hex.EncodeToString(suffix[:])
-	fd, err := unix.Open(tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
-	if err != nil {
-		return err
-	}
-	f := os.NewFile(uintptr(fd), tmp)
-	if err = unix.Fchmod(fd, 0o644); err == nil {
-		_, err = f.Write(Encode(choice))
-	}
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		unix.Unlink(tmp)
-		return err
-	}
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	if err := unix.Fsync(fd); err != nil && !errors.Is(err, syscall.EINVAL) {
-		return err
-	}
-	return nil
+	return osfile.WriteAtomic(path, Encode(choice), 0o644)
 }

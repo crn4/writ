@@ -172,7 +172,7 @@ func TestLimitedServiceRefusesOverTheLimit(t *testing.T) {
 	}
 	var served atomic.Int64
 	srv := serve(tls.NewListener(limitListen(raw, 4, 1), anchortls.Server(n.cert.Load)),
-		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { served.Add(1); io.WriteString(w, "ok") }), 5*time.Second)
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { served.Add(1); io.WriteString(w, "ok") }), 5*time.Second, 5*time.Second)
 	defer srv.Close()
 	addr := raw.Addr().String()
 	held, err := net.Dial("tcp", addr)
@@ -198,6 +198,53 @@ func TestLimitedServiceRefusesOverTheLimit(t *testing.T) {
 	}
 	if served.Load() == 0 {
 		t.Fatal("the service stopped accepting after refusing a connection")
+	}
+}
+
+func TestSilentConnectionsLeaveAtTheHeaderTimeout(t *testing.T) {
+	key, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := newResponder("writ-test", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &Node{resp: resp, cfg: NodeConfig{TLSLifetimeHours: 10, TLSRenewHours: 2}}
+	if err := n.renew(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := listen("tcp://127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := serve(tls.NewListener(limitListen(raw, 1, 1), anchortls.Server(n.cert.Load)),
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") }), 10*time.Second, 300*time.Millisecond)
+	defer srv.Close()
+	silent, err := net.Dial("tcp", raw.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	begin := time.Now()
+	silent.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := silent.Read(make([]byte, 1)); err == nil || isTimeout(err) {
+		t.Fatalf("a silent connection was kept: %v", err)
+	}
+	if took := time.Since(begin); took > 3*time.Second {
+		t.Fatalf("a silent connection held its slot for %v", took)
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, DisableKeepAlives: true}}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		r, err := client.Get("https://" + raw.Addr().String() + "/")
+		if err == nil {
+			r.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the slot of the silent connection was not freed: %v", err)
+		}
 	}
 }
 

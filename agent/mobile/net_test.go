@@ -449,7 +449,7 @@ func TestPhone(t *testing.T) {
 	if st := p.core.Status(); st.Running {
 		t.Fatalf("a stopped core runs: %+v", st)
 	}
-	saved, _, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
+	saved, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +781,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, _, err := decodeRoot(b)
+	r, err := decodeRoot(b)
 	if err != nil || r.trust.Height < h || !bytes.HasPrefix(after, before) {
 		t.Fatalf("root %d (package %d) %v, ledger kept %v", r.trust.Height, h, err, bytes.HasPrefix(after, before))
 	}
@@ -824,7 +824,7 @@ func TestPhoneStartsFromASnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, _, err := decodeRoot(raw); err != nil || r.trust.Height < top {
+	if r, err := decodeRoot(raw); err != nil || r.trust.Height < top {
 		t.Fatalf("the root after a start from a snapshot: %+v %v", r.trust, err)
 	}
 	within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })

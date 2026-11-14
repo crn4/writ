@@ -372,3 +372,17 @@ func TestSetsForTheBlockAfterTheHead(t *testing.T) {
 		}
 	}
 }
+
+func TestPastTheTrustingPeriodNeedsAPerson(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	if !round(t, g, w) {
+		t.Fatal("the first round failed")
+	}
+	w.advance(params.Trust + 10)
+	w.head = fresh.Head{Height: 11, Time: w.pulseAt}
+	ok, err := g.Round(ctx, w.set, func() uint64 { return w.head.Height })
+	if ok || !errors.Is(err, fresh.ErrTrust) || g.Fresh() {
+		t.Fatalf("an answer past the trusting period of the grant: %v %v", ok, err)
+	}
+}

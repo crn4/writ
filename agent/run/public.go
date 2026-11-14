@@ -18,7 +18,7 @@ func (a *Agent) setView(c *dataplane.Config, names *dns.Table, protocol uint64) 
 func (a *Agent) Public() statusd.Status {
 	st := a.d.Status()
 	out := statusd.Status{Version: buildinfo.Revision(), Network: a.network, Fresh: st.Fresh, FreshLeft: int64(a.gate.Left().Seconds()), Up: st.Up,
-		Height: st.Height, DNS: a.dnsState(), Error: st.Err}
+		Height: st.Height, DNS: a.dnsState(), Error: st.Err, Code: st.Code}
 	if at, ok := a.gate.LastRound(); !at.IsZero() {
 		out.LastRound, out.RoundOK = at.Unix(), ok
 	}

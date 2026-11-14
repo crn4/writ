@@ -24,6 +24,7 @@ struct AgentStatus: Decodable, Equatable {
     let `protocol`: UInt64?
     let dns: String
     let error: String
+    let code: String?
     let peers: [Peer]
 
     static func decode(_ data: Data) -> AgentStatus? {

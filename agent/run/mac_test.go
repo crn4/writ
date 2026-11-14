@@ -119,7 +119,7 @@ func TestLiveMacManual(t *testing.T) {
 	cfg.Anchors = peer.cfg.Anchors
 	cfg.Light = peer.cfg.Light
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(30*time.Second), config.Duration(12*time.Second), config.Duration(3*time.Second)
-	cfg.Freshness.Lag = config.Duration(8*time.Second)
+	cfg.Freshness.Lag = config.Duration(8 * time.Second)
 	cfg.Endpoints.Interval = config.Duration(5 * time.Second)
 	cfg.Control.Socket = filepath.Join(macRoot, "sock", "agent.sock")
 	if err := os.Chmod(cfg.Dir, 0o700); err != nil {

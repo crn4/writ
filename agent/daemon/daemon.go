@@ -55,6 +55,7 @@ type Status struct {
 	Up     bool
 	Peers  int
 	Err    string
+	Code   string
 }
 
 type Config struct {
@@ -198,7 +199,7 @@ func (d *Daemon[V]) report() {
 		st.Peers = d.peers
 	}
 	if err := errors.Join(d.errs[:]...); err != nil {
-		st.Err = err.Error()
+		st.Err, st.Code = err.Error(), follow.Code(err)
 	}
 	d.status.Store(st)
 }

@@ -73,6 +73,7 @@ struct CoreStatus: Decodable {
     let trustedHeight: Int64
     let standing: String
     let refusal: String?
+    let code: String?
     let conflicts: UInt64
     let address: String?
     let ipv4: String?

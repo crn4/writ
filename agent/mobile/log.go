@@ -121,7 +121,11 @@ func (r *ring) Write(p []byte) (int, error) {
 		filled = n
 	}
 	for j := 1; j <= min(filled, n/2); j++ {
-		if e := &r.entries[(r.next-j+n)%n]; e.key == key {
+		e := &r.entries[(r.next-j+n)%n]
+		if e.line == runStart {
+			break
+		}
+		if e.key == key {
 			e.repeat++
 			e.until = at
 			return len(p), nil

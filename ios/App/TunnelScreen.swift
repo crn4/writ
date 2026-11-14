@@ -224,15 +224,15 @@ struct PhoneSummary: Equatable {
             return
         default:
             (tone, title, detail) = (.off, "Off", "Turn on to reach your devices")
-            problem = failure.map(Self.stopped)
+            problem = failure.map { Self.stopped(Self.coded($0)) }
             return
         }
         guard let s else {
             (tone, title, detail, problem) = (.busy, "Connecting…", "Waiting for the tunnel", nil)
             return
         }
-        if s.standing == "refused" || s.error != nil {
-            let p = Self.stopped(s.standing == "refused" ? "ledger refused: " + (s.refusal ?? "unknown") : s.error ?? "")
+        if s.standing == "refused" || s.error != nil || s.code == "expired" {
+            let p = Self.stopped((s.code, s.standing == "refused" ? "ledger refused: " + (s.refusal ?? "unknown") : s.error ?? ""))
             (tone, title, detail, problem) = (.error, p.title, "Not connected", p)
             return
         }
@@ -258,18 +258,25 @@ struct PhoneSummary: Equatable {
         (tone, title, detail, problem) = (.ok, "Connected", Self.checked(s, now: now), nil)
     }
 
-    static func stopped(_ reason: String) -> Problem {
-        if reason.contains("trusting period") {
+    static func coded(_ text: String) -> (String?, String) {
+        guard text.hasPrefix("["), let end = text.firstIndex(of: "]") else { return (nil, text) }
+        let code = String(text[text.index(after: text.startIndex)..<end])
+        return (code, text[text.index(after: end)...].trimmingCharacters(in: .whitespaces))
+    }
+
+    static func stopped(_ coded: (String?, String)) -> Problem {
+        let (code, reason) = coded
+        if code == "expired" {
             return Problem(tone: .error, title: "Trust expired",
                            body: "This iPhone was offline longer than the network allows, so it can't check the network on its own any more. On the Mac run writ chain bundle and paste the new package; the keys stay the same.",
                            fix: "Paste a new network package")
         }
-        if reason.contains("another block at the trusted height") {
+        if code == "root" {
             return Problem(tone: .error, title: "The package doesn't match the network",
                            body: "Its trusted block is not on the network's chain. Make a new package on the Mac with writ chain bundle and paste it; this iPhone's history is kept. If a new package does not help, the network was rebuilt: use Start over in Details.",
                            fix: "Paste a new network package")
         }
-        if reason.contains("refused") {
+        if code == "refused" || code == "conflict" || code == "diverged" {
             return Problem(tone: .error, title: "Start over", body: "This iPhone's copy of the network's history was refused (\(reason)). Start over fetches it again; the keys and the package stay.", fix: ProblemBanner.startOver)
         }
         return Problem(tone: .error, title: "Stopped", body: reason + " If this repeats, Start over fetches the network's history on this iPhone again; the keys and the package stay.", fix: ProblemBanner.startOver)
@@ -773,7 +780,7 @@ struct DetailsScreen: View {
             }
             if let log = control.status?.log, !log.isEmpty {
                 Section("Log") {
-                    Text(log.suffix(20).joined(separator: "\n")).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
+                    Text(log.map(LogTime.local).joined(separator: "\n")).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
                 }
             }
         }
@@ -814,5 +821,30 @@ enum StatusWords {
         if let f = s.footprintBytes { parts.append("footprint \(mb(f))") }
         if let a = s.availableBytes { parts.append("available \(mb(a))") }
         return parts.joined(separator: ", ")
+    }
+}
+
+enum LogTime {
+    private static let utc: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let shown: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f
+    }()
+    private static let stamp = try? NSRegularExpression(pattern: "(time|until)=([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z)")
+
+    static func local(_ line: String) -> String {
+        guard let stamp else { return line }
+        let source = line as NSString
+        let out = NSMutableString(string: line)
+        for m in stamp.matches(in: line, range: NSRange(location: 0, length: source.length)).reversed() {
+            guard let date = utc.date(from: source.substring(with: m.range(at: 2))) else { continue }
+            out.replaceCharacters(in: m.range, with: source.substring(with: m.range(at: 1)) + "=" + shown.string(from: date))
+        }
+        return out as String
     }
 }

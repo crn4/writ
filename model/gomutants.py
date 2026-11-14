@@ -167,6 +167,7 @@ MUTANTS = {
     "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) {', '\tif j < 0 {')],
     "gateIgnoresApplied": [('agent/gate/gate.go', '\tif newest != nil && height() < newest.Height {', '\tif false {')],
     "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
+    "gateHidesTrustExpiry": [('agent/gate/gate.go', '\tif !passed && g.rule.Human() {', '\tif false && g.rule.Human() {')],
     "gateNeverSaves": [('agent/gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
     "gateKeepsOldGrant": [('agent/gate/gate.go', '\tif saved.Grant.OK && saved.Grant.Height < cfg.Trusted {', '\tif false {')],
     "exchangeNoVerify": [('anchor/pulse.go', '\t\t\t\tif keys[j].Key.Verify(msg, &s.Sig) {', '\t\t\t\tif true {')],
@@ -348,7 +349,7 @@ MUTANTS = {
     "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
     "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}", "local := reach.Local{Interfaces: ifcs}")],
     "reachPublishBlocks": [("agent/reach/reach.go", "\tb := r.Append(nil)\n\tctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)\n\tdefer cancel()\n", "\tb := r.Append(nil)\n")],
-    "reachSeqVolatile": [("agent/reach/reach.go", "\tif err == nil {\n\t\terr = os.Rename(tmp, s.path)\n\t}", "\tif err == nil {\n\t\terr = os.Remove(tmp)\n\t}")],
+    "reachSeqVolatile": [("agent/reach/reach.go", "\tif err := osfile.WriteAtomic(s.path, []byte(strconv.FormatUint(s.next, 10)), 0o600); err != nil {", "\tif err := osfile.WriteAtomic(s.path+\".lost\", []byte(strconv.FormatUint(s.next, 10)), 0o600); err != nil {")],
     "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
     "assignErrorIgnored": [("agent/run/run.go", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\treturn 0, err", "\t\tif err := t.assign(netip.AddrFrom16(c.IPv6)); err != nil {\n\t\t\t_ = err")],
     "netcfgMaskShift": [("agent/netcfg/layout.go", "\t\t\tm[i] = byte(0xff << (8 - bits))", "\t\t\tm[i] = byte(0xff >> (8 - bits))")],
@@ -592,6 +593,7 @@ PACKAGES["ruleSameHeadAnyBoot"] = "./fresh/"
 PACKAGES["pinnedAgedFromLedger"] = "agent/follow:TestPinned.*"
 PACKAGES["anchorNoMarkAtStart"] = "anchor:Test.*"
 PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
+PACKAGES["gateHidesTrustExpiry"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
 PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateIgnoresApplied", "gateRetriesEveryTick", "gateNeverSaves")})
@@ -2026,21 +2028,17 @@ PACKAGES.update({name: "agent/follow:Test(Climbs(SparseBlocks|InPages)|Climb(Tim
 PACKAGES["followFirstSourceFixed"] = "agent/follow:TestFirstSourceIsRandom"
 
 PHONE_MUTANTS = {
-    "phoneKeepsForeignLedger": [("agent/mobile/root.go", "\treturn err == nil && id == r.identity\n", "\treturn err == nil || id == r.identity\n")],
+    "phoneKeepsForeignLedger": [("agent/mobile/root.go", "err == nil && r.identity == id {", "err == nil || r.identity == id {")],
     "phoneLowerTrustTaken": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight >= uint64(saved.Height) {")],
     "phoneNewTrustIgnored": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif false {")],
     "phoneTrustBelowLedger": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger && n.TrustHeight > uint64(saved.Height) {", "\tif saved.Height == 0 || n.TrustHeight > uint64(saved.Height) {")],
-    "phonePackageWritesRoot": [("agent/mobile/root.go", "\t\tif v == rootVersion {\n\t\t\treturn r, false, nil\n\t\t}\n", "\t\tr.trust = trustFor(n, r.trust, 0)\n")],
+    "phonePackageWritesRoot": [("agent/mobile/root.go", "r.identity == id {\n\t\treturn r, false, nil\n", "r.identity == id {\n\t\tr.trust = trustFor(n, r.trust, 0)\n\t\treturn r, false, saveRoot(dir, &r)\n")],
     "phonePackageNotToFollower": [("agent/mobile/mobile.go", "follow.NewPinned(c.l, c.trust, ", "follow.NewPinned(c.l, c.root.trust, ")],
     "phonePackageIgnoredAtStart": [("agent/mobile/mobile.go", "\tc.trust = trustFor(n, r.trust, c.l.Height())\n", "\tc.trust = r.trust\n\tif c.trust.Height == 0 {\n\t\tc.trust = follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}\n\t}\n")],
     "phoneFreshRootTakesPackage": [("agent/mobile/root.go", "\tr := root{identity: id}\n", "\tr := root{identity: id, trust: follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}}\n")],
     "phoneNoUnverifiedRoot": [("agent/mobile/root.go", "\tif saved.Height == 0 || n.TrustHeight > ledger", "\tif n.TrustHeight > ledger")],
     "phoneUnverifiedKept": [("agent/mobile/root.go", "return r.trust.Height == 0 && ledger > 0 }", "return false }")],
-    "phoneLegacyKeepsBlock": [("agent/mobile/root.go", "\t\tr.identity, r.trust = id, follow.Trust{}\n", "\t\tr.identity = id\n")],
-    "phoneRootZeroLegacy": [("agent/mobile/root.go", "h == 0 && v == legacyRoot || ", "")],
     "phoneRootZeroWithHash": [("agent/mobile/root.go", " || h == 0 && r.trust.Hash != [32]byte{}", "")],
-    "phoneLegacyAsCurrent": [("agent/mobile/root.go", "identityOf(n, k, version == legacyRoot)", "identityOf(n, k, false)")],
-    "phoneIdentityWithTrust": [("agent/mobile/root.go", "\tif legacy {\n", "\tif true {\n")],
     "phoneIdentityNoWireGuard": [("agent/mobile/root.go", "\th.Write(wg[:])\n", "\t_ = wg\n")],
     "phoneEndpointAnyPeer": [("agent/mobile/mobile.go", "if s := e.key.Load(); s != nil && *s == *key {", "if s := e.key.Load(); s != nil {")],
     "phoneAnswerUnbounded": [("agent/mobile/settings.go", " || s.MaxAnswer > 64<<20 ||", " ||")],
@@ -2057,7 +2055,7 @@ PHONE_MUTANTS = {
     "cliBundleNoHead": [("cli/bundle.go", "\tif head.Height == 0 {\n\t\treturn nil, nil, errNoHead", "\tif false {\n\t\treturn nil, nil, errNoHead")],
 }
 MUTANTS.update(PHONE_MUTANTS)
-PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*" for name in ("phoneLowerTrustTaken", "phoneNewTrustIgnored", "phoneLegacyAsCurrent", "phoneIdentityWithTrust", "phoneTrustBelowLedger", "phonePackageWritesRoot", "phoneFreshRootTakesPackage", "phoneNoUnverifiedRoot", "phoneUnverifiedKept", "phoneLegacyKeepsBlock", "phoneRootZeroLegacy", "phoneRootZeroWithHash")})
+PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*" for name in ("phoneLowerTrustTaken", "phoneNewTrustIgnored", "phoneTrustBelowLedger", "phonePackageWritesRoot", "phoneFreshRootTakesPackage", "phoneNoUnverifiedRoot", "phoneUnverifiedKept", "phoneRootZeroWithHash")})
 PACKAGES.update({name: "agent/mobile:TestPhoneBackAfterTheTrustingPeriod" for name in ("phonePackageNotToFollower", "phonePackageIgnoredAtStart")})
 PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
                  "phoneEndpointAnyPeer": "agent/mobile:TestEndpointOnlyForTheServer", "phoneAnswerUnbounded": "agent/mobile:TestSettings",

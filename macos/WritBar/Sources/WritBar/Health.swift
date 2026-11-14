@@ -17,12 +17,8 @@ enum Health: Equatable, CaseIterable {
 }
 
 struct Summary: Equatable {
-    static let expired = "follow: the trusted header is older than the trusting period"
-    static let old = "follow: the ledger is older than the trusting period"
     static let log = "/var/log/writ-agent.log"
     static let stuck: Int64 = 30
-
-    static func expired(_ error: String) -> Bool { error.contains(expired) || error.contains(old) }
 
     let health: Health
     let title: String
@@ -31,7 +27,7 @@ struct Summary: Equatable {
 
     init(_ reading: Reading, loaded: Bool, now: Int64, noSocketSince: Int64? = nil) {
         switch reading {
-        case .status(let s) where Self.expired(s.error):
+        case .status(let s) where s.code == "expired":
             (health, title, detail) = (.error, "Trust expired", "Not connected · needs a new network package")
             explain = "Offline longer than the network's trusting period."
         case .noSocket where loaded && noSocketSince.map { now - $0 >= Self.stuck } == true:

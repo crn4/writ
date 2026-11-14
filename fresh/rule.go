@@ -13,6 +13,7 @@ const ruleVersion = 3
 var (
 	ErrRule  = errors.New("fresh: invalid rule parameters")
 	ErrState = errors.New("fresh: saved rule state is damaged")
+	ErrTrust = errors.New("fresh: the anchors answer past the trusting period of the last grant; a new trusted block is needed")
 )
 
 type RuleParams struct {

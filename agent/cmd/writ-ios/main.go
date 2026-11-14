@@ -74,7 +74,7 @@ func WritStart(dir *C.char, bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8
 	if dir == nil || !ok1 || !ok2 {
 		return refused(out, outLen)
 	}
-	return reply(out, outLen, nil, startFD(C.GoString(dir), n, k, int(fd)))
+	return reply(out, outLen, nil, coded(startFD(C.GoString(dir), n, k, int(fd))))
 }
 
 //export WritStop

@@ -55,3 +55,18 @@ func thisRun(log []string) []string {
 	}
 	return log
 }
+
+func TestRepeatsStopAtAStart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), LogFile)
+	r := openRing(8, path)
+	r.Write([]byte("time=1 msg=up\n"))
+	r.close()
+	again := openRing(8, path)
+	defer again.close()
+	again.Write([]byte("time=2 msg=up\n"))
+	got := again.snapshot()
+	want := []string{runStart, "time=1 msg=up", runStart, "time=2 msg=up"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("a repeat across a start: %q, want %q", got, want)
+	}
+}

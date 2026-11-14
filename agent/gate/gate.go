@@ -9,13 +9,13 @@ import (
 	"math/big"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/state"
 )
 
@@ -99,31 +99,7 @@ func load(path string) (fresh.RuleState, error) {
 }
 
 func save(path string, b []byte) error {
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(b); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return err
-	}
-	d, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return osfile.WriteAtomic(path, b, 0o600)
 }
 
 func Anchors(s *state.State) ([]fresh.Anchor, error) {
@@ -255,6 +231,9 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		if err := save(g.cfg.SavePath, b); err != nil {
 			return passed, err
 		}
+	}
+	if !passed && g.rule.Human() {
+		return passed, fresh.ErrTrust
 	}
 	return passed, nil
 }

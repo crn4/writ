@@ -130,7 +130,7 @@ func macBundle(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Keys, ou
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(12*time.Second), config.Duration(2*time.Second)
-	cfg.Freshness.Lag = config.Duration(8*time.Second)
+	cfg.Freshness.Lag = config.Duration(8 * time.Second)
 	cfg.Tunnel.Interface = "utun"
 	cfg.DNS.Enabled = true
 	cfg.DNS.Resolvers = "/etc/resolver"

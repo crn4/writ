@@ -9,11 +9,11 @@ final class WritBarTests: XCTestCase {
     "peers":[{"name":"nas.home.internal","ipv6":"fd00::2","ipv4":"","handshake":1800000000,"relayed":true,"state":"online"}]}
     """
 
-    func status(fresh: Bool = true, up: Bool = true, error: String = "", lastRound: Int64 = 1_800_000_062, roundOk: Bool = true) -> AgentStatus {
+    func status(fresh: Bool = true, up: Bool = true, error: String = "", code: String = "", lastRound: Int64 = 1_800_000_062, roundOk: Bool = true) -> AgentStatus {
         var json = Self.sample
         json = json.replacingOccurrences(of: "\"fresh\":true", with: "\"fresh\":\(fresh)")
         json = json.replacingOccurrences(of: "\"up\":true", with: "\"up\":\(up)")
-        json = json.replacingOccurrences(of: "\"error\":\"\"", with: "\"error\":\"\(error)\"")
+        json = json.replacingOccurrences(of: "\"error\":\"\"", with: "\"error\":\"\(error)\"" + (code.isEmpty ? "" : ",\"code\":\"\(code)\""))
         json = json.replacingOccurrences(of: "\"last_round\":1800000062", with: "\"last_round\":\(lastRound)")
         json = json.replacingOccurrences(of: "\"round_ok\":true", with: "\"round_ok\":\(roundOk)")
         return AgentStatus.decode(Data(json.utf8))!
@@ -38,13 +38,12 @@ final class WritBarTests: XCTestCase {
     }
 
     func testSummary() {
-        let expired = "follow: the trusted header is older than the trusting period"
         let cases: [(String, Reading, Bool, Health, String, String)] = [
             ("fresh and up", .status(status()), true, .connected, "Connected", "Up to date · checked 38 s ago"),
             ("stale after a failed check", .status(status(fresh: false, up: false, roundOk: false)), true, .connecting, "Paused: out of date", "Last check failed 38 s ago · retrying"),
             ("stale with an error", .status(status(fresh: false, up: false, error: "anchor down", roundOk: false)), true, .connecting, "Paused: out of date", "Last check failed 38 s ago · retrying"),
             ("before the first check", .status(status(fresh: false, up: false, lastRound: 0)), true, .connecting, "Connecting", "First check of the network"),
-            ("trust expired", .status(status(fresh: false, up: false, error: expired, roundOk: false)), true, .error, "Trust expired", "Not connected · needs a new network package"),
+            ("trust expired", .status(status(fresh: false, up: false, error: "any text", code: "expired", roundOk: false)), true, .error, "Trust expired", "Not connected · needs a new network package"),
             ("fresh, not enrolled", .status(status(up: false)), true, .connecting, "Not in the network", "Up to date, but this Mac has no place in the network"),
             ("loaded, no socket yet", .noSocket, true, .connecting, "Starting", "The agent is starting"),
             ("not loaded", .noSocket, false, .off, "Off", "The agent is not running"),

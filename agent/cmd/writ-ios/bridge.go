@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"time"
 
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/mobile"
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/tun"
@@ -220,4 +222,11 @@ func status() ([]byte, error) {
 		return json.Marshal(mobile.Status{Standing: "stopped", Heap: heap, Memory: total, Goroutines: goroutines})
 	}
 	return json.Marshal(c.Status())
+}
+
+func coded(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("[%s] %w", follow.Code(err), err)
 }

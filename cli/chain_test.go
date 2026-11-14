@@ -397,3 +397,20 @@ func TestPinnedAnchorKey(t *testing.T) {
 		t.Fatalf("a pinned anchor was not reached:\n%s", out)
 	}
 }
+
+func TestOpeningTheChainTakesAPulse(t *testing.T) {
+	s := newShell(t)
+	s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	var at uint64
+	s.e.Pulse = func(l *ledger.Ledger) (uint64, error) { at = l.Time() + 777; return at, nil }
+	if _, err := s.exec("chain show"); err != nil {
+		t.Fatal(err)
+	}
+	if at == 0 || s.e.chainNow != at {
+		t.Fatalf("the chain was used without a pulse: %d %d", at, s.e.chainNow)
+	}
+	s.e.Pulse = func(*ledger.Ledger) (uint64, error) { return 0, ErrNoPulse }
+	if out, err := s.exec("chain show"); err != nil || !strings.Contains(out, "until a pulse") {
+		t.Fatalf("no pulse: %v\n%s", err, out)
+	}
+}

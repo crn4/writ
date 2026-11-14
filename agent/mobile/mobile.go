@@ -105,7 +105,7 @@ type Core struct {
 	force      atomic.Bool
 	stopped    atomic.Bool
 	life       sync.RWMutex
-	failure    atomic.Pointer[string]
+	failure    atomic.Pointer[failed]
 	cancel     context.CancelFunc
 	done       chan struct{}
 	stop       sync.Once
@@ -144,6 +144,9 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	defer func() {
 		if err != nil {
+			if c.log != nil {
+				c.log.Error("the core did not start", "err", err)
+			}
 			c.cancel()
 			c.logs.close()
 		}
@@ -194,6 +197,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if err = c.assemble(open, bind, clk, k); err != nil {
 		return nil, err
 	}
+	c.log.Info("the core started", "version", buildinfo.Revision(), "height", c.l.Height(), "trusted", c.trust.Height)
 	go c.run(c.ctx)
 	go c.servers(c.ctx, reach.New(c.serverConfig()))
 	if n.Relay.IsValid() {
@@ -262,12 +266,7 @@ func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLa
 
 func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) error {
 	s := &c.set
-	now := func() time.Time {
-		if g := c.gate; g != nil {
-			return g.Now()
-		}
-		return time.Now()
-	}
+	now := func() time.Time { return c.gate.Now() }
 	chainID := c.net.ChainID()
 	c.http = &http.Transport{TLSClientConfig: anchortls.Client(chainID, c.tlsKeys, now), MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute,
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
@@ -340,8 +339,7 @@ func (c *Core) run(ctx context.Context) {
 	defer close(c.done)
 	err := c.d.Run(ctx)
 	if err != nil && !errors.Is(err, context.Canceled) {
-		msg := err.Error()
-		c.failure.Store(&msg)
+		c.failure.Store(&failed{msg: err.Error(), code: follow.Code(err)})
 		c.log.Error("stopped", "err", err)
 	}
 }
@@ -630,6 +628,7 @@ func (i *installer) Stale() {
 type Status struct {
 	Running     bool           `json:"running"`
 	Error       string         `json:"error,omitempty"`
+	Code        string         `json:"code,omitempty"`
 	Fresh       bool           `json:"fresh"`
 	Up          bool           `json:"up"`
 	Peers       int            `json:"peers"`
@@ -681,13 +680,16 @@ func (c *Core) Status() Status {
 		st.Running = false
 	default:
 	}
+	if d := c.d.Status(); d.Code == "expired" {
+		st.Code = d.Code
+	}
 	if f := c.failure.Load(); f != nil {
-		st.Error = *f
+		st.Error, st.Code = f.msg, f.code
 	}
 	standing, refusal := c.pinned.Standing()
 	st.Standing = standings[standing]
 	if refusal != nil {
-		st.Refusal = refusal.Error()
+		st.Refusal, st.Code = refusal.Error(), refusedCode(refusal)
 	}
 	if h := c.head.Load(); h != nil {
 		st.Trusted, st.TrustedHash = h.Height, hex.EncodeToString(h.Hash[:])
@@ -745,4 +747,15 @@ func Memory() (heap, total, goroutines uint64) {
 func nodeString(k op.PubKey) string {
 	g := genesis.KeyOf(k)
 	return g.Alg + ":" + g.Public
+}
+
+type failed struct {
+	msg, code string
+}
+
+func refusedCode(err error) string {
+	if c := follow.Code(err); c != "failed" {
+		return c
+	}
+	return "refused"
 }

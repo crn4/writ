@@ -322,6 +322,10 @@ func (e *Env) ledgerAt() (*ledger.Ledger, Head, error) {
 			return nil, Head{}, err
 		}
 		fmt.Fprintf(e.Out, "%v; using block %d\n", err, l.Height())
+		return l, head, nil
+	}
+	if err := e.current(l); err != nil {
+		fmt.Fprintf(e.Out, "%v; until a pulse, the time is block %d's\n", err, l.Height())
 	}
 	return l, head, nil
 }

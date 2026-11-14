@@ -24,17 +24,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard let keys = try Store.loadKeys() else { throw CoreError("no keys") }
         let info = try Core.inspect(package, keys: keys)
         self.info = info
-        do {
-            try Core.start(dir: dir, package: package, keys: keys)
-        } catch {
-            var first: Routing?
-            if !Store.chosenGateways().isEmpty {
-                guard let dns = Self.virtualDNS(info.prefix) else { throw CoreError("bad network prefix \(info.prefix)") }
-                first = Routing(ipv4: nil, prefixes: [], dns: dns)
-            }
-            try await setTunnelNetworkSettings(Self.settings(info, first))
-            try Core.start(dir: dir, package: package, keys: keys)
+        var first: Routing?
+        if !Store.chosenGateways().isEmpty {
+            guard let dns = Self.virtualDNS(info.prefix) else { throw CoreError("bad network prefix \(info.prefix)") }
+            first = Routing(ipv4: nil, prefixes: [], dns: dns)
         }
+        try await setTunnelNetworkSettings(Self.settings(info, first))
+        try Core.start(dir: dir, package: package, keys: keys)
         guard let routing = Self.routing(previous: nil) else {
             Core.stop()
             throw CoreError("the core gives no status")
@@ -63,7 +59,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
               !status.running, status.standing != "stopped" else { return }
         ending = true
         watch?.cancel()
-        cancelTunnelWithError(CoreError(status.refusal.map { "ledger refused: " + $0 } ?? status.error ?? "the core stopped"))
+        cancelTunnelWithError(CoreError("[\(status.code ?? "failed")] " + (status.refusal.map { "ledger refused: " + $0 } ?? status.error ?? "the core stopped")))
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {

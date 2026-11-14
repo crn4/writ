@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"net/netip"
@@ -328,41 +327,13 @@ func TestPackageNeverRewritesTheRoot(t *testing.T) {
 		}
 	}
 	n := at(5, [32]byte{1})
-	gj, err := genesis.Marshal(&n.Genesis)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := sha256.New()
-	h.Write([]byte("writ/phone-ledger\x00"))
-	h.Write(binary.BigEndian.AppendUint64(nil, uint64(len(gj))))
-	h.Write(gj)
-	h.Write(binary.BigEndian.AppendUint64(nil, 5))
-	h.Write([]byte{1, 31: 0})
-	id := pk.NodePublic().ID()
-	h.Write(id[:])
-	wg := pk.WireGuardPublic()
-	h.Write(wg[:])
-	old := root{trust: follow.Trust{Height: 9, Hash: [32]byte{9}}}
-	h.Sum(old.identity[:0])
-	b := old.append(nil)
-	b[1] = legacyRoot
-	if err := os.WriteFile(filepath.Join(dir, rootFile), b, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r, fresh := start(n)
-	if fresh || r.trust != (follow.Trust{}) || r.identity != first.identity {
-		t.Fatalf("a first-version root file: %+v fresh %v", r, fresh)
-	}
-	b, err = os.ReadFile(filepath.Join(dir, rootFile))
-	if err != nil || b[1] != rootVersion {
-		t.Fatalf("the root file was not rewritten in the current version: %x %v", b, err)
-	}
-	b[1] = legacyRoot
+	b := first.append(nil)
+	b[1] = 1
 	if err := os.WriteFile(filepath.Join(dir, rootFile), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, fresh := start(n); !fresh {
-		t.Fatal("a first-version root file under the new identity was kept")
+		t.Fatal("a root file of another version was kept")
 	}
 	if err := Reset(dir); err != nil {
 		t.Fatal(err)
@@ -663,17 +634,16 @@ func TestDecodeRoot(t *testing.T) {
 	}{
 		{"current", with(good, rootVersion), good, rootVersion, true},
 		{"current, no verified block", with(empty, rootVersion), empty, rootVersion, true},
-		{"first version", with(good, legacyRoot), good, legacyRoot, true},
-		{"first version, no block", with(empty, legacyRoot), root{}, 0, false},
+		{"first version", with(good, 1), root{}, 0, false},
 		{"no block but a hash", with(root{identity: [32]byte{1}, trust: follow.Trust{Hash: [32]byte{2}}}, rootVersion), root{}, 0, false},
 		{"an unknown version", with(good, 3), root{}, 0, false},
 		{"a trailing byte", append(with(good, rootVersion), 0), root{}, 0, false},
 		{"cut short", with(good, rootVersion)[:20], root{}, 0, false},
 		{"empty", nil, root{}, 0, false},
 	} {
-		r, v, err := decodeRoot(c.b)
-		if (err == nil) != c.ok || c.ok && (r != c.want || v != c.version) {
-			t.Errorf("%s: %+v %d %v", c.name, r, v, err)
+		r, err := decodeRoot(c.b)
+		if (err == nil) != c.ok || c.ok && r != c.want {
+			t.Errorf("%s: %+v %v", c.name, r, err)
 		}
 	}
 }
@@ -700,15 +670,14 @@ func FuzzDecodeRoot(f *testing.F) {
 	f.Add(r.append(nil))
 	f.Add((&root{identity: [32]byte{1}}).append(nil))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		r, v, err := decodeRoot(b)
+		r, err := decodeRoot(b)
 		if err != nil {
 			return
 		}
-		if v != rootVersion && v != legacyRoot || r.trust.Height < 0 || r.trust.Height == 0 && (v == legacyRoot || r.trust.Hash != [32]byte{}) {
-			t.Fatalf("accepted %+v version %d", r, v)
+		if r.trust.Height < 0 || r.trust.Height == 0 && r.trust.Hash != [32]byte{} {
+			t.Fatalf("accepted %+v", r)
 		}
 		out := r.append(nil)
-		out[1] = byte(v)
 		if string(out) != string(b) {
 			t.Fatalf("not canonical: %x from %x", out, b)
 		}

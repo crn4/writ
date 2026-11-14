@@ -77,7 +77,7 @@ func TestServiceConnsConfig(t *testing.T) {
 		total, perSource int
 		want             bool
 	}{
-		{"defaults", 64, 16, true},
+		{"defaults", 1024, 16, true},
 		{"two connections", 2, 2, true},
 		{"one connection leaves no room beside a waiting read", 1, 1, false},
 		{"per source as large as the total", 16, 16, true},
@@ -93,6 +93,28 @@ func TestServiceConnsConfig(t *testing.T) {
 		}
 		cfg.ServiceMaxConns, cfg.ServiceSourceConns = c.total, c.perSource
 		cfg.Mailbox.MaxWaits, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests = 1, 1, 1
+		if err := cfg.Validate(); (err == nil) != c.want {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestServiceHeaderTimeoutConfig(t *testing.T) {
+	for _, c := range []struct {
+		name            string
+		header, timeout int64
+		want            bool
+	}{
+		{"defaults", 5000, 30000, true},
+		{"as long as the request", 30000, 30000, true},
+		{"longer than the request", 30001, 30000, false},
+		{"none", 0, 30000, false},
+	} {
+		cfg := DefaultNodeConfig(t.TempDir())
+		if c.name == "defaults" && (cfg.ServiceHeaderMS != c.header || cfg.ServiceTimeoutMS != c.timeout) {
+			t.Fatalf("defaults %d %d", cfg.ServiceHeaderMS, cfg.ServiceTimeoutMS)
+		}
+		cfg.ServiceHeaderMS, cfg.ServiceTimeoutMS = c.header, c.timeout
 		if err := cfg.Validate(); (err == nil) != c.want {
 			t.Errorf("%s: %v", c.name, err)
 		}

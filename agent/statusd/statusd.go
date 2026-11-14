@@ -41,6 +41,7 @@ type Status struct {
 	Protocol  uint64 `json:"protocol"`
 	DNS       string `json:"dns"`
 	Error     string `json:"error"`
+	Code      string `json:"code"`
 	Peers     []Peer `json:"peers"`
 }
 
