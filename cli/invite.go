@@ -14,6 +14,7 @@ import (
 	neturl "net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/crn4/writ/anchortls"
@@ -212,7 +213,7 @@ func (r *inviter) run() error {
 		return err
 	}
 	timeout := time.Duration(r.cfg.TimeoutSeconds) * time.Second
-	anchor, err := anchorAt(l.State(), r.cfg.AnchorKeys, n.Anchors[0].URL, tc, timeout)
+	at, err := reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc, time.Duration(r.cfg.AnchorTimeoutMS)*time.Millisecond)
 	if err != nil {
 		return err
 	}
@@ -233,29 +234,15 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
-	s := l.State()
-	h, err := invite.NewHost(s.ChainID(), n.Anchors[0].URL, anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
+	h, err := r.openBox(at, head, timeout, time.Duration(r.cfg.AnchorTimeoutMS)*time.Millisecond)
 	if err != nil {
 		return err
 	}
 	defer h.Close()
-	t := h.Ticket()
-	if r.box, err = mailbox.New(t, timeout, time.Now); err != nil {
-		return err
-	}
 	defer r.box.Release()
+	t := h.Ticket()
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(int64(t.Expires), 0))
 	defer cancel()
-	r.until = time.Unix(int64(t.Expires)+boxGrace, 0)
-	o := invite.Open{Mailbox: t.Mailbox(), Key: r.author, Height: head.Height, HeaderHash: head.Hash, Expires: t.Expires + boxGrace}
-	if err := o.Sign(r.k, s.ChainID(), e.Rand); err != nil {
-		return err
-	}
-	tok, err := r.box.Open(ctx, &o)
-	if err != nil {
-		return err
-	}
-	r.slot, r.open = invite.Slot{Mailbox: t.Mailbox(), Token: tok}, true
 	defer r.close()
 	r.say(inviteEvent{Event: "ticket", Ticket: t.String(), Expires: t.Expires}, func() { e.showTicket(t) })
 	hello, err := r.box.Get(ctx, r.at(invite.GuestSide, 0))
@@ -572,6 +559,73 @@ func precheck(l *ledger.Ledger, d *draft.Draft, now uint64) error {
 		sigs[i] = &blank
 	}
 	return fold.NewChecker(l.State(), anySignature{}, now).Check(op.AppendEnvelope(nil, &d.Op, nil, sigs))
+}
+
+type mailboxAt struct {
+	url    string
+	anchor op.PubKey
+}
+
+func reachable(s *state.State, pinned []genesis.Key, urls []string, tc *tls.Config, timeout time.Duration) ([]mailboxAt, error) {
+	found := make([]mailboxAt, len(urls))
+	errs := make([]error, len(urls))
+	var wg sync.WaitGroup
+	for i, u := range urls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			found[i].url = u
+			found[i].anchor, errs[i] = anchorAt(s, pinned, u, tc, timeout)
+		}()
+	}
+	wg.Wait()
+	var out []mailboxAt
+	for i := range found {
+		if errs[i] == nil {
+			out = append(out, found[i])
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.Join(errs...)
+	}
+	return out, nil
+}
+
+func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Duration) (*invite.Host, error) {
+	e := r.e
+	s := r.l.State()
+	var errs []error
+	for _, b := range boxes {
+		h, err := invite.NewHost(s.ChainID(), b.url, b.anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
+		if err != nil {
+			return nil, err
+		}
+		t := h.Ticket()
+		c, err := mailbox.New(t, timeout, time.Now)
+		if err != nil {
+			h.Close()
+			return nil, err
+		}
+		o := invite.Open{Mailbox: t.Mailbox(), Key: r.author, Height: head.Height, HeaderHash: head.Hash, Expires: t.Expires + boxGrace}
+		if err := o.Sign(r.k, s.ChainID(), e.Rand); err != nil {
+			h.Close()
+			c.Release()
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), ask)
+		tok, err := c.Open(ctx, &o)
+		cancel()
+		if err != nil {
+			h.Close()
+			c.Release()
+			errs = append(errs, fmt.Errorf("%s: %w", b.url, err))
+			continue
+		}
+		r.box, r.until = c, time.Unix(int64(t.Expires)+boxGrace, 0)
+		r.slot, r.open = invite.Slot{Mailbox: t.Mailbox(), Token: tok}, true
+		return h, nil
+	}
+	return nil, errors.Join(errs...)
 }
 
 func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, timeout time.Duration) (op.PubKey, error) {

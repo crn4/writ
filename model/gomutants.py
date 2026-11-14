@@ -2305,6 +2305,22 @@ INVITE_CLI_MUTANTS = {
     "inviteIgnoresQueue": [("cli/invite.go", "if next != last+1 {", "if next < last {")],
 }
 MUTANTS.update(INVITE_CLI_MUTANTS)
+CLI_ANCHORS_MUTANTS = {
+    "cliPulseClimbsUnchecked": [("cli/pulse.go", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "if t, ok := pulseTime(l, &a.Pulse); false && (!ok || t+pulseLag < a.Clock) {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
+    "cliPulseNoAskTimeout": [("cli/pulse.go", "actx, acancel := context.WithTimeout(ctx, timeout)", "actx, acancel := context.WithCancel(ctx)")],
+    "cliPulseNoCoverage": [("cli/pulse.go", "func covered(n, set int) bool { return 3*n > set }", "func covered(n, set int) bool { return n > 0 }")],
+    "cliPulseNoRecoverage": [("cli/pulse.go", "\tif !covered(n, len(keys)) || now == 0 {", "\tif now == 0 {")],
+    "cliPulseNoDedupe": [("cli/pulse.go", "if !h.ok || slices.ContainsFunc(got, func(x fresh.Answer) bool { return x.Anchor == a.Anchor }) {", "if !h.ok {")],
+    "cliPulseLagLate": [("cli/pulse.go", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
+    "cliPulseFewAddresses": [("cli/pulse.go", "\tif !covered(len(c.RPC), len(keys)) {", "\tif false {")],
+    "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
+    "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}", "client := &http.Client{Transport: tr}")],
+    "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\tcontinue", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\treturn nil, errors.Join(errs...)")],
+    "inviteOneMailbox": [("cli/invite.go", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc,", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs()[:1], tc,")],
+}
+MUTANTS.update(CLI_ANCHORS_MUTANTS)
+PACKAGES.update({name: "cli:TestPulseFromSeveralAnchors" for name in ("cliPulseClimbsUnchecked", "cliPulseNoAskTimeout", "cliPulseSequential", "cliPulseFollowsRedirects", "cliPulseNoCoverage", "cliPulseNoRecoverage", "cliPulseNoDedupe", "cliPulseLagLate", "cliPulseFewAddresses")})
+PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteOneMailbox", "inviteNoFallbackAfterOpen")})
 BAR_MUTANTS = {
     "secretAnyStdin": [("agent/cmd/writ/secret_stdin.go", "\tif !term.IsTerminal(int(os.Stdin.Fd())) {\n\t\treturn ask(name, false, \"\")\n\t}", "\tif !term.IsTerminal(int(os.Stdin.Fd())) && false {\n\t\treturn ask(name, false, \"\")\n\t}")],
     "secretEchoOn": [("agent/cmd/writ/secret_stdin.go", "\tt.Lflag &^= unix.ECHO\n", "")],

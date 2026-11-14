@@ -64,6 +64,10 @@ func (o *operator) invite(t *testing.T, flags string, lifetime uint64) *session 
 }
 
 func (o *operator) inviteAt(t *testing.T, flags string, lifetime, ahead uint64) *session {
+	return o.inviteThen(t, flags, lifetime, ahead, func() {})
+}
+
+func (o *operator) inviteThen(t *testing.T, flags string, lifetime, ahead uint64, prompted func()) *session {
 	s := &session{t: t, done: make(chan error, 1), json: slices.Contains(strings.Fields(flags), "-json")}
 	pr, pw := io.Pipe()
 	s.in = pw
@@ -72,6 +76,7 @@ func (o *operator) inviteAt(t *testing.T, flags string, lifetime, ahead uint64) 
 	e.Out, e.In = &s.out, pr
 	e.Prompt = func(string) ([]byte, error) {
 		s.prompts.Add(1)
+		prompted()
 		return []byte("pw"), nil
 	}
 	e.Now = func() uint64 { return o.e.Now() + ahead }
@@ -617,4 +622,58 @@ func (o *operator) clone(t *testing.T) *operator {
 	n.e = &e
 	n.run("key new srv2")
 	return n
+}
+
+func TestInviteWithTheFirstAnchorDown(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	o := newOperator(t, "root-key", "a", "srv")
+	c := anchortest.NewRooted(t, anchorBin, 4, o.rootKey())
+	c.WaitHeight(0, 2)
+	o.run("chain init -genesis " + genesisFile(c.TN.Home(0)) + " -rpc " + urls(&c.TN, 0, 1, 2, 3))
+	o.op("grant -as root -subject a -label a -caps enroll-own:t1/*,enroll:t1/* -limit 8 -term 6d", "root-key", "a")
+	o.submit("root:1")
+	o.op(fmt.Sprintf("enroll -as a -era root:1 -node srv -wg %s -name srv -area t1 -tags t1", o.wgKey()), "a", "srv")
+	o.submit("a:1")
+	o.run("chain bundle -server a:1 -endpoint 127.0.0.1:51820 -out " + filepath.Join(t.TempDir(), "network.json"))
+
+	for _, tc := range []struct {
+		name     string
+		device   string
+		before   func()
+		prompted func()
+	}{
+		{name: "down after the probe", device: "phone", before: func() {}, prompted: func() { c.Kill(0) }},
+		{name: "down before the probe", device: "tablet", before: func() { c.Kill(0) }, prompted: func() {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.before()
+			s := o.inviteThen(t, "-tags t1", 240, 0, tc.prompted)
+			tk, err := invite.ParseTicket(s.await(ticketLine)[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tk.URL != c.URL(1) {
+				t.Fatalf("the mailbox is at %s, not at the next anchor of the package %s", tk.URL, c.URL(1))
+			}
+			d := newDevice(t, s, tc.device, nil)
+			code := d.offer()
+			s.await(codePrompt)
+			s.typeLine(code)
+			offer := d.sign(s.await(confirmLine)[1])
+			if n := d.notice(); n.Outcome != invite.Added {
+				t.Fatalf("notice %+v", n)
+			}
+			if !offer.Network.HasURL(c.URL(0)) || len(offer.Network.URLs()) != 4 {
+				t.Fatalf("the package names %s", offer.Network.URLs())
+			}
+			if err := s.end(); err != nil {
+				t.Fatalf("%v\n%s", err, s.out.String())
+			}
+			if out := o.run("chain show"); !strings.Contains(out, "node a:") || !strings.Contains(out, tc.device+" in force") {
+				t.Fatalf("the %s is not in force:\n%s", tc.device, out)
+			}
+		})
+	}
 }

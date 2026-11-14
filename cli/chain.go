@@ -74,6 +74,7 @@ type chainConfig struct {
 	TimeoutSeconds     int64         `json:"timeout_seconds"`
 	MaxLagSeconds      int64         `json:"max_lag_seconds"`
 	PollMS             int64         `json:"poll_ms"`
+	AnchorTimeoutMS    int64         `json:"anchor_timeout_ms"`
 	MaxAnswerBytes     int64         `json:"max_answer_bytes"`
 	AnchorKeys         []genesis.Key `json:"anchor_keys,omitempty"`
 	Entry              *entryConfig  `json:"entry,omitempty"`
@@ -95,7 +96,7 @@ func (n *entryConfig) anchors() []bundle.Anchor {
 }
 
 func defaultChainConfig(rpc []string) chainConfig {
-	return chainConfig{RPC: rpc, TrustPeriodSeconds: 30 * 24 * 3600, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200, MaxAnswerBytes: 64 << 20}
+	return chainConfig{RPC: rpc, TrustPeriodSeconds: 30 * 24 * 3600, TimeoutSeconds: 30, MaxLagSeconds: 120, PollMS: 200, AnchorTimeoutMS: 5000, MaxAnswerBytes: 64 << 20}
 }
 
 func (e *Env) chainMode() bool {
@@ -146,7 +147,7 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	if err := d.Decode(&c); err != nil {
 		return c, err
 	}
-	if _, err := d.Token(); err != io.EOF || c.TrustPeriodSeconds < 1 || c.TimeoutSeconds < 2 || c.MaxLagSeconds < 1 || c.PollMS < 1 ||
+	if _, err := d.Token(); err != io.EOF || c.TrustPeriodSeconds < 1 || c.TimeoutSeconds < 2 || c.MaxLagSeconds < 1 || c.PollMS < 1 || c.AnchorTimeoutMS < 1 ||
 		c.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == "") {
 		return c, ErrValue
 	}
@@ -385,7 +386,7 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services, at least one")
+	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services: every anchor, at least more than a third of them for a pulse")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
