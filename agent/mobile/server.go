@@ -25,9 +25,13 @@ type lookedAt struct{ at int64 }
 func (c *Core) serverConfig() reach.Config {
 	s := &c.set
 	client := &http.Client{Transport: c.http, CheckRedirect: refuseRedirect}
+	var anchors []reach.Anchor
+	for _, u := range c.net.URLs() {
+		anchors = append(anchors, reach.NewHTTP(u, client, serverAnswer))
+	}
 	return reach.Config{ChainID: c.net.ChainID(), Key: c.signer, Timeout: time.Duration(s.Freshness.Timeout), MaxTargets: 1,
 		Switch: time.Duration(s.ServerSwitch), Session: time.Duration(s.ServerSession), Hold: time.Duration(s.ServerLookup),
-		Anchors: []reach.Anchor{reach.NewHTTP(c.net.URL, client, serverAnswer)}, Book: &reach.Book{}, Set: c.setServer, Routable: routable, Log: c.log,
+		Anchors: anchors, Book: &reach.Book{}, Set: c.setServer, Routable: routable, Log: c.log,
 		Policy: reach.Policy{Loopback: s.EndpointLoopback, Public: true, Network: c.net.Genesis.Params.NetworkPrefix}}
 }
 

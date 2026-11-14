@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/netip"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -106,6 +108,8 @@ type Core struct {
 	stopped    atomic.Bool
 	life       sync.RWMutex
 	failure    atomic.Pointer[failed]
+	relayList  []netip.AddrPort
+	relayAt    atomic.Int32
 	cancel     context.CancelFunc
 	done       chan struct{}
 	stop       sync.Once
@@ -137,7 +141,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if set.Procs > 0 {
 		runtime.GOMAXPROCS(set.Procs)
 	}
-	c := &Core{net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: openRing(set.LogLines, filepath.Join(dir, LogFile)), done: make(chan struct{}),
+	c := &Core{relayList: n.Relays(), net: n, node: k.NodePublic(), wg: k.WireGuardPublic(), dir: dir, set: set, logs: openRing(set.LogLines, filepath.Join(dir, LogFile)), done: make(chan struct{}),
 		kick: make(chan struct{}, 1), looped: make(chan struct{}), served: make(chan struct{}), applied: &sync.Mutex{}, changed: newChange()}
 	node := k.Node
 	c.signer = &node
@@ -200,7 +204,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	c.log.Info("the core started", "version", buildinfo.Revision(), "height", c.l.Height(), "trusted", c.trust.Height)
 	go c.run(c.ctx)
 	go c.servers(c.ctx, reach.New(c.serverConfig()))
-	if n.Relay.IsValid() {
+	if len(c.relayList) > 0 {
 		go c.relays(c.ctx)
 	} else {
 		close(c.looped)
@@ -240,12 +244,17 @@ func (c *Core) boot(r *root) {
 	tr := &http.Transport{TLSClientConfig: anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
 	defer tr.CloseIdleConnections()
-	src, err := follow.NewHTTPBlocks(n.URL, &http.Client{Transport: tr, CheckRedirect: refuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
-	if err != nil {
-		return
+	var srcs []follow.SnapshotSource
+	for _, u := range n.URLs() {
+		src, err := follow.NewHTTPBlocks(u, &http.Client{Transport: tr, CheckRedirect: refuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
+		if err != nil {
+			return
+		}
+		srcs = append(srcs, src)
 	}
+	rand.Shuffle(len(srcs), func(i, j int) { srcs[i], srcs[j] = srcs[j], srcs[i] })
 	trust := trustFor(n, r.trust, 0)
-	b := follow.Boot{Dir: dir, Genesis: &n.Genesis, Root: trust, Sources: []follow.SnapshotSource{src}, Now: time.Now,
+	b := follow.Boot{Dir: dir, Genesis: &n.Genesis, Root: trust, Sources: srcs, Now: time.Now,
 		Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
 	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(s.SnapshotFor))
 	defer cancel()
@@ -271,17 +280,27 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	c.http = &http.Transport{TLSClientConfig: anchortls.Client(chainID, c.tlsKeys, now), MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute,
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
 	client := &http.Client{Transport: c.http, CheckRedirect: refuseRedirect}
-	blocks, err := follow.NewHTTPBlocks(c.net.URL, client, time.Duration(s.Blocks), s.MaxAnswer)
-	if err != nil {
-		return err
+	var sources []follow.Through
+	for _, u := range c.net.URLs() {
+		blocks, err := follow.NewHTTPBlocks(u, client, time.Duration(s.Blocks), s.MaxAnswer)
+		if err != nil {
+			return err
+		}
+		sources = append(sources, blocks)
 	}
-	if c.pinned, err = follow.NewPinned(c.l, c.trust, []follow.Through{blocks}, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
+	var err error
+	if c.pinned, err = follow.NewPinned(c.l, c.trust, sources, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
 		return err
 	}
 	c.pinned.SetLog(c.log)
+	c.pinned.SetWitness(time.Duration(s.Witness))
 	fc := &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: refuseRedirect}
+	var asked []gate.Endpoint
+	for _, u := range c.net.URLs() {
+		asked = append(asked, gate.NewHTTP(u, fc))
+	}
 	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0))},
-		[]gate.Endpoint{gate.NewHTTP(c.net.URL, fc)}, c.check, c.sets, clk, time.Now); err != nil {
+		asked, c.check, c.sets, clk, time.Now); err != nil {
 		return err
 	}
 	c.pinned.SetBase(c.gate.Granted)
@@ -323,7 +342,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		c.tun.Close()
 		return err
 	}
-	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.net.Relay, bind: c.bind, choice: c.choice,
+	inst := daemon.Install{Installer: &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.relay, bind: c.bind, choice: c.choice,
 		view: &c.view, peers: &c.devices, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, changed: c.changed, installed: &c.installed, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
@@ -523,7 +542,7 @@ type installer struct {
 	l         *ledger.Ledger
 	server    op.KeyID
 	ends      *endpoints
-	via       netip.AddrPort
+	via       func() netip.AddrPort
 	bind      *reflex.Bind
 	choice    *choices
 	view      *atomic.Pointer[view]
@@ -542,13 +561,13 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	id := func(f state.FID) op.KeyID { return s.Key(s.Node(f).Key).ID }
 	srv := serverKey(c.Peers, id, i.server)
 	i.ends.key.Store(srv)
-	gws := gatewayPeers(c.Peers, id, srv, i.via)
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	defer i.changed.notify()
+	gws := gatewayPeers(c.Peers, id, srv, i.via())
 	had := len(i.ends.relayed()) > 0
 	i.ends.gateways.Store(&gws)
-	if i.via.IsValid() {
+	if i.via().IsValid() {
 		keep := make(map[op.KeyID]sig.PublicKey, len(gws))
 		for j := range gws {
 			keep[gws[j].node] = sig.PublicKey{}
@@ -706,8 +725,8 @@ func (c *Core) Status() Status {
 	if l := c.looked.Load(); l != nil {
 		st.ServerSeen = l.at
 	}
-	if c.net.Relay.IsValid() {
-		st.Relay, st.Registered = c.net.Relay.String(), c.registered.Load() && len(c.ends.relayed()) > 0
+	if r := c.relay(); r.IsValid() {
+		st.Relay, st.Registered = r.String(), c.registered.Load() && len(c.ends.relayed()) > 0
 	}
 	e, file := c.choice.current()
 	st.Routes, st.Gateways = c.view.Load().status(e, file)
@@ -758,4 +777,25 @@ func refusedCode(err error) string {
 		return c
 	}
 	return "refused"
+}
+
+func (c *Core) relay() netip.AddrPort {
+	if len(c.relayList) == 0 {
+		return netip.AddrPort{}
+	}
+	return c.relayList[int(c.relayAt.Load())%len(c.relayList)]
+}
+
+func (c *Core) nextRelay() {
+	c.applied.Lock()
+	defer c.applied.Unlock()
+	c.relayAt.Store((c.relayAt.Load() + 1) % int32(len(c.relayList)))
+	via := c.relay()
+	if p := c.ends.gateways.Load(); p != nil {
+		gws := slices.Clone(*p)
+		for j := range gws {
+			gws[j].target = relay.Target(via, &gws[j].node)
+		}
+		c.ends.gateways.Store(&gws)
+	}
 }

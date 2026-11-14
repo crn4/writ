@@ -56,8 +56,8 @@ func joinOffer(t *testing.T, anchor op.PubKey, relay string) *invite.Offer {
 	}
 	srv := joinKey(t)
 	raw, err := bundle.Marshal(&bundle.Bundle{Version: bundle.Version, Network: "writ", Genesis: gj,
-		Anchor:      bundle.Anchor{URL: "https://192.0.2.1:26658", Keys: []genesis.Key{genesis.KeyOf(anchor)}},
-		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32), Relay: relay,
+		Anchors: []bundle.Anchor{{URL: "https://192.0.2.1:26658", Relay: relay}, {URL: "https://192.0.2.2:26658"}}, AnchorKeys: []genesis.Key{genesis.KeyOf(anchor)},
+		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32),
 		Server: bundle.Server{Node: genesis.KeyOf(srv), Endpoint: "192.0.2.7:51820",
 			Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, srv.Bytes)).String(), Name: "server.infra.writ.internal"}})
 	if err != nil {
@@ -181,12 +181,6 @@ func TestJoinSave(t *testing.T) {
 	}
 	s.uid = s.root
 	o := joinOffer(t, s.t.Anchor, "192.0.2.1:26662")
-	bad := joinOffer(t, s.t.Anchor, "100.64.0.1:26662")
-	if err := s.save(bad); err == nil {
-		t.Fatal("saved a relay the agent refuses")
-	}
-	s.undo()
-	s.made = nil
 	if err := s.save(o); err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +189,10 @@ func TestJoinSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := cfg.Anchors[0]
-	if cfg.Dir != s.dir || cfg.Genesis != s.genesis || cfg.User != "writ" || a.URL != o.Network.URL || a.Reflect != "192.0.2.1:26658" || a.Relay != "192.0.2.1:26662" ||
+	if len(cfg.Anchors) != 2 || cfg.Anchors[1].URL != "https://192.0.2.2:26658" || cfg.Anchors[1].Reflect != "192.0.2.2:26658" || cfg.Anchors[1].Key != nil || cfg.Anchors[1].Relay != "" {
+		t.Fatalf("the second anchor: %+v", cfg.Anchors)
+	}
+	if cfg.Dir != s.dir || cfg.Genesis != s.genesis || cfg.User != "writ" || a.URL != o.Network.Anchors[0].URL || a.Reflect != "192.0.2.1:26658" || a.Relay != "192.0.2.1:26662" ||
 		a.Key == nil || cfg.Light.TrustHeight != 42 || cfg.Light.TrustHash != strings.Repeat("ab", 32) || cfg.Control.Socket != filepath.Join(s.dir, "control.sock") {
 		t.Fatalf("%+v", cfg)
 	}

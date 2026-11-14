@@ -212,7 +212,7 @@ func (r *inviter) run() error {
 		return err
 	}
 	timeout := time.Duration(r.cfg.TimeoutSeconds) * time.Second
-	anchor, err := anchorAt(l.State(), r.cfg.AnchorKeys, n.URL, tc, timeout)
+	anchor, err := anchorAt(l.State(), r.cfg.AnchorKeys, n.Anchors[0].URL, tc, timeout)
 	if err != nil {
 		return err
 	}
@@ -234,7 +234,7 @@ func (r *inviter) run() error {
 		return err
 	}
 	s := l.State()
-	h, err := invite.NewHost(s.ChainID(), n.URL, anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
+	h, err := invite.NewHost(s.ChainID(), n.Anchors[0].URL, anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
 	if err != nil {
 		return err
 	}
@@ -611,7 +611,7 @@ func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, 
 func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byte, *bundle.Network, error) {
 	ent := cfg.Entry
 	if ent == nil {
-		return nil, nil, errors.New("invite: no server for devices yet; run writ chain bundle -server REF -endpoint IP:PORT [-relay IP:PORT] once")
+		return nil, nil, errors.New("invite: no server for devices yet; run writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] once")
 	}
 	server, err := ent.Server.PubKey()
 	if err != nil {
@@ -628,9 +628,9 @@ func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byt
 		f = state.FID(s.Key(k).Owner)
 		found = s.Key(k).Role == state.RoleNode && int(f) < s.Facts() && s.Fact(f).Kind == state.FactNode && s.Node(f).Key == k
 	}
-	raw, _, err := e.buildBundle(l, head, cfg, ent.URL, f, found, ep, ent.Relay)
+	raw, _, err := e.buildBundle(l, head, cfg, ent.anchors(), f, found, ep)
 	if err != nil {
-		return nil, nil, fmt.Errorf("invite: %w; if the server changed, run writ chain bundle -server REF -endpoint IP:PORT [-relay IP:PORT] again", err)
+		return nil, nil, fmt.Errorf("invite: %w; if the server changed, run writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] again", err)
 	}
 	n, err := bundle.Parse(raw)
 	if err != nil {

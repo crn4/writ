@@ -11,6 +11,7 @@ import (
 
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/mobile"
+	"github.com/crn4/writ/bundle"
 	"golang.org/x/sys/unix"
 	"golang.zx2c4.com/wireguard/tun"
 )
@@ -228,5 +229,9 @@ func coded(err error) error {
 	if err == nil {
 		return nil
 	}
-	return fmt.Errorf("[%s] %w", follow.Code(err), err)
+	code := follow.Code(err)
+	if errors.Is(err, bundle.ErrInvalid) {
+		code = "package"
+	}
+	return fmt.Errorf("[%s] %w", code, err)
 }

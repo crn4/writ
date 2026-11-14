@@ -332,8 +332,8 @@ func TestInviteOnChain(t *testing.T) {
 		if net.TrustHeight <= made.TrustHeight || !bytes.Equal(net.TrustHash[:], c.BlockHash(0, int64(net.TrustHeight))) {
 			t.Fatalf("the device trusts block %d (%x), the package file block %d", net.TrustHeight, net.TrustHash, made.TrustHeight)
 		}
-		if net.ServerName != made.ServerName || net.Server.ID() != made.Server.ID() || net.URL != c.URL(0) {
-			t.Fatalf("the device's server %s %x at %s", net.ServerName, net.Server.ID(), net.URL)
+		if net.ServerName != made.ServerName || net.Server.ID() != made.Server.ID() || !net.HasURL(c.URL(0)) {
+			t.Fatalf("the device's server %s %x at %s", net.ServerName, net.Server.ID(), net.URLs())
 		}
 		if err := s.end(); err != nil {
 			t.Fatalf("%v\n%s", err, s.out.String())
@@ -405,8 +405,8 @@ func TestInviteOnChain(t *testing.T) {
 			t.Fatalf("%v\n%s", err, s.out.String())
 		}
 		net := j.saved.Network
-		if net.TrustHeight <= made.TrustHeight || !bytes.Equal(net.TrustHash[:], c.BlockHash(0, int64(net.TrustHeight))) || net.URL != c.URL(0) {
-			t.Fatalf("the device trusts block %d (%x) at %s", net.TrustHeight, net.TrustHash, net.URL)
+		if net.TrustHeight <= made.TrustHeight || !bytes.Equal(net.TrustHash[:], c.BlockHash(0, int64(net.TrustHeight))) || !net.HasURL(c.URL(0)) {
+			t.Fatalf("the device trusts block %d (%x) at %s", net.TrustHeight, net.TrustHash, net.URLs())
 		}
 		if out := o.run("chain show"); !strings.Contains(out, " box in force") {
 			t.Fatalf("the device is not in force:\n%s", out)
@@ -438,7 +438,7 @@ func TestInviteOnChain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n, err := bundle.Parse(pkg); err != nil || n.URL != c.URL(0) || n.TrustHeight <= made.TrustHeight {
+		if n, err := bundle.Parse(pkg); err != nil || !n.HasURL(c.URL(0)) || n.TrustHeight <= made.TrustHeight {
 			t.Fatalf("the phone's package: %v", err)
 		}
 		if out := o.run("chain show"); !strings.Contains(out, " phone7 in force") {

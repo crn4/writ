@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/netip"
 	"os"
@@ -48,13 +49,21 @@ func pubOf(k *sig.PrivateKey) op.PubKey {
 	return o
 }
 
+func anchorsOf(urls string) []bundle.Anchor {
+	var out []bundle.Anchor
+	for _, u := range strings.Split(urls, ",") {
+		out = append(out, bundle.Anchor{URL: u})
+	}
+	return out
+}
+
 func makeBundle(t testing.TB, g *genesis.Genesis, url string, anchorKeys []genesis.Key, height uint64, hash [32]byte, server op.PubKey, at netip.AddrPort, name string) []byte {
 	t.Helper()
 	gj, err := genesis.Marshal(g)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchor: bundle.Anchor{URL: url, Keys: anchorKeys},
+	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchors: anchorsOf(url), AnchorKeys: anchorKeys,
 		TrustHeight: height, TrustHash: hex.EncodeToString(hash[:]),
 		Server: bundle.Server{Node: genesis.KeyOf(server), Endpoint: at.String(), Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, server.Bytes)).String(),
 			Name: name}}
@@ -140,6 +149,9 @@ func TestSettings(t *testing.T) {
 		{"a negative memory limit", `{"memory_limit": -1}`, false},
 		{"no header check", `{"header_check_timeout": "0s"}`, false},
 		{"no relay registration", `{"relay_register": "0s"}`, false},
+		{"no relay switch", `{"relay_switch": 0}`, false},
+		{"a relay switch at every failure", `{"relay_switch": 1}`, false},
+		{"no witness timeout", `{"witness_timeout": "0s"}`, false},
 		{"no relay timeout", `{"relay_timeout": "0s"}`, false},
 		{"registrations too often", `{"relay_register": "500ms", "relay_timeout": "100ms"}`, false},
 		{"a relay timeout as long as the registration interval", `{"relay_register": "5s", "relay_timeout": "5s"}`, false},
@@ -497,6 +509,21 @@ func TestInspect(t *testing.T) {
 	}
 	if info, err := Inspect(b, nil); err != nil || info.Address != "" {
 		t.Fatalf("without keys: %+v %v", info, err)
+	}
+	var raw bundle.Bundle
+	if err := json.Unmarshal(b, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw.Anchors = []bundle.Anchor{{URL: "https://127.0.0.1:1", Relay: "192.0.2.8:26662"}, {URL: "https://127.0.0.2:1"}, {URL: "https://127.0.0.3:1", Relay: "192.0.2.8:26662"}, {URL: "https://127.0.0.4:1", Relay: "192.0.2.9:26662"}}
+	many, err := bundle.Marshal(&raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := Inspect(many, nil); err != nil || info.Anchor != "https://127.0.0.1:1, https://127.0.0.2:1, https://127.0.0.3:1, https://127.0.0.4:1" || info.Relay != "192.0.2.8:26662, 192.0.2.9:26662" {
+		t.Fatalf("four anchors, two relays: %+v %v", info, err)
+	}
+	if _, err := Inspect([]byte(`{"version": 1, "anchor": {"url": "https://127.0.0.1:1"}}`), nil); !errors.Is(err, bundle.ErrVersion1) {
+		t.Fatalf("a package of the first version: %v", err)
 	}
 }
 

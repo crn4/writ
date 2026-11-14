@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/netip"
+	"strings"
 
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
@@ -43,12 +44,14 @@ func Inspect(rawBundle, rawKeys []byte) (Info, error) {
 	prefix := n.Genesis.Params.NetworkPrefix
 	var base [16]byte
 	copy(base[:], prefix[:])
-	info := Info{Network: n.Name, ChainID: n.Genesis.ChainID, Anchor: n.URL, TrustHeight: n.TrustHeight, TrustHash: hex.EncodeToString(n.TrustHash[:]),
+	info := Info{Network: n.Name, ChainID: n.Genesis.ChainID, Anchor: strings.Join(n.URLs(), ", "), TrustHeight: n.TrustHeight, TrustHash: hex.EncodeToString(n.TrustHash[:]),
 		Server: n.Address.String(), ServerName: n.ServerName, Endpoint: n.Endpoint.String(), Prefix: netip.PrefixFrom(netip.AddrFrom16(base), 8*len(prefix)).String(),
 		DNS: n.Address.String(), Domain: n.Name + ".internal", MTU: DefaultSettings().MTU}
-	if n.Relay.IsValid() {
-		info.Relay = n.Relay.String()
+	var relays []string
+	for _, r := range n.Relays() {
+		relays = append(relays, r.String())
 	}
+	info.Relay = strings.Join(relays, ", ")
 	if len(rawKeys) > 0 {
 		k, err := keys.Parse(rawKeys)
 		if err != nil {

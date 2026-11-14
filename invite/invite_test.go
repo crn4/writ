@@ -23,7 +23,7 @@ import (
 
 const (
 	chainID   = "writ-test"
-	anchorURL = "https://anchor.example:26658"
+	anchorURL = "https://192.0.2.10:26658"
 )
 
 var start = time.Unix(1_900_000_000, 0)
@@ -59,6 +59,14 @@ type net struct {
 
 var home = net{chainID, anchorURL, "anchor"}
 
+func anchorsOf(urls string) []bundle.Anchor {
+	var out []bundle.Anchor
+	for _, u := range strings.Split(urls, ",") {
+		out = append(out, bundle.Anchor{URL: u})
+	}
+	return out
+}
+
 func makeBundle(t testing.TB, n net) []byte {
 	t.Helper()
 	g := genesis.Genesis{ChainID: n.chain, Time: 1_800_000_000, Params: params.Default(), Threshold: 1,
@@ -71,7 +79,7 @@ func makeBundle(t testing.TB, n net) []byte {
 	}
 	srv := public(t, "server")
 	raw, err := bundle.Marshal(&bundle.Bundle{Version: bundle.Version, Network: "writ", Genesis: gj,
-		Anchor:      bundle.Anchor{URL: n.url, Keys: []genesis.Key{genesis.KeyOf(public(t, n.anchor))}},
+		Anchors: anchorsOf(n.url), AnchorKeys: []genesis.Key{genesis.KeyOf(public(t, n.anchor))},
 		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32),
 		Server: bundle.Server{Node: genesis.KeyOf(srv), Endpoint: "192.0.2.7:51820",
 			Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, srv.Bytes)).String(), Name: "server.infra.writ.internal"}})
@@ -621,7 +629,8 @@ func TestForeignOffer(t *testing.T) {
 		want error
 	}{
 		{"another network's package", net{"writ-other", anchorURL, "anchor"}, nil, ErrNetwork},
-		{"another anchor address", net{chainID, "https://other.example:26658", "anchor"}, nil, ErrNetwork},
+		{"another anchor address", net{chainID, "https://192.0.2.11:26658", "anchor"}, nil, ErrNetwork},
+		{"the invitation's anchor second in the package", net{chainID, "https://192.0.2.11:26658," + anchorURL, "anchor"}, nil, nil},
 		{"another anchor key", net{chainID, anchorURL, "other-anchor"}, nil, ErrNetwork},
 		{"another node key", home, func(o *op.Op) { o.Body.Enroll.Node = otherKey }, ErrForeign},
 		{"another WireGuard key", home, func(o *op.Op) { o.Body.Enroll.WireGuard[0] ^= 1 }, ErrForeign},
@@ -645,6 +654,9 @@ func TestForeignOffer(t *testing.T) {
 			}
 			if err := g.Offer(box); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if tc.want == nil {
+				return
 			}
 			if g.Code() != "" {
 				t.Fatal("a code is shown after a refused offer")

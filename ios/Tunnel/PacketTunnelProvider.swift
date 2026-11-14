@@ -22,7 +22,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let dir = try Store.directory()
         guard let package = try Store.loadPackage() else { throw CoreError("no network package") }
         guard let keys = try Store.loadKeys() else { throw CoreError("no keys") }
-        let info = try Core.inspect(package, keys: keys)
+        let info: PackageInfo
+        do {
+            info = try Core.inspect(package, keys: keys)
+        } catch {
+            throw CoreError("[package] " + error.localizedDescription)
+        }
         self.info = info
         var first: Routing?
         if !Store.chosenGateways().isEmpty {

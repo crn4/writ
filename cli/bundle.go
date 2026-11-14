@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/crn4/writ/bundle"
-	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/endpoint"
@@ -27,8 +26,8 @@ func (e *Env) chainBundle(args []string) error {
 	out := fs.String("out", "", "file to write (optional)")
 	server := fs.String("server", "", "the server node: its Enroll, NAME:COUNTER[.INDEX]")
 	at := fs.String("endpoint", "", "the server's WireGuard address, IP:PORT")
-	rpc := fs.String("rpc", "", "the anchor's TLS service (default: the first of chain.json)")
-	via := fs.String("relay", "", "the anchor's relay, IP:PORT (optional)")
+	rpc := fs.String("rpc", "", "the anchors' TLS services, comma-separated (default: all of chain.json)")
+	via := fs.String("relay", "", "each anchor's relay, IP:PORT, comma-separated in the order of -rpc, empty for none (optional)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -42,24 +41,17 @@ func (e *Env) chainBundle(args []string) error {
 	if err != nil {
 		return err
 	}
-	url := cfg.RPC[0]
+	urls := cfg.RPC
 	if *rpc != "" {
-		url = *rpc
+		urls = strings.Split(*rpc, ",")
 	}
-	url = strings.TrimSuffix(url, "/")
-	if !chain.ValidURL(url) {
-		return chain.ErrURL
+	anchors, err := bundleAnchors(urls, *via)
+	if err != nil {
+		return err
 	}
 	ep, err := netip.ParseAddrPort(*at)
 	if err != nil || !endpoint.Valid(ep) {
 		return fmt.Errorf("endpoint %q: want a unicast IP:PORT: %w", *at, ErrValue)
-	}
-	if *via != "" {
-		r, err := netip.ParseAddrPort(*via)
-		if err != nil || !endpoint.Valid(r) {
-			return fmt.Errorf("relay %q: want a unicast IP:PORT: %w", *via, ErrValue)
-		}
-		*via = r.String()
 	}
 	ref, err := e.factRef(*server)
 	if err != nil {
@@ -71,7 +63,7 @@ func (e *Env) chainBundle(args []string) error {
 	}
 	s := l.State()
 	f, ok := s.FactByRef(ref)
-	raw, b, err := e.buildBundle(l, head, &cfg, url, f, ok, ep, *via)
+	raw, b, err := e.buildBundle(l, head, &cfg, anchors, f, ok, ep)
 	if err != nil {
 		return fmt.Errorf("chain bundle: %s: %w", *server, err)
 	}
@@ -84,17 +76,21 @@ func (e *Env) chainBundle(args []string) error {
 	if err != nil {
 		return err
 	}
-	saved.Entry = &entryConfig{URL: url, Server: b.Server.Node, Endpoint: ep.String(), Relay: b.Relay}
+	saved.Entry = &entryConfig{Anchors: anchors, Server: b.Server.Node, Endpoint: ep.String()}
 	if err := saved.Entry.valid(); err != nil {
 		return err
 	}
 	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &saved); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "network %s, chain %s, anchor %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
-		b.Network, s.ChainID(), url, head.Height, head.Hash, b.Server.Name, b.Server.Address, ep)
-	if b.Relay != "" {
-		fmt.Fprintf(e.Out, "relay %s\n", b.Relay)
+	fmt.Fprintf(e.Out, "network %s, chain %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
+		b.Network, s.ChainID(), head.Height, head.Hash, b.Server.Name, b.Server.Address, ep)
+	for _, a := range anchors {
+		if a.Relay != "" {
+			fmt.Fprintf(e.Out, "anchor %s, relay %s\n", a.URL, a.Relay)
+		} else {
+			fmt.Fprintf(e.Out, "anchor %s\n", a.URL)
+		}
 	}
 	if *out != "" {
 		fmt.Fprintf(e.Out, "in %s\n", *out)
@@ -103,7 +99,34 @@ func (e *Env) chainBundle(args []string) error {
 	return nil
 }
 
-func (e *Env) buildBundle(l *ledger.Ledger, head Head, cfg *chainConfig, url string, f state.FID, found bool, ep netip.AddrPort, relay string) ([]byte, *bundle.Bundle, error) {
+func bundleAnchors(urls []string, relays string) ([]bundle.Anchor, error) {
+	var rs []string
+	if relays != "" {
+		rs = strings.Split(relays, ",")
+		if len(rs) != len(urls) {
+			return nil, fmt.Errorf("relay: one per anchor of -rpc (%d), empty for none: %w", len(urls), ErrValue)
+		}
+	}
+	out := make([]bundle.Anchor, len(urls))
+	for i, u := range urls {
+		out[i].URL = strings.TrimSuffix(strings.TrimSpace(u), "/")
+		if rs != nil {
+			out[i].Relay = strings.TrimSpace(rs[i])
+		}
+		if _, err := bundle.CheckAnchors(out[i : i+1]); err != nil {
+			return nil, fmt.Errorf("anchor %d (%s, relay %q): %w", i+1, out[i].URL, out[i].Relay, err)
+		}
+		if out[i].Relay != "" {
+			out[i].Relay = netip.MustParseAddrPort(out[i].Relay).String()
+		}
+	}
+	if _, err := bundle.CheckAnchors(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (e *Env) buildBundle(l *ledger.Ledger, head Head, cfg *chainConfig, anchors []bundle.Anchor, f state.FID, found bool, ep netip.AddrPort) ([]byte, *bundle.Bundle, error) {
 	s := l.State()
 	if s.Control().Regenesis != 0 {
 		return nil, nil, errors.New("a device cannot follow a chain started by Regenesis")
@@ -127,15 +150,18 @@ func (e *Env) buildBundle(l *ledger.Ledger, head Head, cfg *chainConfig, url str
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := enoughAnchors(len(anchors), len(s.Control().Anchors)); err != nil {
+		return nil, nil, err
+	}
 	g := l.Genesis()
 	gj, err := genesis.Marshal(&g)
 	if err != nil {
 		return nil, nil, err
 	}
 	addr := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, node.Bytes))
-	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchor: bundle.Anchor{URL: url, Keys: keys},
+	b := bundle.Bundle{Version: bundle.Version, Network: string(g.Params.NetworkName.Bytes()), Genesis: gj, Anchors: anchors, AnchorKeys: keys,
 		TrustHeight: head.Height, TrustHash: hex.EncodeToString(head.Hash[:]),
-		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}, Relay: relay}
+		Server: bundle.Server{Node: genesis.KeyOf(node), Endpoint: ep.String(), Address: addr.String(), Name: name}}
 	raw, err := bundle.Marshal(&b)
 	if err != nil {
 		return nil, nil, err
@@ -162,4 +188,11 @@ func anchorKeys(s *state.State, pinned []genesis.Key) ([]genesis.Key, error) {
 		return nil, fmt.Errorf("more than %d anchor keys: %w", bundle.MaxKeys, ErrValue)
 	}
 	return out, nil
+}
+
+func enoughAnchors(listed, set int) error {
+	if 3*listed <= set {
+		return fmt.Errorf("the package names %d of the network's %d anchors; a device needs answers of more than a third of them: list them with writ chain bundle -rpc URL,URL,…", listed, set)
+	}
+	return nil
 }

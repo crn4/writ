@@ -271,6 +271,11 @@ struct PhoneSummary: Equatable {
                            body: "This iPhone was offline longer than the network allows, so it can't check the network on its own any more. On the Mac run writ chain bundle and paste the new package; the keys stay the same.",
                            fix: "Paste a new network package")
         }
+        if code == "package" {
+            return Problem(tone: .error, title: "The network package can't be used",
+                           body: reason + " Make a new package on the Mac with writ chain bundle and paste it; the keys and this iPhone's history stay.",
+                           fix: "Paste a new network package")
+        }
         if code == "root" {
             return Problem(tone: .error, title: "The package doesn't match the network",
                            body: "Its trusted block is not on the network's chain. Make a new package on the Mac with writ chain bundle and paste it; this iPhone's history is kept. If a new package does not help, the network was rebuilt: use Start over in Details.",

@@ -12,12 +12,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
@@ -412,5 +414,30 @@ func TestOpeningTheChainTakesAPulse(t *testing.T) {
 	s.e.Pulse = func(*ledger.Ledger) (uint64, error) { return 0, ErrNoPulse }
 	if out, err := s.exec("chain show"); err != nil || !strings.Contains(out, "until a pulse") {
 		t.Fatalf("no pulse: %v\n%s", err, out)
+	}
+}
+
+func TestEntryAnchors(t *testing.T) {
+	srv := genesis.Key{Alg: "ed25519", Public: strings.Repeat("11", 32)}
+	for _, c := range []struct {
+		name string
+		e    entryConfig
+		want []bundle.Anchor
+		ok   bool
+	}{
+		{"the first format", entryConfig{URL: "https://10.0.0.1:26658", Relay: "10.0.0.1:26662", Server: srv, Endpoint: "192.0.2.1:51820"},
+			[]bundle.Anchor{{URL: "https://10.0.0.1:26658", Relay: "10.0.0.1:26662"}}, true},
+		{"a list", entryConfig{Anchors: []bundle.Anchor{{URL: "https://10.0.0.1:26658"}, {URL: "https://10.0.0.2:26658", Relay: "10.0.0.2:26662"}}, Server: srv, Endpoint: "192.0.2.1:51820"},
+			[]bundle.Anchor{{URL: "https://10.0.0.1:26658"}, {URL: "https://10.0.0.2:26658", Relay: "10.0.0.2:26662"}}, true},
+		{"both", entryConfig{Anchors: []bundle.Anchor{{URL: "https://10.0.0.1:26658"}}, URL: "https://10.0.0.2:26658", Server: srv, Endpoint: "192.0.2.1:51820"}, nil, false},
+		{"none", entryConfig{Server: srv, Endpoint: "192.0.2.1:51820"}, nil, false},
+		{"the first format with a name, read but not checked strictly", entryConfig{URL: "https://anchor.example:26658", Server: srv, Endpoint: "192.0.2.1:51820"},
+			[]bundle.Anchor{{URL: "https://anchor.example:26658"}}, true},
+		{"a relay by name", entryConfig{Anchors: []bundle.Anchor{{URL: "https://10.0.0.1:26658", Relay: "relay.example:26662"}}, Server: srv, Endpoint: "192.0.2.1:51820"}, nil, false},
+	} {
+		err := c.e.valid()
+		if (err == nil) != c.ok || c.ok && !reflect.DeepEqual(c.e.anchors(), c.want) {
+			t.Errorf("%s: %v %+v", c.name, err, c.e.anchors())
+		}
 	}
 }

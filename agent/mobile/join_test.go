@@ -96,7 +96,7 @@ func TestJoin(t *testing.T) {
 				return
 			}
 			n, err := bundle.Parse(offered)
-			if err != nil || n.URL != jointest.AnchorURL || res.Network != n.Name || res.NotAfter == 0 {
+			if err != nil || !n.HasURL(jointest.AnchorURL) || res.Network != n.Name || res.NotAfter == 0 {
 				t.Fatalf("%+v %v", res, err)
 			}
 			k, _ := keys.Parse(raw)

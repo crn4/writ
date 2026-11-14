@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/netip"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/crn4/writ/anchortls"
@@ -19,17 +22,59 @@ import (
 )
 
 const (
-	Version  = 1
-	MaxSize  = 1 << 20
-	MaxKeys  = 16
-	zoneTail = ".internal"
+	Version    = 2
+	MaxSize    = 1 << 20
+	MaxKeys    = 16
+	MaxAnchors = 16
+	zoneTail   = ".internal"
 )
 
-var ErrInvalid = errors.New("bundle: invalid network package")
+var (
+	ErrInvalid   = errors.New("bundle: invalid network package")
+	ErrVersion1  = fmt.Errorf("%w: version 1, with a single anchor; make a new one with writ chain bundle", ErrInvalid)
+	ErrAnchors   = fmt.Errorf("%w: 1 to %d anchors, each once", ErrInvalid, MaxAnchors)
+	ErrAnchorURL = fmt.Errorf("%w: an anchor's address is not https://IP:PORT outside 100.64.0.0/10, without a path", ErrInvalid)
+	ErrRelay     = fmt.Errorf("%w: a relay is not a unicast IP:PORT outside 100.64.0.0/10", ErrInvalid)
+)
+
+var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
+
+func CheckAnchors(as []Anchor) ([]Entry, error) {
+	if len(as) == 0 || len(as) > MaxAnchors {
+		return nil, ErrAnchors
+	}
+	out := make([]Entry, len(as))
+	seen := make([]netip.AddrPort, len(as))
+	for i, a := range as {
+		u, err := url.Parse(a.URL)
+		if err != nil || !chain.ValidURL(a.URL) || u.Path != "" {
+			return nil, ErrAnchorURL
+		}
+		h, err := netip.ParseAddrPort(u.Host)
+		if err != nil || !endpoint.Valid(h) || carrierGrade.Contains(h.Addr().Unmap()) {
+			return nil, ErrAnchorURL
+		}
+		for j := range out[:i] {
+			if seen[j] == h {
+				return nil, ErrAnchors
+			}
+		}
+		seen[i] = h
+		out[i].URL = a.URL
+		if a.Relay != "" {
+			r, err := netip.ParseAddrPort(a.Relay)
+			if err != nil || !endpoint.Valid(r) || carrierGrade.Contains(r.Addr().Unmap()) {
+				return nil, ErrRelay
+			}
+			out[i].Relay = r
+		}
+	}
+	return out, nil
+}
 
 type Anchor struct {
-	URL  string        `json:"url"`
-	Keys []genesis.Key `json:"keys"`
+	URL   string `json:"url"`
+	Relay string `json:"relay,omitempty"`
 }
 
 type Server struct {
@@ -43,17 +88,22 @@ type Bundle struct {
 	Version     int             `json:"version"`
 	Network     string          `json:"network"`
 	Genesis     json.RawMessage `json:"genesis"`
-	Anchor      Anchor          `json:"anchor"`
+	Anchors     []Anchor        `json:"anchors"`
+	AnchorKeys  []genesis.Key   `json:"anchor_keys"`
 	TrustHeight uint64          `json:"trust_height"`
 	TrustHash   string          `json:"trust_hash"`
 	Server      Server          `json:"server"`
-	Relay       string          `json:"relay,omitempty"`
+}
+
+type Entry struct {
+	URL   string
+	Relay netip.AddrPort
 }
 
 type Network struct {
 	Genesis     genesis.Genesis
 	Name        string
-	URL         string
+	Anchors     []Entry
 	Keys        []genesis.Key
 	TrustHeight uint64
 	TrustHash   [32]byte
@@ -61,7 +111,33 @@ type Network struct {
 	Endpoint    netip.AddrPort
 	Address     netip.Addr
 	ServerName  string
-	Relay       netip.AddrPort
+}
+
+func (n *Network) URLs() []string {
+	out := make([]string, len(n.Anchors))
+	for i := range n.Anchors {
+		out[i] = n.Anchors[i].URL
+	}
+	return out
+}
+
+func (n *Network) Relays() []netip.AddrPort {
+	var out []netip.AddrPort
+	for i := range n.Anchors {
+		if r := n.Anchors[i].Relay; r.IsValid() && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (n *Network) HasURL(url string) bool {
+	for i := range n.Anchors {
+		if n.Anchors[i].URL == url {
+			return true
+		}
+	}
+	return false
 }
 
 func Marshal(b *Bundle) ([]byte, error) {
@@ -80,6 +156,12 @@ func Parse(raw []byte) (*Network, error) {
 	if len(raw) > MaxSize {
 		return nil, ErrInvalid
 	}
+	var v struct {
+		Version int `json:"version"`
+	}
+	if json.Unmarshal(raw, &v) == nil && v.Version == 1 {
+		return nil, ErrVersion1
+	}
 	var b Bundle
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
@@ -93,9 +175,12 @@ func Parse(raw []byte) (*Network, error) {
 }
 
 func (b *Bundle) check() (*Network, error) {
-	if b.Version != Version || b.TrustHeight == 0 || b.TrustHeight > 1<<62 || !chain.ValidURL(b.Anchor.URL) || strings.HasSuffix(b.Anchor.URL, "/") ||
-		len(b.Anchor.Keys) == 0 || len(b.Anchor.Keys) > MaxKeys {
+	if b.Version != Version || b.TrustHeight == 0 || b.TrustHeight > 1<<62 || len(b.AnchorKeys) == 0 || len(b.AnchorKeys) > MaxKeys {
 		return nil, ErrInvalid
+	}
+	entries, err := CheckAnchors(b.Anchors)
+	if err != nil {
+		return nil, err
 	}
 	g, err := genesis.Parse(b.Genesis)
 	if err != nil || string(g.Params.NetworkName.Bytes()) != b.Network {
@@ -104,13 +189,13 @@ func (b *Bundle) check() (*Network, error) {
 	if _, err := g.State(); err != nil {
 		return nil, ErrInvalid
 	}
-	n := &Network{Genesis: g, Name: b.Network, URL: b.Anchor.URL, Keys: b.Anchor.Keys, TrustHeight: b.TrustHeight, ServerName: b.Server.Name}
+	n := &Network{Genesis: g, Name: b.Network, Anchors: entries, Keys: b.AnchorKeys, TrustHeight: b.TrustHeight, ServerName: b.Server.Name}
 	h, err := hex.DecodeString(b.TrustHash)
 	if err != nil || len(h) != len(n.TrustHash) {
 		return nil, ErrInvalid
 	}
 	copy(n.TrustHash[:], h)
-	if _, err := anchortls.Pinned(b.Anchor.Keys); err != nil {
+	if _, err := anchortls.Pinned(b.AnchorKeys); err != nil {
 		return nil, ErrInvalid
 	}
 	if n.Server, err = b.Server.Node.PubKey(); err != nil {
@@ -128,11 +213,6 @@ func (b *Bundle) check() (*Network, error) {
 	}
 	if !ValidName(b.Server.Name, b.Network) {
 		return nil, ErrInvalid
-	}
-	if b.Relay != "" {
-		if n.Relay, err = netip.ParseAddrPort(b.Relay); err != nil || !endpoint.Valid(n.Relay) {
-			return nil, ErrInvalid
-		}
 	}
 	return n, nil
 }

@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
@@ -79,10 +80,18 @@ type chainConfig struct {
 }
 
 type entryConfig struct {
-	URL      string      `json:"url"`
-	Server   genesis.Key `json:"server"`
-	Endpoint string      `json:"endpoint"`
-	Relay    string      `json:"relay,omitempty"`
+	Anchors  []bundle.Anchor `json:"anchors,omitempty"`
+	URL      string          `json:"url,omitempty"`
+	Server   genesis.Key     `json:"server"`
+	Endpoint string          `json:"endpoint"`
+	Relay    string          `json:"relay,omitempty"`
+}
+
+func (n *entryConfig) anchors() []bundle.Anchor {
+	if len(n.Anchors) == 0 && n.URL != "" {
+		return []bundle.Anchor{{URL: n.URL, Relay: n.Relay}}
+	}
+	return n.Anchors
 }
 
 func defaultChainConfig(rpc []string) chainConfig {
@@ -156,19 +165,28 @@ func (e *Env) chainConfig() (chainConfig, error) {
 }
 
 func (n *entryConfig) valid() error {
-	if !chain.ValidURL(n.URL) || strings.HasSuffix(n.URL, "/") {
-		return fmt.Errorf("chain.json entry url %q: %w", n.URL, ErrValue)
+	if len(n.Anchors) > 0 && (n.URL != "" || n.Relay != "") {
+		return fmt.Errorf("chain.json entry: both anchors and url: %w", ErrValue)
+	}
+	as := n.anchors()
+	if len(as) == 0 {
+		return fmt.Errorf("chain.json entry: no anchors: %w", ErrValue)
+	}
+	for _, a := range as {
+		if !chain.ValidURL(a.URL) || strings.HasSuffix(a.URL, "/") {
+			return fmt.Errorf("chain.json entry url %q: %w", a.URL, ErrValue)
+		}
+		if a.Relay != "" {
+			if r, err := netip.ParseAddrPort(a.Relay); err != nil || !endpoint.Valid(r) {
+				return fmt.Errorf("chain.json entry relay %q: %w", a.Relay, ErrValue)
+			}
+		}
 	}
 	if _, err := n.Server.PubKey(); err != nil {
 		return fmt.Errorf("chain.json entry server: %w", ErrValue)
 	}
 	if ep, err := netip.ParseAddrPort(n.Endpoint); err != nil || !endpoint.Valid(ep) {
 		return fmt.Errorf("chain.json entry endpoint %q: %w", n.Endpoint, ErrValue)
-	}
-	if n.Relay != "" {
-		if r, err := netip.ParseAddrPort(n.Relay); err != nil || !endpoint.Valid(r) {
-			return fmt.Errorf("chain.json entry relay %q: %w", n.Relay, ErrValue)
-		}
 	}
 	return nil
 }

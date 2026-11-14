@@ -47,7 +47,7 @@ The mailbox ID is `SHA-256("writ/invite-mailbox\0" ‖ E_M)`.
 2. **A, Mac → device.** `seal(offer, [N_M, network package, Enroll operation bytes])`.
    - The device checks that `N_M` matches `c`.
    - The device exposes the package and the operation only after the owner's second code is confirmed, so nothing from an unconfirmed session is saved or trusted.
-   - It checks the package: the same chain ID, the same anchor URL, and the anchor key among the package's keys.
+   - It checks the package: the same chain ID, the invitation's anchor URL among the package's anchors, and the anchor key among the package's keys.
    - It checks the operation: canonical bytes, kind Enroll, this chain ID, its own node and WireGuard keys, its own name and no Replace.
    - The device shows a code only after these checks pass.
 3. **Codes.**

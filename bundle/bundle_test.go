@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,7 +44,7 @@ func valid(t *testing.T) *Bundle {
 		t.Fatal(err)
 	}
 	srv := pub(t, "server")
-	return &Bundle{Version: Version, Network: "writ", Genesis: gj, Anchor: Anchor{URL: "https://anchor.example:26658", Keys: []genesis.Key{genesis.KeyOf(pub(t, "anchor"))}},
+	return &Bundle{Version: Version, Network: "writ", Genesis: gj, Anchors: []Anchor{{URL: "https://192.0.2.20:26658"}}, AnchorKeys: []genesis.Key{genesis.KeyOf(pub(t, "anchor"))},
 		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32),
 		Server: Server{Node: genesis.KeyOf(srv), Endpoint: "192.0.2.7:51820", Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, srv.Bytes)).String(),
 			Name: "server.infra.writ.internal"}}
@@ -59,35 +61,51 @@ func TestParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if n.Name != "writ" || n.TrustHeight != 42 || hex.EncodeToString(n.TrustHash[:]) != good.TrustHash || n.Endpoint.String() != "192.0.2.7:51820" ||
-		n.Address.String() != good.Server.Address || n.ServerName != good.Server.Name || n.URL != good.Anchor.URL || string(n.ChainID()) != "writ-test" ||
-		!bytes.Equal(n.Server.Bytes, pub(t, "server").Bytes) || len(n.Keys) != 1 || n.Relay.IsValid() || bytes.Contains(raw, []byte(`"relay"`)) {
+		n.Address.String() != good.Server.Address || n.ServerName != good.Server.Name || !slices.Equal(n.URLs(), []string{good.Anchors[0].URL}) || string(n.ChainID()) != "writ-test" ||
+		!bytes.Equal(n.Server.Bytes, pub(t, "server").Bytes) || len(n.Keys) != 1 || len(n.Relays()) != 0 || bytes.Contains(raw, []byte(`"relay"`)) {
 		t.Fatalf("parsed %+v", n)
 	}
 	relayed := valid(t)
-	relayed.Relay = "192.0.2.8:26662"
-	if n, err := Parse(must(Marshal(relayed))); err != nil || n.Relay.String() != "192.0.2.8:26662" {
-		t.Fatalf("a package with a relay: %+v %v", n, err)
+	relayed.Anchors = []Anchor{{URL: "https://192.0.2.21:26658", Relay: "192.0.2.8:26662"}, {URL: "https://192.0.2.22:26658"}, {URL: "https://192.0.2.23:26658", Relay: "192.0.2.9:26662"}}
+	n, err = Parse(must(Marshal(relayed)))
+	if err != nil || len(n.Anchors) != 3 || !n.HasURL("https://192.0.2.22:26658") || n.HasURL("https://192.0.2.24:26658") ||
+		len(n.Relays()) != 2 || n.Relays()[0].String() != "192.0.2.8:26662" || n.Relays()[1].String() != "192.0.2.9:26662" {
+		t.Fatalf("a package with three anchors and two relays: %+v %v", n, err)
 	}
 	other := pub(t, "other")
 	for _, tc := range []struct {
 		name string
 		edit func(b *Bundle)
 	}{
-		{"another version", func(b *Bundle) { b.Version = 2 }},
+		{"the first version", func(b *Bundle) { b.Version = 1 }},
 		{"no trusted height", func(b *Bundle) { b.TrustHeight = 0 }},
 		{"a trusted height out of range", func(b *Bundle) { b.TrustHeight = 1<<62 + 1 }},
 		{"a short trusted hash", func(b *Bundle) { b.TrustHash = "abcd" }},
 		{"a trusted hash not in hex", func(b *Bundle) { b.TrustHash = strings.Repeat("zz", 32) }},
-		{"a plain anchor URL", func(b *Bundle) { b.Anchor.URL = "http://anchor.example:26658" }},
-		{"an anchor URL with a trailing slash", func(b *Bundle) { b.Anchor.URL = "https://anchor.example:26658/" }},
-		{"an anchor URL without a port", func(b *Bundle) { b.Anchor.URL = "https://anchor.example" }},
-		{"no anchor key", func(b *Bundle) { b.Anchor.Keys = nil }},
-		{"too many anchor keys", func(b *Bundle) {
-			for range MaxKeys {
-				b.Anchor.Keys = append(b.Anchor.Keys, b.Anchor.Keys[0])
+		{"a plain anchor URL", func(b *Bundle) { b.Anchors[0].URL = "http://192.0.2.20:26658" }},
+		{"an anchor URL with a trailing slash", func(b *Bundle) { b.Anchors[0].URL = "https://192.0.2.20:26658/" }},
+		{"an anchor URL without a port", func(b *Bundle) { b.Anchors[0].URL = "https://192.0.2.20" }},
+		{"an anchor by name", func(b *Bundle) { b.Anchors[0].URL = "https://anchor.example:26658" }},
+		{"an anchor in 100.64.0.0/10", func(b *Bundle) { b.Anchors[0].URL = "https://100.64.0.1:26658" }},
+		{"an anchor URL with a path", func(b *Bundle) { b.Anchors[0].URL = "https://192.0.2.20:26658/x" }},
+		{"a relay in 100.64.0.0/10", func(b *Bundle) { b.Anchors[0].Relay = "100.64.0.1:26662" }},
+		{"no anchor", func(b *Bundle) { b.Anchors = nil }},
+		{"an anchor twice", func(b *Bundle) { b.Anchors = append(b.Anchors, b.Anchors[0]) }},
+		{"an anchor twice in two spellings", func(b *Bundle) {
+			b.Anchors = []Anchor{{URL: "https://[2001:db8::1]:26658"}, {URL: "https://[2001:DB8::1]:26658"}}
+		}},
+		{"too many anchors", func(b *Bundle) {
+			for i := range MaxAnchors {
+				b.Anchors = append(b.Anchors, Anchor{URL: fmt.Sprintf("https://192.0.2.%d:26658", 100+i)})
 			}
 		}},
-		{"a broken anchor key", func(b *Bundle) { b.Anchor.Keys[0].Public = "00" }},
+		{"no anchor key", func(b *Bundle) { b.AnchorKeys = nil }},
+		{"too many anchor keys", func(b *Bundle) {
+			for range MaxKeys {
+				b.AnchorKeys = append(b.AnchorKeys, b.AnchorKeys[0])
+			}
+		}},
+		{"a broken anchor key", func(b *Bundle) { b.AnchorKeys[0].Public = "00" }},
 		{"another network name", func(b *Bundle) { b.Network = "other" }},
 		{"a broken genesis", func(b *Bundle) { b.Genesis = []byte(`{"chain_id": 1}`) }},
 		{"a genesis without time", func(b *Bundle) {
@@ -106,10 +124,10 @@ func TestParse(t *testing.T) {
 		{"a server name with an empty label", func(b *Bundle) { b.Server.Name = "server..writ.internal" }},
 		{"a server name with an upper case label", func(b *Bundle) { b.Server.Name = "Server.writ.internal" }},
 		{"a server name with a long label", func(b *Bundle) { b.Server.Name = strings.Repeat("a", 64) + ".writ.internal" }},
-		{"a relay by name", func(b *Bundle) { b.Relay = "relay.example:26662" }},
-		{"a relay without a port", func(b *Bundle) { b.Relay = "192.0.2.8:0" }},
-		{"an unspecified relay", func(b *Bundle) { b.Relay = "0.0.0.0:26662" }},
-		{"a multicast relay", func(b *Bundle) { b.Relay = "224.0.0.1:26662" }},
+		{"a relay by name", func(b *Bundle) { b.Anchors[0].Relay = "relay.example:26662" }},
+		{"a relay without a port", func(b *Bundle) { b.Anchors[0].Relay = "192.0.2.8:0" }},
+		{"an unspecified relay", func(b *Bundle) { b.Anchors[0].Relay = "0.0.0.0:26662" }},
+		{"a multicast relay", func(b *Bundle) { b.Anchors[0].Relay = "224.0.0.1:26662" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := valid(t)

@@ -121,7 +121,7 @@ func (g *Guest) Offer(msg []byte) error {
 }
 
 func (g *Guest) matches(n *bundle.Network) bool {
-	if !bytes.Equal(n.ChainID(), g.ticket.ChainID) || n.URL != g.ticket.URL {
+	if !bytes.Equal(n.ChainID(), g.ticket.ChainID) || !n.HasURL(g.ticket.URL) {
 		return false
 	}
 	return slices.ContainsFunc(n.Keys, func(k genesis.Key) bool {

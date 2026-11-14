@@ -326,7 +326,9 @@ func withRelay(t *testing.T, raw []byte, via netip.AddrPort) []byte {
 	if err := json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
-	b.Relay = via.String()
+	for i := range b.Anchors {
+		b.Anchors[i].Relay = via.String()
+	}
 	out, err := bundle.Marshal(&b)
 	if err != nil {
 		t.Fatal(err)

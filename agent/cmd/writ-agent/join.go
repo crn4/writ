@@ -11,7 +11,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/join"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
@@ -122,7 +122,7 @@ func (s *joinSetup) run(in io.Reader, out io.Writer, newBox func(invite.Ticket) 
 	if err := join.Fresh(s.t, now); err != nil {
 		return err
 	}
-	if _, err := s.agentConfig(s.t.URL, netip.AddrPort{}, 1, [32]byte{}); err != nil {
+	if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 1, [32]byte{}); err != nil {
 		return err
 	}
 	if err := join.MarkUsed(s.used, s.t, now); err != nil {
@@ -214,17 +214,23 @@ type joinedConfig struct {
 	} `json:"control"`
 }
 
-func (s *joinSetup) agentConfig(anchorURL string, relay netip.AddrPort, trustHeight uint64, trustHash [32]byte) ([]byte, error) {
-	u, err := url.Parse(anchorURL)
-	if err != nil {
-		return nil, err
+func (s *joinSetup) agentConfig(anchors []bundle.Entry, trustHeight uint64, trustHash [32]byte) ([]byte, error) {
+	c := joinedConfig{Dir: s.dir, User: s.user, Genesis: s.genesis}
+	for _, e := range anchors {
+		u, err := url.Parse(e.URL)
+		if err != nil {
+			return nil, err
+		}
+		a := config.Anchor{URL: e.URL, Reflect: u.Host}
+		if e.URL == s.t.URL {
+			anchor := genesis.KeyOf(s.t.Anchor)
+			a.Key = &anchor
+		}
+		if e.Relay.IsValid() {
+			a.Relay = e.Relay.String()
+		}
+		c.Anchors = append(c.Anchors, a)
 	}
-	anchor := genesis.KeyOf(s.t.Anchor)
-	a := config.Anchor{URL: anchorURL, Key: &anchor, Reflect: u.Host}
-	if relay.IsValid() {
-		a.Relay = relay.String()
-	}
-	c := joinedConfig{Dir: s.dir, User: s.user, Genesis: s.genesis, Anchors: []config.Anchor{a}}
 	c.Light.TrustHeight, c.Light.TrustHash = int64(trustHeight), hex.EncodeToString(trustHash[:])
 	c.Control.Socket = filepath.Join(s.dir, "control.sock")
 	b, err := json.MarshalIndent(&c, "", "  ")
@@ -246,7 +252,7 @@ func (s *joinSetup) agentConfig(anchorURL string, relay netip.AddrPort, trustHei
 
 func (s *joinSetup) save(o *invite.Offer) error {
 	n := o.Network
-	cfg, err := s.agentConfig(n.URL, n.Relay, n.TrustHeight, n.TrustHash)
+	cfg, err := s.agentConfig(n.Anchors, n.TrustHeight, n.TrustHash)
 	if err != nil {
 		return err
 	}

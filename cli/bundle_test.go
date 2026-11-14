@@ -7,11 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/crn4/writ/bundle"
-	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/genesis"
 )
@@ -49,24 +49,30 @@ func TestChainBundle(t *testing.T) {
 		name, args string
 		server     []byte
 		label      string
-		url        string
+		urls       []string
 		relay      string
 		err        error
 		fail       string
 	}{
-		{name: "an area node", args: "-server a:2.0 -endpoint 192.0.2.1:51820", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere},
+		{name: "an area node", args: "-server a:2.0 -endpoint 192.0.2.1:51820", server: srv.Bytes, label: "srv.t1.dev.internal"},
 		{name: "a personal node", args: "-server u:1.0 -endpoint [2001:db8::1]:51820 -rpc https://10.0.0.1:26658/", server: phone.Bytes, label: "phone.u.user.dev.internal",
-			url: "https://10.0.0.1:26658"},
-		{name: "with a relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 192.0.2.1:26662", server: srv.Bytes, label: "srv.t1.dev.internal", url: nowhere,
-			relay: "192.0.2.1:26662"},
-		{name: "a relay by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay relay.example:26662", err: ErrValue},
+			urls: []string{"https://10.0.0.1:26658"}},
+		{name: "with a relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658 -relay 192.0.2.1:26662", server: srv.Bytes, label: "srv.t1.dev.internal",
+			urls: []string{"https://10.0.0.1:26658"}, relay: "192.0.2.1:26662"},
+		{name: "two anchors, a relay at the second", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.2:26658 -relay ,192.0.2.2:26662",
+			server: srv.Bytes, label: "srv.t1.dev.internal", urls: []string{"https://10.0.0.1:26658", "https://10.0.0.2:26658"}, relay: "192.0.2.2:26662"},
+		{name: "an anchor by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://anchor.example:26658", err: bundle.ErrAnchorURL},
+		{name: "an anchor in 100.64.0.0/10", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://100.64.0.1:26658", err: bundle.ErrAnchorURL},
+		{name: "an anchor twice", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.1:26658", err: bundle.ErrAnchors},
+		{name: "fewer relays than anchors", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.2:26658 -relay 192.0.2.2:26662", err: ErrValue},
+		{name: "a relay by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658 -relay relay.example:26662", err: bundle.ErrRelay},
 		{name: "an unspecified endpoint", args: "-server a:2.0 -endpoint 0.0.0.0:51820", err: ErrValue},
-		{name: "an unspecified relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -relay 0.0.0.0:26662", err: ErrValue},
+		{name: "an unspecified relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658 -relay 0.0.0.0:26662", err: bundle.ErrRelay},
 		{name: "not a node", args: "-server root:1.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "a tag", args: "-server a:2.1 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "no such fact", args: "-server a:9.0 -endpoint 192.0.2.1:51820", fail: "not a node in force"},
 		{name: "an endpoint by name", args: "-server a:2.0 -endpoint srv.example:51820", err: ErrValue},
-		{name: "a plain anchor", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc http://10.0.0.1:26658", err: chain.ErrURL},
+		{name: "a plain anchor", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc http://10.0.0.1:26658", err: bundle.ErrAnchorURL},
 		{name: "no server", args: "-endpoint 192.0.2.1:51820", err: ErrUsage},
 		{name: "no endpoint", args: "-server a:2.0", err: ErrUsage},
 	} {
@@ -96,7 +102,18 @@ func TestChainBundle(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, printed)
 			}
-			if after.Entry == nil || !strings.Contains(" "+tc.args+" ", " -endpoint "+after.Entry.Endpoint+" ") || after.Entry.Relay != tc.relay || after.Entry.Server.Public != hex.EncodeToString(tc.server) {
+			urls := tc.urls
+			if urls == nil {
+				urls = before.RPC
+			}
+			var relays []string
+			for _, a := range after.Entry.anchors() {
+				if a.Relay != "" {
+					relays = append(relays, a.Relay)
+				}
+			}
+			if after.Entry == nil || !strings.Contains(" "+tc.args+" ", " -endpoint "+after.Entry.Endpoint+" ") || strings.Join(relays, ",") != tc.relay ||
+				after.Entry.URL != "" || len(after.Entry.Anchors) != len(urls) || after.Entry.Server.Public != hex.EncodeToString(tc.server) {
 				t.Fatalf("entry %+v", after.Entry)
 			}
 			raw, err := os.ReadFile(out)
@@ -108,9 +125,9 @@ func TestChainBundle(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, tc.server))
-			if n.ServerName != tc.label || n.Address != want || string(n.Server.Bytes) != string(tc.server) || n.URL != tc.url || n.Name != "dev" ||
+			if n.ServerName != tc.label || n.Address != want || string(n.Server.Bytes) != string(tc.server) || !slices.Equal(n.URLs(), urls) || n.Name != "dev" ||
 				n.TrustHeight != l.Height()+3 || n.TrustHash != [32]byte{7} || len(n.Keys) != 1 || n.Keys[0] != genesis.KeyOf(anchor) ||
-				n.Genesis.ChainID != g.ChainID || tc.relay == "" && n.Relay.IsValid() || tc.relay != "" && n.Relay.String() != tc.relay {
+				n.Genesis.ChainID != g.ChainID || tc.relay == "" && len(n.Relays()) != 0 || tc.relay != "" && (len(n.Relays()) != 1 || n.Relays()[0].String() != tc.relay) {
 				t.Fatalf("bundle %+v", n)
 			}
 			if !strings.Contains(printed, tc.label) || !strings.Contains(printed, want.String()) {
@@ -124,5 +141,16 @@ func TestChainBundle(t *testing.T) {
 	f.err = ErrUnreachable
 	if _, err := s.exec("chain bundle -server a:2.0 -endpoint 192.0.2.1:51820 -out " + filepath.Join(dir, "offline")); !errors.Is(err, errNoHead) {
 		t.Fatalf("a bundle without a verified head: %v", err)
+	}
+}
+
+func TestEnoughAnchors(t *testing.T) {
+	for _, c := range []struct {
+		listed, set int
+		ok          bool
+	}{{1, 1, true}, {1, 2, true}, {1, 3, false}, {1, 4, false}, {2, 4, true}, {2, 6, false}, {3, 7, true}, {4, 4, true}} {
+		if err := enoughAnchors(c.listed, c.set); (err == nil) != c.ok {
+			t.Errorf("%d of %d: %v", c.listed, c.set, err)
+		}
 	}
 }

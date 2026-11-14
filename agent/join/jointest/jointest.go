@@ -124,8 +124,8 @@ func Bundle(t testing.TB, anchor op.PubKey, relay string) []byte {
 	}
 	srv := Pub(t, Key(t))
 	raw, err := bundle.Marshal(&bundle.Bundle{Version: bundle.Version, Network: "writ", Genesis: gj,
-		Anchor:      bundle.Anchor{URL: AnchorURL, Keys: []genesis.Key{genesis.KeyOf(anchor)}},
-		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32), Relay: relay,
+		Anchors: []bundle.Anchor{{URL: AnchorURL, Relay: relay}}, AnchorKeys: []genesis.Key{genesis.KeyOf(anchor)},
+		TrustHeight: 42, TrustHash: strings.Repeat("ab", 32),
 		Server: bundle.Server{Node: genesis.KeyOf(srv), Endpoint: "192.0.2.7:51820",
 			Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, srv.Bytes)).String(), Name: "server.infra.writ.internal"}})
 	if err != nil {

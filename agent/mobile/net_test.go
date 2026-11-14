@@ -292,7 +292,10 @@ func (n *network) startServer() {
 	t.Cleanup(func() { os.RemoveAll(sock) })
 	cfg := config.Default()
 	cfg.Dir, cfg.Genesis = t.TempDir(), gen
-	cfg.Anchors = []config.Anchor{{URL: n.c.URL(0)}}
+	cfg.Anchors = nil
+	for i := range n.c.G.Anchors {
+		cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: n.c.URL(i)})
+	}
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 2, hex.EncodeToString(n.c.BlockHash(0, 2))
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(ttl), config.Duration(12*time.Second), config.Duration(2*time.Second)
@@ -864,4 +867,35 @@ func TestPhoneStartsFromASnapshot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(off, ledgerDir, ledger.SnapshotFile)); !errors.Is(err, os.ErrNotExist) || started(c.logs.snapshot()) {
 		t.Fatalf("a phone with snapshots off started from one: %v", err)
 	}
+}
+
+func TestPhoneWithFourAnchors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT anchors")
+	}
+	n := newNetworkOn(t, anchortest.New(t, anchorBin, 4))
+	var urls []string
+	var keys []genesis.Key
+	for i := range 4 {
+		urls = append(urls, n.c.URL(i))
+		keys = append(keys, n.c.G.Anchors[i].Freshness)
+	}
+	at := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort)
+	one := makeBundle(t, &n.c.G, n.c.URL(0), keys, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(), at, "server.t1.writ.internal")
+	p := n.startPhone(t.TempDir(), one, &sleepClock{})
+	within(t, 20*time.Second, "a round with the one anchor of the package", func() bool { return p.core.Status().LastRound != 0 })
+	time.Sleep(3 * time.Second)
+	if st := p.core.Status(); st.Fresh || st.RoundOK || st.Height <= 2 {
+		t.Fatalf("fresh with the answer of one anchor of four: %+v", st)
+	}
+	p.core.Stop()
+	n.c.Kill(3)
+	all := makeBundle(t, &n.c.G, strings.Join(urls, ","), keys, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(), at, "server.t1.writ.internal")
+	p = n.startPhone(t.TempDir(), all, &sleepClock{})
+	defer p.core.Stop()
+	took := within(t, 20*time.Second, "the server with one anchor of four down", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	if st := p.core.Status(); !st.Fresh || st.Standing != "trusted" {
+		t.Fatalf("with three anchors of four: %+v", st)
+	}
+	t.Logf("the server reached %v after Start with one anchor of four down", took)
 }

@@ -49,7 +49,7 @@ writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] -out FILE
 writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
 writ chain regenesis -record FILE -rpc URLS
-writ chain bundle -server REF -endpoint IP:PORT [-relay IP:PORT] [-rpc URL] [-out FILE]
+writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] [-out FILE]
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
 writ dev block [-after DURATION] | dev tick DURATION | dev show | dev orphans
 writ op KIND ...                       (writ op help for kinds)

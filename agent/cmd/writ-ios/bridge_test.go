@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/join"
 	"github.com/crn4/writ/agent/mobile"
 	"github.com/crn4/writ/bundle"
@@ -56,7 +58,7 @@ func testBundle(t *testing.T) []byte {
 	}
 	srv := key(t, "server")
 	raw, err := bundle.Marshal(&bundle.Bundle{Version: bundle.Version, Network: "writ", Genesis: gj,
-		Anchor: bundle.Anchor{URL: "https://127.0.0.1:1", Keys: []genesis.Key{genesis.KeyOf(key(t, "freshness"))}}, TrustHeight: 3, TrustHash: strings.Repeat("11", 32),
+		Anchors: []bundle.Anchor{{URL: "https://127.0.0.1:1"}}, AnchorKeys: []genesis.Key{genesis.KeyOf(key(t, "freshness"))}, TrustHeight: 3, TrustHash: strings.Repeat("11", 32),
 		Server: bundle.Server{Node: genesis.KeyOf(srv), Endpoint: "127.0.0.1:51820", Address: netip.AddrFrom16(dataplane.Address(g.Params.NetworkPrefix, srv.Bytes)).String(),
 			Name: "server.infra.writ.internal"}})
 	if err != nil {
@@ -424,5 +426,23 @@ func TestWaitChangeWithoutACore(t *testing.T) {
 	start = time.Now()
 	if waitChange(7, 40*time.Millisecond) != 7 || time.Since(start) < 40*time.Millisecond {
 		t.Fatal("a wait without a core did not wait")
+	}
+}
+
+func TestCoded(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{nil, ""},
+		{bundle.ErrVersion1, "[package] "},
+		{fmt.Errorf("start: %w", bundle.ErrInvalid), "[package] "},
+		{follow.ErrExpired, "[expired] "},
+		{errors.New("no tun"), "[failed] "},
+	} {
+		got := coded(c.err)
+		if c.want == "" && got != nil || c.want != "" && (got == nil || !strings.HasPrefix(got.Error(), c.want) || !errors.Is(got, c.err)) {
+			t.Errorf("%v: %v", c.err, got)
+		}
 	}
 }

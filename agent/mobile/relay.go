@@ -23,7 +23,7 @@ func (c *Core) relays(ctx context.Context) {
 	t := time.NewTimer(time.Hour)
 	t.Stop()
 	defer t.Stop()
-	var wait time.Duration
+	var b relayBackoff
 	for {
 		kicked := false
 		select {
@@ -35,7 +35,7 @@ func (c *Core) relays(ctx context.Context) {
 		}
 		if len(c.ends.relayed()) == 0 {
 			c.registered.Store(false)
-			wait = 0
+			b.wait = 0
 			t.Stop()
 			continue
 		}
@@ -45,18 +45,22 @@ func (c *Core) relays(ctx context.Context) {
 				return
 			}
 			if errors.Is(err, errNoGateway) {
-				wait = 0
+				b.wait = 0
 				t.Stop()
 				continue
 			}
-			c.log.Warn("relay registration", "relay", c.net.Relay.String(), "err", err)
-			wait = min(max(2*wait, time.Duration(c.set.RoundRetry)), time.Duration(c.set.RelayEvery))
-			t.Reset(wait)
+			c.log.Warn("relay registration", "relay", c.relay().String(), "err", err)
+			delay, next := b.fail(c.set.RelaySwitch, len(c.relayList), time.Duration(c.set.RoundRetry), time.Duration(c.set.RelayEvery))
+			if next {
+				c.nextRelay()
+				c.log.Info("trying the next relay", "relay", c.relay().String())
+			}
+			t.Reset(delay)
 			continue
 		}
+		b.ok()
 		renewed := kicked || !c.registered.Load()
 		c.registered.Store(true)
-		wait = 0
 		if renewed {
 			c.handshake()
 		}
@@ -79,7 +83,7 @@ func (c *Core) register(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.set.RelayWait))
 	defer cancel()
 	chainID := c.net.ChainID()
-	return c.bind.Register(ctx, c.net.Relay, func(n relay.Nonce) ([]byte, error) {
+	return c.bind.Register(ctx, c.relay(), func(n relay.Nonce) ([]byte, error) {
 		if len(c.ends.relayed()) == 0 {
 			return nil, errNoGateway
 		}
@@ -90,3 +94,20 @@ func (c *Core) register(ctx context.Context) error {
 		return r.Append(nil), nil
 	})
 }
+
+type relayBackoff struct {
+	failed int
+	wait   time.Duration
+}
+
+func (b *relayBackoff) fail(switchAt, relays int, retry, most time.Duration) (time.Duration, bool) {
+	b.failed++
+	if b.failed >= switchAt && relays > 1 {
+		b.failed = 0
+		return 0, true
+	}
+	b.wait = min(max(2*b.wait, retry), most)
+	return b.wait, false
+}
+
+func (b *relayBackoff) ok() { b.failed, b.wait = 0, 0 }
