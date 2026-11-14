@@ -1,0 +1,104 @@
+# Running anchors
+
+How to keep a network of anchors on separate hosts healthy: hosts, ports, clocks, backups, health checks, peer changes, upgrades and the risks that remain. Setting the network up is in `docs/anchor.md` (keys, genesis, `writ-anchor init`); the anchor's configuration is in `docs/anchor.md`, "node.json"; relays in `docs/relay.md`.
+
+A network of n anchors keeps working with f = ⌊(n−1)/3⌋ of them down or lying: with 4 anchors, one. Every rule below exists to keep the others from failing at the same time.
+
+## Hosts
+
+- A virtual machine (KVM or similar) or bare metal, with its own kernel. The anchor reads the kernel's clock status (`adjtimex`); in a container that status belongs to the host, which the anchor's owner does not control.
+- 1–2 vCPU, 2 GB RAM, a public IPv4 address. Disk grows with the chain (`docs/anchor.md`, "node.json", the last paragraphs).
+- Different providers and regions where possible: anchors that share a provider fail together when it does.
+- One anchor per home, one home per anchor key. A host may run anchors of several networks, each in its own home, with its own ports and its own systemd unit.
+
+## Ports
+
+| What | Default | Open to |
+| --- | --- | --- |
+| p2p (`p2p`) | TCP 26656 | the other anchors of the network only |
+| CometBFT RPC (`rpc`) | TCP 127.0.0.1:26657 | nobody: loopback only (`writ-anchor init` refuses anything else) |
+| TLS service (`service`) | TCP 26660 | everyone: nodes, phones, relays, the CLI and the other anchors' pulse exchange |
+| reflector (`reflect`) | UDP 26660 | everyone |
+| relay (`relay.listen` in `relay.json`) | UDP 26662 | everyone |
+
+Close the p2p port to everyone but the other anchors. The anchor accepts inbound p2p connections only from the node IDs in `peers`, but CometBFT counts a connection against its cap (the number of peers) during the handshake, before it knows the ID, so strangers that keep connecting can hold the slots a peer needs. Do it in the host firewall, and also in the provider's firewall when the provider has one in front of the host. An `accept` in this table does not override a drop elsewhere: a host firewall (ufw, firewalld) must still let the peers through to the p2p port. A host firewall that drops everything else by default is fine on a host that runs only writ. On a host that runs other services, a table that touches only the p2p port leaves them alone (nftables; the IPs are the other anchors):
+
+```
+table inet writ_anchor
+delete table inet writ_anchor
+table inet writ_anchor {
+  set peers { type ipv4_addr; elements = { 192.0.2.1, 192.0.2.2, 192.0.2.3 } }
+  set peers6 { type ipv6_addr; }
+  chain input {
+    type filter hook input priority filter - 10; policy accept;
+    tcp dport 26656 ip saddr @peers accept
+    tcp dport 26656 ip6 saddr @peers6 accept
+    tcp dport 26656 drop
+  }
+}
+```
+
+The first two lines make a reload replace the table. Load it from its own file with a oneshot unit (`nft -f FILE`, `RemainAfterExit=yes`, `After=` and `PartOf=nftables.service` so a restart of nftables, which flushes everything, loads it again), not by adding to `/etc/nftables.conf`: the distribution's file usually starts with `flush ruleset`, which removes the rules of Docker and of anything else.
+
+## Clocks
+
+The anchor signs the pulse and answers freshness only while the kernel says its clock is synchronized: the kernel's NTP status is not unsynchronized (`STA_UNSYNC` clear, no `TIME_ERROR`) and its maximum error is at most `app.clock_error_seconds` (5 s). systemd-timesyncd, ntpd and chrony with `rtcsync` (which the usual configurations set) keep that status; chrony without `rtcsync` and one-shot setters such as ntpdate do not. Nothing in the protocol depends on which daemon it is. `timedatectl`'s `NTPSynchronized` is not the same check (it ignores `STA_UNSYNC` and only needs the maximum error below 16 s), so check the anchor itself: `/fresh` answers 200 (see Health).
+
+- After a reboot the anchor gives no pulse until the daemon has synchronized the clock (seconds to a minute). It still votes on blocks then; only the pulse and `/fresh` wait.
+- A wrong clock on one anchor is tolerated like any other fault of one anchor. Wrong clocks on a third of the anchors or more stop the pulse or shift its time. Do not point every anchor at one time source: use the provider's default or a public pool, which differ by provider.
+- Authenticated time (NTS, in chrony) stops an attacker on the network path from moving one anchor's clock. It is worth having where the distribution offers it, but not required: one anchor with a moved clock is within f.
+- The clock alarm in the journal (`clock alarm: block time and the anchor's clock diverge`) means a block with operations carries a time more than `clock_alarm_seconds` away from this anchor's clock. A block's time is the median of the precommit times of the anchors that committed the block before it (`docs/architecture.md`), so the alarm on one anchor points at its own clock, and on several at once at the clocks of the others.
+
+## Backups
+
+An anchor is not restored from a backup. Its validator key is safe only together with its signing state, the record of the last height, round and step it signed: CometBFT refuses to sign below it. A home rebuilt from the keys alone starts with an empty signing state; it joins consensus while it is still catching up (CometBFT stops block sync at once on a validator with at least a third of the voting power by integer division, which with 4 equal anchors is every one of them) and signs votes at heights the lost anchor already voted on (a nil precommit where the lost one precommitted a block) — double signing, which the quorum assumes an honest anchor never does. A provider's snapshot or backup of the whole VM brings back an old signing state the same way, so never start an anchor from one; delete them, or turn them off for anchor hosts.
+
+A lost anchor (a dead host, a lost disk) is replaced by a new anchor with new keys, through a change of the anchor set signed by the root. That procedure is not ready yet; until it is, the network runs with one anchor less: with 4 anchors, one more failure stops it. The order will matter: one block changes less than a third of the set, so from 4 the new anchor is added first (4 → 5, running and caught up before the change takes effect) and the lost one removed in a later block; removing it first leaves 3, from which no change of the set is allowed.
+
+Back up instead what cannot be made again: the root keys of the network (on the owner's computer, encrypted and off it). An anchor's `config/genesis.json` and `node.json` hold no secret and are the same as, or follow from, the other anchors'.
+
+## Health
+
+Check every anchor, from the host:
+
+| Check | Command | Healthy |
+| --- | --- | --- |
+| running | `systemctl is-active writ-anchor writ-relay` | `active` |
+| pulse and clock | `{ printf '\202\002\130\040'; head -c 32 /dev/urandom; } \| curl -sk --data-binary @- -o /dev/null -w '%{http_code}\n' https://127.0.0.1:26660/fresh` (a version 2 freshness request with a random nonce; curl with OpenSSL, as on Linux) | `200`; `503` means the clock is not synchronized or no pulse was signed yet |
+| peers | `curl -s 127.0.0.1:26657/net_info` | `n_peers` = n − 1; fewer means a peer is down or cannot reach this one |
+| height | `curl -s 127.0.0.1:26657/status` | `latest_block_height` equal to the other anchors' or one below (`catching_up` turns false about a second after start even far behind, so only heights tell) |
+| journal | `journalctl -u writ-anchor --since -1h` | no `clock alarm`, no repeated errors |
+
+The chain makes no blocks while nothing happens (`docs/anchor.md`, the end of "node.json"), so an old `latest_block_time` alone means nothing: compare heights between anchors instead. An anchor whose height stays below the others' while they move is cut off (peers, firewall) or stuck.
+
+A node shows the network's side of the same picture: `writ-agent status` (and the menu bar app) shows whether it is fresh and the last error of a freshness round.
+
+Alert on these; do not restart automatically beyond the unit's `Restart=on-failure`. A restart does not fix a clock, a firewall or a peer list, and restarting several anchors at once can stop the network.
+
+## Changing an anchor's address
+
+`peers` and `pulse_peers` are read only at start, and the other anchors' firewalls admit the p2p port only from the listed addresses. To move an anchor to a new IP address, with its home (keys and signing state) moved as a whole and the old copy deleted:
+
+1. On every other anchor, add the new address to the firewall's set of peers (`nft -f`, no restart) and to the provider's firewall if there is one.
+2. Disable the anchor on the old host (`systemctl disable --now writ-anchor`), copy its home to the same path on the new host (`node.json` holds `app.dir` as an absolute path), delete the old home, then start it on the new host. The signing state is saved before a signature leaves the anchor, so the copy is current; a copy left behind that starts again (a reboot of the old host with the unit enabled) is double signing. It dials the others, which accept its node ID from any address.
+3. With all anchors up, change its entry in `peers` and `pulse_peers` on the others and restart them one at a time; start the next only after the restarted one shows `n_peers` = n − 1 and the others' height. Never take more than f anchors down at once.
+4. Remove the old address from the firewalls.
+5. Give the clients the new address: agents' `anchors`, every relay's `relay.json`, the CLI's `chain.json` (`rpc`), and a new package for phones (`writ chain bundle -rpc … -relay …`).
+
+## Upgrades
+
+- A release that does not change what the chain computes (which blocks are valid and the AppHash after each) is installed by a rolling restart, one anchor at a time, as above.
+- A release that changes it cannot be installed on a running chain: at start the anchor replays the blocks after its newest snapshot and stops at the first one whose AppHash differs. Such a change is a change of the rules version, which is a Regenesis (`docs/architecture.md`), and in this version a new network (`docs/regenesis.md`). `app.halt_height` belongs to Regenesis, not to an upgrade: anchors at it keep running but make no blocks and sign no pulse, so every node goes stale.
+- The release notes say which of the two a release is.
+- Agents, relays and the CLI of one network are upgraded together when a release says so.
+
+## Relays
+
+Each host runs a relay next to its anchor (`docs/relay.md`). Its `relay.json` lists every anchor of the network in `anchors`: a relay is fresh only when the anchors it asks cover more than a third of the set, so with its own anchor alone it is never fresh in a network of 4.
+
+## Residual risks with 4 anchors
+
+- **Two anchors down at once stop the network.** No blocks and no pulse: nodes go stale and stop passing traffic when their freshness runs out. When the two come back, the network goes on by itself. If their keys are lost, there is no way back in this version: clients cannot follow a Regenesis yet, so the recovery is a new network.
+- **Anchors that share a provider fail together.** Two anchors with one provider make one provider outage a stop of the network.
+- **A third of the clocks wrong or more** stops the pulse (above).
+- **A lost anchor is not restored, and its replacement is not ready yet** (above). Until it is, the network runs one anchor short, and each restart of another anchor (for `peers`, for an upgrade) stops blocks and the pulse while it lasts.
