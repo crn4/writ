@@ -133,6 +133,13 @@ MUTANTS = {
     "pulseClockNoLease": [("anchor/pulse.go", "\treturn &mono{path: path, last: lease - leaseAhead, lease: lease}, nil", "\treturn &mono{path: path, lease: lease - lease}, nil")],
     "pulseWhileHeld": [("anchor/pulse.go", "\tif p.held(now) {\n\t\treturn nil\n\t}", "\t_ = now")],
     "pulseUnsynced": [("anchor/pulse.go", "\tif p.syncing() || !p.synced() {", "\tif p.syncing() {")],
+    "pulseStaleServed": [("anchor/pulse.go", "\tif !peer && sp.time+p.stale < c {", "\tif false && !peer && sp.time+p.stale < c {")],
+    "pulseStaleByMax": [("anchor/pulse.go", "\t\tif 3*(i+1) > 2*n {\n\t\t\treturn t", "\t\tif 3*(i+1) > 2*n || true {\n\t\t\treturn t")],
+    "pulseStalePeers": [("anchor/pulse.go", "\tif !peer && sp.time+p.stale < c {", "\tif sp.time+p.stale < c {")],
+    "pulseStaleAtLeast": [("anchor/pulse.go", "\t\tif 3*(i+1) > 2*n {\n\t\t\treturn t", "\t\tif 3*(i+1) >= 2*n {\n\t\t\treturn t")],
+    "pulseStaleUnbound": [("anchor/node.go", "keys:    app.anchorKeys, stale: nodeLag}", "keys:    app.anchorKeys}")],
+    "pulseStaleBoundary": [("anchor/pulse.go", "\tif !peer && sp.time+p.stale < c {", "\tif !peer && sp.time+p.stale <= c {")],
+    "pulseStaleNoTime": [("anchor/pulse.go", "\tsp.time = p.pulseTime(&sp.pulse)\n", "")],
     "answerUnsynced": [("anchor/pulse.go", "\tif !p.synced() {\n\t\treturn nil, ErrUnsynced\n\t}", "")],
     "memberWindowAtHead": [("anchor/member.go", "\tat := uint64(max(e.now().Unix(), 0))", "\tat := uint64(max(e.blocks.LoadBlockMeta(e.blocks.Height()).Header.Time.Unix(), 0))")],
     "paceNoValidUntil": [("anchor/app.go", "\treturn min(a.chain.Table().ValidUntil(), renew)", "\treturn renew")],
@@ -570,6 +577,7 @@ PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPer
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})
+PACKAGES.update({name: "anchor:TestPulse.*|TestFreshnessDispatch|TestAnchorWithoutFreshnessKeyRefuses" for name in ("pulseStaleServed", "pulseStaleByMax", "pulseStalePeers", "pulseStaleNoTime", "pulseStaleAtLeast", "pulseStaleUnbound", "pulseStaleBoundary")})
 PACKAGES.update({"reflectNoRate": "anchor:TestReflect.*", "runNoReflexive": "agent/run:TestAgentFromConfig"})
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexSendWaits", "reflexLastAnswerWins", "reflexNoUnmap", "reflexPassesAnswers", "reflexAnySource", "reflexAnyNonce", "reflexNoCompact", "reflexAnyMajority", "reflexNoSymmetric")})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachReflexiveIgnored", "reachReflexiveUnchecked", "reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})

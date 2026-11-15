@@ -26,6 +26,13 @@ func TestAnchorWithoutFreshnessKeyRefuses(t *testing.T) {
 	if _, err := OpenNode(tn.Home(1), log.NewNopLogger()); err != nil {
 		t.Fatalf("a follower without a freshness key: %v", err)
 	}
+	nd, err := OpenNode(tn.Home(0), log.NewNopLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nd.resp == nil || nd.resp.pulse == nil || nd.resp.pulse.stale != nodeLag {
+		t.Fatal("the anchor serves pulses without the staleness bound")
+	}
 	if err := os.Remove(filepath.Join(tn.Home(0), FreshnessFile)); err != nil {
 		t.Fatal(err)
 	}

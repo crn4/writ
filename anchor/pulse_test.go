@@ -3,6 +3,8 @@ package anchor
 import (
 	"bytes"
 	"context"
+	"fmt"
+	mrand "math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -92,7 +94,7 @@ func newPulser(t *testing.T, head *fixedHead) (*pulser, *privval.FilePV, *time.T
 	k := key(t, "freshness")
 	p := &pulser{chainID: []byte(chainID), key: k, id: pub(&k).ID(), gate: &signGate{pv: pv}, clock: clock,
 		now: func() time.Time { return now }, head: head, held: func(time.Time) bool { return held },
-		synced: func() bool { return synced }, halted: func(h int64) bool { return h > halt }, syncing: func() bool { return syncing }, kick: make(chan struct{}, 1)}
+		synced: func() bool { return synced }, halted: func(h int64) bool { return h > halt }, syncing: func() bool { return syncing }, kick: make(chan struct{}, 1), stale: nodeLag}
 	return p, pv, &now, &held, &synced
 }
 
@@ -319,5 +321,117 @@ func TestPulseExchange(t *testing.T) {
 	p.keep(6, otherHash, signed(&other, oid, 6, otherHash, 1_800_000_030))
 	if cur := p.cur.Load().pulse; cur.Height != 6 || len(cur.Sigs) != 1 {
 		t.Fatalf("a new head kept old signatures: height %d, %d signatures", cur.Height, len(cur.Sigs))
+	}
+}
+
+func TestPulseNotServedWhenStale(t *testing.T) {
+	head := &fixedHead{h: 5}
+	head.hash[0] = 7
+	p, _, now, held, _ := newPulser(t, head)
+	var others [3]sig.PrivateKey
+	keys := []fresh.Anchor{{ID: p.id, Key: p.key.Public()}}
+	for i := range others {
+		others[i] = key(t, fmt.Sprint("anchor ", i))
+		keys = append(keys, fresh.Anchor{ID: pub(&others[i]).ID(), Key: others[i].Public()})
+	}
+	p.keys = func() []fresh.Anchor { return keys }
+	signedBy := func(i int, h uint64, hash [32]byte, tm uint64) fresh.Signed {
+		s, _ := others[i].Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), h, &hash, tm))
+		return fresh.Signed{Anchor: keys[i+1].ID, Time: tm, Sig: s}
+	}
+	exchange := func() {
+		tm := uint64(now.Unix())
+		p.keep(uint64(head.h), head.hash, signedBy(0, uint64(head.h), head.hash, tm), signedBy(1, uint64(head.h), head.hash, tm), signedBy(2, uint64(head.h), head.hash, tm))
+	}
+	var nonce fresh.Nonce
+	ask := func(peer bool) error {
+		_, err := p.answer(&nonce, peer)
+		return err
+	}
+	p.step()
+	if err := ask(false); err != ErrStalePulse {
+		t.Fatalf("only its own signature: %v", err)
+	}
+	if err := ask(true); err != nil {
+		t.Fatalf("a peer gets its own signature: %v", err)
+	}
+	exchange()
+	if err := ask(false); err != nil {
+		t.Fatalf("a full pulse: %v", err)
+	}
+	*now = now.Add(20 * time.Second)
+	if err := ask(false); err != nil {
+		t.Fatalf("a pulse exactly LAG old: %v", err)
+	}
+	*now = now.Add(-20 * time.Second)
+	*now = now.Add(21 * time.Second)
+	p.step()
+	if err := ask(false); err != ErrStalePulse {
+		t.Fatalf("cut off, re-signing alone: %v", err)
+	}
+	if err := ask(true); err != nil {
+		t.Fatalf("a cut-off anchor still answers peers: %v", err)
+	}
+	exchange()
+	if err := ask(false); err != nil {
+		t.Fatalf("back with its peers: %v", err)
+	}
+	head.h++
+	head.hash[0]++
+	p.step()
+	if err := ask(false); err != nil {
+		t.Fatalf("a new head served from the last full pulse: %v", err)
+	}
+	*now = now.Add(21 * time.Second)
+	if err := ask(false); err != ErrStalePulse {
+		t.Fatalf("the last full pulse grew old: %v", err)
+	}
+	exchange()
+	*held = true
+	*now = now.Add(21 * time.Second)
+	p.step()
+	if err := ask(false); err != ErrStalePulse {
+		t.Fatalf("held: %v", err)
+	}
+	p.keys = nil
+	*held = false
+	p.step()
+	if err := ask(false); err != nil {
+		t.Fatalf("a single anchor: %v", err)
+	}
+}
+
+func TestPulseTimeMatchesTheNodes(t *testing.T) {
+	head := &fixedHead{h: 5}
+	head.hash[0] = 7
+	p, _, _, _, _ := newPulser(t, head)
+	rng := mrand.New(mrand.NewPCG(1, 2))
+	for n := 1; n <= 7; n++ {
+		ks := make([]sig.PrivateKey, n)
+		keys := make([]fresh.Anchor, n)
+		set := make([]fresh.Signer, n)
+		for i := range ks {
+			ks[i] = key(t, fmt.Sprint("set ", n, " anchor ", i))
+			keys[i] = fresh.Anchor{ID: pub(&ks[i]).ID(), Key: ks[i].Public()}
+			set[i] = fresh.Signer{Anchor: keys[i], Power: 1}
+		}
+		p.keys = func() []fresh.Anchor { return keys }
+		for range 50 {
+			var pulse fresh.Pulse
+			pulse.Height, pulse.Hash = 5, head.hash
+			for i := range ks {
+				if rng.IntN(3) == 0 {
+					continue
+				}
+				tm := 1_800_000_000 + rng.Uint64N(40)
+				s, _ := ks[i].Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), 5, &head.hash, tm))
+				pulse.Sigs = append(pulse.Sigs, fresh.Signed{Anchor: keys[i].ID, Time: tm, Sig: s})
+			}
+			slices.SortFunc(pulse.Sigs, func(a, b fresh.Signed) int { return bytes.Compare(a.Anchor[:], b.Anchor[:]) })
+			want, ok := fresh.PulseTime([]byte(chainID), &pulse, set)
+			if got := p.pulseTime(&pulse); got != want || ok != (got != 0) {
+				t.Fatalf("%d anchors, %d signatures: %d, the nodes take %d (%v)", n, len(pulse.Sigs), got, want, ok)
+			}
+		}
 	}
 }

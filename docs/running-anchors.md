@@ -64,12 +64,12 @@ Check every anchor, from the host:
 | Check | Command | Healthy |
 | --- | --- | --- |
 | running | `systemctl is-active writ-anchor writ-relay` | `active` |
-| pulse and clock | `{ printf '\202\002\130\040'; head -c 32 /dev/urandom; } \| curl -sk --data-binary @- -o /dev/null -w '%{http_code}\n' https://127.0.0.1:26660/fresh` (a version 2 freshness request with a random nonce; curl with OpenSSL, as on Linux) | `200`; `503` means the clock is not synchronized or no pulse was signed yet |
+| pulse and clock | `{ printf '\202\002\130\040'; head -c 32 /dev/urandom; } \| curl -sk --data-binary @- -o /dev/null -w '%{http_code}\n' https://127.0.0.1:26660/fresh` (a version 2 freshness request with a random nonce; curl with OpenSSL, as on Linux) | `200`; `503` means the clock is not synchronized, no pulse was signed yet, or the anchor's pulse is stale by its own clock: cut off from its peers, still catching up, or consensus stuck (an operation waiting, the halt height) |
 | peers | `curl -s 127.0.0.1:26657/net_info` | `n_peers` = n − 1; fewer means a peer is down or cannot reach this one |
 | height | `curl -s 127.0.0.1:26657/status` | `latest_block_height` equal to the other anchors' or one below (`catching_up` turns false about a second after start even far behind, so only heights tell) |
 | journal | `journalctl -u writ-anchor --since -1h` | no `clock alarm`, no repeated errors |
 
-The chain makes no blocks while nothing happens (`docs/anchor.md`, the end of "node.json"), so an old `latest_block_time` alone means nothing: compare heights between anchors instead. An anchor whose height stays below the others' while they move is cut off (peers, firewall) or stuck.
+The chain makes no blocks while nothing happens (`docs/anchor.md`, the end of "node.json"), so an old `latest_block_time` alone means nothing: compare heights between anchors instead. An anchor whose height stays below the others' while they move is cut off (peers, firewall) or stuck; its `/fresh` answers `503` within 20 s.
 
 A node shows the network's side of the same picture: `writ-agent status` (and the menu bar app) shows whether it is fresh and the last error of a freshness round.
 

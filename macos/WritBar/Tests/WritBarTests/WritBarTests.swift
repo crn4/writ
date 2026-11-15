@@ -84,7 +84,7 @@ final class WritBarTests: XCTestCase {
             ("an old agent without anchors", status(), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("silent for 9 min", with([ok, anchor("192.0.2.2", lastOk: now - 540, error: "unreachable")]), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("silent for 10 min", with([ok, anchor("192.0.2.2", lastOk: now - 600, error: "unreachable")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.2 is not answering · last answer 10 min ago"),
-            ("clock not synchronized", with([ok, anchor("192.0.2.3", lastOk: now - 900, error: "http 503")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.3 is not ready: clock not synchronized or no pulse yet · last answer 15 min ago"),
+            ("clock not synchronized", with([ok, anchor("192.0.2.3", lastOk: now - 900, error: "http 503")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.3 is not ready: clock not synchronized, no pulse yet, or its pulse is stale · last answer 15 min ago"),
             ("fails verification", with([ok, anchor("192.0.2.4", lastOk: now - 700, error: "invalid")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.4: its answer fails verification · last answer 11 min ago"),
             ("lags behind", with([ok, anchor("192.0.2.5", lastOk: now - 700, error: "stale")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.5 lags behind the network · last answer 11 min ago"),
             ("other HTTP status", with([ok, anchor("192.0.2.6", lastOk: now - 700, error: "http 404")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.6 answers http 404 · last answer 11 min ago"),

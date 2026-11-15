@@ -2,6 +2,7 @@ package anchor
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -40,6 +41,7 @@ var (
 	ErrPulseClock = errors.New("anchor: the pulse clock file is malformed")
 	ErrNoPulse    = errors.New("anchor: no pulse signed yet")
 	ErrUnsynced   = errors.New("anchor: the clock is not synchronized")
+	ErrStalePulse = errors.New("anchor: the pulse is stale by the anchor's clock")
 )
 
 type mono struct {
@@ -149,6 +151,7 @@ func (h *peerHTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
 type signedPulse struct {
 	pulse  fresh.Pulse
 	digest [32]byte
+	time   uint64
 }
 
 type pulser struct {
@@ -168,6 +171,7 @@ type pulser struct {
 	kick     chan struct{}
 	peers    []asker
 	keys     func() []fresh.Anchor
+	stale    uint64
 	mu       sync.Mutex
 	at       uint64
 	atHash   [32]byte
@@ -222,6 +226,7 @@ func (p *pulser) keep(height uint64, hash [32]byte, sigs ...fresh.Signed) {
 	}
 	slices.SortFunc(sp.pulse.Sigs, func(a, b fresh.Signed) int { return bytes.Compare(a.Anchor[:], b.Anchor[:]) })
 	sp.digest = sp.pulse.Digest()
+	sp.time = p.pulseTime(&sp.pulse)
 	p.cur.Store(sp)
 	if p.complete(&sp.pulse) {
 		p.whole.Store(sp)
@@ -240,6 +245,28 @@ func (p *pulser) complete(pulse *fresh.Pulse) bool {
 		}
 	}
 	return 3*n > 2*len(keys)
+}
+
+func (p *pulser) pulseTime(pulse *fresh.Pulse) uint64 {
+	n := 1
+	var keys []fresh.Anchor
+	if p.keys != nil {
+		keys = p.keys()
+		n = len(keys)
+	}
+	times := make([]uint64, 0, len(pulse.Sigs))
+	for _, s := range pulse.Sigs {
+		if p.keys == nil || slices.ContainsFunc(keys, func(k fresh.Anchor) bool { return k.ID == s.Anchor }) {
+			times = append(times, s.Time)
+		}
+	}
+	slices.SortFunc(times, func(a, b uint64) int { return cmp.Compare(b, a) })
+	for i, t := range times {
+		if 3*(i+1) > 2*n {
+			return t
+		}
+	}
+	return 0
 }
 
 func (p *pulser) serving() *signedPulse {
@@ -313,6 +340,9 @@ func (p *pulser) answer(nonce *fresh.Nonce, peer bool) ([]byte, error) {
 	c, err := p.clock.at(p.now())
 	if err != nil {
 		return nil, err
+	}
+	if !peer && sp.time+p.stale < c {
+		return nil, ErrStalePulse
 	}
 	s, err := p.key.Sign(rand.Reader, fresh.AppendAnswerMessage(nil, p.chainID, nonce, &sp.digest, c))
 	if err != nil {
