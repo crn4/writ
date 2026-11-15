@@ -63,6 +63,7 @@ const (
 	opRootKeys
 	opPool
 	opAssertRouteDNS
+	opUpgrade
 )
 
 func sampleOps(t testing.TB) []Op {
@@ -138,6 +139,9 @@ func sampleOps(t testing.TB) []Op {
 			Prefixes: must(NewPrefixes(Prefix{Addr: [16]byte{10}, Size: 4, Bits: 8}, Prefix{Addr: [16]byte{0xfd, 0x10}, Size: 16, Bits: 16})),
 			DNS:      must(NewAddresses(Address{Addr: [16]byte{10, 15, 12, 100}, Size: 4}, Address{Addr: [16]byte{0xfd, 0x10, 15: 0x53}, Size: 16}))}}
 	})
+	add(base(KindUpgrade, KeyID{}, false), func(b *Body) {
+		b.Upgrade = Upgrade{Version: 1, At: 1_800_000_000}
+	})
 	return ops
 }
 
@@ -169,7 +173,7 @@ func TestRoundTripAllKinds(t *testing.T) {
 		}
 		seen[o.Kind] = true
 	}
-	for k := KindGrant; k <= KindPool; k++ {
+	for k := KindGrant; k <= KindUpgrade+1; k++ {
 		if k.Valid() != seen[k] {
 			t.Errorf("kind %d not covered", k)
 		}
@@ -250,7 +254,7 @@ func TestDecodeRejects(t *testing.T) {
 		{"chain id of 51 bytes", func(t *testing.T) []byte {
 			return mutate(t, opExtend, func(o *Op) { o.ChainID = bytes.Repeat([]byte{'a'}, MaxChainID+1) })
 		}, ErrValue},
-		{"unknown kind", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = KindPool + 1 }) }, ErrValue},
+		{"unknown kind", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = KindUpgrade + 1 }) }, ErrValue},
 		{"kind 5", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = 5 }) }, ErrValue},
 		{"kind 7", func(t *testing.T) []byte { return mutate(t, opExtend, func(o *Op) { o.Kind = 7 }) }, ErrValue},
 		{"cap action 4", func(t *testing.T) []byte {
@@ -671,5 +675,36 @@ func TestAddressIn(t *testing.T) {
 	all := Prefix{Size: 16}
 	if !(&Address{Addr: [16]byte{0xfd, 15: 1}, Size: 16}).In(&all) {
 		t.Error("an IPv6 address outside ::/0")
+	}
+}
+
+func TestUpgradeBody(t *testing.T) {
+	enc := func(items ...uint64) []byte {
+		b := codec.AppendArray(nil, uint64(len(items)))
+		for _, v := range items {
+			b = codec.AppendUint(b, v)
+		}
+		return b
+	}
+	for _, c := range []struct {
+		name string
+		in   []byte
+		ok   bool
+	}{
+		{"version and time", enc(1, 1_800_000_000), true},
+		{"version zero", enc(0, 1_800_000_000), false},
+		{"time zero", enc(1, 0), false},
+		{"one item", enc(1), false},
+		{"three items", enc(1, 2, 3), false},
+	} {
+		var u Upgrade
+		d := codec.NewDecoder(c.in)
+		err := u.decode(&d)
+		if (err == nil) != c.ok {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.ok && !bytes.Equal(u.Append(nil), c.in) {
+			t.Fatalf("%s: round trip changed bytes", c.name)
+		}
 	}
 }

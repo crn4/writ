@@ -24,7 +24,10 @@ var (
 	ErrState     = errors.New("fold: not admissible in this state")
 	ErrReserved  = errors.New("fold: a route to the network's, loopback, multicast or link-local addresses")
 	ErrDNS       = errors.New("fold: a Route's DNS server outside its prefixes or in reserved addresses")
+	ErrUpgrade   = errors.New("fold: the chain runs rules this release does not implement; update")
 )
+
+const Rules uint64 = 0
 
 type Verifier interface {
 	Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool
@@ -42,10 +45,11 @@ type Fold struct {
 	keys    []op.PubKey
 	pend    []pendingSig
 	anchors []state.Anchor
+	known   uint64
 }
 
 func New(s *state.State, v Verifier) *Fold {
-	return &Fold{s: s, verify: v, rules: authz.New(s), anchors: s.Control().Anchors}
+	return &Fold{s: s, verify: v, rules: authz.New(s), anchors: s.Control().Anchors, known: Rules}
 }
 
 func (f *Fold) startBlock() {
@@ -102,6 +106,9 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 	}
 	if t == 0 {
 		return ErrExpired
+	}
+	if f.s.Version(t) > f.known {
+		return ErrUpgrade
 	}
 	x := &f.x
 	x.e, x.t, x.author, x.subject, x.era, x.n = e, t, state.NoKey, state.NoKey, state.NoEra, 0

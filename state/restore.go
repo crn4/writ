@@ -174,7 +174,7 @@ func (l *Loader) addControl(d *codec.Decoder) error {
 		return ErrRecord
 	}
 	c.ChainID = append([]byte(nil), chain...)
-	if c.AppVersion, err = d.Uint(); err != nil {
+	if err := decodeVersion(d, c); err != nil {
 		return err
 	}
 	if c.Regenesis, err = d.Uint(); err != nil {
@@ -678,4 +678,31 @@ func (l *Loader) idsResolve() bool {
 		}
 	}
 	return true
+}
+
+func decodeVersion(d *codec.Decoder, c *Control) error {
+	v, err := d.Uint()
+	if err == nil {
+		c.AppVersion = v
+		return nil
+	}
+	if err != codec.ErrType {
+		return err
+	}
+	if err := d.ArrayOf(3); err != nil {
+		return err
+	}
+	if c.AppVersion, err = d.Uint(); err != nil {
+		return err
+	}
+	if c.Next, err = d.Uint(); err != nil {
+		return err
+	}
+	if c.At, err = d.Uint(); err != nil {
+		return err
+	}
+	if c.At == 0 || c.Next == 0 || c.Next != c.AppVersion+1 {
+		return ErrRecord
+	}
+	return nil
 }

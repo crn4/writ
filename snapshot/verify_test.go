@@ -218,7 +218,7 @@ func fullCtlNet(t testing.TB) (*ctlNet, []*opgen.Key) {
 	n.next()
 	n.commit(n.anchorSet(n.quorum(), 9), n.grant(n.quorum(), "b"))
 	n.next()
-	n.regen(3, n.quorum())
+	n.regen(0, n.quorum())
 	n.next()
 	n.commit(n.anchorSet(n.quorum(), 10))
 	n.next()
@@ -475,7 +475,7 @@ func TestVerifyRefuses(t *testing.T) {
 		{"AppVersion other than the Regenesis record's", func() ([]byte, Trust) {
 			return ctl.reseal(t, &p, func(c *Control, _ [][]byte, _ *Head) {
 				r := *c.Regenesis[0].Record
-				r.AppVersion = 0
+				r.AppVersion = 1
 				signRecord(&r, oldRegenSigners(full))
 				c.Regenesis[0].Record = &r
 			})

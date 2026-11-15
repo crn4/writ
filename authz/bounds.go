@@ -71,6 +71,12 @@ func inAny(a *op.Address, ps []op.Prefix) bool {
 	return false
 }
 
+const UpgradeLead = 30 * params.Day
+
+func Upgrade(c state.Control, t, version, at uint64) bool {
+	return !c.Pending(t) && version == c.Version(t)+1 && at > t && at-t <= UpgradeLead
+}
+
 func RootThreshold(threshold uint8, keys int) bool {
 	return int(threshold)*2 > keys
 }

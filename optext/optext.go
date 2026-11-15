@@ -23,7 +23,7 @@ func Key(id op.KeyID) string {
 var kindNames = [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.KindRevokeEra: "revoke-era",
 	op.KindRevokeSubject: "revoke-subject", op.KindEnroll: "enroll",
 	op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
-	op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool"}
+	op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool", op.KindUpgrade: "upgrade"}
 
 func Kind(k op.Kind) string {
 	if int(k) < len(kindNames) && kindNames[k] != "" {
@@ -242,6 +242,8 @@ func Op(o *op.Op, name Namer) string {
 	case op.KindRootKeys:
 		r := &body.RootKeys
 		line("root keys %s, threshold %d", list(r.Keys.Len(), func(c *op.Cursor) string { k := c.PubKey(); return name(k.ID()) }, r.Keys.List), r.Threshold)
+	case op.KindUpgrade:
+		line("rules version %d from %s", body.Upgrade.Version, Stamp(body.Upgrade.At))
 	}
 	return b.String()
 }

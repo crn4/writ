@@ -83,3 +83,14 @@ func (f *Fold) distinct(keys op.PubKeys) error {
 	}
 	return nil
 }
+
+func (f *Fold) upgrade(x *ctx, b *op.Upgrade) error {
+	if !x.actor().Root {
+		return ErrRight
+	}
+	if !authz.Upgrade(f.s.Control(), x.t, b.Version, b.At) {
+		return ErrState
+	}
+	f.s.SetUpgrade(x.t, b.Version, b.At)
+	return nil
+}

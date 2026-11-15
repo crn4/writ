@@ -47,7 +47,14 @@ func (s *State) appendControl(dst []byte) []byte {
 	c := &s.control
 	dst = codec.AppendArray(dst, 8)
 	dst = codec.AppendBytes(dst, c.ChainID)
-	dst = codec.AppendUint(dst, c.AppVersion)
+	if c.At == 0 {
+		dst = codec.AppendUint(dst, c.AppVersion)
+	} else {
+		dst = codec.AppendArray(dst, 3)
+		dst = codec.AppendUint(dst, c.AppVersion)
+		dst = codec.AppendUint(dst, c.Next)
+		dst = codec.AppendUint(dst, c.At)
+	}
 	dst = codec.AppendUint(dst, c.Regenesis)
 	dst = c.Params.Append(dst)
 	dst = codec.AppendArray(dst, uint64(len(c.RootKeys)))

@@ -23,6 +23,7 @@ var (
 	ErrTime      = errors.New("regen: the genesis time is before the time of H")
 	ErrAnchors   = errors.New("regen: invalid anchor set")
 	ErrSignature = errors.New("regen: not enough valid root signatures")
+	ErrVersion   = errors.New("regen: the app version is not the rules version at H")
 )
 
 type Record struct {
@@ -155,6 +156,9 @@ func (r *Record) Verify(s *state.State, timeH uint64) error {
 	}
 	if err != nil {
 		return err
+	}
+	if r.AppVersion != c.Version(timeH) {
+		return ErrVersion
 	}
 	if err := r.anchorsValid(s); err != nil {
 		return err

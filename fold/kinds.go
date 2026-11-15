@@ -36,6 +36,8 @@ func (f *Fold) kind(x *ctx) error {
 		return f.anchorSet(x, &o.Body.AnchorSet)
 	case op.KindRootKeys:
 		return f.rootKeys(x, &o.Body.RootKeys)
+	case op.KindUpgrade:
+		return f.upgrade(x, &o.Body.Upgrade)
 	}
 	return ErrState
 }

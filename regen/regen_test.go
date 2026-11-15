@@ -341,3 +341,43 @@ func TestAnchorsKnownBeforeH(t *testing.T) {
 		t.Fatalf("a key introduced after H_r counted as known: %v", err)
 	}
 }
+
+func TestRegenesisKeepsRulesVersion(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		at      uint64
+		version uint64
+		want    error
+		later   uint64
+	}{
+		{"pending at H, same rules", 1_800_000_501, 0, nil, 0},
+		{"pending at H, the next rules", 1_800_000_501, 1, ErrVersion, 0},
+		{"took effect at H, new rules", 1_800_000_500, 1, nil, 0},
+		{"took effect at H, back to the old rules", 1_800_000_500, 0, ErrVersion, 0},
+		{"took effect at H, rules beyond", 1_800_000_500, 2, ErrVersion, 0},
+		{"pending at H, past T at the new genesis, same rules", 1_800_000_501, 0, nil, 100},
+		{"pending at H, past T at the new genesis, the next rules", 1_800_000_501, 1, ErrVersion, 100},
+	} {
+		n := newNet(t, 3, 2)
+		n.s.SetUpgrade(n.g.Time, 1, c.at)
+		n.s.Commit()
+		r := n.record(t, n.anchors...)
+		r.AppVersion = c.version
+		r.GenesisTime += c.later
+		for _, i := range []uint8{0, 1} {
+			if err := r.Sign(&n.roots[i], i, rand.Reader); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Verify(n.s, n.timeH); !errors.Is(err, c.want) && err != c.want {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.want != nil {
+			continue
+		}
+		r.Apply(n.s)
+		if ctl := n.s.Control(); ctl.AppVersion != c.version || ctl.At != 0 || n.s.Version(c.at+1000) != c.version {
+			t.Fatalf("%s: after Regenesis %+v", c.name, ctl)
+		}
+	}
+}

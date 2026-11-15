@@ -68,6 +68,7 @@ Signature = bytes(64)                      Ed25519 R‖S, or P-256 r‖s with lo
 | 12 | `anchor-set` | `[remove [bytes(32)] set, add [Anchor] set]`, not both empty | for each added anchor in order: its freshness key |
 | 13 | `root-keys` | `[[PubKey]+, threshold]` | each new key in order |
 | 14 | `pool` | `[pool PubKey, tags [Path] set, owner Path, memberLimit]` | pool key |
+| 15 | `upgrade` | `[version, T]`, both above 0 | — |
 
 Kinds 5 and 7 are not assigned and are rejected.
 

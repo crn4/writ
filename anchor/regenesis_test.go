@@ -31,7 +31,7 @@ func TestInitChainFromRegenesis(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), Anchors: as, Height: f.Height, HeaderHash: [32]byte{1},
-		AppHash: f.AppHash, GenesisTime: f.Time + 100, AppVersion: 3}
+		AppHash: f.AppHash, GenesisTime: f.Time + 100}
 	if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestInitChainFromRegenesis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.ConsensusParams.GetVersion().GetApp() != 3 {
+	if res.ConsensusParams.GetVersion().GetApp() != 0 {
 		t.Fatalf("app version in the consensus params: %v", res.ConsensusParams)
 	}
 	want := r.Apply(st)

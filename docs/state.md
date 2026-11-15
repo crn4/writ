@@ -16,7 +16,8 @@ How the fold keeps the state and what the AppHash covers. Rules are in `architec
 Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may be `null`. A subject is the kid of its only key. Paths are their CBOR bytes.
 
 ```
-Control = [chainID, appVersion, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
+Control = [chainID, Version, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
+Version = appVersion / [appVersion, next, T]
 Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, networkPrefix(6), networkName(label)]
 Anchor  = [validator bytes(32), freshness kid]
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
@@ -65,8 +66,11 @@ Every operation by a key also rewrites the author's `counter`, `day` and `dayCou
 | adopt | — | each era `issuer`, `author`; each fact `basis`, `author` |
 | anchor-set | freshness keys in list order | Control |
 | root-keys | root keys in list order | Control; old root keys `dead` |
+| upgrade | — | Control: `[version(t), version, T]` |
 
 Within one operation the parts apply in the order of `operations.md`; any failure rolls the journal back.
+
+The rules version at time `t` is `next` when `T ≤ t`, else `appVersion`; the switch at T writes nothing, so a block at or after T without operations leaves the AppHash unchanged. `Version` is the plain `appVersion` while no Upgrade was ever applied since the last Regenesis, so a state without one encodes as before. An Upgrade is admitted only from the root, when no switch is pending at `t`, with `version` equal to the rules version at `t` plus one and `t < T ≤ t + 30 days`; it folds a switch that already took effect into `appVersion`. Regenesis keeps the rules version at H (its record must carry it) and clears the switch, so a Regenesis is the way to cancel an Upgrade still pending at H (`regenesis.md`).
 
 ## Derived state
 
@@ -88,7 +92,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 
 ## Fold
 
-`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole. The AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. `Apply(envelope, t)`:
+`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole, and so does a block whose rules version at its time is above the one the release implements (the release stops instead of applying it; an operation checked at such a time is refused the same way). The AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. `Apply(envelope, t)`:
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`.

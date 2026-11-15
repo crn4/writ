@@ -111,7 +111,6 @@ func (e *Env) regenDraft(args []string) error {
 	id := fs.String("chain", "", "new chain id")
 	anchors := fs.String("anchors", "", "new anchor set, VALIDATOR-HEX:FRESHNESS-HEX,...")
 	at := fs.Uint64("time", 0, "genesis time of the new chain, unix (default now)")
-	version := fs.Uint64("app-version", 0, "application version of the new chain")
 	out := fs.String("out", "", "record file to write")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -135,7 +134,7 @@ func (e *Env) regenDraft(args []string) error {
 	if err != nil {
 		return err
 	}
-	r := &regen.Record{Number: s.Control().Regenesis + 1, ChainID: []byte(*id), AppVersion: *version, Anchors: as,
+	r := &regen.Record{Number: s.Control().Regenesis + 1, ChainID: []byte(*id), AppVersion: s.Version(x.File.Time), Anchors: as,
 		Height: x.File.Height, HeaderHash: x.HeaderHash, AppHash: x.File.AppHash, GenesisTime: *at}
 	if r.GenesisTime == 0 {
 		r.GenesisTime = max(e.Now(), x.File.Time)

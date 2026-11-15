@@ -292,4 +292,10 @@ func (s *State) Regenesis(chainID []byte, appVersion uint64, anchors []op.Anchor
 		next = append(next, Anchor{Validator: a.Validator, Freshness: kid})
 	}
 	c.ChainID, c.AppVersion, c.Regenesis, c.Anchors = append([]byte(nil), chainID...), appVersion, c.Regenesis+1, next
+	c.Next, c.At = 0, 0
+}
+
+func (s *State) SetUpgrade(t, next, at uint64) {
+	c := s.editControl()
+	c.AppVersion, c.Next, c.At = c.Version(t), next, at
 }

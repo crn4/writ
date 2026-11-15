@@ -14,6 +14,8 @@ type Anchor struct {
 type Control struct {
 	ChainID     []byte
 	AppVersion  uint64
+	Next        uint64
+	At          uint64
 	Regenesis   uint64
 	Params      params.Params
 	RootKeys    []KID
@@ -63,6 +65,21 @@ type refID uint64
 
 func refKey(author KID, counter uint64) refID {
 	return refID(uint64(author)<<32 | counter&0xffffffff)
+}
+
+func (c Control) Version(t uint64) uint64 {
+	if c.At != 0 && t >= c.At {
+		return c.Next
+	}
+	return c.AppVersion
+}
+
+func (c Control) Pending(t uint64) bool {
+	return c.At != 0 && t < c.At
+}
+
+func (s *State) Version(t uint64) uint64 {
+	return s.control.Version(t)
 }
 
 func (s *State) Control() Control {

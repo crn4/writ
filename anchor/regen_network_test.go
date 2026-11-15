@@ -84,7 +84,7 @@ func TestRegenesisHomes(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), Anchors: as, Height: e.File.Height, HeaderHash: e.HeaderHash,
-			AppHash: e.File.AppHash, GenesisTime: e.File.Time, AppVersion: 2}
+			AppHash: e.File.AppHash, GenesisTime: e.File.Time}
 		if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestRegenesisHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
-	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" || doc.ConsensusParams.Version.App != 2 {
+	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" || doc.ConsensusParams.Version.App != 0 {
 		t.Fatalf("genesis: %v", err)
 	}
 	empty := &App{}

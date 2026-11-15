@@ -540,6 +540,27 @@ PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis
                                                 "initSnapshotUnchecked", "installOverExisting", "baseAnyRegenesis", "baseGenesisChain",
                                                 "baseGenesisFileAny", "initSnapshotFirst")})
 PACKAGES.update({name: "./regen/" for name in ("regenAnySignatures", "regenAnyNumber", "regenAnyAppHash", "regenEarlyGenesis", "regenAnyFreshness")})
+
+MUTANTS.update({
+    "upgradeSwitchEarly": [("state/state.go", "\tif c.At != 0 && t >= c.At {\n\t\treturn c.Next", "\tif c.At != 0 && t+1 >= c.At {\n\t\treturn c.Next")],
+    "upgradeVersionSkip": [("authz/bounds.go", "version == c.Version(t)+1", "version > c.Version(t)")],
+    "upgradeAnyone": [("fold/control.go", "\tif !x.actor().Root {\n\t\treturn ErrRight\n\t}\n\tif !authz.Upgrade(", "\tif !authz.Upgrade(")],
+    "upgradeTwicePending": [("authz/bounds.go", "return !c.Pending(t) && version", "return version")],
+    "upgradeAtPast": [("authz/bounds.go", "&& at > t &&", "&& at >= t &&")],
+    "upgradeFarT": [("authz/bounds.go", " && at-t <= UpgradeLead", "")],
+    "upgradeNoHalt": [("fold/block.go", "\tif f.s.Version(t) > f.known {\n\t\treturn ErrUpgrade", "\tif false {\n\t\treturn ErrUpgrade")],
+    "upgradeOpNoHalt": [("fold/fold.go", "\tif f.s.Version(t) > f.known {\n\t\treturn ErrUpgrade", "\tif false {\n\t\treturn ErrUpgrade")],
+    "upgradePendingUnhashed": [("state/hash.go", "\tif c.At == 0 {\n\t\tdst = codec.AppendUint(dst, c.AppVersion)", "\tif true {\n\t\tdst = codec.AppendUint(dst, c.AppVersion)")],
+    "upgradeRestoreAnyNext": [("state/restore.go", "c.Next == 0 || c.Next != c.AppVersion+1 {", "c.Next == 0 {")],
+    "upgradeRestoreWrap": [("state/restore.go", "c.At == 0 || c.Next == 0 || c.Next", "c.At == 0 || c.Next")],
+    "upgradeRegenKeepsPending": [("state/ops.go", "\tc.Next, c.At = 0, 0\n", "")],
+    "regenVersionAtGenesis": [("regen/regen.go", "\tif r.AppVersion != c.Version(timeH) {", "\tif r.AppVersion != c.Version(r.GenesisTime) {")],
+    "proposeRefusedNoReplay": [("fold/check.go", "\terr := c.f.Block(txs, t, errs)\n\tc.f.s.Rollback(c.base)\n", "\terr := c.f.Block(txs, t, errs)\n\tif err != nil {\n\t\treturn err\n\t}\n\tc.f.s.Rollback(c.base)\n")],
+    "regenAnyVersion": [("regen/regen.go", "\tif r.AppVersion != c.Version(timeH) {\n\t\treturn ErrVersion", "\tif false {\n\t\treturn ErrVersion")],
+})
+PACKAGES.update({name: "./state/" for name in ("upgradePendingUnhashed", "upgradeRestoreAnyNext", "upgradeRestoreWrap", "upgradeRegenKeepsPending")})
+PACKAGES["regenAnyVersion"] = "./regen/"
+PACKAGES["regenVersionAtGenesis"] = "./regen/"
 MUTANTS.update({
     "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
     "regenRootSameKeyTwice": [("regen/regen.go", "if c == index || a == alg && string(b) == string(raw) {", "if c == index || false && a == alg && string(b) == string(raw) {")],

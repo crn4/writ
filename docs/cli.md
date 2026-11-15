@@ -88,7 +88,7 @@ writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNI
 writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
 writ chain regenesis -record FILE -rpc URLS
 writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] [-out FILE]
-writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] [-app-version N] -out FILE | regen sign FILE -key NAME | regen show FILE
+writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] -out FILE | regen sign FILE -key NAME | regen show FILE
 writ gateway publish -as NAME [-era REF] [-yes]
 writ invite [-area PATH] [-tags PATHS] [-ipv4 A] [-as NAME] [-era REF] [-json]
 ```

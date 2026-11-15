@@ -19,12 +19,13 @@ const (
 	KindAnchorSet     Kind = 12
 	KindRootKeys      Kind = 13
 	KindPool          Kind = 14
+	KindUpgrade       Kind = 15
 )
 
 func (k Kind) Valid() bool {
 	switch k {
 	case KindGrant, KindExtend, KindRevokeEra, KindRevokeSubject, KindEnroll, KindAssert,
-		KindRetract, KindRetire, KindAdopt, KindAnchorSet, KindRootKeys, KindPool:
+		KindRetract, KindRetire, KindAdopt, KindAnchorSet, KindRootKeys, KindPool, KindUpgrade:
 		return true
 	}
 	return false
@@ -134,6 +135,11 @@ type RootKeys struct {
 	Threshold uint8
 }
 
+type Upgrade struct {
+	Version uint64
+	At      uint64
+}
+
 type Body struct {
 	Grant         Grant
 	Extend        Extend
@@ -147,6 +153,7 @@ type Body struct {
 	AnchorSet     AnchorSet
 	RootKeys      RootKeys
 	Pool          Pool
+	Upgrade       Upgrade
 }
 
 func (b *Body) decode(d *codec.Decoder, lim *Limits, k Kind) error {
@@ -187,6 +194,9 @@ func (b *Body) decode(d *codec.Decoder, lim *Limits, k Kind) error {
 	case KindPool:
 		b.Pool = Pool{}
 		return b.Pool.decode(d, lim)
+	case KindUpgrade:
+		b.Upgrade = Upgrade{}
+		return b.Upgrade.decode(d)
 	}
 	return ErrValue
 }
@@ -217,6 +227,8 @@ func (b *Body) append(dst []byte, k Kind) []byte {
 		return b.RootKeys.Append(dst)
 	case KindPool:
 		return b.Pool.Append(dst)
+	case KindUpgrade:
+		return b.Upgrade.Append(dst)
 	}
 	return dst
 }

@@ -57,7 +57,7 @@ type LoadStats struct {
 	Facts, FactsDead      [state.FactPool + 1]int
 	Eras, ErasDead        int
 	Ops, Blocks           int
-	Kinds                 [op.KindPool + 1]int
+	Kinds                 [op.KindUpgrade + 1]int
 	Ed25519, P256         int
 	LiveNodes             int
 	Nodes                 int
@@ -186,7 +186,7 @@ func (trusted) Verify(sig.Alg, []byte, []byte, *sig.Signature) bool { return tru
 
 var growthMix = mix(map[op.Kind]int{op.KindGrant: 1, op.KindEnroll: 45, op.KindPool: 4, op.KindAssert: 30, op.KindRetract: 20})
 
-const kindAdoptEra = op.KindPool + 1
+const kindAdoptEra = op.KindUpgrade + 1
 
 var churnMix = mix(map[op.Kind]int{kindAdoptEra: 1, op.KindEnroll: 35, op.KindRetire: 10, op.KindAssert: 18, op.KindRetract: 18, op.KindGrant: 4,
 	op.KindRevokeEra: 3, op.KindAdopt: 4, op.KindPool: 2, op.KindExtend: 2})

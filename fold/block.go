@@ -15,6 +15,9 @@ func (f *Fold) Block(txs [][]byte, t uint64, errs []error) error {
 	if t < f.last {
 		return ErrTime
 	}
+	if f.s.Version(t) > f.known {
+		return ErrUpgrade
+	}
 	errs = errs[:len(txs)]
 	f.startBlock()
 	lim := f.s.Params().Limits

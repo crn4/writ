@@ -397,3 +397,26 @@ func (r RootKeys) Append(dst []byte) []byte {
 	dst = r.Keys.Append(dst)
 	return codec.AppendUint(dst, uint64(r.Threshold))
 }
+
+func (u *Upgrade) decode(d *codec.Decoder) error {
+	if err := d.ArrayOf(2); err != nil {
+		return err
+	}
+	var err error
+	if u.Version, err = d.Uint(); err != nil {
+		return err
+	}
+	if u.At, err = d.Uint(); err != nil {
+		return err
+	}
+	if u.Version == 0 || u.At == 0 {
+		return ErrValue
+	}
+	return nil
+}
+
+func (u Upgrade) Append(dst []byte) []byte {
+	dst = codec.AppendArray(dst, 2)
+	dst = codec.AppendUint(dst, u.Version)
+	return codec.AppendUint(dst, u.At)
+}
