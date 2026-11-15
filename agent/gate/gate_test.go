@@ -577,3 +577,28 @@ func TestAnchorTriesDoNotChangeRounds(t *testing.T) {
 	close(stop)
 	<-done
 }
+
+func TestTimedPerBoot(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	if g.Timed() {
+		t.Fatal("timed before any round")
+	}
+	round(t, g, w)
+	if !g.Timed() {
+		t.Fatal("not timed after a grant")
+	}
+	w.clock.boot = fresh.BootID{2}
+	if g.Timed() {
+		t.Fatal("timed on another boot")
+	}
+	reopened := w.gate(t)
+	if reopened.Timed() {
+		t.Fatal("timed on another boot after reopening the saved state")
+	}
+	w.advance(5)
+	round(t, reopened, w)
+	if !reopened.Timed() {
+		t.Fatal("not timed after the boot's first grant")
+	}
+}

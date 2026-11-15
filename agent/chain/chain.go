@@ -91,7 +91,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	root := follow.Trust{Height: p.Light.TrustHeight, Hash: [32]byte(hash)}
-	if p.Light.Snapshot {
+	if p.Light.Snapshot && root.Height >= 2 {
 		boot(p, g, root, log)
 	}
 	headPath := filepath.Join(p.Dir, headFile)
@@ -171,7 +171,7 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	h, err := follow.Target(ctx, c.tips, c.ask)
-	if err != nil {
+	if err != nil || !c.Gate.Timed() {
 		return false, err
 	}
 	ok, err := c.Pinned.Climb(ctx, h)

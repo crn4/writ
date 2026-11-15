@@ -168,6 +168,11 @@ MUTANTS = {
     "gateIgnoresApplied": [('agent/gate/gate.go', '\tif newest != nil && height() < newest.Height {', '\tif false {')],
     "gateCountsAhead": [('agent/gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
     "gateAheadFails": [('agent/gate/gate.go', '\tcase CodeAhead:\n\tdefault:', '\tdefault:')],
+    "chainClimbsUntimed": [('agent/chain/chain.go', '\tif err != nil || !c.Gate.Timed() {', '\tif err != nil || !c.Gate.Timed() && false {')],
+    "chainNeverClimbs": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn false && err == nil && g.rule.Granted(boot)')],
+    "gateTimedAnyBoot": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
+    "gateTimedAnyBootRelay": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
+    "chainSnapshotAtOne": [('agent/chain/chain.go', '\tif p.Light.Snapshot && root.Height >= 2 {', '\tif p.Light.Snapshot {')],
     "gateFailsOffline": [('agent/gate/gate.go', '\tif online {', '\tif online || len(g.failed) > 0 {')],
     "gateSetsAhead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeStale, 0', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeAhead, 0')],
     "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
@@ -510,6 +515,11 @@ PACKAGES.update({name: "agent/follow:TestBoot.*" for name in ("bootAtOrAboveRoot
                                                             "bootPieceOverrun", "bootFirstSourceOnly", "bootAnyNextSet")})
 PACKAGES.update({name: "anchor:TestNoOpsInASecondTaken" for name in ("sameSecondPrepare", "sameSecondProcess", "sameSecondEmptyRefused")})
 PACKAGES["bootKeepsStaleHead"] = "agent/relayd:TestRelayStartsFromASnapshot"
+PACKAGES["chainClimbsUntimed"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
+PACKAGES["chainNeverClimbs"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
+PACKAGES["gateTimedAnyBoot"] = "agent/gate:TestTimedPerBoot"
+PACKAGES["gateTimedAnyBootRelay"] = "agent/relayd:TestRebootClimbsOnlyAfterTheBootsFirstRound"
+PACKAGES["chainSnapshotAtOne"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
 PACKAGES.update({name: "agent/mobile:TestPhoneStartsFromASnapshot" for name in ("phoneBootNoTrust", "phoneBootOff", "phoneBootNoSave", "phoneSnapshotAlways")})
 PACKAGES.update({name: "./ledger/" for name in ("baseBeforeNow", "baseAnyGenesis", "baseAnyChain", "baseAnyAnchorKey", "baseBesideOld",
                                                 "initSnapshotUnchecked", "installOverExisting", "baseAnyRegenesis", "baseGenesisChain",

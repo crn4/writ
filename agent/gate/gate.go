@@ -196,6 +196,13 @@ func (g *Gate) Left() time.Duration {
 	return time.Duration(g.rule.Left(clock, boot)) * time.Second
 }
 
+func (g *Gate) Timed() bool {
+	boot, err := g.clock.Boot()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return err == nil && g.rule.Granted(boot)
+}
+
 func (g *Gate) LastRound() (time.Time, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

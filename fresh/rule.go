@@ -132,6 +132,8 @@ func offset(t, clock uint64) int64 {
 	return int64(t) - int64(clock)
 }
 
+func (r *Rule) Granted(boot BootID) bool { return r.granted(boot) }
+
 func (r *Rule) granted(boot BootID) bool {
 	return r.s.Grant.OK && r.s.Grant.Base.Boot == boot && r.s.Grant.Base.OK
 }
