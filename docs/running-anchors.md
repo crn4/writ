@@ -98,7 +98,7 @@ Each host runs a relay next to its anchor (`docs/relay.md`). Its `relay.json` li
 
 ## Residual risks with 4 anchors
 
-- **Two anchors down at once stop the network.** No blocks and no pulse: nodes go stale and stop passing traffic when their freshness runs out. When the two come back, the network goes on by itself. If their keys are lost, there is no way back in this version: clients cannot follow a Regenesis yet, so the recovery is a new network.
+- **Two anchors down at once stop the network.** No blocks and no pulse: nodes go stale and stop passing traffic when their freshness runs out. When one of them comes back, the network goes on by itself. If their keys are lost, there is no way back in this version: clients cannot follow a Regenesis yet, so the recovery is a new network.
 - **Anchors that share a provider fail together.** Two anchors with one provider make one provider outage a stop of the network.
 - **A third of the clocks wrong or more** stops the pulse (above).
 - **A lost anchor is not restored, and its replacement is not ready yet** (above). Until it is, the network runs one anchor short, and each restart of another anchor (for `peers`, for an upgrade) stops blocks and the pulse while it lasts.
