@@ -137,11 +137,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let ipv6 = NEIPv6Settings(addresses: [address], networkPrefixLengths: [128])
         ipv6.includedRoutes = [NEIPv6Route(destinationAddress: String(prefix[0]), networkPrefixLength: NSNumber(value: length))]
         settings.ipv6Settings = ipv6
-        if let routing, let address = routing.ipv4 ?? (routing.prefixes.isEmpty ? nil : unassigned) {
-            let ipv4 = NEIPv4Settings(addresses: [address], subnetMasks: ["255.255.255.255"])
-            ipv4.includedRoutes = try routing.prefixes.map(route)
-            settings.ipv4Settings = ipv4
-        }
+        let ipv4 = NEIPv4Settings(addresses: [routing?.ipv4 ?? unassigned], subnetMasks: ["255.255.255.255"])
+        ipv4.includedRoutes = try [route(carrierGrade)] + (routing?.prefixes ?? []).map(route)
+        settings.ipv4Settings = ipv4
         if let server = routing?.dns {
             let dns = NEDNSSettings(servers: [server])
             dns.matchDomains = [""]
@@ -157,6 +155,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     static let unassigned = "192.0.0.8"
+    static let carrierGrade = "100.64.0.0/10"
 
     static func virtualDNS(_ prefix: String) -> String? {
         guard let base = prefix.split(separator: "/").first else { return nil }
