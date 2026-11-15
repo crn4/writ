@@ -332,7 +332,7 @@ func TestRegenesis(t *testing.T) {
 			copyFile(t, filepath.Join(c.TN.Home(i), f), filepath.Join(tn.Home(i), f))
 		}
 	}
-	keys, _, err := tn.Keys()
+	keys, err := tn.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}

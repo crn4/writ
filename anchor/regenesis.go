@@ -120,7 +120,7 @@ func RegenesisDoc(r *regen.Record, e *regenfile.Export) (*types.GenesisDoc, erro
 var ErrRegenesisHome = errors.New("anchor: a home does not fit the Regenesis record")
 
 func (tn *Testnet) Regenesis(r *regen.Record, e *regenfile.Export) error {
-	anchors, _, err := tn.Keys()
+	anchors, err := tn.Keys()
 	if err != nil {
 		return err
 	}

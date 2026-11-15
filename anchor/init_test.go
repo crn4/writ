@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -33,7 +34,7 @@ import (
 func keyedHome(t *testing.T) (string, genesis.Anchor, string) {
 	t.Helper()
 	tn := Testnet{Dir: t.TempDir(), Anchors: 1}
-	as, _, err := tn.Keys()
+	as, err := tn.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,7 @@ func keyedHome(t *testing.T) (string, genesis.Anchor, string) {
 func otherAnchors(t *testing.T, n int) ([]genesis.Anchor, []string) {
 	t.Helper()
 	tn := Testnet{Dir: t.TempDir(), Anchors: n}
-	as, _, err := tn.Keys()
+	as, err := tn.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +103,29 @@ func TestInit(t *testing.T) {
 			if err := os.Remove(filepath.Join(home, FreshnessFile)); err != nil {
 				t.Fatal(err)
 			}
+			return plain(t, home, own, id)
+		}},
+		{name: "a validator key file without its public key", err: ErrNoKeys, setup: func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			write(t, filepath.Join(home, "config", "priv_validator_key.json"), `{"address": "00", "priv_key": {"type": "tendermint/PrivKeyEd25519", "value": ""}}`)
+			return plain(t, home, own, id)
+		}},
+		{name: "a null public key", err: ErrNoKeys, setup: func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			write(t, filepath.Join(home, "config", "priv_validator_key.json"), `{"pub_key": null}`)
+			return plain(t, home, own, id)
+		}},
+		{name: "only the public key is read", setup: func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			path := filepath.Join(home, "config", "priv_validator_key.json")
+			b, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var f struct {
+				PubKey json.RawMessage `json:"pub_key"`
+			}
+			if err := json.Unmarshal(b, &f); err != nil {
+				t.Fatal(err)
+			}
+			write(t, path, `{"pub_key": `+string(f.PubKey)+`, "priv_key": "not a key"}`)
 			return plain(t, home, own, id)
 		}},
 		{name: "a home that signed", err: ErrUsed, setup: func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {

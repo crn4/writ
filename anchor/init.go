@@ -3,6 +3,7 @@ package anchor
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strings"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/crypto"
 	cmtjson "github.com/cometbft/cometbft/libs/json"
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
@@ -74,10 +76,16 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	if err != nil {
 		return out, err
 	}
-	var pv privval.FilePVKey
-	err = cmtjson.Unmarshal(kb, &pv)
+	var f struct {
+		PubKey json.RawMessage `json:"pub_key"`
+	}
+	err = json.Unmarshal(kb, &f)
 	clear(kb)
-	if err != nil || pv.PubKey == nil {
+	var validator crypto.PubKey
+	if err == nil && len(f.PubKey) > 0 {
+		err = cmtjson.Unmarshal(f.PubKey, &validator)
+	}
+	if err != nil || validator == nil {
 		return out, ErrNoKeys
 	}
 	nk, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
@@ -94,7 +102,7 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(pv.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)}
+	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(validator.Bytes()), Freshness: genesis.KeyOf(fp)}
 	out.Node = nk.ID()
 	if !slices.Contains(g.Anchors, out.Anchor) {
 		return out, ErrNotAnchor

@@ -63,7 +63,7 @@ func TestRegenesisHomes(t *testing.T) {
 	var tk snapshot.Taker
 	e := &regenfile.Export{HeaderHash: [32]byte{3}, File: tk.File(w.app.s, uint64(w.app.height), w.app.time, 2, 1<<20)}
 	tn := Testnet{Dir: t.TempDir(), Anchors: 2, Host: "127.0.0.1", BasePort: 40000}
-	keys, _, err := tn.Keys()
+	keys, err := tn.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestRegenesisHomes(t *testing.T) {
 		return r
 	}
 	other := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: 40000}
-	stranger, _, err := other.Keys()
+	stranger, err := other.Keys()
 	if err != nil {
 		t.Fatal(err)
 	}

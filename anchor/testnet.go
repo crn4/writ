@@ -62,20 +62,19 @@ func (tn *Testnet) Reflect(i int) string {
 	return fmt.Sprintf("udp://%s:%d", tn.Host, tn.port(i, 2))
 }
 
-func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
+func (tn *Testnet) Keys() ([]genesis.Anchor, error) {
 	if tn.Anchors < 1 || !filepath.IsAbs(tn.Dir) {
-		return nil, nil, ErrConfig
+		return nil, ErrConfig
 	}
 	tn.ids = make([]p2p.ID, tn.Anchors)
 	var anchors []genesis.Anchor
-	var validators []types.GenesisValidator
 	for i := range tn.Anchors {
 		home := tn.Home(i)
 		cfg := cmtcfg.DefaultConfig()
 		cfg.SetRoot(home)
 		for _, d := range []string{filepath.Dir(cfg.GenesisFile()), filepath.Dir(cfg.PrivValidatorStateFile())} {
 			if err := os.MkdirAll(d, 0o700); err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 		}
 		var pv *privval.FilePV
@@ -84,7 +83,7 @@ func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
 			pv = privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
 			pv.Save()
 		case err != nil:
-			return nil, nil, err
+			return nil, err
 		default:
 			if _, err := os.Stat(cfg.PrivValidatorStateFile()); errors.Is(err, fs.ErrNotExist) {
 				pv = privval.LoadFilePVEmptyState(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile())
@@ -95,7 +94,7 @@ func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
 		}
 		nk, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile())
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		tn.ids[i] = nk.ID()
 		path := filepath.Join(home, FreshnessFile)
@@ -106,17 +105,16 @@ func (tn *Testnet) Keys() ([]genesis.Anchor, []types.GenesisValidator, error) {
 			}
 		}
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		pub := fresh.Public()
 		fp, err := op.NewPubKey(pub.Alg(), pub.AppendBytes(nil))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		anchors = append(anchors, genesis.Anchor{Validator: hex.EncodeToString(pv.Key.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)})
-		validators = append(validators, types.GenesisValidator{Address: pv.Key.Address, PubKey: pv.Key.PubKey, Power: 1, Name: filepath.Base(home)})
 	}
-	return anchors, validators, nil
+	return anchors, nil
 }
 
 func (tn *Testnet) NodeIDs() []p2p.ID { return tn.ids }
@@ -125,7 +123,7 @@ func (tn *Testnet) Generate(g *genesis.Genesis) error {
 	if g.Time == 0 {
 		return ErrConfig
 	}
-	anchors, _, err := tn.Keys()
+	anchors, err := tn.Keys()
 	if err != nil {
 		return err
 	}

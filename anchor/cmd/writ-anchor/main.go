@@ -146,7 +146,7 @@ func keys(args []string) error {
 	if err := parse(); err != nil {
 		return err
 	}
-	anchors, _, err := tn.Keys()
+	anchors, err := tn.Keys()
 	if err != nil {
 		return err
 	}
