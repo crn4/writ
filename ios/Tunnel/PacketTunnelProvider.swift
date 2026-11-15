@@ -19,6 +19,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     @MainActor private var applying: Task<Void, Never>?
 
     override func startTunnel(options: [String: NSObject]?) async throws {
+        guard VPNConfig.enforced(protocolConfiguration) else {
+            let p = protocolConfiguration
+            throw CoreError("[settings] the VPN settings were saved by an older version of the app (enforceRoutes \(p.enforceRoutes), excludeLocalNetworks \(p.excludeLocalNetworks)): turn the VPN on in the app")
+        }
         let dir = try Store.directory()
         guard let package = try Store.loadPackage() else { throw CoreError("no network package") }
         guard let keys = try Store.loadKeys() else { throw CoreError("no keys") }

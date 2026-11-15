@@ -36,12 +36,8 @@ final class TunnelControl: ObservableObject {
                 throw CoreError("join a network first")
             }
             let manager = self.manager ?? NETunnelProviderManager()
-            let proto = NETunnelProviderProtocol()
-            proto.providerBundleIdentifier = Self.provider
-            proto.serverAddress = "writ"
-            manager.protocolConfiguration = proto
-            manager.localizedDescription = "writ"
-            manager.isOnDemandEnabled = false
+            if self.manager != nil { try await manager.loadFromPreferences() }
+            Self.configure(manager)
             manager.isEnabled = true
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
@@ -51,6 +47,17 @@ final class TunnelControl: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    static func configure(_ manager: NETunnelProviderManager) {
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = provider
+        proto.serverAddress = "writ"
+        proto.enforceRoutes = true
+        proto.excludeLocalNetworks = false
+        manager.protocolConfiguration = proto
+        manager.localizedDescription = "writ"
+        manager.isOnDemandEnabled = false
     }
 
     func stop() {
@@ -275,6 +282,11 @@ struct PhoneSummary: Equatable {
             return Problem(tone: .error, title: "The network package can't be used",
                            body: reason + " Make a new package on the Mac with writ chain bundle and paste it; the keys and this iPhone's history stay.",
                            fix: "Paste a new network package")
+        }
+        if code == "settings" {
+            return Problem(tone: .error, title: "Turn the VPN on here",
+                           body: "The VPN was started with settings saved by an older version of this app, which let a local network take the network's traffic. Turn it on with the switch in this app once; after that, Settings and Control Center work too.",
+                           fix: nil)
         }
         if code == "root" {
             return Problem(tone: .error, title: "The package doesn't match the network",

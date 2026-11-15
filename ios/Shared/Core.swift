@@ -1,9 +1,17 @@
 import Foundation
+import NetworkExtension
 import WritCore
 
 struct CoreError: LocalizedError {
     let errorDescription: String?
     init(_ text: String) { errorDescription = text }
+}
+
+enum VPNConfig {
+    static func enforced(_ proto: NEVPNProtocol?) -> Bool {
+        guard let proto else { return false }
+        return proto.enforceRoutes && !proto.excludeLocalNetworks
+    }
 }
 
 struct JoinCodes: Decodable {
