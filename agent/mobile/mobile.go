@@ -645,45 +645,46 @@ func (i *installer) Stale() {
 }
 
 type Status struct {
-	Running     bool           `json:"running"`
-	Error       string         `json:"error,omitempty"`
-	Code        string         `json:"code,omitempty"`
-	Fresh       bool           `json:"fresh"`
-	Up          bool           `json:"up"`
-	Peers       int            `json:"peers"`
-	Devices     []statusd.Peer `json:"devices"`
-	FreshLeft   int64          `json:"fresh_left"`
-	LastRound   int64          `json:"last_round"`
-	RoundOK     bool           `json:"round_ok"`
-	Version     string         `json:"version"`
-	Protocol    uint64         `json:"protocol"`
-	Height      uint64         `json:"height"`
-	Trusted     int64          `json:"trusted_height"`
-	TrustedHash string         `json:"trusted_hash,omitempty"`
-	Standing    string         `json:"standing"`
-	Refusal     string         `json:"refusal,omitempty"`
-	Conflicts   uint64         `json:"conflicts"`
-	Node        string         `json:"node"`
-	WireGuard   string         `json:"wireguard"`
-	Address     string         `json:"address"`
-	Server      string         `json:"server"`
-	ServerAt    string         `json:"server_endpoint"`
-	ServerFrom  string         `json:"server_endpoint_from"`
-	ServerSeen  int64          `json:"server_looked_at,omitempty"`
-	IPv4        string         `json:"ipv4,omitempty"`
-	Relay       string         `json:"relay,omitempty"`
-	Registered  bool           `json:"relay_registered"`
-	Routes      []Route        `json:"routes"`
-	Gateways    []Gateway      `json:"gateways"`
-	RoutesError string         `json:"routes_error,omitempty"`
-	DNS         string         `json:"dns"`
-	DNSAddress  string         `json:"dns_address"`
-	DNSServers  []string       `json:"dns_servers,omitempty"`
-	DNSGateway  *GatewayDNS    `json:"dns_gateway,omitempty"`
-	Heap        uint64         `json:"heap_bytes"`
-	Memory      uint64         `json:"go_memory_bytes"`
-	Goroutines  uint64         `json:"goroutines"`
-	Log         []string       `json:"log"`
+	Running     bool             `json:"running"`
+	Error       string           `json:"error,omitempty"`
+	Code        string           `json:"code,omitempty"`
+	Fresh       bool             `json:"fresh"`
+	Up          bool             `json:"up"`
+	Peers       int              `json:"peers"`
+	Devices     []statusd.Peer   `json:"devices"`
+	Anchors     []statusd.Anchor `json:"anchors"`
+	FreshLeft   int64            `json:"fresh_left"`
+	LastRound   int64            `json:"last_round"`
+	RoundOK     bool             `json:"round_ok"`
+	Version     string           `json:"version"`
+	Protocol    uint64           `json:"protocol"`
+	Height      uint64           `json:"height"`
+	Trusted     int64            `json:"trusted_height"`
+	TrustedHash string           `json:"trusted_hash,omitempty"`
+	Standing    string           `json:"standing"`
+	Refusal     string           `json:"refusal,omitempty"`
+	Conflicts   uint64           `json:"conflicts"`
+	Node        string           `json:"node"`
+	WireGuard   string           `json:"wireguard"`
+	Address     string           `json:"address"`
+	Server      string           `json:"server"`
+	ServerAt    string           `json:"server_endpoint"`
+	ServerFrom  string           `json:"server_endpoint_from"`
+	ServerSeen  int64            `json:"server_looked_at,omitempty"`
+	IPv4        string           `json:"ipv4,omitempty"`
+	Relay       string           `json:"relay,omitempty"`
+	Registered  bool             `json:"relay_registered"`
+	Routes      []Route          `json:"routes"`
+	Gateways    []Gateway        `json:"gateways"`
+	RoutesError string           `json:"routes_error,omitempty"`
+	DNS         string           `json:"dns"`
+	DNSAddress  string           `json:"dns_address"`
+	DNSServers  []string         `json:"dns_servers,omitempty"`
+	DNSGateway  *GatewayDNS      `json:"dns_gateway,omitempty"`
+	Heap        uint64           `json:"heap_bytes"`
+	Memory      uint64           `json:"go_memory_bytes"`
+	Goroutines  uint64           `json:"goroutines"`
+	Log         []string         `json:"log"`
 }
 
 var standings = [...]string{follow.Pending: "pending", follow.Trusted: "trusted", follow.Refused: "refused"}
@@ -740,6 +741,7 @@ func (c *Core) Status() Status {
 	if at, ok := c.gate.LastRound(); !at.IsZero() {
 		st.LastRound, st.RoundOK = at.Unix(), ok
 	}
+	st.Anchors = statusd.Anchors(c.net.URLs(), c.gate.Tries(nil))
 	st.Devices = []statusd.Peer{}
 	if v := c.devices.Load(); v != nil {
 		st.Protocol = v.Protocol

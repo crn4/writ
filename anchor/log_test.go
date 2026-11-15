@@ -90,3 +90,45 @@ func TestLogLevelDefaultAndFile(t *testing.T) {
 		}
 	}
 }
+
+func TestClockWatchLogsTransitions(t *testing.T) {
+	cases := []struct {
+		name  string
+		reads []bool
+		want  []string
+	}{
+		{"synchronized throughout", []bool{true, true, true}, nil},
+		{"lost and regained", []bool{true, true, false, false, true, true}, []string{"error", "info"}},
+		{"unsynchronized at start", []bool{false, false, true}, []string{"error", "info"}},
+		{"flapping", []bool{true, false, true, false}, []string{"error", "info", "error"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var got []string
+			i := 0
+			w := clockWatch(func() (bool, error) { ok := c.reads[i]; i++; return ok, nil }, lines{&got})
+			for range c.reads {
+				w()
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("logged %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestClockWatchReadErrorKeepsTheState(t *testing.T) {
+	var got []string
+	reads := []struct {
+		ok  bool
+		err error
+	}{{true, nil}, {false, os.ErrPermission}, {false, os.ErrPermission}, {true, nil}}
+	i := 0
+	w := clockWatch(func() (bool, error) { r := reads[i]; i++; return r.ok, r.err }, lines{&got})
+	for range reads {
+		w()
+	}
+	if !slices.Equal(got, []string{"error"}) {
+		t.Fatalf("logged %v", got)
+	}
+}

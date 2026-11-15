@@ -9,12 +9,15 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/crn4/writ/agent/gate"
 )
 
 type source struct {
@@ -101,10 +104,12 @@ func TestAnswers(t *testing.T) {
 		{"full", Status{Version: "v", Network: "home", Name: "mac.home.internal", IPv6: "fd00::1", Fresh: true, FreshLeft: 240, Up: true, Height: 9,
 			Peers: []Peer{{Name: "nas.home.internal", IPv6: "fd00::2", IPv4: "100.64.0.2", Handshake: 1800000000, Relayed: true}}}, nil,
 			Status{Version: "v", Network: "home", Name: "mac.home.internal", IPv6: "fd00::1", Fresh: true, FreshLeft: 240, Up: true, Height: 9,
-				Peers: []Peer{{Name: "nas.home.internal", IPv6: "fd00::2", IPv4: "100.64.0.2", Handshake: 1800000000, Relayed: true}}}},
-		{"no peers is an empty list", Status{Network: "home"}, nil, Status{Network: "home", Peers: []Peer{}}},
-		{"a long error is cut", Status{Error: long}, nil, Status{Error: long[:maxError], Peers: []Peer{}}},
-		{"what the caller writes changes nothing", Status{Height: 3}, []byte{2, 0, 0, 0, 5, 'd', 'r', 'a', 'f', 't'}, Status{Height: 3, Peers: []Peer{}}},
+				Peers: []Peer{{Name: "nas.home.internal", IPv6: "fd00::2", IPv4: "100.64.0.2", Handshake: 1800000000, Relayed: true}}, Anchors: []Anchor{}}},
+		{"anchors", Status{Network: "home", Anchors: []Anchor{{URL: "https://192.0.2.1:26658", LastTry: 1800000100, LastOK: 1800000000, Error: "http 503", Fails: 2}}}, nil,
+			Status{Network: "home", Peers: []Peer{}, Anchors: []Anchor{{URL: "https://192.0.2.1:26658", LastTry: 1800000100, LastOK: 1800000000, Error: "http 503", Fails: 2}}}},
+		{"no peers is an empty list", Status{Network: "home"}, nil, Status{Network: "home", Peers: []Peer{}, Anchors: []Anchor{}}},
+		{"a long error is cut", Status{Error: long}, nil, Status{Error: long[:maxError], Peers: []Peer{}, Anchors: []Anchor{}}},
+		{"what the caller writes changes nothing", Status{Height: 3}, []byte{2, 0, 0, 0, 5, 'd', 'r', 'a', 'f', 't'}, Status{Height: 3, Peers: []Peer{}, Anchors: []Anchor{}}},
 	} {
 		src := &source{st: c.st}
 		path := start(t, src, 2)
@@ -296,5 +301,15 @@ func TestSlowReader(t *testing.T) {
 		if len(b) == 0 || time.Since(at) > 3*time.Second {
 			t.Fatalf("%s: the slot of a caller that does not read was held %v", c.name, time.Since(at))
 		}
+	}
+}
+
+func TestAnchorsFromTries(t *testing.T) {
+	tries := []gate.Try{{At: 20, OK: 20, Code: gate.CodeOK}, {At: 21, OK: 5, Code: gate.CodeHTTP, Status: 503, Fails: 3}, {}, {At: 22, Code: gate.CodeAhead}}
+	got := Anchors([]string{"https://a", "https://b", "https://c"}, tries)
+	want := []Anchor{{URL: "https://a", LastTry: 20, LastOK: 20}, {URL: "https://b", LastTry: 21, LastOK: 5, Error: "http 503", Fails: 3},
+		{URL: "https://c"}, {LastTry: 22, Error: "ahead"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
 	}
 }

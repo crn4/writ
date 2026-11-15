@@ -10,6 +10,14 @@ struct AgentStatus: Decodable, Equatable {
         let state: String?
     }
 
+    struct Anchor: Decodable, Equatable {
+        let url: String
+        let lastTry: Int64
+        let lastOk: Int64
+        let error: String
+        let fails: UInt32
+    }
+
     let version: String
     let network: String
     let name: String
@@ -26,6 +34,7 @@ struct AgentStatus: Decodable, Equatable {
     let error: String
     let code: String?
     let peers: [Peer]
+    let anchors: [Anchor]?
 
     static func decode(_ data: Data) -> AgentStatus? {
         let decoder = JSONDecoder()

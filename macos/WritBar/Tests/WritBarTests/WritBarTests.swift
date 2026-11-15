@@ -37,6 +37,13 @@ final class WritBarTests: XCTestCase {
         XCTAssertNil(o?.peers.first?.state)
     }
 
+    func testDecodeAnchors() {
+        let json = Self.sample.replacingOccurrences(of: "\"peers\":", with: "\"anchors\":[{\"url\":\"https://192.0.2.1:26668\",\"last_try\":5,\"last_ok\":4,\"error\":\"http 503\",\"fails\":2}],\"peers\":")
+        let s = AgentStatus.decode(Data(json.utf8))
+        XCTAssertEqual(s?.anchors, [AgentStatus.Anchor(url: "https://192.0.2.1:26668", lastTry: 5, lastOk: 4, error: "http 503", fails: 2)])
+        XCTAssertNil(status().anchors, "an agent without anchors")
+    }
+
     func testSummary() {
         let cases: [(String, Reading, Bool, Health, String, String)] = [
             ("fresh and up", .status(status()), true, .connected, "Connected", "Up to date · checked 38 s ago"),
@@ -56,6 +63,50 @@ final class WritBarTests: XCTestCase {
             XCTAssertEqual(s.title, title, name)
             XCTAssertEqual(s.detail, detail, name)
         }
+    }
+
+    func anchor(_ host: String, lastTry: Int64 = 1_800_000_090, lastOk: Int64, error: String, fails: UInt32 = 2) -> AgentStatus.Anchor {
+        AgentStatus.Anchor(url: "https://\(host):26668", lastTry: lastTry, lastOk: lastOk, error: error, fails: fails)
+    }
+
+    func with(_ anchors: [AgentStatus.Anchor], fresh: Bool = true, up: Bool = true) -> AgentStatus {
+        let s = status(fresh: fresh, up: up)
+        return AgentStatus(version: s.version, network: s.network, name: s.name, ipv6: s.ipv6, ipv4: s.ipv4, fresh: s.fresh, freshLeft: s.freshLeft,
+                           lastRound: s.lastRound, roundOk: s.roundOk, up: s.up, height: s.height, protocol: s.protocol, dns: s.dns, error: s.error,
+                           code: s.code, peers: s.peers, anchors: anchors)
+    }
+
+    func testAnchorWarnings() {
+        let now = Self.now
+        let ok = anchor("192.0.2.1", lastOk: now - 10, error: "", fails: 0)
+        let cases: [(String, AgentStatus, Health, String, String)] = [
+            ("all answer", with([ok]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("an old agent without anchors", status(), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("silent for 9 min", with([ok, anchor("192.0.2.2", lastOk: now - 540, error: "unreachable")]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("silent for 10 min", with([ok, anchor("192.0.2.2", lastOk: now - 600, error: "unreachable")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.2 is not answering · last answer 10 min ago"),
+            ("clock not synchronized", with([ok, anchor("192.0.2.3", lastOk: now - 900, error: "http 503")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.3 is not ready: clock not synchronized or no pulse yet · last answer 15 min ago"),
+            ("fails verification", with([ok, anchor("192.0.2.4", lastOk: now - 700, error: "invalid")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.4: its answer fails verification · last answer 11 min ago"),
+            ("lags behind", with([ok, anchor("192.0.2.5", lastOk: now - 700, error: "stale")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.5 lags behind the network · last answer 11 min ago"),
+            ("other HTTP status", with([ok, anchor("192.0.2.6", lastOk: now - 700, error: "http 404")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.6 answers http 404 · last answer 11 min ago"),
+            ("one failure, however long ago the last answer", with([ok, anchor("192.0.2.2", lastOk: now - 3000, error: "unreachable", fails: 1)]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("ahead of this Mac is no fault", with([ok, anchor("192.0.2.7", lastOk: now - 3000, error: "ahead")]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("never answered, one failure", with([ok, anchor("192.0.2.8", lastOk: 0, error: "unreachable", fails: 1)]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("never answered, two failures", with([ok, anchor("192.0.2.8", lastOk: 0, error: "unreachable", fails: 2)]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.8 is not answering"),
+            ("not asked yet", with([ok, anchor("192.0.2.9", lastTry: 0, lastOk: 0, error: "", fails: 0)]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("two failing", with([ok, anchor("192.0.2.2", lastOk: now - 700, error: "unreachable"), anchor("192.0.2.3", lastOk: now - 700, error: "http 503")]),
+             .attention, "Connected · anchor trouble", "2 anchors are failing"),
+            ("not fresh: the summary says so instead", with([anchor("192.0.2.2", lastOk: now - 700, error: "unreachable")], fresh: false, up: false),
+             .connecting, "Paused: out of date", "Up to date · checked 38 s ago"),
+        ]
+        for (name, s, health, title, detail) in cases {
+            let sum = Summary(.status(s), loaded: true, now: now)
+            XCTAssertEqual(sum.health, health, name)
+            XCTAssertEqual(sum.title, title, name)
+            if health != .connecting { XCTAssertEqual(sum.detail, detail, name) }
+        }
+        XCTAssertEqual(Summary(.status(with([ok, anchor("192.0.2.2", lastOk: now - 120, error: "unreachable")])), loaded: true, now: now, anchorWarning: 60).health, .attention)
+        XCTAssertEqual(Summary.host("https://[2001:db8::1]:26668"), "2001:db8::1")
+        XCTAssertEqual(Summary.host("https://192.0.2.1:26668"), "192.0.2.1")
     }
 
     func testRestartingAgent() {

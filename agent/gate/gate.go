@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -28,6 +29,46 @@ const (
 	maxAnswer = 1 << 18
 	maxTime   = 1 << 62
 )
+
+type HTTPStatus int
+
+func (s HTTPStatus) Error() string { return "gate: the anchor answered " + strconv.Itoa(int(s)) }
+
+type Code uint8
+
+const (
+	CodeNone Code = iota
+	CodeOK
+	CodeUnreachable
+	CodeHTTP
+	CodeInvalid
+	CodeAhead
+	CodeStale
+)
+
+var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale"}
+
+func (c Code) String() string {
+	if int(c) < len(codeNames) {
+		return codeNames[c]
+	}
+	return "unknown"
+}
+
+type Try struct {
+	At     int64
+	OK     int64
+	Code   Code
+	Status uint16
+	Fails  uint32
+}
+
+func (t Try) Reason() string {
+	if t.Code == CodeHTTP {
+		return "http " + strconv.Itoa(int(t.Status))
+	}
+	return t.Code.String()
+}
 
 type Endpoint interface {
 	Ask(ctx context.Context, req []byte) ([]byte, error)
@@ -64,6 +105,8 @@ type Gate struct {
 	lastRound   time.Time
 	lastPass    bool
 	provisional uint64
+	tries       []Try
+	failed      []bool
 }
 
 func New(cfg Config, endpoints []Endpoint, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
@@ -82,7 +125,7 @@ func New(cfg Config, endpoints []Endpoint, check fresh.HeaderCheck, sets Sets, c
 	if err != nil {
 		return nil, err
 	}
-	return &Gate{cfg: cfg, rule: rule, endpoints: endpoints, check: check, sets: sets, clock: clock, wall: wall, damaged: damaged}, nil
+	return &Gate{cfg: cfg, rule: rule, endpoints: endpoints, check: check, sets: sets, clock: clock, wall: wall, damaged: damaged, tries: make([]Try, len(endpoints)), failed: make([]bool, len(endpoints))}, nil
 }
 
 func (g *Gate) Damaged() bool { return g.damaged }
@@ -159,6 +202,26 @@ func (g *Gate) LastRound() (time.Time, bool) {
 	return g.lastRound, g.lastPass
 }
 
+func (g *Gate) Tries(dst []Try) []Try {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append(dst[:0], g.tries...)
+}
+
+func (g *Gate) record(i int, code Code, status uint16) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t := &g.tries[i]
+	t.At, t.Code, t.Status = g.wall().Unix(), code, status
+	switch code {
+	case CodeOK:
+		t.OK, t.Fails = t.At, 0
+	case CodeAhead:
+	default:
+		g.failed[i] = true
+	}
+}
+
 func (g *Gate) Due(applied uint64) bool {
 	clock, err := g.clock.Seconds()
 	g.mu.Lock()
@@ -199,16 +262,28 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	state := g.rule.State()
 	before := state.Append(nil)
 	g.mu.Unlock()
+	clear(g.failed)
 	var newest *fresh.Heard
+	online := false
 	for _, i := range order {
-		h, a, ok := g.ask(ctx, g.endpoints[i], anchors)
-		if !ok || height() < h.Height {
+		h, a, ok := g.ask(ctx, i, anchors)
+		if !ok {
+			continue
+		}
+		if height() < h.Height {
+			g.record(i, CodeAhead, 0)
 			continue
 		}
 		g.mu.Lock()
 		counted := g.rule.Answer(h, boot, a.Clock)
 		covered := g.rule.Covered(h.Clock, weights)
 		g.mu.Unlock()
+		if counted {
+			online = true
+			g.record(i, CodeOK, 0)
+		} else {
+			g.record(i, CodeStale, 0)
+		}
 		if counted && newer(h, newest) {
 			newest = h
 		}
@@ -221,6 +296,13 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if online {
+		for i, f := range g.failed {
+			if f {
+				g.tries[i].Fails++
+			}
+		}
+	}
 	passed := g.rule.Round(start, boot, weights, newest)
 	g.lastRound, g.lastPass = g.wall(), passed
 	if g.rule.Failed() {
@@ -254,39 +336,51 @@ func shuffled(n int) ([]int, error) {
 	return order, nil
 }
 
-func (g *Gate) ask(ctx context.Context, e Endpoint, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, bool) {
+func (g *Gate) ask(ctx context.Context, i int, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, bool) {
+	h, a, code, status := g.try(ctx, g.endpoints[i], anchors)
+	if code == CodeOK {
+		return h, a, true
+	}
+	if code != CodeNone && ctx.Err() == nil {
+		g.record(i, code, status)
+	}
+	return nil, nil, false
+}
+
+func (g *Gate) try(ctx context.Context, e Endpoint, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, Code, uint16) {
 	var nonce fresh.Nonce
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, nil, false
+		return nil, nil, CodeNone, 0
 	}
 	clock, err := g.clock.Seconds()
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, CodeNone, 0
 	}
 	actx, cancel := context.WithTimeout(ctx, g.cfg.Timeout)
 	b, err := e.Ask(actx, fresh.AppendPulseRequest(nil, &nonce))
 	cancel()
 	if err != nil {
-		return nil, nil, false
+		var st HTTPStatus
+		if errors.As(err, &st) {
+			return nil, nil, CodeHTTP, uint16(min(max(int(st), 0), 999))
+		}
+		return nil, nil, CodeUnreachable, 0
 	}
 	a, err := fresh.DecodeAnswer(b)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, CodeInvalid, 0
 	}
 	j := slices.IndexFunc(anchors, func(x fresh.Anchor) bool { return x.ID == a.Anchor })
-	if j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) {
-		return nil, nil, false
-	}
-	if a.Pulse.Height < 1 {
-		return nil, nil, false
+	if j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {
+		return nil, nil, CodeInvalid, 0
 	}
 	known, ok := g.sets(a.Pulse.Height - 1)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, CodeStale, 0
 	}
 	t0, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, known)
 	if !ok || t0 > maxTime {
-		return nil, nil, false
+		return nil, nil, CodeInvalid, 0
 	}
 	g.mu.Lock()
 	g.provisional = t0
@@ -296,17 +390,17 @@ func (g *Gate) ask(ctx context.Context, e Endpoint, anchors []fresh.Anchor) (*fr
 	g.provisional = 0
 	g.mu.Unlock()
 	if err != nil || head.Height != a.Pulse.Height {
-		return nil, nil, false
+		return nil, nil, CodeInvalid, 0
 	}
 	set, ok := g.sets(a.Pulse.Height - 1)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, CodeStale, 0
 	}
 	t, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, set)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, CodeInvalid, 0
 	}
-	return &fresh.Heard{Anchor: a.Anchor, Height: head.Height, HeadTime: head.Time, Time: t, Clock: clock}, &a, true
+	return &fresh.Heard{Anchor: a.Anchor, Height: head.Height, HeadTime: head.Time, Time: t, Clock: clock}, &a, CodeOK, 0
 }
 
 type HTTP struct {
@@ -330,7 +424,7 @@ func (h *HTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, errors.New("gate: " + res.Status)
+		return nil, HTTPStatus(res.StatusCode)
 	}
 	return io.ReadAll(io.LimitReader(res.Body, maxAnswer))
 }

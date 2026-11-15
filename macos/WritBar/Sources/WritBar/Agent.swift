@@ -21,7 +21,9 @@ final class Agent: ObservableObject {
     private var noSocketSince: Int64?
 
     var summary: Summary {
-        Summary(reading, loaded: loaded, now: Int64(Date().timeIntervalSince1970), noSocketSince: noSocketSince)
+        let seconds = UserDefaults.standard.integer(forKey: Summary.anchorWarningKey)
+        return Summary(reading, loaded: loaded, now: Int64(Date().timeIntervalSince1970), noSocketSince: noSocketSince,
+                       anchorWarning: seconds > 0 ? Int64(seconds) : Summary.anchorWarning)
     }
     var about: About { About(bundle: Bundle.main.infoDictionary ?? [:], status: status) }
 

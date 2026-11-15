@@ -380,7 +380,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			head: blockHead{n.BlockStore()}, kick: make(chan struct{}, 1),
 			halted:  app.halted,
 			syncing: func() bool { return n.ConsensusReactor().WaitSync() },
-			synced:  clockWatch(time.Duration(app.cfg.ClockError)*time.Second, logger),
+			synced:  clockWatch(func() (bool, error) { return clockSynced(time.Duration(app.cfg.ClockError) * time.Second) }, logger),
 			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) },
 			keys:    app.anchorKeys}
 		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.anchorKeys(), nil }, time.Now),

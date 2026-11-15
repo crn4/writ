@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/control"
+	"github.com/crn4/writ/agent/gate"
 )
 
 const (
@@ -27,22 +28,43 @@ var (
 )
 
 type Status struct {
-	Version   string `json:"version"`
-	Network   string `json:"network"`
-	Name      string `json:"name"`
-	IPv6      string `json:"ipv6"`
-	IPv4      string `json:"ipv4"`
-	Fresh     bool   `json:"fresh"`
-	FreshLeft int64  `json:"fresh_left"`
-	LastRound int64  `json:"last_round"`
-	RoundOK   bool   `json:"round_ok"`
-	Up        bool   `json:"up"`
-	Height    uint64 `json:"height"`
-	Protocol  uint64 `json:"protocol"`
-	DNS       string `json:"dns"`
-	Error     string `json:"error"`
-	Code      string `json:"code"`
-	Peers     []Peer `json:"peers"`
+	Version   string   `json:"version"`
+	Network   string   `json:"network"`
+	Name      string   `json:"name"`
+	IPv6      string   `json:"ipv6"`
+	IPv4      string   `json:"ipv4"`
+	Fresh     bool     `json:"fresh"`
+	FreshLeft int64    `json:"fresh_left"`
+	LastRound int64    `json:"last_round"`
+	RoundOK   bool     `json:"round_ok"`
+	Up        bool     `json:"up"`
+	Height    uint64   `json:"height"`
+	Protocol  uint64   `json:"protocol"`
+	DNS       string   `json:"dns"`
+	Error     string   `json:"error"`
+	Code      string   `json:"code"`
+	Peers     []Peer   `json:"peers"`
+	Anchors   []Anchor `json:"anchors"`
+}
+
+type Anchor struct {
+	URL     string `json:"url"`
+	LastTry int64  `json:"last_try"`
+	LastOK  int64  `json:"last_ok"`
+	Error   string `json:"error"`
+	Fails   uint32 `json:"fails"`
+}
+
+func Anchors(urls []string, tries []gate.Try) []Anchor {
+	out := make([]Anchor, 0, len(tries))
+	for i, t := range tries {
+		a := Anchor{LastTry: t.At, LastOK: t.OK, Error: t.Reason(), Fails: t.Fails}
+		if i < len(urls) {
+			a.URL = urls[i]
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 type Peer struct {
@@ -214,6 +236,9 @@ func (s *Server) current() []byte {
 	}
 	if st.Peers == nil {
 		st.Peers = []Peer{}
+	}
+	if st.Anchors == nil {
+		st.Anchors = []Anchor{}
 	}
 	b, err := json.Marshal(st)
 	if err != nil {

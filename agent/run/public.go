@@ -22,6 +22,7 @@ func (a *Agent) Public() statusd.Status {
 	if at, ok := a.gate.LastRound(); !at.IsZero() {
 		out.LastRound, out.RoundOK = at.Unix(), ok
 	}
+	out.Anchors = statusd.Anchors(a.anchorURLs(), a.gate.Tries(nil))
 	v := a.view.Load()
 	if v == nil {
 		return out
@@ -36,6 +37,14 @@ func (a *Agent) Public() statusd.Status {
 	}
 	out.Peers = v.Peers(stats, time.Now(), time.Duration(a.cfg.Status.Online))
 	return out
+}
+
+func (a *Agent) anchorURLs() []string {
+	urls := make([]string, len(a.cfg.Anchors))
+	for i, an := range a.cfg.Anchors {
+		urls[i] = an.URL
+	}
+	return urls
 }
 
 func (a *Agent) ServeStatus(l net.Listener) error {

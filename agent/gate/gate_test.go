@@ -35,12 +35,17 @@ type anchor struct {
 	id     op.KeyID
 	silent bool
 	badSig bool
+	status int
+	lead   uint64
 	stale  *fresh.Pulse
 }
 
 func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
 	if a.silent {
 		return nil, errors.New("down")
+	}
+	if a.status != 0 {
+		return nil, HTTPStatus(a.status)
 	}
 	_, nonce, err := fresh.DecodeAnyRequest(req)
 	if err != nil {
@@ -50,7 +55,7 @@ func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
 	if a.stale != nil {
 		p = *a.stale
 	}
-	ans := fresh.Answer{Anchor: a.id, Pulse: p, Clock: a.w.real + a.w.future}
+	ans := fresh.Answer{Anchor: a.id, Pulse: p, Clock: a.w.real + a.w.future + a.lead}
 	d := p.Digest()
 	if ans.Sig, err = a.key.Sign(rand.Reader, fresh.AppendAnswerMessage(nil, chainID, &nonce, &d, ans.Clock)); err != nil {
 		return nil, err
@@ -74,6 +79,8 @@ type world struct {
 	future  uint64
 	g       *Gate
 	seen    []time.Time
+	floor   uint64
+	beyond  uint64
 }
 
 func newWorld(t *testing.T) *world {
@@ -124,15 +131,15 @@ func (w *world) check(height uint64, hash [32]byte) (fresh.Head, error) {
 	if w.g != nil {
 		w.seen = append(w.seen, w.g.Now())
 	}
-	if height != w.head.Height || hash != w.hash(height) {
+	if height < w.head.Height || height > w.head.Height+w.beyond || hash != w.hash(height) {
 		return fresh.Head{}, errors.New("unverified")
 	}
-	return w.head, nil
+	return fresh.Head{Height: height, Time: w.head.Time}, nil
 }
 
 func (w *world) sets(after uint64) ([]fresh.Signer, bool) {
 	w.asked = append(w.asked, after)
-	return w.signers, true
+	return w.signers, after+1 >= w.floor
 }
 
 func (w *world) gate(t *testing.T) *Gate {
@@ -385,4 +392,188 @@ func TestPastTheTrustingPeriodNeedsAPerson(t *testing.T) {
 	if ok || !errors.Is(err, fresh.ErrTrust) || g.Fresh() {
 		t.Fatalf("an answer past the trusting period of the grant: %v %v", ok, err)
 	}
+}
+
+func TestAnchorTries(t *testing.T) {
+	cases := []struct {
+		name   string
+		set    func(w *world, a *anchor)
+		below  bool
+		code   Code
+		status uint16
+		ok     bool
+		fails  uint32
+	}{
+		{"counted", func(*world, *anchor) {}, false, CodeOK, 0, true, 0},
+		{"silent", func(_ *world, a *anchor) { a.silent = true }, false, CodeUnreachable, 0, false, 1},
+		{"unsynchronized", func(_ *world, a *anchor) { a.status = 503 }, false, CodeHTTP, 503, false, 1},
+		{"another status", func(_ *world, a *anchor) { a.status = 404 }, false, CodeHTTP, 404, false, 1},
+		{"bad signature", func(_ *world, a *anchor) { a.badSig = true }, false, CodeInvalid, 0, false, 1},
+		{"head does not verify", func(w *world, a *anchor) { p := w.pulse(); p.Hash[0] ^= 1; a.stale = resign(w, p) }, false, CodeInvalid, 0, false, 1},
+		{"pulse behind its clock", func(_ *world, a *anchor) { a.lead = params.Lag + 5 }, false, CodeStale, 0, false, 1},
+		{"pulse below this node", func(w *world, a *anchor) {
+			w.floor = w.head.Height
+			p := w.pulse()
+			p.Height -= 3
+			p.Hash = w.hash(p.Height)
+			a.stale = resign(w, p)
+		}, false, CodeStale, 0, false, 1},
+		{"ahead of this node", func(*world, *anchor) {}, true, CodeAhead, 0, false, 0},
+		{"ahead while another anchor counts", func(w *world, a *anchor) {
+			w.beyond = 1
+			p := w.pulse()
+			p.Height++
+			p.Hash = w.hash(p.Height)
+			a.stale = resign(w, p)
+		}, false, CodeAhead, 0, false, 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			g := w.gate(t)
+			for _, a := range w.anchors[2:] {
+				a.silent = true
+			}
+			c.set(w, w.anchors[0])
+			height := w.head.Height
+			if c.below {
+				height--
+			}
+			if _, err := g.Round(ctx, w.set, func() uint64 { return height }); err != nil {
+				t.Fatal(err)
+			}
+			tries := g.Tries(nil)
+			if len(tries) != 4 {
+				t.Fatalf("%d tries", len(tries))
+			}
+			got, now := tries[0], int64(w.real)
+			if got.At != now || got.Code != c.code || got.Status != c.status || (got.OK == now) != c.ok || got.Fails != c.fails {
+				t.Fatalf("anchor 0: %+v", got)
+			}
+		})
+	}
+}
+
+func resign(w *world, p fresh.Pulse) *fresh.Pulse {
+	p.Sigs = nil
+	for _, a := range sortedAnchors(w.anchors) {
+		s, _ := a.key.Sign(rand.Reader, fresh.AppendPulseMessage(nil, chainID, p.Height, &p.Hash, w.pulseAt))
+		p.Sigs = append(p.Sigs, fresh.Signed{Anchor: a.id, Time: w.pulseAt, Sig: s})
+	}
+	return &p
+}
+
+func TestAnchorTriesCountFailuresOnlyWhileOnline(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	round(t, g, w)
+	for _, a := range w.anchors {
+		a.silent = true
+	}
+	for range 3 {
+		w.advance(params.TTL / 2)
+		round(t, g, w)
+	}
+	for i, tr := range g.Tries(nil) {
+		if tr.Code != CodeUnreachable || tr.Fails != 0 {
+			t.Fatalf("offline rounds raised anchor %d: %+v", i, tr)
+		}
+	}
+	w.anchors[0].silent = false
+	w.advance(params.TTL / 2)
+	round(t, g, w)
+	now := int64(w.real)
+	for i, tr := range g.Tries(nil) {
+		want := uint32(0)
+		if i > 0 && tr.At == now {
+			want = 1
+		}
+		if tr.Fails != want {
+			t.Fatalf("anchor %d after a round with a counted answer: %+v", i, tr)
+		}
+	}
+}
+
+func TestAnchorTriesIgnoreACancelledRound(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, a := range w.anchors {
+		a.silent = true
+	}
+	g.Round(cancelled, w.set, func() uint64 { return w.head.Height })
+	for i, tr := range g.Tries(nil) {
+		if tr != (Try{}) {
+			t.Fatalf("a cancelled round recorded anchor %d: %+v", i, tr)
+		}
+	}
+}
+
+func TestAnchorTriesKeepTheLastSuccess(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	for _, a := range w.anchors[2:] {
+		a.silent = true
+	}
+	round(t, g, w)
+	first := g.Tries(nil)[0].OK
+	if first != int64(w.real) {
+		t.Fatalf("the first round did not count anchor 0: %+v", g.Tries(nil)[0])
+	}
+	w.anchors[0].badSig = true
+	asked := uint32(0)
+	for i := 0; asked < 2; i++ {
+		if i == 200 {
+			t.Fatal("anchor 0 was not asked twice in 200 rounds")
+		}
+		w.advance(params.TTL / 2)
+		round(t, g, w)
+		if g.Tries(nil)[0].At == int64(w.real) {
+			asked++
+		}
+	}
+	got := g.Tries(nil)[0]
+	if got.Code != CodeInvalid || got.OK != first || got.Fails != asked {
+		t.Fatalf("after %d failed asks: %+v", asked, got)
+	}
+	w.anchors[0].badSig = false
+	for i := 0; g.Tries(nil)[0].Code != CodeOK; i++ {
+		if i == 200 {
+			t.Fatal("anchor 0 was not asked again in 200 rounds")
+		}
+		w.advance(params.TTL / 2)
+		round(t, g, w)
+	}
+	if got = g.Tries(nil)[0]; got.OK != int64(w.real) || got.Fails != 0 {
+		t.Fatalf("after a success: %+v", got)
+	}
+}
+
+func TestAnchorTriesDoNotChangeRounds(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		var buf []Try
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				buf = g.Tries(buf)
+			}
+		}
+	}()
+	for i := range 20 {
+		w.anchors[i%4].silent = i%3 == 0
+		if !round(t, g, w) {
+			t.Fatalf("round %d failed", i)
+		}
+		w.advance(params.TTL / 2)
+	}
+	close(stop)
+	<-done
 }

@@ -164,8 +164,12 @@ MUTANTS = {
     "ruleGrantUncovered": [('fresh/rule.go', '\tif newest == nil || !r.Covered(nonce, set) {', '\tif newest == nil {')],
     "pulseTimeAny": [('fresh/verify.go', '\t\tif 3*acc > 2*total {', '\t\tif acc > 0 {')],
     "pulseTimeNoSig": [('fresh/verify.go', '\t\tif !set[j].Anchor.Key.Verify(msg, &s.Sig) {', '\t\tif false {')],
-    "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) {', '\tif j < 0 {')],
+    "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {', '\tif j < 0 || a.Pulse.Height < 1 {')],
     "gateIgnoresApplied": [('agent/gate/gate.go', '\tif newest != nil && height() < newest.Height {', '\tif false {')],
+    "gateCountsAhead": [('agent/gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
+    "gateAheadFails": [('agent/gate/gate.go', '\tcase CodeAhead:\n\tdefault:', '\tdefault:')],
+    "gateFailsOffline": [('agent/gate/gate.go', '\tif online {', '\tif online || len(g.failed) > 0 {')],
+    "gateSetsAhead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeStale, 0', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeAhead, 0')],
     "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
     "gateHidesTrustExpiry": [('agent/gate/gate.go', '\tif !passed && g.rule.Human() {', '\tif false && g.rule.Human() {')],
     "gateNeverSaves": [('agent/gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
@@ -596,7 +600,7 @@ PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
 PACKAGES["gateHidesTrustExpiry"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
-PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateIgnoresApplied", "gateRetriesEveryTick", "gateNeverSaves")})
+PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateIgnoresApplied", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"

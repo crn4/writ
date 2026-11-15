@@ -28,6 +28,7 @@ struct WritBarApp: App {
 @MainActor
 enum MenuIcon {
     private static let connected = load(.connected)
+    private static let attention = load(.attention)
     private static let connecting = load(.connecting)
     private static let off = load(.off)
     private static let error = load(.error)
@@ -35,6 +36,7 @@ enum MenuIcon {
     static func image(_ health: Health) -> NSImage {
         switch health {
         case .connected: return connected
+        case .attention: return attention
         case .connecting: return connecting
         case .off: return off
         case .error: return error
@@ -149,6 +151,11 @@ struct DetailItems: View {
             Text("Stays valid \(Format.clock(status.freshLeft)) more")
         }
         Text("DNS \(status.dns)")
+        if let anchors = status.anchors, !anchors.isEmpty {
+            Divider()
+            Text("Anchors")
+            ForEach(Array(anchors.enumerated()), id: \.offset) { Text(Summary.anchorLine($0.element, now: now)) }
+        }
         if !status.error.isEmpty {
             Button("Copy error text") { Agent.copy(status.error) }
         }
@@ -209,6 +216,7 @@ extension Summary {
     var color: NSColor {
         switch health {
         case .connected: return .systemGreen
+        case .attention: return .systemYellow
         case .connecting: return .systemOrange
         case .off: return .secondaryLabelColor
         case .error: return .systemRed
@@ -218,6 +226,7 @@ extension Summary {
     var symbol: String {
         switch health {
         case .connected: return "checkmark.circle.fill"
+        case .attention: return "exclamationmark.circle"
         case .connecting: return title == "Paused: out of date" ? "clock" : "circle.dashed"
         case .off: return "slash.circle"
         case .error: return "exclamationmark.triangle.fill"

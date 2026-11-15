@@ -380,19 +380,34 @@ func (b blockHead) Hash(height int64) ([32]byte, bool) {
 	return h, true
 }
 
-func clockWatch(maxErr time.Duration, log interface{ Error(string, ...any) }) func() bool {
+type clockLog interface {
+	Info(string, ...any)
+	Error(string, ...any)
+}
+
+func clockWatch(read func() (bool, error), log clockLog) func() bool {
 	var mu sync.Mutex
 	var last time.Time
+	var was, known bool
 	return func() bool {
-		ok, err := clockSynced(maxErr)
+		mu.Lock()
+		defer mu.Unlock()
+		ok, err := read()
 		if err != nil {
-			mu.Lock()
 			if time.Since(last) > time.Minute {
 				last = time.Now()
 				log.Error("cannot read the clock's synchronization state; no pulse is signed", "err", err)
 			}
-			mu.Unlock()
+			return ok
 		}
+		switch {
+		case known && ok == was:
+		case ok && known:
+			log.Info("the clock is synchronized again; pulses resume")
+		case !ok:
+			log.Error("the clock is not synchronized; no pulse is signed and freshness requests get 503")
+		}
+		was, known = ok, true
 		return ok
 	}
 }
