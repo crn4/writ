@@ -43,6 +43,7 @@ type opKey struct {
 type Included struct {
 	Height uint64
 	Time   uint64
+	ID     [32]byte
 }
 
 type Ledger struct {
@@ -385,11 +386,14 @@ func (l *Ledger) apply(height uint64, txs [][]byte, t uint64, errs []error, repl
 		return h, nil
 	}
 	var e op.Envelope
+	var scratch []byte
 	for i, tx := range txs {
 		if errs[i] != nil || e.Decode(tx, &l.lim) != nil || e.Op.Kind.IsRevoke() {
 			continue
 		}
-		l.included[opKey{e.Op.Author, e.Op.Counter}] = Included{Height: l.height, Time: t}
+		var id [32]byte
+		id, scratch = e.ID(scratch)
+		l.included[opKey{e.Op.Author, e.Op.Counter}] = Included{Height: l.height, Time: t, ID: id}
 	}
 	return h, nil
 }

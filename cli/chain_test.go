@@ -34,6 +34,8 @@ type fakeChain struct {
 	roots   int
 	need    uint64
 	links   []Link
+	seen    [][]byte
+	other   []byte
 }
 
 func (f *fakeChain) Root(_ context.Context, l *ledger.Ledger, k *Link) (Head, error) {
@@ -101,6 +103,11 @@ const (
 	lies
 	rejectsButCommits
 	rejects
+	dropsButCommits
+	errsButCommits
+	errs
+	commitsAnother
+	badGateway
 )
 
 func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer) *httptest.Server {
@@ -116,8 +123,28 @@ func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer
 			http.Error(w, "bad tx", http.StatusBadRequest)
 			return
 		}
-		if *a == commits || *a == rejectsButCommits {
+		f.mu.Lock()
+		f.seen = append(f.seen, tx)
+		f.mu.Unlock()
+		if *a == commits || *a == rejectsButCommits || *a == dropsButCommits || *a == errsButCommits {
 			f.add(tx)
+		}
+		if *a == commitsAnother {
+			f.add(f.other)
+		}
+		switch *a {
+		case badGateway:
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case dropsButCommits:
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				conn.Close()
+			}
+			return
+		case errsButCommits, errs:
+			fmt.Fprint(w, `{"error":{"code":-32603,"message":"Internal error","data":"error on broadcastTxCommit: tx already exists in cache"}}`)
+			return
 		}
 		height++
 		code := 0
@@ -439,5 +466,138 @@ func TestEntryAnchors(t *testing.T) {
 		if (err == nil) != c.ok || c.ok && !reflect.DeepEqual(c.e.anchors(), c.want) {
 			t.Errorf("%s: %v %+v", c.name, err, c.e.anchors())
 		}
+	}
+}
+
+func TestSubmitDropsWhatTheChainApplied(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	s.run("chain submit")
+	a = dropsButCommits
+	s.op("revoke-subject -as root -subject a", "root-key")
+	if out, err := s.exec("chain submit"); !errors.Is(err, ErrUnreachable) || strings.Contains(out, " applied") {
+		t.Fatalf("a dropped connection, err %v:\n%s", err, out)
+	}
+	for range 2 {
+		if q := s.run("queue"); !strings.Contains(q, "root:revoke-") {
+			t.Fatalf("listing the queue dropped the Revoke:\n%s", q)
+		}
+	}
+	a = errs
+	s.op("revoke-subject -as root -subject b", "root-key")
+	out := s.run("chain submit")
+	for _, want := range []string{"is already applied on the chain; dropped from the queue", "checking the chain", "stays queued"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("submit lacks %q:\n%s", want, out)
+		}
+	}
+	a = commits
+	out = s.run("chain submit")
+	if !strings.Contains(out, "applied") {
+		t.Fatalf("the second Revoke did not go out:\n%s", out)
+	}
+	if q := s.run("queue"); strings.Contains(q, "revoke-") {
+		t.Fatalf("Revokes stay queued:\n%s", q)
+	}
+}
+
+func TestSubmitGoesOnAfterAnAnsweredError(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	s.run("chain submit")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	s.op("revoke-subject -as root -subject b", "root-key")
+	a = errsButCommits
+	out := s.run("chain submit")
+	if strings.Count(out, " applied") != 2 || strings.Contains(out, "not reachable") {
+		t.Fatalf("answered errors with the Revokes committed:\n%s", out)
+	}
+	if q := s.run("queue"); strings.Contains(q, "revoke-") {
+		t.Fatalf("applied Revokes stay queued:\n%s", q)
+	}
+}
+
+func TestSubmitDropsACounterThisOpTook(t *testing.T) {
+	s := newShell(t, "a")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := dropsButCommits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	if _, err := s.exec("chain submit"); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("a dropped connection: %v", err)
+	}
+	a = commits
+	s.op("revoke-era -as root -target root:1", "root-key")
+	for range 2 {
+		if q := s.run("queue"); !strings.Contains(q, "root:1 is already applied in block 1; the next submit drops it") {
+			t.Fatalf("listing:\n%s", q)
+		}
+	}
+	out := s.run("chain submit")
+	if !strings.Contains(out, "root:1 is already applied in block 1; dropped from the queue") || !strings.Contains(out, "applied") {
+		t.Fatalf("submit:\n%s", out)
+	}
+	if q := s.run("queue"); strings.Contains(q, "root:1") || strings.Contains(q, "revoke-") {
+		t.Fatalf("queue:\n%s", q)
+	}
+}
+
+func TestSubmitKeepsADraftWhoseCounterAnotherOpTook(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := lies
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	other := f.seen[len(f.seen)-1]
+	s.run("queue drop root:1")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	f.other = other
+	a = commitsAnother
+	out := s.run("chain submit")
+	if strings.Contains(out, " applied") || !strings.Contains(out, "stays queued") {
+		t.Fatalf("another op at the counter counted as this draft:\n%s", out)
+	}
+	for range 2 {
+		if q := s.run("queue"); !strings.Contains(q, "root:1 is stale") {
+			t.Fatalf("the draft is not named stale:\n%s", q)
+		}
+		if out := s.run("chain submit"); !strings.Contains(out, "root:1 is stale") || strings.Contains(out, "dropped") {
+			t.Fatalf("submit:\n%s", out)
+		}
+	}
+}
+
+func TestSubmitHoldsCountersAfterAnUnknownOutcome(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	a = badGateway
+	sent := len(f.seen)
+	out := s.run("chain submit")
+	if !strings.Contains(out, "root:2 not sent: the outcome of root:revoke-") || len(f.seen) != sent+1 {
+		t.Fatalf("a counter draft went out after an unknown outcome (%d sent):\n%s", len(f.seen)-sent, out)
+	}
+	a = commits
+	if out := s.run("chain submit"); strings.Count(out, " applied") != 2 {
+		t.Fatalf("after the anchor recovered:\n%s", out)
 	}
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +31,7 @@ import (
 	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regenfile"
+	"github.com/crn4/writ/state"
 	"github.com/crn4/writ/tint"
 )
 
@@ -522,7 +524,7 @@ func (e *Env) submit() error {
 		return err
 	}
 	q := e.queue()
-	ps, err := e.collect(l, q, false)
+	ps, err := e.collect(l, q, false, true)
 	if err != nil {
 		return err
 	}
@@ -543,6 +545,7 @@ func (e *Env) submit() error {
 	}
 	clients = append(clients[int(pick[0])%len(clients):], clients[:int(pick[0])%len(clients)]...)
 	failed := map[op.KeyID]string{}
+	var unknown string
 	var sent []pending
 	var last int64
 	var sendErr error
@@ -553,11 +556,23 @@ func (e *Env) submit() error {
 			fmt.Fprintf(e.Out, "  %s %s: %s was rejected\n", ref, e.Paint.Paint(tint.Bad, "not sent"), first)
 			continue
 		}
+		if unknown != "" && !p.d.Op.Kind.IsRevoke() {
+			fmt.Fprintf(e.Out, "  %s %s: the outcome of %s is not known yet\n", ref, e.Paint.Paint(tint.Bad, "not sent"), unknown)
+			continue
+		}
 		tx, err := p.d.AppendEnvelope(nil, int(threshold))
 		if err != nil {
 			return err
 		}
 		res, err := commit(clients, tx)
+		if errors.Is(err, chain.ErrRPC) {
+			fmt.Fprintf(e.Out, "  %s: an anchor answered with an error (%s); checking the chain\n", ref, printable(answered(err)))
+			sent = append(sent, p)
+			if unknown == "" {
+				unknown = ref
+			}
+			continue
+		}
 		if err != nil {
 			sendErr = fmt.Errorf("%s: %w: %w", ref, ErrUnreachable, err)
 			break
@@ -638,17 +653,38 @@ func spread(clients []*chain.Client, first int, tx []byte, done <-chan struct{})
 }
 
 func (e *Env) applied(l *ledger.Ledger, o *op.Op) (uint64, bool) {
-	s := l.State()
+	if o.Kind.IsRevoke() {
+		return 0, revoked(l.State(), o)
+	}
+	in, ok := l.Included(o.Author, o.Counter)
+	return in.Height, ok && in.ID == opID(o)
+}
+
+func revoked(s *state.State, o *op.Op) bool {
 	switch o.Kind {
 	case op.KindRevokeEra:
 		x, ok := s.EraByRef(o.Body.RevokeEra.Era)
-		return 0, ok && s.Era(x).ClosedAt != 0
+		return ok && s.Era(x).ClosedAt != 0
 	case op.KindRevokeSubject:
 		k, ok := s.KeyByID(o.Body.RevokeSubject.Subject)
-		return 0, ok && s.Key(k).RevokedAt != 0
+		return ok && s.Key(k).RevokedAt != 0
 	}
-	in, ok := l.Included(o.Author, o.Counter)
-	return in.Height, ok
+	return false
+}
+
+func answered(err error) string {
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		for _, e := range j.Unwrap() {
+			if errors.Is(e, chain.ErrRPC) {
+				return e.Error()
+			}
+		}
+	}
+	return err.Error()
+}
+
+func opID(o *op.Op) [32]byte {
+	return sha256.Sum256(op.AppendSigned(nil, o))
 }
 
 func printable(s string) string {

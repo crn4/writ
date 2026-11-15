@@ -450,8 +450,16 @@ MUTANTS = {
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "followSwallowsAll": [("cli/cli.go", "\t\tif !errors.Is(err, ErrUnreachable) {\n\t\t\treturn nil, Head{}, err", "\t\tif false {\n\t\t\treturn nil, Head{}, err")],
     "submitTrustsAnchor": [("cli/chain.go", "\t\tcase !ok:\n", "\t\tcase false && !ok:\n")],
-    "submitRevokeEraAnyState": [("cli/chain.go", "\t\treturn 0, ok && s.Era(x).ClosedAt != 0", "\t\treturn 0, ok && (s.Era(x).ClosedAt != 0 || true)")],
-    "submitRevokeSubjectAnyState": [("cli/chain.go", "\t\treturn 0, ok && s.Key(k).RevokedAt != 0", "\t\treturn 0, ok && (s.Key(k).RevokedAt != 0 || true)")],
+    "submitRevokeEraAnyState": [("cli/chain.go", "\t\treturn ok && s.Era(x).ClosedAt != 0", "\t\treturn ok && (s.Era(x).ClosedAt != 0 || true)")],
+    "submitRevokeSubjectAnyState": [("cli/chain.go", "\t\treturn ok && s.Key(k).RevokedAt != 0", "\t\treturn ok && (s.Key(k).RevokedAt != 0 || true)")],
+    "submitAnyOpAtCounter": [("cli/chain.go", "\treturn in.Height, ok && in.ID == opID(o)", "\treturn in.Height, ok")],
+    "submitStopsOnAnswer": [("cli/chain.go", "\t\tif errors.Is(err, chain.ErrRPC) {", "\t\tif false {")],
+    "submitCountersAfterUnknown": [("cli/chain.go", "\t\tif unknown != \"\" && !p.d.Op.Kind.IsRevoke() {", "\t\tif false {")],
+    "queueListDrops": [("cli/dev.go", "\te.collect(l, q, false, false)\n\treturn nil", "\te.collect(l, q, false, true)\n\treturn nil")],
+    "collectResendsApplied": [("cli/dev.go", "\t\t\tcase revoked(s, &d.Op):", "\t\t\tcase false && revoked(s, &d.Op):")],
+    "collectKeepsTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); false && ok && in.ID == opID(&d.Op) {")],
+    "queueListDropsCounter": [("cli/dev.go", "\t\t\t\t\t\tif !drop {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied in block %d", "\t\t\t\t\t\tif false {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied in block %d")],
+    "collectDropsAnyTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && (in.ID == opID(&d.Op) || true) {")],
     "rootSavedUnconfirmed": [("cli/chain.go", "\tif err != nil || !derived {", "\tif !derived {")],
     "submitFirstAnchorOnly": [("cli/chain.go", "\t\terrs = append(errs, err)\n\t}\n\treturn chain.Result{}, errors.Join(errs...)", "\t\treturn chain.Result{}, err\n\t}\n\treturn chain.Result{}, errors.Join(errs...)")],
     "submitNoWait": [("cli/chain.go", "\t_, err = e.sync(l, uint64(last))", "\t_, err = e.sync(l, 0)")],
@@ -622,7 +630,8 @@ PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in 
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
-                                         "submitRevokeSubjectAnyState", "submitFirstAnchorOnly", "submitNoWait", "rootEveryTime",
+                                         "submitRevokeSubjectAnyState", "submitAnyOpAtCounter", "submitStopsOnAnswer", "submitCountersAfterUnknown", "queueListDrops",
+                                         "collectResendsApplied", "collectKeepsTakenCounter", "collectDropsAnyTakenCounter", "queueListDropsCounter", "submitFirstAnchorOnly", "submitNoWait", "rootEveryTime",
                                          "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",
                                           "startIgnoresSnapshot", "loadAnyHeight", "keepAll", "anchorWithoutKey",

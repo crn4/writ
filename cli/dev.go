@@ -141,7 +141,7 @@ func (e *Env) last(s *state.State, author op.KeyID) uint64 {
 	return 0
 }
 
-func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pending, error) {
+func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly, drop bool) ([]pending, error) {
 	s := l.State()
 	_, threshold := s.Root()
 	authors, err := q.Authors()
@@ -165,6 +165,18 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pen
 			switch {
 			case err != nil:
 				note(a, name, "unreadable: %v", err)
+			case revoked(s, &d.Op):
+				if revokesOnly {
+					continue
+				}
+				if !drop {
+					note(a, name, "is already applied on the chain; the next submit drops it")
+					continue
+				}
+				if err := q.Done(a, name); err != nil {
+					return nil, err
+				}
+				note(a, name, "is already applied on the chain; dropped from the queue")
 			case !d.Complete(int(threshold)):
 				note(a, name, "%s", e.Paint.Paint(tint.Warn, "waits for signatures"))
 			default:
@@ -183,6 +195,19 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly bool) ([]pen
 		for _, c := range counters {
 			name := fmt.Sprint(c)
 			if c <= last {
+				if d, err := q.Get(a, name, &lim); err == nil {
+					if in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {
+						if !drop {
+							note(a, name, "is already applied in block %d; the next submit drops it", in.Height)
+							continue
+						}
+						if err := q.Done(a, name); err != nil {
+							return nil, err
+						}
+						note(a, name, "is already applied in block %d; dropped from the queue", in.Height)
+						continue
+					}
+				}
 				note(a, name, "is stale: counter %d is already used on the chain; drop it", c)
 				continue
 			}
@@ -217,7 +242,7 @@ func (e *Env) block(after uint64, submit bool) error {
 	q := e.queue()
 	var ps []pending
 	if submit {
-		if ps, err = e.collect(l, q, false); err != nil {
+		if ps, err = e.collect(l, q, false, true); err != nil {
 			return err
 		}
 	}
@@ -263,7 +288,7 @@ func (e *Env) block(after uint64, submit bool) error {
 }
 
 func (e *Env) queuedRevokes(l *ledger.Ledger) ([][]byte, error) {
-	ps, err := e.collect(l, e.queue(), true)
+	ps, err := e.collect(l, e.queue(), true, false)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +429,7 @@ func (e *Env) queueCmd(args []string) error {
 			e.printSlots(d, l)
 		}
 	}
-	e.collect(l, q, false)
+	e.collect(l, q, false, false)
 	return nil
 }
 
