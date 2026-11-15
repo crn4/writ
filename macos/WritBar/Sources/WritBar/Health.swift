@@ -10,7 +10,7 @@ enum Health: Equatable, CaseIterable {
     var icon: String {
         switch self {
         case .connected: return "menubar-connected"
-        case .attention: return "menubar-connecting"
+        case .attention: return "menubar-attention"
         case .connecting: return "menubar-connecting"
         case .off: return "menubar-off"
         case .error: return "menubar-error"

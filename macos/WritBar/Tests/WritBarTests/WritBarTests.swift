@@ -226,6 +226,7 @@ final class WritBarTests: XCTestCase {
 
     @MainActor
     func testMenuIcons() {
+        XCTAssertEqual(Set(Health.allCases.map(\.icon)).count, Health.allCases.count)
         for health in Health.allCases {
             let image = MenuIcon.image(health)
             XCTAssertTrue(image.isTemplate, health.icon)
