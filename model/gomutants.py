@@ -2892,6 +2892,7 @@ ANCHOR_SET_MUTANTS = {
     "joinNoPeers": [("anchor/init.go", "\tcase s.Join && (len(s.Peers) == 0 || len(s.PulsePeers) == 0):", "\tcase false:")],
     "joinReservedEndpoint": [("anchor/init.go", "\t\tif !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {", "\t\tif false && !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {")],
     "joinEndpointNotSaved": [("anchor/init.go", "\t\tnc.PublicEndpoint, out.Endpoint = s.Endpoint, ep", "\t\tout.Endpoint = ep")],
+    "joinP2PLoopback": [("anchor/init.go", "\t\tif loopback(nc.P2P) {\n\t\t\treturn out, fmt.Errorf(\"%w: the p2p address", "\t\tif false {\n\t\t\treturn out, fmt.Errorf(\"%w: the p2p address")],
     "genesisAnchorTakesEndpoint": [("anchor/init.go", "\tcase !s.Join && s.Endpoint != \"\":", "\tcase false:")],
 }
 MUTANTS.update(ANCHOR_SET_MUTANTS)
@@ -2906,21 +2907,27 @@ ANCHOR_CLI_MUTANTS = {
     "addTrustsReplyBeyondSignature": [("cli/anchor.go", "\tif len(b) != sig.SignatureSize {", "\tif len(b) < sig.SignatureSize {")],
     "addAcceptsAnySignature": [("draft/draft.go", "\tif !pub.Verify(d.Message(), s) {", "\tif false && !pub.Verify(d.Message(), s) {")],
     "addSkipsIntroduce": [("cli/anchor.go", "\tif err := e.introduce(l, &c, tx); err != nil {", "\tif err := error(nil); err != nil {")],
-    "addIntroducesSome": [("cli/anchor.go", "\t\tif !took[a.ID] {", "\t\tif false && !took[a.ID] {")],
-    "addSkipsReadiness": [("cli/anchor.go", "\tif err := e.awaitReady(l, &c, &sp.anchor, head, wait); err != nil {", "\tif err := error(nil); err != nil {")],
+    "addSkipsReadiness": [("cli/anchor.go", "\tif err := e.awaitReady(l, &c, &sp.anchor, wait); err != nil {", "\tif err := error(nil); err != nil {")],
     "addReadyAnyHeight": [("cli/anchor.go", "\tif ans.Pulse.Height < head {", "\tif false {")],
-    "addReadyUnverified": [("cli/anchor.go", "\tif ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(l.State().ChainID(), &nonce, &ans, key) {", "\tif false && (ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(l.State().ChainID(), &nonce, &ans, key)) {")],
-    "addReadyAnySet": [("cli/anchor.go", "\tif !ok {\n\t\treturn fmt.Errorf(\"its pulse at block", "\tif false && !ok {\n\t\treturn fmt.Errorf(\"its pulse at block")],
+    "addReadyUnverified": [("cli/anchor.go", "\tif ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(chainID, &nonce, &ans, key) {", "\tif false && (ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(chainID, &nonce, &ans, key)) {")],
     "addReadyAnyClock": [("cli/anchor.go", "\tif t+pulseLag < ans.Clock || ans.Clock+pulseLag < t {", "\tif false {")],
     "addNoEarlyChecks": [("cli/anchor.go", "\tif err := e.addProblem(s, now, &sp); err != nil {", "\tif err := error(nil); err != nil {")],
     "addIgnoresChainID": [("cli/anchor.go", "\tif sp.chain != string(s.ChainID()) {", "\tif false {")],
     "addQueuedIgnored": [("cli/anchor.go", "\tif len(queued) > 0 {", "\tif false {")],
     "addRulesUnchecked": [("cli/anchor.go", "\tif v := s.Version(t); v < 1 {", "\tif v := s.Version(t); false && v < 1 {")],
-    "addRPCNotUpdated": [("cli/anchor.go", "\t\tc.RPC = append(c.RPC, url)\n", "")],
-    "removeNoSurvivorCheck": [("cli/anchor.go", "\tif s.Version(now) >= 1 && !authz.AnchorChange1(cur, &rm, 0, now) {", "\tif false {")],
+    "addRPCNotUpdated": [("cli/anchor.go", "\t\treturn append(rpc, url)\n", "\t\treturn rpc\n")],
     "opAnchorSetAddUnderRules1": [("cli/ops.go", "\t\tif len(as) > 0 && b.l.State().Version(b.now()) >= 1 {", "\t\tif false {")],
     "ledgerIgnoresRules": [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")],
 }
+ANCHOR_CLI_MUTANTS.update({
+    "addIntroduceAnyShare": [("cli/anchor.go", "\tif !overTwoThirds(n, len(set)) {", "\tif n == 0 {")],
+    "addIntroduceUnverified": [("cli/anchor.go", "\t\t\tif err := verify(cs); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tb, err := anchortls.Bound(", "\t\t\t_ = verify\n\t\t\tb, err := anchortls.Bound(")],
+    "addIntroduceAnyBound": [("cli/anchor.go", "\t\ttook[bound] = true\n", "\t\t_ = bound\n\t\tfor _, a := range set {\n\t\t\ttook[a.ID] = true\n\t\t}\n")],
+    "addReadyNoOwnSignature": [("cli/anchor.go", "\tif !signedBy(chainID, &ans.Pulse, a.Freshness.ID(), key) {", "\tif false {")],
+    "addReadyStartHead": [("cli/anchor.go", "\tif _, err := e.sync(l, 0); err != nil {\n\t\treturn err\n\t}\n\thead := l.Height()", "\thead := l.Height()")],
+    "addUpgradePendingIgnored": [("cli/anchor.go", "\tif c := s.Control(); c.Pending(t) {", "\tif c := s.Control(); false && c.Pending(t) {")],
+    "removeNoLiveCheck": [("cli/anchor.go", "\tif err := e.liveAfter(l, &c, key); err != nil {", "\tif err := error(nil); err != nil {")],
+})
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 

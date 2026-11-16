@@ -160,6 +160,9 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		if !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {
 			return out, ErrJoinAddress
 		}
+		if loopback(nc.P2P) {
+			return out, fmt.Errorf("%w: the p2p address %q is a loopback address; the other anchors reach it at the endpoint's IP", ErrJoinAddress, nc.P2P)
+		}
 		nc.PublicEndpoint, out.Endpoint = s.Endpoint, ep
 	}
 	if !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {

@@ -36,6 +36,7 @@ type fakeChain struct {
 	links   []Link
 	seen    [][]byte
 	other   []byte
+	blank   int
 }
 
 func (f *fakeChain) Root(_ context.Context, l *ledger.Ledger, k *Link) (Head, error) {
@@ -57,6 +58,11 @@ func (f *fakeChain) Follow(_ context.Context, l *ledger.Ledger, k *Link, need ui
 			return Head{}, err
 		}
 		f.pending = nil
+	}
+	for ; f.blank > 0; f.blank-- {
+		if err := l.ApplyAt(l.Height()+1, nil, l.Time()+1); err != nil {
+			return Head{}, err
+		}
 	}
 	return Head{Height: l.Height() + 3, Hash: [32]byte{7}, Time: l.Time()}, nil
 }

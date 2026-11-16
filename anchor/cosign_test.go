@@ -273,6 +273,7 @@ func TestInitJoin(t *testing.T) {
 		{"an unroutable endpoint", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.Endpoint = "0.0.0.9:26660"; return g }, ErrJoinAddress},
 		{"the p2p port as the service port", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.Endpoint = "203.0.113.9:26666"; return g }, ErrJoinAddress},
 		{"a host name", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.Endpoint = "anchor.example:26660"; return g }, ErrJoinAddress},
+		{"p2p on loopback", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.P2P = "tcp://127.0.0.1:26666"; return g }, ErrJoinAddress},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home, own, id := keyedHome(t)

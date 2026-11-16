@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"crypto/tls"
+	"net/http/httptest"
+	"time"
+
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/crn4/writ/anchortls"
 	"io"
 	"net"
 	"net/http"
@@ -74,6 +79,11 @@ type joinRig struct {
 	ncSig  int
 	spec   string
 	dials  map[string]string
+	impl   uint64
+	intro  map[int]int
+	down   map[int]bool
+	set    []int
+	lag    bool
 	served struct {
 		cosign    func(d *draft.Draft) []byte
 		height    func(l uint64) uint64
@@ -131,7 +141,7 @@ func rootEnvelope(t *testing.T, s *shell, l *ledger.Ledger, o *op.Op, cosigners 
 
 func (r *joinRig) ledger() *ledger.Ledger {
 	r.t.Helper()
-	l, err := ledger.OpenTrackedFor(r.s.e.Config.Chain(), fold.Ed25519P256{}, 1)
+	l, err := ledger.OpenTrackedFor(r.s.e.Config.Chain(), fold.Ed25519P256{}, r.impl)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -148,10 +158,10 @@ func (r *joinRig) apply(at uint64, txs ...[]byte) {
 
 func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	t.Helper()
-	s := newShell(t, "nc", "nc-validator", "other")
+	s := newShell(t, "nc", "nc-validator", "other", "a1", "a2", "a3")
 	s.e.Implements = 1
-	r := &joinRig{t: t, s: s, dials: map[string]string{}}
-	r.p = newPulser(t, s, []string{"anchor", "nc", "other"})
+	r := &joinRig{t: t, s: s, dials: map[string]string{}, impl: 1, intro: map[int]int{}, down: map[int]bool{}, set: []int{0}}
+	r.p = newPulser(t, s, []string{"anchor", "nc", "other", "a1", "a2", "a3"})
 	r.f = s.asChain(t, chainJSON(nowhere))
 	if rules > 0 {
 		l := r.ledger()
@@ -186,8 +196,8 @@ func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	}
 	r.served.height = func(l uint64) uint64 { return l }
 	r.served.introduce = http.StatusOK
-	r.served.signers = []int{0}
-	anchorURL := r.p.start(0, http.HandlerFunc(r.serveAnchor))
+	r.served.signers = []int{0, 1}
+	anchorURL := r.p.start(0, r.anchorHandler(0))
 	writeChain(t, s, chainJSON(anchorURL))
 	r.dials[ncAddr] = strings.TrimPrefix(r.p.start(r.ncSig, http.HandlerFunc(r.serveNewcomer)), "https://")
 	s.e.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -199,11 +209,43 @@ func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	return r
 }
 
-func (r *joinRig) serveAnchor(w http.ResponseWriter, req *http.Request) {
+func (r *joinRig) anchorHandler(i int) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { r.serveAnchor(i, w, req) })
+}
+
+func (r *joinRig) serveAnchor(i int, w http.ResponseWriter, req *http.Request) {
 	switch req.URL.Path {
 	case "/introduce":
 		r.note("introduce")
-		w.WriteHeader(r.served.introduce)
+		if r.lag {
+			r.f.mu.Lock()
+			r.f.blank = 1
+			r.f.mu.Unlock()
+		}
+		code := r.served.introduce
+		if c, ok := r.intro[i]; ok {
+			code = c
+		}
+		w.WriteHeader(code)
+	case "/fresh":
+		body, err := io.ReadAll(io.LimitReader(req.Body, 1<<10))
+		if err != nil || r.down[i] {
+			http.Error(w, "no pulse", http.StatusServiceUnavailable)
+			return
+		}
+		_, nonce, err := fresh.DecodeAnyRequest(body)
+		if err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		l := r.ledger()
+		a := fresh.Answer{Anchor: r.p.ids[i].Anchor, Pulse: r.p.pulseOf(l.Height(), l.Time(), r.set...), Clock: l.Time()}
+		dg := a.Pulse.Digest()
+		if a.Sig, err = r.p.keys[i].Sign(rand.Reader, fresh.AppendAnswerMessage(nil, r.p.chain, &nonce, &dg, a.Clock)); err != nil {
+			http.Error(w, "sign", http.StatusInternalServerError)
+			return
+		}
+		w.Write(a.Append(nil))
 	case "/broadcast_tx_commit":
 		tx, err := hex.DecodeString(strings.TrimPrefix(req.URL.Query().Get("tx"), "0x"))
 		if err != nil {
@@ -260,22 +302,8 @@ func (r *joinRig) serveNewcomer(w http.ResponseWriter, req *http.Request) {
 
 func (r *joinRig) behind() {
 	r.t.Helper()
-	l := r.ledger()
-	h := l.Height()
-	pk, err := r.s.e.public("root-key")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	keys, err := op.NewPubKeys(pk)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	o := op.Op{NotAfter: rigStart + params.Day, Kind: op.KindRootKeys, Body: op.Body{RootKeys: op.RootKeys{Keys: keys, Threshold: 1}}}
-	k, err := r.s.e.private("root-key")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	r.f.add(rootEnvelope(r.t, r.s, l, &o, &k))
+	h := r.ledger().Height()
+	r.lag = true
 	r.served.height = func(uint64) uint64 { return h }
 }
 
@@ -301,8 +329,8 @@ func TestAnchorAddCoSignsIntroducesWaitsAndSubmits(t *testing.T) {
 		t.Fatalf("anchors %+v", as)
 	}
 	c, err := r.s.e.chainConfig()
-	if err != nil || !slices.Contains(c.RPC, "https://"+ncAddr) {
-		t.Fatalf("chain.json rpc %q %v", c.RPC, err)
+	if err != nil || !slices.Contains(c.RPC, "https://"+ncAddr) || c.TrustHeight != 1 {
+		t.Fatalf("chain.json rpc %q, trust %d: %v", c.RPC, c.TrustHeight, err)
 	}
 	list := r.s.run("anchor list")
 	if !strings.Contains(list, fmt.Sprintf("@%s/%d/%x", ncAddr, ncP2P, r.nc.Endpoint.NodeID[:])) || !strings.Contains(list, "mature from") || !strings.Contains(list, "address from chain.json") {
@@ -349,8 +377,10 @@ func TestAnchorAddRefuses(t *testing.T) {
 		}, want: "not a signature", contact: true},
 		{name: "an introduction refused", rules: 1, setup: func(r *joinRig) { r.served.introduce = http.StatusForbidden }, want: "did not take the introduction", contact: true},
 		{name: "the newcomer behind the head", rules: 1, setup: func(r *joinRig) { r.behind() }, args: []string{"-wait", "1s"}, want: "the chain at", contact: true},
-		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
+		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2, 1} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
 		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = pulseLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
+		{name: "a pulse without the newcomer's signature", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{0} }, args: []string{"-wait", "1s"}, want: "no signature of its own", contact: true},
+		{name: "a pending Upgrade", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "pending"},
 		{name: "the newcomer's pulse by another key", rules: 1, setup: func(r *joinRig) { r.ncSig = 2 }, args: []string{"-wait", "1s"}, want: "not signed by the key of the spec", contact: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -383,16 +413,102 @@ func (r *joinRig) addDirect(b op.Anchor, key string, at uint64) {
 		r.t.Fatal(err)
 	}
 	o := op.Op{NotAfter: at + params.Day, Kind: op.KindAnchorSet, Body: op.Body{AnchorSet: op.AnchorSet{Add: ad}}}
+	before := len(r.ledger().State().Control().Anchors)
 	r.apply(at, rootEnvelope(r.t, r.s, r.ledger(), &o, &k))
-	if n := len(r.ledger().State().Control().Anchors); n != 2 {
+	if n := len(r.ledger().State().Control().Anchors); n != before+1 {
 		r.t.Fatalf("%d anchors", n)
+	}
+}
+
+func (r *joinRig) grow(n int) {
+	r.t.Helper()
+	for i := 1; i <= n; i++ {
+		name := fmt.Sprintf("a%d", i)
+		fk, err := r.s.e.public(name)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		at := fmt.Sprintf("203.0.113.%d:443", 10+i)
+		a := op.Anchor{Validator: op.ValidatorKey{0xa0, byte(i)}, Freshness: fk, HasEndpoint: true,
+			Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, byte(10 + i)}, Size: 4}, Port: 443, P2PPort: ncP2P, NodeID: [20]byte{0xa0, byte(i)}}}
+		r.addDirect(a, name, rigStart+uint64(i))
+		r.dials[at] = strings.TrimPrefix(r.p.start(2+i, r.anchorHandler(2+i)), "https://")
+		r.set = append(r.set, 2+i)
+	}
+	r.served.signers = append(slices.Clone(r.set), 1)
+}
+
+func (r *joinRig) pendingUpgrade() {
+	r.t.Helper()
+	r.impl, r.s.e.Implements = 2, 2
+	up := op.Op{NotAfter: rigStart + params.Day, Kind: op.KindUpgrade, Body: op.Body{Upgrade: op.Upgrade{Version: 2, At: rigStart + params.Day}}}
+	r.apply(rigStart+1, rootEnvelope(r.t, r.s, r.ledger(), &up))
+}
+
+func TestAnchorAddIntroducesToMoreThanTwoThirds(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(r *joinRig)
+		want  string
+	}{
+		{"one of four not answering", func(r *joinRig) { r.dials["203.0.113.13:443"] = "127.0.0.1:1" }, ""},
+		{"one of four refusing", func(r *joinRig) { r.intro[5] = http.StatusForbidden }, ""},
+		{"two of four refusing", func(r *joinRig) { r.intro[4], r.intro[5] = http.StatusForbidden, http.StatusForbidden }, "did not take the introduction"},
+		{"a forged certificate is not counted", func(r *joinRig) {
+			r.intro[4] = http.StatusForbidden
+			srv := httptest.NewUnstartedServer(r.anchorHandler(5))
+			cert, err := anchortls.New(&r.p.keys[2], r.p.ids[5].Anchor, r.p.chain, time.Now(), time.Now().Add(time.Hour), rand.Reader)
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			srv.TLS = &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}}
+			srv.StartTLS()
+			r.t.Cleanup(srv.Close)
+			r.dials["203.0.113.13:443"] = strings.TrimPrefix(srv.URL, "https://")
+		}, "did not take the introduction"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newJoinRig(t, 1)
+			r.grow(3)
+			c.setup(r)
+			out, err := r.add()
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("%v\n%s", err, out)
+			case c.want == "" && (!strings.Contains(out, "added in block") || !strings.Contains(out, "did not take the introduction")):
+				t.Fatalf("output:\n%s", out)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)):
+				t.Fatalf("got %v, want %q\n%s", err, c.want, out)
+			case c.want != "" && slices.Contains(r.seen(), "broadcast"):
+				t.Fatal("sent")
+			}
+		})
+	}
+}
+
+func TestAnchorRemoveNeedsALiveQuorumAfter(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.addDirect(r.nc, "nc", rigStart+1)
+	r.grow(1)
+	r.set = []int{0, 1, 3}
+	r.down[3] = true
+	cmd := fmt.Sprintf("anchor remove %x -key root-key", r.nc.Validator[:])
+	if out, err := r.s.exec(cmd); err == nil || !strings.Contains(err.Error(), "give no fresh pulse") || !strings.Contains(err.Error(), "a001") {
+		t.Fatalf("removing a live anchor while another is down: %v\n%s", err, out)
+	}
+	if slices.Contains(r.seen(), "broadcast") {
+		t.Fatal("sent")
+	}
+	r.down[3] = false
+	if out, err := r.s.exec(cmd); err != nil {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }
 
 func TestAnchorRemove(t *testing.T) {
 	r := newJoinRig(t, 1)
 	r.addDirect(r.nc, "nc", rigStart+1)
-	r.dials = map[string]string{}
+	r.set = []int{0, 1}
 	l := r.ledger()
 	first := l.State().Control().Anchors[0].Validator
 	out, err := r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", first[:]))
@@ -420,6 +536,11 @@ func TestAnchorRemove(t *testing.T) {
 	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "p2p port or the node ID") {
 		t.Fatalf("an endpoint clash: %v", err)
 	}
+	r.down[0] = true
+	if out, err := r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", r.nc.Validator[:])); err == nil || !strings.Contains(err.Error(), "give no fresh pulse") {
+		t.Fatalf("removing with the remaining anchor silent: %v\n%s", err, out)
+	}
+	r.down[0] = false
 	out, err = r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", r.nc.Validator[:]))
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)

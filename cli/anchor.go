@@ -199,6 +199,9 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 	if v := s.Version(t); v < 1 {
 		return fmt.Errorf("the chain runs rules %d; an anchor with an address needs rules 1: %w", v, ErrValue)
 	}
+	if c := s.Control(); c.Pending(t) {
+		return fmt.Errorf("rules %d from %s are pending: add the anchor after the switch, once it runs them: %w", c.Next, optext.Stamp(c.At), ErrValue)
+	}
 	cur := s.Control().Anchors
 	for i := range cur {
 		if cur[i].Validator == a.Validator {
@@ -312,23 +315,53 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 		took[bound] = true
 		fmt.Fprintf(e.Out, "  introduced to %s\n", u)
 	}
+	var missing []string
+	n := 0
 	for _, a := range set {
-		if !took[a.ID] {
-			return fmt.Errorf("anchor %x did not take the introduction; list every anchor in rpc of chain.json: %w", a.ID[:8], errors.Join(append(problems, ErrValue)...))
+		if took[a.ID] {
+			n++
+		} else {
+			missing = append(missing, fmt.Sprintf("%x", a.ID[:8]))
 		}
+	}
+	if !overTwoThirds(n, len(set)) {
+		return fmt.Errorf("anchors %s did not take the introduction and those that did hold no more than 2/3 of the set; list every anchor in rpc of chain.json: %w", strings.Join(missing, ", "), errors.Join(append(problems, ErrValue)...))
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(e.Out, "  %s: anchors %s did not take the introduction\n", e.Paint.Paint(tint.Warn, "warning"), strings.Join(missing, ", "))
 	}
 	return nil
 }
 
-func (e *Env) readyOnce(l *ledger.Ledger, client *http.Client, url string, a *op.Anchor, key *sig.PublicKey, head uint64, timeout time.Duration) error {
+func overTwoThirds(n, set int) bool { return 3*n > 2*set }
+
+func signedBy(chainID []byte, p *fresh.Pulse, id op.KeyID, key *sig.PublicKey) bool {
+	for i := range p.Sigs {
+		s := &p.Sigs[i]
+		if s.Anchor == id && key.Verify(fresh.AppendPulseMessage(nil, chainID, p.Height, &p.Hash, s.Time), &s.Sig) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Env) readyOnce(l *ledger.Ledger, client *http.Client, url string, a *op.Anchor, key *sig.PublicKey, timeout time.Duration) error {
+	if _, err := e.sync(l, 0); err != nil {
+		return err
+	}
+	head := l.Height()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	ans, nonce, err := askPulse(ctx, client, url)
 	if err != nil {
-		return fmt.Errorf("its pulse: %w", err)
+		return fmt.Errorf("its pulse: %w (503: it has not caught up, cannot reach the anchors over p2p, or its clock is not synchronized)", err)
 	}
-	if ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(l.State().ChainID(), &nonce, &ans, key) {
+	chainID := l.State().ChainID()
+	if ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(chainID, &nonce, &ans, key) {
 		return errors.New("its answer is not signed by the key of the spec")
+	}
+	if !signedBy(chainID, &ans.Pulse, a.Freshness.ID(), key) {
+		return fmt.Errorf("its pulse at block %d carries no signature of its own", ans.Pulse.Height)
 	}
 	if ans.Pulse.Height < head {
 		return fmt.Errorf("it is at block %d, the chain at %d", ans.Pulse.Height, head)
@@ -348,7 +381,7 @@ func (e *Env) readyOnce(l *ledger.Ledger, client *http.Client, url string, a *op
 	return nil
 }
 
-func (e *Env) awaitReady(l *ledger.Ledger, c *chainConfig, a *op.Anchor, head uint64, wait time.Duration) error {
+func (e *Env) awaitReady(l *ledger.Ledger, c *chainConfig, a *op.Anchor, wait time.Duration) error {
 	client, key, err := e.pinnedClient(l.State().ChainID(), a, time.Duration(c.TimeoutSeconds)*time.Second)
 	if err != nil {
 		return err
@@ -357,7 +390,7 @@ func (e *Env) awaitReady(l *ledger.Ledger, c *chainConfig, a *op.Anchor, head ui
 	url := serviceURL(&a.Endpoint)
 	deadline := time.Now().Add(wait)
 	for {
-		err := e.readyOnce(l, client, url, a, &key, head, time.Duration(c.AnchorTimeoutMS)*time.Millisecond)
+		err := e.readyOnce(l, client, url, a, &key, time.Duration(c.AnchorTimeoutMS)*time.Millisecond)
 		if err == nil {
 			return nil
 		}
@@ -366,6 +399,70 @@ func (e *Env) awaitReady(l *ledger.Ledger, c *chainConfig, a *op.Anchor, head ui
 		}
 		time.Sleep(readyPoll)
 	}
+}
+
+func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKey) error {
+	s := l.State()
+	set, err := anchortls.Anchors(s)
+	if err != nil {
+		return err
+	}
+	cur := s.Control().Anchors
+	chainID := s.ChainID()
+	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
+	tr := e.transport(tc)
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
+	urls := e.anchorURLs(s, c)
+	heardc := make(chan heard, len(urls))
+	timeout := time.Duration(c.AnchorTimeoutMS) * time.Millisecond
+	for _, u := range urls {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+			a, nonce, err := askPulse(ctx, client, u)
+			heardc <- heard{a: a, nonce: nonce, ok: err == nil}
+		}()
+	}
+	var answers []heard
+	for range urls {
+		if h := <-heardc; h.ok {
+			answers = append(answers, h)
+		}
+	}
+	now := e.chainTime(l)
+	live := make([]bool, len(set))
+	for _, h := range answers {
+		j := slices.IndexFunc(set, func(x fresh.Anchor) bool { return x.ID == h.a.Anchor })
+		if j < 0 || !fresh.VerifyAnswer(chainID, &h.nonce, &h.a, &set[j].Key) || h.a.Clock+pulseLag < now {
+			continue
+		}
+		if h.a.Pulse.Height > l.Height() {
+			if _, err := e.sync(l, h.a.Pulse.Height); err != nil {
+				return err
+			}
+		}
+		if t, ok := pulseTime(l, &h.a.Pulse); ok && t+pulseLag >= h.a.Clock {
+			live[j] = true
+		}
+	}
+	n, total := 0, 0
+	var silent []string
+	for i := range cur {
+		if cur[i].Validator == removed {
+			continue
+		}
+		total++
+		if live[i] {
+			n++
+		} else {
+			silent = append(silent, fmt.Sprintf("%x", cur[i].Validator[:8]))
+		}
+	}
+	if !overTwoThirds(n, total) {
+		return fmt.Errorf("anchors %s give no fresh pulse, and those that do hold no more than 2/3 of the set after the removal, which would stop the chain; bring them back (and list every anchor in rpc of chain.json) first: %w", strings.Join(silent, ", "), ErrValue)
+	}
+	return nil
 }
 
 func (e *Env) sendRoot(l *ledger.Ledger, c *chainConfig, d *draft.Draft, tx []byte) (uint64, error) {
@@ -418,7 +515,6 @@ func (e *Env) anchorAdd(args []string) error {
 	if err != nil || waitSeconds == 0 {
 		return fmt.Errorf("anchor add: -wait %q: %w", *waitFlag, ErrValue)
 	}
-	wait := time.Duration(waitSeconds) * time.Second
 	sp, err := parseAnchorSpec(spec)
 	if err != nil {
 		return err
@@ -431,6 +527,12 @@ func (e *Env) anchorAdd(args []string) error {
 	if err := e.addProblem(s, now, &sp); err != nil {
 		return err
 	}
+	window := s.Params().NotAfterWindow
+	if window <= notAfterMargin+addSlack {
+		return fmt.Errorf("anchor add: the chain's NotAfter window is too short: %w", ErrValue)
+	}
+	waitSeconds = min(waitSeconds, window-notAfterMargin-addSlack)
+	wait := time.Duration(waitSeconds) * time.Second
 	signers, err := e.rootSigners(s, *keys)
 	if err != nil {
 		return err
@@ -439,7 +541,7 @@ func (e *Env) anchorAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	notAfter := now + min(s.Params().NotAfterWindow-notAfterMargin, waitSeconds+addSlack)
+	notAfter := now + waitSeconds + addSlack
 	d, err := e.rootDraft(l, op.AnchorSet{Add: add}, notAfter)
 	if err != nil {
 		return err
@@ -463,9 +565,8 @@ func (e *Env) anchorAdd(args []string) error {
 	if err := e.introduce(l, &c, tx); err != nil {
 		return err
 	}
-	head := l.Height()
-	fmt.Fprintf(e.Out, "waiting up to %s for the new anchor to reach block %d\n", wait, head)
-	if err := e.awaitReady(l, &c, &sp.anchor, head, wait); err != nil {
+	fmt.Fprintf(e.Out, "waiting up to %s for the new anchor to reach the head of the chain\n", wait)
+	if err := e.awaitReady(l, &c, &sp.anchor, wait); err != nil {
 		return fmt.Errorf("%w; the operation is not sent and expires at %s", err, optext.Stamp(notAfter))
 	}
 	at, err := e.sendRoot(l, &c, d, tx)
@@ -473,14 +574,29 @@ func (e *Env) anchorAdd(args []string) error {
 		return err
 	}
 	fmt.Fprintf(e.Out, "anchor %x %s in block %d\n", sp.anchor.Validator[:], e.Paint.Paint(tint.Good, "added"), at)
-	if !slices.Contains(c.RPC, url) {
-		c.RPC = append(c.RPC, url)
-		if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c); err != nil {
-			return err
+	changed, err := e.updateRPC(func(rpc []string) []string {
+		if slices.Contains(rpc, url) {
+			return rpc
 		}
+		return append(rpc, url)
+	})
+	if err == nil && changed {
 		fmt.Fprintf(e.Out, "rpc in chain.json lists %s\n", url)
 	}
-	return nil
+	return err
+}
+
+func (e *Env) updateRPC(change func([]string) []string) (bool, error) {
+	c, err := e.chainConfig()
+	if err != nil {
+		return false, err
+	}
+	next := change(slices.Clone(c.RPC))
+	if slices.Equal(next, c.RPC) {
+		return false, nil
+	}
+	c.RPC = next
+	return true, writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c)
 }
 
 func (e *Env) anchorRemove(args []string) error {
@@ -516,6 +632,9 @@ func (e *Env) anchorRemove(args []string) error {
 	if err != nil {
 		return err
 	}
+	if err := e.liveAfter(l, &c, key); err != nil {
+		return err
+	}
 	d, err := e.rootDraft(l, op.AnchorSet{Remove: rm}, now+s.Params().NotAfterWindow-notAfterMargin)
 	if err != nil {
 		return err
@@ -534,12 +653,15 @@ func (e *Env) anchorRemove(args []string) error {
 		fmt.Fprintln(e.Out, "it had no address in the state: remove its address from rpc in chain.json")
 		return nil
 	}
-	if u := serviceURL(&gone.Endpoint); slices.Contains(c.RPC, u) && len(c.RPC) > 1 {
-		c.RPC = slices.DeleteFunc(c.RPC, func(x string) bool { return x == u })
-		if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c); err != nil {
-			return err
+	u := serviceURL(&gone.Endpoint)
+	changed, err := e.updateRPC(func(rpc []string) []string {
+		if len(rpc) < 2 {
+			return rpc
 		}
+		return slices.DeleteFunc(rpc, func(x string) bool { return x == u })
+	})
+	if err == nil && changed {
 		fmt.Fprintf(e.Out, "rpc in chain.json no longer lists %s\n", u)
 	}
-	return nil
+	return err
 }
