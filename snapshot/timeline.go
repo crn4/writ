@@ -184,12 +184,12 @@ func (ix *Index) regenesis(e *RegenEntry) error {
 	}
 	tl.ids = tl.ids[:0]
 	for _, a := range tl.cur {
-		tl.ids = append(tl.ids, regen.Anchor{Validator: a.Validator, Freshness: ix.st.Key(a.Freshness).ID})
+		tl.ids = append(tl.ids, regen.Anchor{Validator: a.Validator, Freshness: ix.st.Key(a.Freshness).ID, Endpoint: a.Endpoint})
 	}
 	if err := r.AnchorsValid(tl.ids, func(id op.KeyID) bool {
 		k, ok := ix.st.KeyByID(id)
 		return ok && ix.introAt[k] != NoOp
-	}); err != nil {
+	}, ix.st.Params().NetworkPrefix); err != nil {
 		return err
 	}
 	pos := uint32(len(ix.ops))
@@ -203,7 +203,7 @@ func (ix *Index) regenesis(e *RegenEntry) error {
 		if ix.introAt[k] == NoOp {
 			ix.introAt[k] = pos
 		}
-		tl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k})
+		tl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint})
 	}
 	ix.pushAnchors(pos)
 	tl.chains = append(tl.chains, chainVersion{height: e.Height, chainID: r.ChainID})
@@ -237,12 +237,19 @@ func (ix *Index) rootKeys(pos uint32, b *op.RootKeys) error {
 	return nil
 }
 
-func (ix *Index) anchorSet(pos uint32, h uint64, b *op.AnchorSet) error {
+func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 	tl := &ix.tl
+	v1 := tl.version.Version(t) >= 1
+	if tl.startAt == h && v1 {
+		return ErrTimeline
+	}
 	if tl.startAt != h {
 		tl.start, tl.startAt = append(tl.start[:0], tl.cur...), h
 	}
-	if !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()) {
+	switch {
+	case v1 && !authz.AnchorChange1(tl.cur, &b.Remove, b.Add.Len(), t):
+		return ErrTimeline
+	case !v1 && !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()):
 		return ErrTimeline
 	}
 	for c := b.Remove.Cursor(); c.Next(); {
@@ -251,8 +258,12 @@ func (ix *Index) anchorSet(pos uint32, h uint64, b *op.AnchorSet) error {
 		}
 	}
 	for c := b.Add.Cursor(); c.Next(); {
-		v := c.Anchor().Validator
-		if anchorPresent(tl.cur, v) {
+		a := c.Anchor()
+		v := a.Validator
+		if a.HasEndpoint != v1 || anchorPresent(tl.cur, v) {
+			return ErrTimeline
+		}
+		if v1 && (!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b)) {
 			return ErrTimeline
 		}
 		for r := b.Remove.Cursor(); r.Next(); {
@@ -279,10 +290,38 @@ func (ix *Index) anchorSet(pos uint32, h uint64, b *op.AnchorSet) error {
 		if err != nil {
 			return err
 		}
-		tl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k})
+		next := state.Anchor{Validator: a.Validator, Freshness: k}
+		if v1 {
+			next.Endpoint, next.Since = a.Endpoint, t
+		}
+		tl.cur = append(tl.cur, next)
 	}
 	ix.pushAnchors(pos + 1)
 	return nil
+}
+
+func (ix *Index) endpointTaken(e op.Endpoint, b *op.AnchorSet) bool {
+	for _, a := range ix.tl.cur {
+		if a.Endpoint == e && !removedIn(b, a.Validator) {
+			return true
+		}
+	}
+	seen := 0
+	for c := b.Add.Cursor(); c.Next(); {
+		if a := c.Anchor(); a.HasEndpoint && a.Endpoint == e {
+			seen++
+		}
+	}
+	return seen > 1
+}
+
+func removedIn(b *op.AnchorSet, v op.ValidatorKey) bool {
+	for r := b.Remove.Cursor(); r.Next(); {
+		if r.ValidatorKey() == v {
+			return true
+		}
+	}
+	return false
 }
 
 func anchorPresent(set []state.Anchor, v op.ValidatorKey) bool {

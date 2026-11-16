@@ -41,13 +41,17 @@ func ReservedRoute(ps op.Prefixes, network params.ULA) bool {
 	return false
 }
 
-func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
+func PublicAddress(a *op.Address, network params.ULA) bool {
 	own := op.Prefix{Size: 16, Bits: 48}
 	copy(own.Addr[:], network[:])
 	reserved, unroutable := op.Reserved(), op.Unroutable()
+	return !a.In(&own) && !inAny(a, reserved[:]) && !inAny(a, unroutable[:])
+}
+
+func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
 	for c := dns.Cursor(); c.Next(); {
 		a := c.Address()
-		if a.In(&own) || inAny(&a, reserved[:]) || inAny(&a, unroutable[:]) {
+		if !PublicAddress(&a, network) {
 			return false
 		}
 		inside := false
@@ -79,6 +83,33 @@ func Upgrade(c state.Control, t, version, at uint64) bool {
 
 func RootThreshold(threshold uint8, keys int) bool {
 	return int(threshold)*2 > keys
+}
+
+const AnchorTenure = 30 * params.Day
+
+func AnchorChange1(cur []state.Anchor, remove *op.Validators, added int, t uint64) bool {
+	n := len(cur)
+	if n >= 4 && 3*(remove.Len()+added) >= n {
+		return false
+	}
+	for _, a := range cur {
+		if removed(remove, a.Validator) {
+			continue
+		}
+		if a.Since == 0 || a.Since <= t && t-a.Since >= AnchorTenure {
+			return true
+		}
+	}
+	return false
+}
+
+func removed(remove *op.Validators, v op.ValidatorKey) bool {
+	for c := remove.Cursor(); c.Next(); {
+		if c.ValidatorKey() == v {
+			return true
+		}
+	}
+	return false
 }
 
 func AnchorChange(start, cur []state.Anchor, removed, added int) bool {

@@ -3,9 +3,12 @@ package regen
 import (
 	"crypto/sha256"
 	"errors"
+	"slices"
 
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 )
@@ -234,28 +237,36 @@ func seen(counted []uint8, index uint8, key func(int) (sig.Alg, []byte)) bool {
 type Anchor struct {
 	Validator op.ValidatorKey
 	Freshness op.KeyID
+	Endpoint  op.Endpoint
 }
 
 func (r *Record) anchorsValid(s *state.State) error {
 	current := s.Control().Anchors
 	ids := make([]Anchor, len(current))
 	for i, a := range current {
-		ids[i] = Anchor{Validator: a.Validator, Freshness: s.Key(a.Freshness).ID}
+		ids[i] = Anchor{Validator: a.Validator, Freshness: s.Key(a.Freshness).ID, Endpoint: a.Endpoint}
 	}
 	return r.AnchorsValid(ids, func(id op.KeyID) bool {
 		_, known := s.KeyByID(id)
 		return known
-	})
+	}, s.Params().NetworkPrefix)
 }
 
-func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool) error {
+func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool, network params.ULA) error {
 	if r.Anchors.Len() == 0 {
 		return ErrAnchors
 	}
 	var keys []op.KeyID
 	var validators []op.ValidatorKey
+	var endpoints []op.Endpoint
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
+		if a.HasEndpoint && (r.AppVersion == 0 || !authz.PublicAddress(&a.Endpoint.Addr, network) || slices.Contains(endpoints, a.Endpoint)) {
+			return ErrAnchors
+		}
+		if a.HasEndpoint {
+			endpoints = append(endpoints, a.Endpoint)
+		}
 		id := a.Freshness.ID()
 		for _, k := range keys {
 			if k == id {
@@ -273,7 +284,7 @@ func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool) error
 		}
 		same := false
 		for _, o := range current {
-			same = same || (o.Freshness == id && o.Validator == a.Validator)
+			same = same || (o.Freshness == id && o.Validator == a.Validator && o.Endpoint == a.Endpoint)
 		}
 		if !same {
 			return ErrAnchors

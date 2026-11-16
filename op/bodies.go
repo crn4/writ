@@ -339,18 +339,58 @@ func (v ValidatorKey) Append(dst []byte) []byte {
 }
 
 func (a *Anchor) decode(d *codec.Decoder, lim *Limits) error {
-	if err := d.ArrayOf(2); err != nil {
+	n, err := d.Array()
+	if err != nil {
 		return err
+	}
+	if n != 2 && n != 3 {
+		return ErrValue
 	}
 	if err := a.Validator.decode(d, lim); err != nil {
 		return err
 	}
-	return a.Freshness.decode(d, lim)
+	if err := a.Freshness.decode(d, lim); err != nil {
+		return err
+	}
+	a.HasEndpoint = n == 3
+	if !a.HasEndpoint {
+		a.Endpoint = Endpoint{}
+		return nil
+	}
+	return a.Endpoint.Decode(d)
 }
 
 func (a Anchor) Append(dst []byte) []byte {
+	if !a.HasEndpoint {
+		dst = codec.AppendArray(dst, 2)
+		return a.Freshness.Append(a.Validator.Append(dst))
+	}
+	dst = codec.AppendArray(dst, 3)
+	return a.Endpoint.Append(a.Freshness.Append(a.Validator.Append(dst)))
+}
+
+func (e *Endpoint) Decode(d *codec.Decoder) error {
+	if err := d.ArrayOf(2); err != nil {
+		return err
+	}
+	if err := e.Addr.decode(d, nil); err != nil {
+		return err
+	}
+	p, err := d.Uint()
+	if err != nil {
+		return err
+	}
+	if p == 0 || p > 65535 {
+		return ErrValue
+	}
+	e.Port = uint16(p)
+	return nil
+}
+
+func (e Endpoint) Append(dst []byte) []byte {
 	dst = codec.AppendArray(dst, 2)
-	return a.Freshness.Append(a.Validator.Append(dst))
+	dst = e.Addr.Append(dst)
+	return codec.AppendUint(dst, uint64(e.Port))
 }
 
 func (a *AnchorSet) decode(d *codec.Decoder, lim *Limits) error {

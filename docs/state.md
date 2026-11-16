@@ -19,7 +19,8 @@ Encoded in the deterministic CBOR of `operations.md`; `?` marks a field that may
 Control = [chainID, Version, regenesis, Params, rootKeys [kid]+, threshold, rootCounter, anchors [Anchor]]
 Version = appVersion / [appVersion, next, T]
 Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, networkPrefix(6), networkName(label)]
-Anchor  = [validator bytes(32), freshness kid]
+Anchor  = [validator bytes(32), freshness kid] / [validator bytes(32), freshness kid, Endpoint, since]
+          the long form exactly when the anchor has an address (Endpoint of operations.md); since is 0 for anchors of a Regenesis record
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
 Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?]
 Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, body]
@@ -64,7 +65,7 @@ Every operation by a key also rewrites the author's `counter`, `day` and `dayCou
 | retract | — | each fact `goneAt` |
 | retire | — | node or pool `goneAt`, its tags and Routes `goneAt`, its node or pool key `dead` |
 | adopt | — | each era `issuer`, `author`; each fact `basis`, `author` |
-| anchor-set | freshness keys in list order | Control |
+| anchor-set | freshness keys in list order | Control; an added anchor with an address gets `since` = the block time |
 | root-keys | root keys in list order | Control; old root keys `dead` |
 | upgrade | — | Control: `[version(t), version, T]` |
 
@@ -92,7 +93,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 
 ## Fold
 
-`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole, and so does a block whose rules version at its time is above the one the release implements (the release stops instead of applying it; an operation checked at such a time is refused the same way). The AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. `Apply(envelope, t)`:
+`Block(txs, t)`: a transaction that does not decode is rejected; all Revokes apply in order, then the other operations; a block time before the previous block's refuses the block as a whole, and so does a block whose rules version at its time is above the one the release implements (the release stops instead of applying it; an operation checked at such a time is refused the same way). Under rules version 0 the AnchorSet limit counts against the anchor set at the block start; CheckTx counts it against the committed set, with the pool. Under rules version 1 a block holds at most one AnchorSet (one is refused while the set differs from the block start's) and the rule is checked against the current set (`architecture.md`, Anchors and root). `Apply(envelope, t)`:
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`.

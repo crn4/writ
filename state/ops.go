@@ -250,7 +250,7 @@ func (s *State) AdoptFact(f FID, basis EID, author KID) {
 	s.countFact(f, 1)
 }
 
-func (s *State) SetAnchors(remove *op.Validators, add *op.Anchors) {
+func (s *State) SetAnchors(remove *op.Validators, add *op.Anchors, since uint64) {
 	c := s.editControl()
 	next := make([]Anchor, 0, len(c.Anchors)+add.Len())
 	for _, a := range c.Anchors {
@@ -264,7 +264,11 @@ func (s *State) SetAnchors(remove *op.Validators, add *op.Anchors) {
 	}
 	for a := add.Cursor(); a.Next(); {
 		anchor := a.Anchor()
-		next = append(next, Anchor{Validator: anchor.Validator, Freshness: s.addKey(newKey(anchor.Freshness, RoleFreshness, 0))})
+		a := Anchor{Validator: anchor.Validator, Freshness: s.addKey(newKey(anchor.Freshness, RoleFreshness, 0))}
+		if anchor.HasEndpoint {
+			a.Endpoint, a.Since = anchor.Endpoint, since
+		}
+		next = append(next, a)
 	}
 	c.Anchors = next
 }
@@ -289,7 +293,11 @@ func (s *State) Regenesis(chainID []byte, appVersion uint64, anchors []op.Anchor
 		if !ok {
 			kid = s.addKey(newKey(a.Freshness, RoleFreshness, 0))
 		}
-		next = append(next, Anchor{Validator: a.Validator, Freshness: kid})
+		anchor := Anchor{Validator: a.Validator, Freshness: kid}
+		if a.HasEndpoint {
+			anchor.Endpoint = a.Endpoint
+		}
+		next = append(next, anchor)
 	}
 	c.ChainID, c.AppVersion, c.Regenesis, c.Anchors = append([]byte(nil), chainID...), appVersion, c.Regenesis+1, next
 	c.Next, c.At = 0, 0

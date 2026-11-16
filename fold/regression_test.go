@@ -270,3 +270,14 @@ func TestNodeNeedsKeyIDs(t *testing.T) {
 	}()
 	n.s.AddNode(state.Fact{}, &state.NodeSpec{Key: n.pub("x")})
 }
+
+func TestAnchorSetRefusesAnAddressUnderRules0(t *testing.T) {
+	n := newNetAnchors(t, 4)
+	err := n.send(call{author: "root", kind: op.KindAnchorSet, sign: []string{"fresh-a"}, body: func(b *op.Body) {
+		b.AnchorSet = op.AnchorSet{Remove: must(op.NewValidators()), Add: must(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{97},
+			Freshness: n.pub("fresh-a"), HasEndpoint: true, Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}))}
+	}})
+	if err != ErrState {
+		t.Fatalf("an anchor with an address under rules 0: %v", err)
+	}
+}

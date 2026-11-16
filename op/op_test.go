@@ -64,6 +64,7 @@ const (
 	opPool
 	opAssertRouteDNS
 	opUpgrade
+	opAnchorSetEndpoint
 )
 
 func sampleOps(t testing.TB) []Op {
@@ -141,6 +142,10 @@ func sampleOps(t testing.TB) []Op {
 	})
 	add(base(KindUpgrade, KeyID{}, false), func(b *Body) {
 		b.Upgrade = Upgrade{Version: 1, At: 1_800_000_000}
+	})
+	add(base(KindAnchorSet, KeyID{}, false), func(b *Body) {
+		b.AnchorSet = AnchorSet{Remove: must(NewValidators()), Add: must(NewAnchors(Anchor{Validator: ValidatorKey{3}, Freshness: newKey, HasEndpoint: true,
+			Endpoint: Endpoint{Addr: Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}))}
 	})
 	return ops
 }
@@ -704,6 +709,50 @@ func TestUpgradeBody(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if c.ok && !bytes.Equal(u.Append(nil), c.in) {
+			t.Fatalf("%s: round trip changed bytes", c.name)
+		}
+	}
+}
+
+func TestAnchorEndpoint(t *testing.T) {
+	key, _ := edKey(9)
+	enc := func(items ...func([]byte) []byte) []byte {
+		b := codec.AppendArray(nil, uint64(len(items)))
+		for _, f := range items {
+			b = f(b)
+		}
+		return b
+	}
+	validator := func(b []byte) []byte { return codec.AppendBytes(b, make([]byte, 32)) }
+	fresh := func(b []byte) []byte { return key.Append(b) }
+	endpoint := func(addr []byte, port uint64) func([]byte) []byte {
+		return func(b []byte) []byte {
+			return codec.AppendUint(codec.AppendBytes(codec.AppendArray(b, 2), addr), port)
+		}
+	}
+	v4 := []byte{203, 0, 113, 7}
+	for _, c := range []struct {
+		name string
+		in   []byte
+		ok   bool
+	}{
+		{"without an address", enc(validator, fresh), true},
+		{"with an IPv4 address", enc(validator, fresh, endpoint(v4, 26662)), true},
+		{"with an IPv6 address", enc(validator, fresh, endpoint(append([]byte{0x20, 1, 0xd, 0xb8}, make([]byte, 12)...), 443)), true},
+		{"port 0", enc(validator, fresh, endpoint(v4, 0)), false},
+		{"port 65536", enc(validator, fresh, endpoint(v4, 65536)), false},
+		{"a 5-byte address", enc(validator, fresh, endpoint(append(v4, 1), 443)), false},
+		{"an IPv4-mapped address", enc(validator, fresh, endpoint(append(append(make([]byte, 10), 0xff, 0xff), v4...), 443)), false},
+		{"four items", enc(validator, fresh, endpoint(v4, 443), endpoint(v4, 443)), false},
+		{"one item", enc(validator), false},
+	} {
+		var a Anchor
+		d := codec.NewDecoder(c.in)
+		err := a.decode(&d, &testLimits)
+		if (err == nil) != c.ok {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.ok && !bytes.Equal(a.Append(nil), c.in) {
 			t.Fatalf("%s: round trip changed bytes", c.name)
 		}
 	}

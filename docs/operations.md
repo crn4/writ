@@ -78,7 +78,8 @@ Fact    = [0, node FactRef, Path]                                         node t
         | [1, source Tag, destination Tag, [PortRange]+ set, [Prefix] set]  Allow
         | [2, node FactRef, [Prefix]+ set]                                Route
         | [2, node FactRef, [Prefix]+ set, dns [Address]+ set]            Route with DNS servers
-Anchor  = [validator bytes(32), freshness PubKey]
+Anchor  = [validator bytes(32), freshness PubKey] / [validator bytes(32), freshness PubKey, Endpoint]
+Endpoint = [Address, port]                      port 1..65535; the anchor's service address
 ```
 
 - `grant`: `[Cap]` has at most one Cap per action. `subject` is either a key never introduced (a new subject, with a `label`) or the key of a subject that is not revoked (`label` is `null`).

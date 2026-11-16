@@ -115,7 +115,7 @@ func forceOp(t testing.TB, st *state.State, tx []byte, tm uint64, use bool) {
 		f, _ := st.FactByRef(b.Retire.Node)
 		st.Retire(f, tm)
 	case op.KindAnchorSet:
-		st.SetAnchors(&b.AnchorSet.Remove, &b.AnchorSet.Add)
+		st.SetAnchors(&b.AnchorSet.Remove, &b.AnchorSet.Add, tm)
 	case op.KindRootKeys:
 		st.SetRootKeys(&b.RootKeys.Keys, b.RootKeys.Threshold)
 	default:

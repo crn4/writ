@@ -9,6 +9,8 @@ import (
 type Anchor struct {
 	Validator op.ValidatorKey
 	Freshness KID
+	Endpoint  op.Endpoint
+	Since     uint64
 }
 
 type Control struct {

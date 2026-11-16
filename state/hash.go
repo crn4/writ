@@ -65,9 +65,17 @@ func (s *State) appendControl(dst []byte) []byte {
 	dst = codec.AppendUint(dst, c.RootCounter)
 	dst = codec.AppendArray(dst, uint64(len(c.Anchors)))
 	for _, a := range c.Anchors {
-		dst = codec.AppendArray(dst, 2)
+		if a.Endpoint.Port == 0 {
+			dst = codec.AppendArray(dst, 2)
+		} else {
+			dst = codec.AppendArray(dst, 4)
+		}
 		dst = codec.AppendBytes(dst, a.Validator[:])
 		dst = codec.AppendUint(dst, uint64(a.Freshness))
+		if a.Endpoint.Port != 0 {
+			dst = a.Endpoint.Append(dst)
+			dst = codec.AppendUint(dst, a.Since)
+		}
 	}
 	return dst
 }

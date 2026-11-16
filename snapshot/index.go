@@ -518,7 +518,7 @@ func (ix *Index) body(pos uint32, c *Carried, o *op.Op) error {
 	case op.KindRootKeys:
 		return ix.rootKeys(pos, &b.RootKeys)
 	case op.KindAnchorSet:
-		return ix.anchorSet(pos, c.Height, &b.AnchorSet)
+		return ix.anchorSet(pos, c.Height, c.Time, &b.AnchorSet)
 	case op.KindUpgrade:
 		return ix.upgrade(c.Time, &b.Upgrade)
 	default:

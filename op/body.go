@@ -120,9 +120,16 @@ type Adopt struct {
 
 type ValidatorKey [32]byte
 
+type Endpoint struct {
+	Addr Address
+	Port uint16
+}
+
 type Anchor struct {
-	Validator ValidatorKey
-	Freshness PubKey
+	Validator   ValidatorKey
+	Freshness   PubKey
+	HasEndpoint bool
+	Endpoint    Endpoint
 }
 
 type AnchorSet struct {

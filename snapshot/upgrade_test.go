@@ -2,9 +2,12 @@ package snapshot
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/crn4/writ/internal/opgen"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regen"
 )
 
@@ -154,5 +157,108 @@ func TestSnapshotRegenesisVersionBindsTheEnd(t *testing.T) {
 	})
 	if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrControlEnd) {
 		t.Fatalf("a record with the rules at H while the state took the rules at its genesis: %v", err)
+	}
+}
+
+func TestSnapshotRefusesAnchorAddressesUnderRules0(t *testing.T) {
+	p := DefaultParams()
+	n := newCtlNet(t, 1, 1)
+	n.next()
+	n.commit(n.grant(n.quorum(), "a"))
+	n.fresh++
+	f := opgen.NewEd25519(fmt.Sprintf("ctl/new%d", n.fresh))
+	o := n.op(op.KindAnchorSet)
+	o.Body.AnchorSet = op.AnchorSet{Remove: mustV(op.NewValidators()), Add: mustA(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{9}, Freshness: f.Pub,
+		HasEndpoint: true, Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}))}
+	extra := n.sign(&o, n.quorum(), f)
+	s := honestSnap(t, n.after(), &p)
+	b, tr := s.reseal(t, &p, func(c *Control, _ [][]byte, _ *Head) {
+		c.Ops = append(c.Ops, Entry{Height: n.height, Time: n.tm, Tx: extra})
+	})
+	if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrTimeline) {
+		t.Fatalf("an AnchorSet with an address under rules 0: %v", err)
+	}
+}
+
+func (n *ctlNet) anchorAt(signers []*opgen.Key, validator byte, ep op.Endpoint, remove ...byte) []byte {
+	n.fresh++
+	f := opgen.NewEd25519(fmt.Sprintf("ctl/new%d", n.fresh))
+	rm := make([]op.ValidatorKey, len(remove))
+	for i, v := range remove {
+		rm[i] = op.ValidatorKey{v}
+	}
+	o := n.op(op.KindAnchorSet)
+	o.Body.AnchorSet = op.AnchorSet{Remove: mustV(op.NewValidators(rm...)), Add: mustA(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{validator}, Freshness: f.Pub,
+		HasEndpoint: true, Endpoint: ep}))}
+	return n.sign(&o, signers, f)
+}
+
+func rules1CtlNet(t *testing.T) *ctlNet {
+	n, T := upgradeNet(t)
+	for n.tm < T {
+		n.next()
+	}
+	return n
+}
+
+func TestSnapshotCarriesAnchorAddresses(t *testing.T) {
+	p := DefaultParams()
+	n := rules1CtlNet(t)
+	ep := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+	n.commit(n.anchorAt(n.quorum(), 9, ep))
+	at := n.tm
+	n.next()
+	n.commit(n.grant(n.quorum(), "b"))
+	s := honestSnap(t, n.after(), &p)
+	c := mustVerify(t, s.b, &s.trust, &p).State.Control()
+	got := c.Anchors[len(c.Anchors)-1]
+	if got.Endpoint != ep || got.Since != at {
+		t.Fatalf("the added anchor in the verified snapshot: %+v", got)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(ctl *Control)
+	}{
+		{"a second AnchorSet in the block", func(ctl *Control) {
+			op := ctl.Ops[len(ctl.Ops)-1]
+			ctl.Ops = append(ctl.Ops, Entry{Height: op.Height, Time: op.Time,
+				Tx: n.anchorAt(n.quorum(), 10, op2(203, 0, 113, 8))})
+		}},
+		{"two changes on five anchors", func(ctl *Control) {
+			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: n.anchorAt(n.quorum(), 10, op2(203, 0, 113, 8), 1)})
+		}},
+		{"an address already in the set", func(ctl *Control) {
+			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: n.anchorAt(n.quorum(), 10, ep)})
+		}},
+		{"a loopback address", func(ctl *Control) {
+			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: n.anchorAt(n.quorum(), 10, op2(127, 0, 0, 1))})
+		}},
+	} {
+		b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) { tc.edit(ctl) })
+		if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrTimeline) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func op2(a, b, c, d byte) op.Endpoint {
+	return op.Endpoint{Addr: op.Address{Addr: [16]byte{a, b, c, d}, Size: 4}, Port: 26662}
+}
+
+func TestSnapshotRegenesisKeepsAnchorAddresses(t *testing.T) {
+	p := DefaultParams()
+	n := rules1CtlNet(t)
+	ep := op2(203, 0, 113, 7)
+	n.commit(n.anchorAt(n.quorum(), 9, ep))
+	n.next()
+	n.regen(1, n.quorum())
+	n.chain.Implements(2)
+	n.next()
+	n.commit(n.grant(n.quorum(), "c"))
+	s := honestSnap(t, n.after(), &p)
+	c := mustVerify(t, s.b, &s.trust, &p).State.Control()
+	got := c.Anchors[len(c.Anchors)-1]
+	if got.Endpoint != ep || got.Since != 0 {
+		t.Fatalf("the addressed anchor after Regenesis: %+v", got)
 	}
 }

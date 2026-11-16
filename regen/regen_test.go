@@ -272,7 +272,7 @@ func TestAnchorsValid(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := n.record(t, c.anchors...)
-			if err := r.AnchorsValid(c.current, c.known); !errors.Is(err, c.want) {
+			if err := r.AnchorsValid(c.current, c.known, params.Default().NetworkPrefix); !errors.Is(err, c.want) {
 				t.Fatalf("got %v, want %v", err, c.want)
 			}
 		})
@@ -333,11 +333,11 @@ func TestAnchorsKnownBeforeH(t *testing.T) {
 	r := n.record(t, n.anchors[0], op.Anchor{Validator: op.ValidatorKey{9}, Freshness: fresh})
 	current := []Anchor{{Validator: n.anchors[0].Validator, Freshness: n.anchors[0].Freshness.ID()}}
 	atH := func(id op.KeyID) bool { return id == current[0].Freshness }
-	if err := r.AnchorsValid(current, atH); err != nil {
+	if err := r.AnchorsValid(current, atH, params.Default().NetworkPrefix); err != nil {
 		t.Fatalf("a fresh key unknown at H_r: %v", err)
 	}
 	later := func(id op.KeyID) bool { return atH(id) || id == fresh.ID() }
-	if err := r.AnchorsValid(current, later); !errors.Is(err, ErrAnchors) {
+	if err := r.AnchorsValid(current, later, params.Default().NetworkPrefix); !errors.Is(err, ErrAnchors) {
 		t.Fatalf("a key introduced after H_r counted as known: %v", err)
 	}
 }
@@ -378,6 +378,72 @@ func TestRegenesisKeepsRulesVersion(t *testing.T) {
 		r.Apply(n.s)
 		if ctl := n.s.Control(); ctl.AppVersion != c.version || ctl.At != 0 || n.s.Version(c.at+1000) != c.version {
 			t.Fatalf("%s: after Regenesis %+v", c.name, ctl)
+		}
+	}
+}
+
+func TestRecordRefusesAnchorAddressesUnderRules0(t *testing.T) {
+	n := newNet(t, 3, 2)
+	nk := key(t, "addressed anchor under rules 0")
+	a := op.Anchor{Validator: op.ValidatorKey{9}, Freshness: pub(&nk), HasEndpoint: true,
+		Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}
+	r := n.record(t, n.anchors[0], a)
+	for _, i := range []uint8{0, 1} {
+		if err := r.Sign(&n.roots[i], i, rand.Reader); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Verify(n.s, n.timeH); !errors.Is(err, ErrAnchors) {
+		t.Fatalf("an anchor with an address: %v", err)
+	}
+}
+
+func TestRecordAnchorAddressesUnderRules1(t *testing.T) {
+	ep := func(last byte) op.Endpoint {
+		return op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, last}, Size: 4}, Port: 26662}
+	}
+	nk, nk2 := key(t, "addressed anchor"), key(t, "second addressed anchor")
+	fresh := func(k *sig.PrivateKey, v byte, e op.Endpoint) op.Anchor {
+		return op.Anchor{Validator: op.ValidatorKey{v}, Freshness: pub(k), HasEndpoint: true, Endpoint: e}
+	}
+	for _, c := range []struct {
+		name string
+		add  func(n *net) []op.Anchor
+		want error
+	}{
+		{"a new anchor with an address", func(n *net) []op.Anchor { return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7))} }, nil},
+		{"a kept anchor gains an address", func(n *net) []op.Anchor {
+			a := n.anchors[0]
+			a.HasEndpoint, a.Endpoint = true, ep(7)
+			return []op.Anchor{a, n.anchors[1]}
+		}, ErrAnchors},
+		{"a loopback address", func(n *net) []op.Anchor {
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, op.Endpoint{Addr: op.Address{Addr: [16]byte{127, 0, 0, 1}, Size: 4}, Port: 1})}
+		}, ErrAnchors},
+		{"two anchors at one address", func(n *net) []op.Anchor {
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, ep(7))}
+		}, ErrAnchors},
+	} {
+		n := newNet(t, 3, 2)
+		n.s.SetUpgrade(n.g.Time, 1, n.timeH)
+		n.s.Commit()
+		r := n.record(t, c.add(n)...)
+		r.AppVersion = 1
+		for _, i := range []uint8{0, 1} {
+			if err := r.Sign(&n.roots[i], i, rand.Reader); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := r.Verify(n.s, n.timeH); !errors.Is(err, c.want) && err != c.want {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if c.want != nil {
+			continue
+		}
+		r.Apply(n.s)
+		got := n.s.Control().Anchors
+		if len(got) != 2 || got[1].Endpoint != ep(7) || got[1].Since != 0 {
+			t.Fatalf("%s: anchors after Regenesis %+v", c.name, got)
 		}
 	}
 }

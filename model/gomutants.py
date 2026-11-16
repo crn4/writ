@@ -384,7 +384,7 @@ MUTANTS = {
     "filterNoPerPeer": [("filter/filter.go", "\tif c.Add(1) > int32(f.cfg.PerPeer) || !s.insert(fl, h) {", "\tif c.Add(1) < 0 || !s.insert(fl, h) {")],
     "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("authz/bounds.go", "< len(start)\n", "< 2*len(start)\n")],
-    "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
+    "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator || v1 && dupEndpoint {", "\t\tif dupKey || dupValidator && false || v1 && dupEndpoint {")],
     "rootKeysMinority": [("authz/bounds.go", "\treturn int(threshold)*2 > keys", "\treturn int(threshold) >= 1")],
     "rootKeysReuse": [("fold/control.go", "\t\tif !f.newKey(k) {\n\t\t\treturn ErrTaken\n\t\t}\n\t\tx.cosigner(k.Alg, k.Bytes)", "\t\tx.cosigner(k.Alg, k.Bytes)")],
     "anchorSetPerOp": [("authz/bounds.go", "3*(changed(start, cur)+removed+added)", "3*(removed+added)")],
@@ -1818,8 +1818,8 @@ INDEX_MUTANTS = {
     'snapReplaceAnyFact': [('snapshot/index.go', '\t\tif ix.st.Fact(f).Kind != state.FactNode {\n\t\t\treturn ErrOpRef', '\t\tif false {\n\t\t\treturn ErrOpRef')],
     'snapNoRegenSig': [('snapshot/timeline.go', '\tif err := r.VerifyRootKeys(tl.pubs, threshold); err != nil {', '\tif err := r.VerifyRootKeys(tl.pubs, threshold); false && err != nil {')],
     'idxNoRegenCheck': [('snapshot/timeline.go', '\tif err := r.Check(uint64(tl.nextRegen), ix.chainID(), ix.lastTime); err != nil {', '\tif err := r.Check(uint64(tl.nextRegen), ix.chainID(), ix.lastTime); false && err != nil {')],
-    'idxNoRegenAnchors': [('snapshot/timeline.go', '\t}); err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))', '\t}); false && err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))')],
-    'snapNoThirdRule': [('snapshot/timeline.go', '\tif !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()) {', '\tif false {')],
+    'idxNoRegenAnchors': [('snapshot/timeline.go', '\t}, ix.st.Params().NetworkPrefix); err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))', '\t}, ix.st.Params().NetworkPrefix); false && err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))')],
+    'snapNoThirdRule': [('snapshot/timeline.go', '\tcase !v1 && !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()):', '\tcase false:')],
     'idxAnchorStartEveryOp': [('snapshot/timeline.go', '\tif tl.startAt != h {', '\tif true {')],
     'idxNoRootThreshold': [('snapshot/timeline.go', '\tif !authz.RootThreshold(b.Threshold, b.Keys.Len()) {\n\t\treturn ErrTimeline', '\tif false {\n\t\treturn ErrTimeline')],
     'idxNoEndRoot': [('snapshot/timeline.go', '\t\t!slices.Equal(keys, c.RootKeys), threshold != c.Threshold,\n', '\t\tlen(keys) < 0, int(threshold) < 0,\n')],
@@ -2291,9 +2291,9 @@ PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agen
 DNS_MUTANTS = {
     'dnsUnchecked': [('fold/facts.go', 'if b.Kind == op.FactRoute && !authz.RouteDNS(', 'if false && b.Kind == op.FactRoute && !authz.RouteDNS(')],
     'dnsOutside': [('authz/bounds.go', '\t\tif !inside {\n\t\t\treturn false\n\t\t}\n', '')],
-    'dnsReserved': [('authz/bounds.go', 'inAny(&a, reserved[:])', 'inAny(&a, reserved[:0])')],
-    'dnsUnroutable': [('authz/bounds.go', 'inAny(&a, unroutable[:])', 'inAny(&a, unroutable[:0])')],
-    'dnsNoNetwork': [('authz/bounds.go', 'if a.In(&own) || inAny(', 'if false && a.In(&own) || inAny(')],
+    'dnsReserved': [('authz/bounds.go', 'inAny(a, reserved[:])', 'inAny(a, reserved[:0])')],
+    'dnsUnroutable': [('authz/bounds.go', 'inAny(a, unroutable[:])', 'inAny(a, unroutable[:0])')],
+    'dnsNoNetwork': [('authz/bounds.go', 'return !a.In(&own) && !inAny(', 'return !inAny(')],
     'dnsInPartialByte': [('op/values.go', '\treturn rest == 0 || (a.Addr[full]^p.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
     'dnsInAnySize': [('op/values.go', '\tif a.Size != p.Size {\n\t\treturn false\n\t}\n\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr', '\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr')],
     'dnsDecodeEmpty': [('op/area.go', 'err := a.decode(d, &bound, elemAddress, setNonEmpty)', 'err := a.decode(d, &bound, elemAddress, set)')],
@@ -2661,6 +2661,43 @@ PULSESETS_MUTANTS = {
 }
 MUTANTS.update(PULSESETS_MUTANTS)
 PACKAGES.update({name: "anchor:TestPulse.*|TestAnchorKeysA.*" for name in PULSESETS_MUTANTS})
+
+ANCHORSET1_MUTANTS = {
+    "anchorAddrUnderRules0": [("fold/control.go", "\t\tif a.HasEndpoint != v1 {", "\t\tif !a.HasEndpoint && v1 {")],
+    "anchorNoAddrUnderRules1": [("fold/control.go", "\t\tif a.HasEndpoint != v1 {", "\t\tif a.HasEndpoint && !v1 {")],
+    "anchorTwoPerBlock": [("fold/control.go", "\tcase v1 && !slices.Equal(f.anchors, cur):", "\tcase v1 && !slices.Equal(f.anchors, cur) && false:")],
+    "anchorRule1Unchecked": [("fold/control.go", "\tcase v1 && !authz.AnchorChange1(cur, &b.Remove, b.Add.Len(), x.t):\n\t\treturn ErrState\n", "")],
+    "anchorReservedEndpoint": [("fold/control.go", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, network) {", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, network) && false {")],
+    "anchorEndpointTaken": [("fold/control.go", "dupKey || dupValidator || v1 && dupEndpoint", "dupKey || dupValidator || v1 && dupEndpoint && false")],
+    "anchorEndpointRemovedStillTaken": [("fold/control.go", "\t\tif _, gone := validators[a.Validator]; !gone && a.Endpoint.Port != 0 {", "\t\tif a.Endpoint.Port != 0 {")],
+    "timelineAddrUnderRules0": [("snapshot/timeline.go", "\t\tif a.HasEndpoint != v1 || anchorPresent(tl.cur, v) {", "\t\tif !a.HasEndpoint && v1 || anchorPresent(tl.cur, v) {")],
+    "timelineTwoPerBlock": [("snapshot/timeline.go", "\tif tl.startAt == h && v1 {", "\tif tl.startAt == h && v1 && false {")],
+    "timelineRule1Unchecked": [("snapshot/timeline.go", "\tcase v1 && !authz.AnchorChange1(tl.cur, &b.Remove, b.Add.Len(), t):", "\tcase v1 && !authz.AnchorChange1(tl.cur, &b.Remove, b.Add.Len(), t) && false:")],
+    "timelineReservedEndpoint": [("snapshot/timeline.go", "(!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b))", "ix.endpointTaken(a.Endpoint, b)")],
+    "timelineEndpointTaken": [("snapshot/timeline.go", "(!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b))", "!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix)")],
+    "timelineSinceNotSet": [("snapshot/timeline.go", "\t\t\tnext.Endpoint, next.Since = a.Endpoint, t", "\t\t\tnext.Endpoint = a.Endpoint")],
+    "regenAddrUnderRules0": [("regen/regen.go", "(r.AppVersion == 0 || !authz.PublicAddress", "(!authz.PublicAddress")],
+    "regenAddrReserved": [("regen/regen.go", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) ||", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) && false ||")],
+    "regenAddrDuplicate": [("regen/regen.go", " || slices.Contains(endpoints, a.Endpoint))", " || slices.Contains(endpoints, a.Endpoint) && false)")],
+    "regenAddrChangeKept": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", ")")],
+    "timelineRegenDropsAddress": [("snapshot/timeline.go", "Freshness: k, Endpoint: a.Endpoint})", "Freshness: k})")],
+    "anchorRecordDropsAddress": [("state/hash.go", "\t\tif a.Endpoint.Port != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)", "\t\tif false {\n\t\t\tdst = a.Endpoint.Append(dst)")],
+    "restoreAnchorAnyLength": [("state/restore.go", "\t\tif m != 2 && m != 4 {", "\t\tif m < 2 {")],
+    "anchorSinceNotSet": [("state/ops.go", "\t\t\ta.Endpoint, a.Since = anchor.Endpoint, since", "\t\t\ta.Endpoint = anchor.Endpoint")],
+    "anchorThirdAtFour": [("authz/bounds.go", "\tif n >= 4 && 3*(remove.Len()+added) >= n {", "\tif n >= 4 && 3*(remove.Len()+added) > n {")],
+    "anchorAnyChangeAtFour": [("authz/bounds.go", "\tif n >= 4 && 3*(remove.Len()+added) >= n {", "\tif n > 4 && 3*(remove.Len()+added) >= n {")],
+    "anchorNoSurvivor": [("authz/bounds.go", "\t\tif a.Since == 0 || a.Since <= t && t-a.Since >= AnchorTenure {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn false", "\t\tif a.Since == 0 || a.Since <= t && t-a.Since >= AnchorTenure {\n\t\t\treturn true\n\t\t}\n\t}\n\treturn true")],
+    "anchorSurvivorImmature": [("authz/bounds.go", "a.Since <= t && t-a.Since >= AnchorTenure", "a.Since <= t")],
+    "anchorSurvivorRemoved": [("authz/bounds.go", "\t\tif removed(remove, a.Validator) {\n\t\t\tcontinue\n\t\t}\n", "")],
+    "endpointPortZero": [("op/bodies.go", "\tif p == 0 || p > 65535 {", "\tif p > 65535 {")],
+}
+MUTANTS.update(ANCHORSET1_MUTANTS)
+PACKAGES.update({name: "./state/" for name in ("anchorRecordDropsAddress", "restoreAnchorAnyLength", "anchorSinceNotSet")})
+PACKAGES.update({name: "./authz/" for name in ("anchorThirdAtFour", "anchorAnyChangeAtFour", "anchorNoSurvivor", "anchorSurvivorImmature", "anchorSurvivorRemoved")})
+PACKAGES.update({name: "./snapshot/" for name in ("timelineTwoPerBlock", "timelineRule1Unchecked", "timelineReservedEndpoint", "timelineEndpointTaken", "timelineSinceNotSet")})
+PACKAGES.update({name: "./regen/" for name in ("regenAddrReserved", "regenAddrDuplicate", "regenAddrChangeKept")})
+PACKAGES["timelineRegenDropsAddress"] = "./snapshot/"
+PACKAGES.update({"timelineAddrUnderRules0": "./snapshot/", "regenAddrUnderRules0": "./regen/", "endpointPortZero": "./op/"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

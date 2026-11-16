@@ -215,8 +215,12 @@ func (l *Loader) addControl(d *codec.Decoder) error {
 	c.Anchors = make([]Anchor, n)
 	for i := range c.Anchors {
 		a := &c.Anchors[i]
-		if err := d.ArrayOf(2); err != nil {
+		m, err := d.Array()
+		if err != nil {
 			return err
+		}
+		if m != 2 && m != 4 {
+			return ErrRecord
 		}
 		if err := d.FixedBytes(a.Validator[:]); err != nil {
 			return err
@@ -226,6 +230,15 @@ func (l *Loader) addControl(d *codec.Decoder) error {
 			return err
 		}
 		a.Freshness = KID(v)
+		if m == 2 {
+			continue
+		}
+		if err := a.Endpoint.Decode(d); err != nil {
+			return err
+		}
+		if a.Since, err = d.Uint(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
