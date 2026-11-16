@@ -3018,6 +3018,9 @@ MUTANTS["clichainNoAgedHint"] = [("agent/clichain/clichain.go", "\tif !errors.Is
 MUTANTS["clichainAgedAnyError"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
 PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" for name in ("clichainRPCOnly", "clichainNoAgedHint", "clichainAgedAnyError")})
 
+MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")]
+PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand,rules1"
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
