@@ -33,6 +33,7 @@ import (
 	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
+	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/agent/routes"
 	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/agent/tunnel"
@@ -78,8 +79,8 @@ type Agent struct {
 	reach   *reach.Worker
 	port    uint16
 	bind    *reflex.Bind
-	reflect []netip.AddrPort
-	relays  []netip.AddrPort
+	reflect atomic.Pointer[[]netip.AddrPort]
+	relays  atomic.Pointer[[]netip.AddrPort]
 	sym     atomic.Bool
 	relayed atomic.Int32
 	plane
@@ -176,7 +177,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}
+	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness}
 	rb, rebinding := bind.(rebinder)
 	var dialer *bound.Dialer
 	if rebinding {
@@ -314,12 +315,6 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 	if err != nil {
 		return nil, err
 	}
-	if a.reflect, err = a.cfg.Reflectors(); err != nil {
-		return nil, err
-	}
-	if a.relays, err = a.cfg.Relays(); err != nil {
-		return nil, err
-	}
 	own, err := td.Name()
 	if err != nil {
 		return nil, err
@@ -329,17 +324,43 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 		return nil, err
 	}
 	policy := reach.Policy{Discover: ec.Discover, Skip: ec.Skip, Own: own, Advertise: adv, Loopback: ec.Loopback, Network: g.Params.NetworkPrefix}
-	anchors := make([]reach.Anchor, len(a.cfg.Anchors))
-	for i, an := range a.cfg.Anchors {
-		anchors[i] = reach.NewHTTP(an.URL, a.http, ec.MaxAnswer)
-	}
 	for _, ad := range adv {
 		if !policy.Usable(ad) {
 			a.log.Warn("an advertised address is never published", "address", ad.String())
 		}
 	}
-	return reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Anchors: anchors, Relays: a.relays, Seq: seq,
-		Book: &a.book, Set: a.tun.SetEndpoint, Routable: a.routable, Log: a.log, Policy: policy}), nil
+	w := reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Seq: seq,
+		Book: &a.book, Set: a.tun.SetEndpoint, Routable: a.routable, Log: a.log, Policy: policy})
+	a.reach = w
+	a.useRoster(a.chain.Roster())
+	a.chain.SetOnRoster(a.useRoster)
+	return w, nil
+}
+
+func (a *Agent) useRoster(r *roster.Roster) {
+	anchors := make([]reach.Anchor, len(r.Entries))
+	for i := range r.Entries {
+		anchors[i] = reach.NewHTTP(r.Entries[i].URL, a.http, a.cfg.Endpoints.MaxAnswer)
+	}
+	reflect, relays := r.Reflectors(), r.Relays()
+	a.reflect.Store(&reflect)
+	a.relays.Store(&relays)
+	a.reach.SetAnchors(anchors)
+	a.reach.SetRelays(relays)
+}
+
+func (a *Agent) relayList() []netip.AddrPort {
+	if p := a.relays.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+func (a *Agent) reflectors() []netip.AddrPort {
+	if p := a.reflect.Load(); p != nil {
+		return *p
+	}
+	return nil
 }
 
 func (a *Agent) routable(to netip.AddrPort) bool {
@@ -455,7 +476,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 				next = true
 			case <-hello.C:
 				if have {
-					a.bind.Hello(a.relays)
+					a.bind.Hello(a.relayList())
 				}
 			case <-direct.C:
 				if have {
@@ -581,7 +602,8 @@ func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot) {
 }
 
 func (a *Agent) register(ctx context.Context) {
-	if len(a.relays) == 0 {
+	relays := a.relayList()
+	if len(relays) == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Timeout))
@@ -595,7 +617,7 @@ func (a *Agent) register(ctx context.Context) {
 		return r.Append(nil), nil
 	}
 	var wg sync.WaitGroup
-	for _, via := range a.relays {
+	for _, via := range relays {
 		wg.Go(func() {
 			if err := a.bind.Register(ctx, via, sign); err != nil {
 				a.log.Debug("relay registration", "relay", via.String(), "err", err)
@@ -606,12 +628,13 @@ func (a *Agent) register(ctx context.Context) {
 }
 
 func (a *Agent) reflexive(ctx context.Context) netip.AddrPort {
-	if len(a.reflect) == 0 {
+	reflect := a.reflectors()
+	if len(reflect) == 0 {
 		return netip.AddrPort{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Probe))
 	defer cancel()
-	got, err := a.bind.Probe(ctx, a.reflect)
+	got, err := a.bind.Probe(ctx, reflect)
 	if err != nil {
 		a.log.Debug("reflexive address", "err", err)
 	}
@@ -878,7 +901,7 @@ func (a *Agent) routeStatus() []control.Route {
 			}
 		}
 	}
-	for _, e := range slices.Concat(a.reflect, a.relays) {
+	for _, e := range slices.Concat(a.reflectors(), a.relayList()) {
 		ends = append(ends, e.Addr().Unmap())
 	}
 	for i := range out {

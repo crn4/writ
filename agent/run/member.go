@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/netip"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
+	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
@@ -57,7 +59,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 	if err := cfg.ValidateMember(); err != nil {
 		return nil, err
 	}
-	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
+	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -97,10 +99,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		return nil, err
 	}
 	policy := reach.Policy{Loopback: cfg.Endpoints.Loopback, Network: ch.Genesis.Params.NetworkPrefix}
-	anchors := make([]member.Anchor, len(cfg.Anchors))
-	for i, an := range cfg.Anchors {
-		anchors[i] = reach.NewHTTP(an.URL, ch.HTTP, cfg.Endpoints.MaxAnswer)
-	}
+	anchors := memberAnchors(ch.Roster(), ch.HTTP, cfg.Endpoints.MaxAnswer)
 	if m.worker, err = member.NewWorker(member.Config{
 		Handshake: member.Handshake{ChainID: ch.ChainID, Delegation: d, Key: &k.Node, Net: m.bind, Rand: rand.Reader},
 		Timing:    member.Timing{Retry: time.Duration(mc.Retry), RetryMax: time.Duration(mc.RetryMax), Reintroduce: time.Duration(mc.Reintroduce), Stall: time.Duration(mc.Stall)},
@@ -110,7 +109,16 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		m.close()
 		return nil, err
 	}
+	ch.SetOnRoster(func(r *roster.Roster) { m.worker.SetAnchors(memberAnchors(r, ch.HTTP, cfg.Endpoints.MaxAnswer)) })
 	return m, nil
+}
+
+func memberAnchors(r *roster.Roster, client *http.Client, maxAnswer int64) []member.Anchor {
+	out := make([]member.Anchor, len(r.Entries))
+	for i := range r.Entries {
+		out[i] = reach.NewHTTP(r.Entries[i].URL, client, maxAnswer)
+	}
+	return out
 }
 
 func (m *Member) snapshot(ctx context.Context) (member.Snapshot, bool, error) {

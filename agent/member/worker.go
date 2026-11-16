@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/endpoint"
@@ -61,16 +62,17 @@ func (c *Config) valid() bool {
 }
 
 type Worker struct {
-	cfg    Config
-	book   *Book
-	addrs  map[op.KeyID]seen
-	cursor int
-	asked  time.Time
-	misses int
-	seq    uint64
-	acts   []Activity
-	slots  chan struct{}
-	wg     sync.WaitGroup
+	cfg     Config
+	book    *Book
+	addrs   map[op.KeyID]seen
+	cursor  int
+	asked   time.Time
+	misses  int
+	seq     uint64
+	acts    []Activity
+	slots   chan struct{}
+	wg      sync.WaitGroup
+	anchors atomic.Pointer[[]Anchor]
 }
 
 type seen struct {
@@ -82,7 +84,17 @@ func NewWorker(cfg Config, book *Book) (*Worker, error) {
 	if !cfg.valid() || book == nil {
 		return nil, ErrConfig
 	}
-	return &Worker{cfg: cfg, book: book, addrs: map[op.KeyID]seen{}, slots: make(chan struct{}, cfg.Parallel)}, nil
+	w := &Worker{cfg: cfg, book: book, addrs: map[op.KeyID]seen{}, slots: make(chan struct{}, cfg.Parallel)}
+	w.SetAnchors(cfg.Anchors)
+	return w, nil
+}
+
+func (w *Worker) SetAnchors(anchors []Anchor) {
+	if len(anchors) == 0 {
+		return
+	}
+	a := slices.Clone(anchors)
+	w.anchors.Store(&a)
 }
 
 func (w *Worker) Expired() bool {
@@ -216,9 +228,10 @@ func (w *Worker) query(ctx context.Context, snap *Snapshot, now time.Time) {
 	body := q.Append(nil)
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
 	defer cancel()
-	answers := make([][]byte, len(w.cfg.Anchors))
+	anchors := *w.anchors.Load()
+	answers := make([][]byte, len(anchors))
 	var wg sync.WaitGroup
-	for i, a := range w.cfg.Anchors {
+	for i, a := range anchors {
 		wg.Go(func() {
 			b, err := a.MemberQuery(ctx, body)
 			if err != nil {

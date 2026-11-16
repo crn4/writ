@@ -268,10 +268,10 @@ func (w *Worker) target(s *seen, id *op.KeyID) string {
 	if s.cur < s.n {
 		return s.addrs[s.cur].String()
 	}
-	return relay.Target(w.cfg.Relays[s.cur-s.n], id)
+	return relay.Target(w.relays[s.cur-s.n], id)
 }
 
-func (w *Worker) targets(s *seen) int { return s.n + len(w.cfg.Relays) }
+func (w *Worker) targets(s *seen) int { return s.n + len(w.relays) }
 
 type Stat struct {
 	WireGuard [32]byte
@@ -300,23 +300,73 @@ type Config struct {
 }
 
 type Worker struct {
-	cfg    Config
-	best   map[op.KeyID]seen
-	routes map[netip.AddrPort]bool
-	cursor int
+	cfg     Config
+	best    map[op.KeyID]seen
+	routes  map[netip.AddrPort]bool
+	cursor  int
+	anchors atomic.Pointer[[]Anchor]
+	next    atomic.Pointer[[]netip.AddrPort]
+	taken   *[]netip.AddrPort
+	relays  []netip.AddrPort
 }
 
 func New(cfg Config) *Worker {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Worker{cfg: cfg, best: map[op.KeyID]seen{}, routes: map[netip.AddrPort]bool{}}
+	w := &Worker{cfg: cfg, best: map[op.KeyID]seen{}, routes: map[netip.AddrPort]bool{}}
+	w.SetAnchors(cfg.Anchors)
+	w.SetRelays(cfg.Relays)
+	w.sync()
+	return w
+}
+
+func (w *Worker) SetAnchors(anchors []Anchor) {
+	a := slices.Clone(anchors)
+	w.anchors.Store(&a)
+}
+
+func (w *Worker) SetRelays(relays []netip.AddrPort) {
+	r := slices.Clone(relays)
+	w.next.Store(&r)
+}
+
+func (w *Worker) sync() {
+	p := w.next.Load()
+	if p == w.taken {
+		return
+	}
+	old := w.relays
+	w.taken, w.relays = p, *p
+	now := w.cfg.Now()
+	for id, b := range w.best {
+		if b.cur < b.n {
+			continue
+		}
+		if j := slices.Index(w.relays, old[b.cur-b.n]); j >= 0 {
+			b.cur = b.n + j
+			w.best[id] = b
+			continue
+		}
+		switch {
+		case len(w.relays) > 0:
+			b.cur = b.n
+		case b.n > 0:
+			b.cur = 0
+		default:
+			delete(w.best, id)
+			continue
+		}
+		b.trying, b.set, b.moves, b.parked = time.Time{}, now, 0, time.Time{}
+		w.best[id] = b
+	}
 }
 
 func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
 	if snap.Height == 0 {
 		return ErrNoHead
 	}
+	w.sync()
 	clear(w.routes)
 	var errs []error
 	if cands := w.cfg.Policy.Candidates(snap.Port, l); len(cands) > 0 {
@@ -383,9 +433,10 @@ func (w *Worker) publish(ctx context.Context, snap *Snapshot, cands []netip.Addr
 }
 
 func (w *Worker) each(ctx context.Context, f func(context.Context, Anchor) ([]byte, error)) [][]byte {
-	out := make([][]byte, len(w.cfg.Anchors))
+	anchors := *w.anchors.Load()
+	out := make([][]byte, len(anchors))
 	var wg sync.WaitGroup
-	for i, a := range w.cfg.Anchors {
+	for i, a := range anchors {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -451,7 +502,7 @@ func (w *Worker) apply(snap *Snapshot) {
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
 		b, ok := w.best[p.ID]
-		if !ok && (p.Known.IsValid() || len(w.cfg.Relays) > 0) {
+		if !ok && (p.Known.IsValid() || len(w.relays) > 0) {
 			b, ok = seen{set: w.cfg.Now()}, true
 			if p.Known.IsValid() {
 				b.addrs[0], b.n = p.Known, 1
@@ -476,6 +527,7 @@ func (w *Worker) apply(snap *Snapshot) {
 func (w *Worker) Relevant(ifcs []Interface) []Interface { return w.cfg.Policy.Relevant(ifcs) }
 
 func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
+	w.sync()
 	now := w.cfg.Now()
 	changed := false
 	for i := range snap.Peers {
@@ -549,7 +601,7 @@ func (w *Worker) routable(b *seen, i int) bool {
 	if i < b.n {
 		a = b.addrs[i]
 	} else {
-		a = w.cfg.Relays[i-b.n]
+		a = w.relays[i-b.n]
 	}
 	r, ok := w.routes[a]
 	if !ok {
@@ -574,6 +626,7 @@ type Retry struct {
 }
 
 func (w *Worker) Relayed(snap *Snapshot) []Retry {
+	w.sync()
 	var out []Retry
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
@@ -585,6 +638,7 @@ func (w *Worker) Relayed(snap *Snapshot) []Retry {
 }
 
 func (w *Worker) Direct(snap *Snapshot, id op.KeyID, a netip.AddrPort) {
+	w.sync()
 	b, ok := w.best[id]
 	if !ok || b.cur < b.n && !b.roamed {
 		return

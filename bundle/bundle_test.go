@@ -72,6 +72,24 @@ func TestParse(t *testing.T) {
 		len(n.Relays()) != 2 || n.Relays()[0].String() != "192.0.2.8:26662" || n.Relays()[1].String() != "192.0.2.9:26662" {
 		t.Fatalf("a package with three anchors and two relays: %+v %v", n, err)
 	}
+	for _, c := range []struct {
+		relays []string
+		port   uint16
+	}{
+		{nil, 0},
+		{[]string{"192.0.2.8:26662", "", "192.0.2.9:26662"}, 26662},
+		{[]string{"192.0.2.8:26662", "", "192.0.2.9:443"}, 0},
+		{[]string{"", "[2001:db8::1]:8443", ""}, 8443},
+	} {
+		b := valid(t)
+		b.Anchors = []Anchor{{URL: "https://192.0.2.21:26658"}, {URL: "https://192.0.2.22:26658"}, {URL: "https://192.0.2.23:26658"}}
+		for i, r := range c.relays {
+			b.Anchors[i].Relay = r
+		}
+		if n, err := Parse(must(Marshal(b))); err != nil || n.RelayPort() != c.port {
+			t.Fatalf("relays %v: port %d, want %d: %v", c.relays, n.RelayPort(), c.port, err)
+		}
+	}
 	other := pub(t, "other")
 	for _, tc := range []struct {
 		name string

@@ -122,7 +122,7 @@ func (s *joinSetup) run(in io.Reader, out io.Writer, newBox func(invite.Ticket) 
 	if err := join.Fresh(s.t, now); err != nil {
 		return err
 	}
-	if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 1, [32]byte{}); err != nil {
+	if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil {
 		return err
 	}
 	if err := join.MarkUsed(s.used, s.t, now); err != nil {
@@ -212,9 +212,12 @@ type joinedConfig struct {
 	Control struct {
 		Socket string `json:"socket"`
 	} `json:"control"`
+	Endpoints struct {
+		RelayPort uint16 `json:"relay_port,omitempty"`
+	} `json:"endpoints"`
 }
 
-func (s *joinSetup) agentConfig(anchors []bundle.Entry, trustHeight uint64, trustHash [32]byte) ([]byte, error) {
+func (s *joinSetup) agentConfig(anchors []bundle.Entry, relayPort uint16, trustHeight uint64, trustHash [32]byte) ([]byte, error) {
 	c := joinedConfig{Dir: s.dir, User: s.user, Genesis: s.genesis}
 	for _, e := range anchors {
 		u, err := url.Parse(e.URL)
@@ -233,6 +236,7 @@ func (s *joinSetup) agentConfig(anchors []bundle.Entry, trustHeight uint64, trus
 	}
 	c.Light.TrustHeight, c.Light.TrustHash = int64(trustHeight), hex.EncodeToString(trustHash[:])
 	c.Control.Socket = filepath.Join(s.dir, "control.sock")
+	c.Endpoints.RelayPort = relayPort
 	b, err := json.MarshalIndent(&c, "", "  ")
 	if err != nil {
 		return nil, err
@@ -252,7 +256,7 @@ func (s *joinSetup) agentConfig(anchors []bundle.Entry, trustHeight uint64, trus
 
 func (s *joinSetup) save(o *invite.Offer) error {
 	n := o.Network
-	cfg, err := s.agentConfig(n.Anchors, n.TrustHeight, n.TrustHash)
+	cfg, err := s.agentConfig(n.Anchors, n.RelayPort(), n.TrustHeight, n.TrustHash)
 	if err != nil {
 		return err
 	}

@@ -341,7 +341,7 @@ MUTANTS = {
     "pingNoVerify": [("agent/reflex/ping.go", "\tif valid {\n", "\tif valid || true {\n")],
     "pingNoRate": [("agent/reflex/ping.go", "if !ok || !b.pong.take(time.Now()) {", "if !ok {")],
     "reachDirectAnyAddr": [("agent/reach/reach.go", "\t\tif b.addrs[i] != a {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
-    "reachNoRelayForSilent": [("agent/reach/reach.go", "if !ok && (p.Known.IsValid() || len(w.cfg.Relays) > 0) {", "if !ok && p.Known.IsValid() {")],
+    "reachNoRelayForSilent": [("agent/reach/reach.go", "if !ok && (p.Known.IsValid() || len(w.relays) > 0) {", "if !ok && p.Known.IsValid() {")],
     "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if false && ok && b.cur >= b.n && b.n > 0 {")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
     "runNoRegister": [("agent/run/run.go", "\t\t\ta.register(ctx)\n", "")],
@@ -2537,7 +2537,7 @@ JOIN_MUTANTS = {
     "joinUndoesUnknown": [("agent/cmd/writ-agent/join.go", "return err == nil || errors.Is(err, join.ErrUnknown)", "return err == nil")],
     "joinOpenConfigDir": [("agent/cmd/writ-agent/join.go", "\t\tif err := owned(d, s.root); err != nil {", "\t\tif err := owned(d, s.root); err != nil && false {")],
     "joinNoExpiryBound": [("agent/join/files.go", "!exp.After(now) || exp.After(now.Add(invite.Lifetime+time.Minute))", "!exp.After(now)")],
-    "joinNoAddressCheck": [("agent/cmd/writ-agent/join.go", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 1, [32]byte{}); err != nil {", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 1, [32]byte{}); err != nil && false {")],
+    "joinNoAddressCheck": [("agent/cmd/writ-agent/join.go", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil {", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil && false {")],
     "joinNoValidate": [("agent/cmd/writ-agent/join.go", "\tif err := check.Validate(); err != nil {", "\tif err := error(nil); err != nil {")],
     "joinNotMarked": [("agent/cmd/writ-agent/join.go", "\tif err := join.MarkUsed(s.used, s.t, now); err != nil {", "\tif err := error(nil); err != nil {")],
     "joinNoLock": [("agent/cmd/writ-agent/join.go", "\tif !ok {\n\t\treturn errors.New(\"another join is running\")", "\tif !ok && false {\n\t\treturn errors.New(\"another join is running\")")],
@@ -2974,6 +2974,20 @@ MUTANTS.update(CHAIN_ROSTER_MUTANTS)
 PACKAGES.update({name: "agent/chain:Test.*" for name in CHAIN_ROSTER_MUTANTS})
 MUTANTS["trustPeriodUnbounded"] = [("agent/config/config.go", " !TrustWithinTenure(l.TrustPeriod),", "")]
 PACKAGES["trustPeriodUnbounded"] = "agent/config:Test.*"
+
+MUTANTS["relayIndexNotReset"] = [("agent/reach/reach.go", "\tfor id, b := range w.best {\n\t\tif b.cur < b.n {\n\t\t\tcontinue\n\t\t}\n\t\tif j := slices.Index(", "\tfor id, b := range w.best {\n\t\tif true {\n\t\t\tcontinue\n\t\t}\n\t\tif j := slices.Index(")]
+MUTANTS["relaysNotSwapped"] = [("agent/reach/reach.go", "\tif p == w.taken {\n\t\treturn\n\t}", "\tif p == w.taken || w.taken != nil {\n\t\treturn\n\t}")]
+MUTANTS["reachAnchorsStatic"] = [("agent/reach/reach.go", "\ta := slices.Clone(anchors)\n\tw.anchors.Store(&a)", "\ta := slices.Clone(anchors)\n\tw.anchors.CompareAndSwap(nil, &a)")]
+PACKAGES.update({name: "agent/reach:TestAnchorsAndRelaysSwap" for name in ("relayIndexNotReset", "relaysNotSwapped", "reachAnchorsStatic")})
+MUTANTS["agentRelaysStatic"] = [("agent/run/run.go", "\ta.relays.Store(&relays)\n", "\ta.relays.CompareAndSwap(nil, &relays)\n")]
+MUTANTS["agentReflectStatic"] = [("agent/run/run.go", "\ta.reflect.Store(&reflect)\n", "\ta.reflect.CompareAndSwap(nil, &reflect)\n")]
+PACKAGES.update({name: "agent/run:TestRosterReachesRelaysAndReflectors" for name in ("agentRelaysStatic", "agentReflectStatic")})
+MUTANTS["memberAnchorsStatic"] = [("agent/member/worker.go", "\ta := slices.Clone(anchors)\n\tw.anchors.Store(&a)", "\ta := slices.Clone(anchors)\n\tw.anchors.CompareAndSwap(nil, &a)")]
+PACKAGES["memberAnchorsStatic"] = "agent/member:Test.*"
+MUTANTS["joinNoRelayPort"] = [("agent/cmd/writ-agent/join.go", "\tc.Endpoints.RelayPort = relayPort\n", "")]
+PACKAGES["joinNoRelayPort"] = "agent/cmd/writ-agent:Test.*"
+MUTANTS["bundleRelayPortMixed"] = [("bundle/bundle.go", "\t\tif port != 0 && r.Port() != port {", "\t\tif false && port != 0 && r.Port() != port {")]
+PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

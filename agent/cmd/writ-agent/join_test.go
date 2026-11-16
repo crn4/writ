@@ -193,7 +193,7 @@ func TestJoinSave(t *testing.T) {
 		t.Fatalf("the second anchor: %+v", cfg.Anchors)
 	}
 	if cfg.Dir != s.dir || cfg.Genesis != s.genesis || cfg.User != "writ" || a.URL != o.Network.Anchors[0].URL || a.Reflect != "192.0.2.1:26658" || a.Relay != "192.0.2.1:26662" ||
-		a.Key == nil || cfg.Light.TrustHeight != 42 || cfg.Light.TrustHash != strings.Repeat("ab", 32) || cfg.Control.Socket != filepath.Join(s.dir, "control.sock") {
+		a.Key == nil || cfg.Light.TrustHeight != 42 || cfg.Light.TrustHash != strings.Repeat("ab", 32) || cfg.Control.Socket != filepath.Join(s.dir, "control.sock") || cfg.Endpoints.RelayPort != 26662 {
 		t.Fatalf("%+v", cfg)
 	}
 	if p, err := a.Key.PubKey(); err != nil || p.Alg != s.t.Anchor.Alg || string(p.Bytes) != string(s.t.Anchor.Bytes) {
@@ -236,7 +236,7 @@ func TestJoinSaveNoRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(s.config)
-	if err != nil || cfg.Anchors[0].Relay != "" {
+	if err != nil || cfg.Anchors[0].Relay != "" || cfg.Endpoints.RelayPort != 0 {
 		t.Fatalf("%+v %v", cfg.Anchors, err)
 	}
 }

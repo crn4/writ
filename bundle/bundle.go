@@ -131,6 +131,17 @@ func (n *Network) Relays() []netip.AddrPort {
 	return out
 }
 
+func (n *Network) RelayPort() uint16 {
+	var port uint16
+	for _, r := range n.Relays() {
+		if port != 0 && r.Port() != port {
+			return 0
+		}
+		port = r.Port()
+	}
+	return port
+}
+
 func (n *Network) HasURL(url string) bool {
 	for i := range n.Anchors {
 		if n.Anchors[i].URL == url {
