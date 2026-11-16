@@ -90,7 +90,7 @@ func TestRestartFromSnapshot(t *testing.T) {
 	if d := a.nextBlock(time.Unix(int64(a.time), 0)); d != time.Millisecond {
 		t.Fatalf("a start from a snapshot does not make the blocks a validator update there may need: paced %v", d)
 	}
-	if len(a.anchorKeys()) == 0 || a.dueAt.Load() == 0 {
+	if ks, ok := a.keysAt(uint64(a.height)); !ok || len(ks) == 0 || a.dueAt.Load() == 0 {
 		t.Fatal("a start from a snapshot published no anchor keys or deadline before its first block")
 	}
 	if _, err := a.InitChain(ctx, w.initRequest()); err != ErrStarted {

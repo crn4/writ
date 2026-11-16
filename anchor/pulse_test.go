@@ -283,8 +283,8 @@ func TestPulseExchange(t *testing.T) {
 	other := key(t, "other anchor")
 	stranger := key(t, "stranger")
 	oid, sid := pub(&other).ID(), pub(&stranger).ID()
-	p.keys = func() []fresh.Anchor {
-		return []fresh.Anchor{{ID: p.id, Key: p.key.Public()}, {ID: oid, Key: other.Public()}}
+	p.keys = func(uint64) ([]fresh.Anchor, bool) {
+		return []fresh.Anchor{{ID: p.id, Key: p.key.Public()}, {ID: oid, Key: other.Public()}}, true
 	}
 	signed := func(k *sig.PrivateKey, id op.KeyID, h uint64, hash [32]byte, tm uint64) fresh.Signed {
 		s, _ := k.Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), h, &hash, tm))
@@ -334,7 +334,7 @@ func TestPulseNotServedWhenStale(t *testing.T) {
 		others[i] = key(t, fmt.Sprint("anchor ", i))
 		keys = append(keys, fresh.Anchor{ID: pub(&others[i]).ID(), Key: others[i].Public()})
 	}
-	p.keys = func() []fresh.Anchor { return keys }
+	p.keys = func(uint64) ([]fresh.Anchor, bool) { return keys, true }
 	signedBy := func(i int, h uint64, hash [32]byte, tm uint64) fresh.Signed {
 		s, _ := others[i].Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), h, &hash, tm))
 		return fresh.Signed{Anchor: keys[i+1].ID, Time: tm, Sig: s}
@@ -415,7 +415,7 @@ func TestPulseTimeMatchesTheNodes(t *testing.T) {
 			keys[i] = fresh.Anchor{ID: pub(&ks[i]).ID(), Key: ks[i].Public()}
 			set[i] = fresh.Signer{Anchor: keys[i], Power: 1}
 		}
-		p.keys = func() []fresh.Anchor { return keys }
+		p.keys = func(uint64) ([]fresh.Anchor, bool) { return keys, true }
 		for range 50 {
 			var pulse fresh.Pulse
 			pulse.Height, pulse.Hash = 5, head.hash

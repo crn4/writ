@@ -137,9 +137,9 @@ MUTANTS = {
     "pulseStaleByMax": [("anchor/pulse.go", "\t\tif 3*(i+1) > 2*n {\n\t\t\treturn t", "\t\tif 3*(i+1) > 2*n || true {\n\t\t\treturn t")],
     "pulseStalePeers": [("anchor/pulse.go", "\tif !peer && sp.time+p.stale < c {", "\tif sp.time+p.stale < c {")],
     "pulseStaleAtLeast": [("anchor/pulse.go", "\t\tif 3*(i+1) > 2*n {\n\t\t\treturn t", "\t\tif 3*(i+1) >= 2*n {\n\t\t\treturn t")],
-    "pulseStaleUnbound": [("anchor/node.go", "keys:    app.anchorKeys, stale: nodeLag}", "keys:    app.anchorKeys}")],
+    "pulseStaleUnbound": [("anchor/node.go", "keys:    app.keysAt, stale: nodeLag}", "keys:    app.keysAt}")],
     "pulseStaleBoundary": [("anchor/pulse.go", "\tif !peer && sp.time+p.stale < c {", "\tif !peer && sp.time+p.stale <= c {")],
-    "pulseStaleNoTime": [("anchor/pulse.go", "\tsp.time = p.pulseTime(&sp.pulse)\n", "")],
+    "pulseStaleNoTime": [("anchor/pulse.go", "\tsp.time, sp.complete = p.pulseTime(&sp.pulse), p.complete(&sp.pulse)\n", "\tsp.complete = p.complete(&sp.pulse)\n")],
     "answerUnsynced": [("anchor/pulse.go", "\tif !p.synced() {\n\t\treturn nil, ErrUnsynced\n\t}", "")],
     "memberWindowAtHead": [("anchor/member.go", "\tat := uint64(max(e.now().Unix(), 0))", "\tat := uint64(max(e.blocks.LoadBlockMeta(e.blocks.Height()).Header.Time.Unix(), 0))")],
     "paceNoValidUntil": [("anchor/app.go", "\td := min(a.chain.Table().ValidUntil(), renew)", "\td := renew")],
@@ -2639,6 +2639,16 @@ def stale():
                 out.append((name, f, n))
     return out
 
+
+PULSESETS_MUTANTS = {
+    "keysAtAnyHeight": [("anchor/app.go", "\tcase h == s.height+1:\n\t\treturn s.cur, true\n\t}\n\treturn nil, false", "\tcase h == s.height+1:\n\t\treturn s.cur, true\n\t}\n\treturn s.cur, true")],
+    "keysAtCurForLast": [("anchor/app.go", "\tcase h == s.height:\n\t\treturn s.prev, true", "\tcase h == s.height:\n\t\treturn s.cur, true")],
+    "prevSetNotKept": [("anchor/app.go", "\ta.prevSet = freshOf(a.s, before)\n", "")],
+    "prevSetNotRestored": [("anchor/snap.go", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, nil")],
+    "pulseSignsUnknownSet": [("anchor/pulse.go", "\t\tif _, ok := p.keys(uint64(h)); !ok {\n\t\t\treturn nil\n\t\t}\n", "")],
+}
+MUTANTS.update(PULSESETS_MUTANTS)
+PACKAGES.update({name: "anchor:TestPulseCountsEachHeight.*|TestAnchorKeysA.*" for name in PULSESETS_MUTANTS})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

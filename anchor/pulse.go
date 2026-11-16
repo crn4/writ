@@ -149,9 +149,10 @@ func (h *peerHTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
 }
 
 type signedPulse struct {
-	pulse  fresh.Pulse
-	digest [32]byte
-	time   uint64
+	pulse    fresh.Pulse
+	digest   [32]byte
+	time     uint64
+	complete bool
 }
 
 type pulser struct {
@@ -170,7 +171,7 @@ type pulser struct {
 	whole    atomic.Pointer[signedPulse]
 	kick     chan struct{}
 	peers    []asker
-	keys     func() []fresh.Anchor
+	keys     func(height uint64) ([]fresh.Anchor, bool)
 	stale    uint64
 	mu       sync.Mutex
 	at       uint64
@@ -189,6 +190,11 @@ func (p *pulser) step() error {
 	}
 	if p.halted(h + 1) {
 		return nil
+	}
+	if p.keys != nil {
+		if _, ok := p.keys(uint64(h)); !ok {
+			return nil
+		}
 	}
 	now := p.now()
 	if p.held(now) {
@@ -216,7 +222,7 @@ func (p *pulser) keep(height uint64, hash [32]byte, sigs ...fresh.Signed) {
 		p.at, p.atHash, p.peerSigs = height, hash, map[op.KeyID]fresh.Signed{}
 	}
 	for _, s := range sigs {
-		if old, ok := p.peerSigs[s.Anchor]; ok && s.Time > old.Time || !ok && len(p.peerSigs) < fresh.MaxSigners {
+		if old, ok := p.peerSigs[s.Anchor]; ok && s.Time > old.Time || !ok && (len(p.peerSigs) < fresh.MaxSigners || s.Anchor == p.id) {
 			p.peerSigs[s.Anchor] = s
 		}
 	}
@@ -226,9 +232,9 @@ func (p *pulser) keep(height uint64, hash [32]byte, sigs ...fresh.Signed) {
 	}
 	slices.SortFunc(sp.pulse.Sigs, func(a, b fresh.Signed) int { return bytes.Compare(a.Anchor[:], b.Anchor[:]) })
 	sp.digest = sp.pulse.Digest()
-	sp.time = p.pulseTime(&sp.pulse)
+	sp.time, sp.complete = p.pulseTime(&sp.pulse), p.complete(&sp.pulse)
 	p.cur.Store(sp)
-	if p.complete(&sp.pulse) {
+	if sp.complete {
 		p.whole.Store(sp)
 	}
 }
@@ -237,7 +243,10 @@ func (p *pulser) complete(pulse *fresh.Pulse) bool {
 	if p.keys == nil {
 		return true
 	}
-	keys := p.keys()
+	keys, ok := p.keys(pulse.Height)
+	if !ok {
+		return false
+	}
 	n := 0
 	for _, s := range pulse.Sigs {
 		if slices.ContainsFunc(keys, func(k fresh.Anchor) bool { return k.ID == s.Anchor }) {
@@ -251,7 +260,10 @@ func (p *pulser) pulseTime(pulse *fresh.Pulse) uint64 {
 	n := 1
 	var keys []fresh.Anchor
 	if p.keys != nil {
-		keys = p.keys()
+		var ok bool
+		if keys, ok = p.keys(pulse.Height); !ok {
+			return 0
+		}
 		n = len(keys)
 	}
 	times := make([]uint64, 0, len(pulse.Sigs))
@@ -270,7 +282,7 @@ func (p *pulser) pulseTime(pulse *fresh.Pulse) uint64 {
 }
 
 func (p *pulser) serving() *signedPulse {
-	if sp := p.cur.Load(); sp != nil && p.complete(&sp.pulse) {
+	if sp := p.cur.Load(); sp != nil && sp.complete {
 		return sp
 	}
 	if w := p.whole.Load(); w != nil {
@@ -288,7 +300,10 @@ func (p *pulser) gather(ctx context.Context, timeout time.Duration) {
 	if h < 1 || !ok {
 		return
 	}
-	keys := p.keys()
+	keys, ok := p.keys(uint64(h))
+	if !ok {
+		return
+	}
 	var wg sync.WaitGroup
 	for _, e := range p.peers {
 		wg.Add(1)
@@ -367,7 +382,7 @@ func (p *pulser) run(stop <-chan struct{}, period time.Duration, fail func(error
 		}
 		for try := 0; try < gatherTries; try++ {
 			p.gather(ctx, period/2)
-			if sp := p.cur.Load(); sp == nil || p.complete(&sp.pulse) || len(p.peers) == 0 {
+			if sp := p.cur.Load(); sp == nil || sp.complete || len(p.peers) == 0 {
 				break
 			}
 			select {

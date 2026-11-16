@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
 )
@@ -182,7 +184,16 @@ func (a *App) loadFile(height int64) (err error) {
 	}
 	sn.genesis, sn.origin = canon, f.Control.GenesisHash
 	sn.prev, sn.file, sn.triedAt, sn.last, sn.lastAt = carriedOf(res.Index), b, m.Time, height, m.Time
-	a.s, a.height, a.time, a.hash = res.State, int64(m.Height), m.Time, m.AppHash
+	prev := make([]fresh.Anchor, 0, m.AnchorsPrev.Len())
+	for c := m.AnchorsPrev.Cursor(); c.Next(); {
+		k := c.Anchor().Freshness
+		p, err := sig.ParsePublicKey(k.Alg, k.Bytes)
+		if err != nil {
+			return err
+		}
+		prev = append(prev, fresh.Anchor{ID: k.ID(), Key: p})
+	}
+	a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev
 	return nil
 }
 

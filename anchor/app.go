@@ -20,6 +20,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regenfile"
+	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 )
 
@@ -61,8 +62,8 @@ type App struct {
 	guard     *guard
 	guards    bool
 	dueAt     atomic.Uint64
-	keys      atomic.Pointer[[]fresh.Anchor]
-	prevKeys  atomic.Pointer[[]fresh.Anchor]
+	sets      atomic.Pointer[pulseSets]
+	prevSet   []fresh.Anchor
 	headAt    atomic.Uint64
 	recheck   bool
 	errs      []error
@@ -303,6 +304,7 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		a.guard.drop(tx)
 	}
 	a.snaps.before = before
+	a.prevSet = freshOf(a.s, before)
 	a.snaps.record(uint64(req.Height), t, req.Txs, errs)
 	updates := validatorUpdates(before, a.s.Control().Anchors)
 	if len(updates) > 0 {
@@ -374,25 +376,58 @@ func (a *App) mark() {
 	}
 	a.dueAt.Store(a.deadline())
 	a.headAt.Store(a.time)
-	if ks, err := anchortls.Anchors(a.s); err == nil {
-		if old := a.keys.Load(); old != nil && !slices.Equal(*old, ks) {
-			a.prevKeys.Store(old)
-		}
-		a.keys.Store(&ks)
+	cur, err := anchortls.Anchors(a.s)
+	if err != nil {
+		return
 	}
+	prev := a.prevSet
+	if prev == nil {
+		prev = cur
+	}
+	a.sets.Store(&pulseSets{height: uint64(a.height), prev: prev, cur: cur})
 }
 
-func (a *App) anchorKeys() []fresh.Anchor {
-	var out []fresh.Anchor
-	if ks := a.keys.Load(); ks != nil {
-		out = append(out, *ks...)
+type pulseSets struct {
+	height    uint64
+	prev, cur []fresh.Anchor
+}
+
+func (a *App) keysAt(h uint64) ([]fresh.Anchor, bool) {
+	s := a.sets.Load()
+	switch {
+	case s == nil:
+		return nil, false
+	case h == s.height:
+		return s.prev, true
+	case h == s.height+1:
+		return s.cur, true
 	}
-	if ks := a.prevKeys.Load(); ks != nil {
-		for _, k := range *ks {
-			if !slices.ContainsFunc(out, func(x fresh.Anchor) bool { return x.ID == k.ID }) {
-				out = append(out, k)
-			}
+	return nil, false
+}
+
+func (a *App) peerKeys() []fresh.Anchor {
+	s := a.sets.Load()
+	if s == nil {
+		return nil
+	}
+	out := slices.Clone(s.cur)
+	for _, k := range s.prev {
+		if !slices.ContainsFunc(out, func(x fresh.Anchor) bool { return x.ID == k.ID }) {
+			out = append(out, k)
 		}
+	}
+	return out
+}
+
+func freshOf(s *state.State, set []state.Anchor) []fresh.Anchor {
+	out := make([]fresh.Anchor, 0, len(set))
+	for _, a := range set {
+		k := s.Key(a.Freshness)
+		p, err := sig.ParsePublicKey(k.Alg, k.Raw())
+		if err != nil {
+			return nil
+		}
+		out = append(out, fresh.Anchor{ID: k.ID, Key: p})
 	}
 	return out
 }

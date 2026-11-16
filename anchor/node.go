@@ -387,8 +387,8 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			syncing: func() bool { return n.ConsensusReactor().WaitSync() },
 			synced:  clockWatch(func() (bool, error) { return clockSynced(time.Duration(app.cfg.ClockError) * time.Second) }, logger),
 			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) },
-			keys:    app.anchorKeys, stale: nodeLag}
-		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.anchorKeys(), nil }, time.Now),
+			keys:    app.keysAt, stale: nodeLag}
+		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.peerKeys(), nil }, time.Now),
 			MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 		for _, u := range c.PulsePeers {
