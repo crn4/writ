@@ -96,6 +96,9 @@ func (c *NodeConfig) Validate() error {
 		if _, err := publicEndpoint(c.PublicEndpoint, c.P2P, nodeID{}); err != nil {
 			return err
 		}
+		if err := reflectOnService(c.Reflect, c.Service); err != nil {
+			return err
+		}
 	}
 	if err := c.Endpoints.Validate(); err != nil {
 		return err

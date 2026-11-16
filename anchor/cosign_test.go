@@ -239,6 +239,25 @@ func TestOwnAnchorFromTheConfig(t *testing.T) {
 	if err := nc.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	for _, c := range []struct {
+		reflect, service string
+		ok               bool
+	}{
+		{"udp://0.0.0.0:26660", "tcp://0.0.0.0:26660", true},
+		{"udp://[::]:443", "tcp://0.0.0.0:443", true},
+		{"udp://0.0.0.0:26661", "tcp://0.0.0.0:26660", false},
+		{"", "tcp://0.0.0.0:26660", false},
+	} {
+		nc := DefaultNodeConfig("/home")
+		nc.PublicEndpoint, nc.Reflect, nc.Service = "203.0.113.5:443", c.reflect, c.service
+		if err := nc.Validate(); (err == nil) != c.ok {
+			t.Fatalf("reflect %q, service %q: %v", c.reflect, c.service, err)
+		}
+		nc.PublicEndpoint = ""
+		if err := nc.Validate(); err != nil {
+			t.Fatalf("reflect %q, service %q without public_endpoint: %v", c.reflect, c.service, err)
+		}
+	}
 }
 
 func TestInitJoin(t *testing.T) {

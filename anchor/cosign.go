@@ -71,6 +71,15 @@ func publicEndpoint(public, p2p string, id nodeID) (op.Endpoint, error) {
 	return op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port(), P2PPort: port, NodeID: id}, nil
 }
 
+func reflectOnService(reflect, service string) error {
+	r, err := listenPort(reflect)
+	s, err2 := listenPort(service)
+	if err != nil || err2 != nil || r != s {
+		return fmt.Errorf("%w: with public_endpoint, reflect %q must listen on the port of service %q: clients find the reflector at the anchor's address", ErrConfig, reflect, service)
+	}
+	return nil
+}
+
 func listenPort(addr string) (uint16, error) {
 	u, err := url.Parse(addr)
 	if err != nil || u.Port() == "" {

@@ -2937,6 +2937,17 @@ ANCHOR_CLI_MUTANTS.update({
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 
+ROSTER_MUTANTS = {
+    "rosterConfigOnly": [("agent/roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := Addr(e.Addr)", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := Addr(e.Addr)")],
+    "rosterKeepsConfigWhenAllAddressed": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
+    "rosterDropsAddressless": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless && false {\n\t\tfor _, b := range boot {")],
+    "rosterRelayPortIgnored": [("agent/roster/roster.go", "\t\tif relayPort != 0 {", "\t\tif relayPort != 0 && false {")],
+}
+MUTANTS.update(ROSTER_MUTANTS)
+PACKAGES.update({name: "agent/roster:Test.*" for name in ROSTER_MUTANTS})
+MUTANTS["reflectPortUnchecked"] = [("anchor/node.go", "\t\tif err := reflectOnService(c.Reflect, c.Service); err != nil {", "\t\tif err := reflectOnService(c.Reflect, c.Service); false && err != nil {")]
+PACKAGES["reflectPortUnchecked"] = "anchor:TestOwnAnchorFromTheConfig"
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

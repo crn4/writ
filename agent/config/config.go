@@ -124,6 +124,7 @@ type Endpoints struct {
 	Loopback   bool     `json:"loopback"`
 	MaxAnswer  int64    `json:"max_answer"`
 	MaxTargets int      `json:"max_targets"`
+	RelayPort  uint16   `json:"relay_port"`
 }
 
 type Control struct {
