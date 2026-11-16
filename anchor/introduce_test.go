@@ -264,3 +264,18 @@ func TestIntroductionPanicReleasesTheLockAndKeepsTheState(t *testing.T) {
 	}
 	w.mustBlock(tx)
 }
+
+func TestIntroductionRightAfterABlockThatChangedTheSet(t *testing.T) {
+	w := rules1Net(t, 1)
+	b, c := addressed(t, "b", testEndpoint(2, 26660)), addressed(t, "c", testEndpoint(3, 26660))
+	w.mustBlock(w.anchorSet(nil, []op.Anchor{b.op()}, 2, &b.freshness))
+	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{c.op()}, 3, &c.freshness)
+	var mu sync.Mutex
+	if err := w.app.introduce(tx, &mu, 4); err != nil {
+		t.Fatalf("an introduction in the pause after a block that added an anchor: %v", err)
+	}
+	if ip, id := admitted(w.app, c.endpoint); !ip || !id {
+		t.Fatal("not admitted")
+	}
+	w.mustBlock(tx)
+}

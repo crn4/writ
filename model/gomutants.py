@@ -2860,6 +2860,10 @@ PACKAGES.update({name: "anchor:Test(Introduc.*|PeersAreIPLiteralsAndInboundIsCap
 PACKAGES.update({name: "fold:FuzzBlocks" for name in ("introduceNoRollback",)})
 MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.heavy.wrap(n.serveIntroduce)", "n.serveIntroduce")]
 PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
+MUTANTS["tryNoStartBlock"] = [("fold/chain.go", "\t\treturn err\n\t}\n\tf.startBlock()\n\tm := f.s.Mark()\n", "\t\treturn err\n\t}\n\tm := f.s.Mark()\n")]
+PACKAGES["tryNoStartBlock"] = "anchor:TestIntroduc.*"
+MUTANTS["peersNotMarkedBeforeStart"] = [("anchor/app.go", "\t\ta.markPeers(nil, nil)\n\t\treturn\n", "\t\treturn\n")]
+PACKAGES["peersNotMarkedBeforeStart"] = "anchor:TestPeersAdmittedBeforeTheChainStarts"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

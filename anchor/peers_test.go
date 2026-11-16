@@ -11,6 +11,7 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -293,5 +294,26 @@ func TestPrevEndpointsRestoredFromTheSnapshot(t *testing.T) {
 	}
 	if got := fmt.Sprint(dialTargets(r.allow.Load(), nodeID{})); !strings.Contains(got, "203.0.113.2:26661") || !strings.Contains(got, "203.0.113.3:26661") {
 		t.Fatalf("dial targets after the restart: %s", got)
+	}
+}
+
+func TestPeersAdmittedBeforeTheChainStarts(t *testing.T) {
+	a := newApp(t, t.TempDir(), fold.Ed25519P256{})
+	if a.chain != nil {
+		t.Fatal("a new home has a chain")
+	}
+	peer := strings.Repeat("cd", 20)
+	var err error
+	if a.peers, err = parsePeers([]string{peer + "@192.0.2.7:26656"}); err != nil {
+		t.Fatal(err)
+	}
+	a.mark()
+	var id [20]byte
+	hex.Decode(id[:], []byte(peer))
+	if !filterOK(a, addrPath("192.0.2.7:1")) || !filterOK(a, idPath(id)) {
+		t.Fatal("a node before InitChain refuses its configured peers")
+	}
+	if filterOK(a, addrPath("192.0.2.8:1")) {
+		t.Fatal("a stranger admitted before InitChain")
 	}
 }
