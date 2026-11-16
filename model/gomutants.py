@@ -2644,7 +2644,7 @@ PULSESETS_MUTANTS = {
     "keysAtAnyHeight": [("anchor/app.go", "\tcase h == s.height+1:\n\t\treturn s.cur, true\n\t}\n\treturn nil, false", "\tcase h == s.height+1:\n\t\treturn s.cur, true\n\t}\n\treturn s.cur, true")],
     "keysAtCurForLast": [("anchor/app.go", "\tcase h == s.height:\n\t\treturn s.prev, true", "\tcase h == s.height:\n\t\treturn s.cur, true")],
     "prevSetNotKept": [("anchor/app.go", "\ta.prevSet = freshOf(a.s, before)\n", "")],
-    "prevSetNotRestored": [("anchor/snap.go", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, nil")],
+    "prevSetNotRestored": [("anchor/snap.go", "m.Time, m.AppHash, prev, prevVals", "m.Time, m.AppHash, nil, prevVals")],
     "pulseSignsUnknownSet": [("anchor/pulse.go", "\t\tif _, ok := p.keys(uint64(h)); !ok {\n\t\t\treturn nil\n\t\t}\n", "")],
     "gatherKeysNext": [("anchor/pulse.go", "\tkeys, ok := p.keys(uint64(h))\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg", "\tkeys, ok := p.keys(uint64(h) + 1)\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg")],
     "gatherKeysPrev": [("anchor/pulse.go", "\tkeys, ok := p.keys(uint64(h))\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg", "\tkeys, ok := p.keys(uint64(h) - 1)\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg")],
@@ -2757,6 +2757,28 @@ BEFORE_RULES1_MUTANTS = {
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
 PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
+
+REMOVAL_MUTANTS = {
+    "removalWithoutSigning": [("anchor/node.go", "last == 0 || last >= n.App.height || n.App.validatorIn(v)", "last >= n.App.height || n.App.validatorIn(v)")],
+    "removalBeforeItsVoteGoesOut": [("anchor/node.go", "last == 0 || last >= n.App.height || n.App.validatorIn(v)", "last == 0 || last > n.App.height || n.App.validatorIn(v)")],
+    "removalWhileValidator": [("anchor/node.go", "last == 0 || last >= n.App.height || n.App.validatorIn(v)", "last == 0 || last >= n.App.height || n.App.validatorIn(v) && false")],
+    "removalAtTheChange": [("anchor/app.go", "\treturn slices.Contains(s.prevVals, v) || slices.Contains(s.curVals, v)", "\treturn slices.Contains(s.curVals, v)")],
+    "removalByLaterSetOnly": [("anchor/app.go", "\treturn slices.Contains(s.prevVals, v) || slices.Contains(s.curVals, v)", "\treturn slices.Contains(s.prevVals, v)")],
+    "eraseNoMarker": [("anchor/node.go", "osfile.WriteAtomic(filepath.Join(n.home, RemovedFile),", "osfile.WriteAtomic(filepath.Join(n.home, \"elsewhere\"),")],
+    "startIgnoresMarker": [("anchor/node.go", "\tif _, err := os.Lstat(filepath.Join(home, RemovedFile)); !errors.Is(err, fs.ErrNotExist) {", "\tif _, err := os.Lstat(filepath.Join(home, RemovedFile)); false && !errors.Is(err, fs.ErrNotExist) {")],
+    "startMarkerKeepsKeys": [("anchor/node.go", "\t\tif err := eraseKeys(homeKeys(home)); err != nil {\n\t\t\treturn nil, err\n\t\t}\n", "")],
+    "startMarkerAnyEntry": [("anchor/node.go", "\t\tif !ownMarker(filepath.Join(home, RemovedFile)) {\n\t\t\treturn nil, ErrMarker\n\t\t}\n", "")],
+    "markerAnyContent": [("anchor/node.go", "\tif !ok || !strings.HasSuffix(rest, \"\\n\") {", "\tif false && !ok || !strings.HasSuffix(rest, \"\\n\") {")],
+    "startCheckGone": [("anchor/node.go", "\tnd.checkRemoved(gate)\n\treturn nd, nil", "\treturn nd, nil")],
+    "commitHookGone": [("anchor/node.go", "\t\tif committed != nil {\n\t\t\tcommitted()\n\t\t}\n\t\tnd.checkRemoved(gate)\n", "\t\tif committed != nil {\n\t\t\tcommitted()\n\t\t}\n")],
+    "prevValsNotRestored": [("anchor/snap.go", "m.AppHash, prev, prevVals", "m.AppHash, prev, nil")],
+    "homeKeysNoValidatorKey": [("anchor/node.go", "\treturn []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),", "\treturn []string{cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),")],
+    "homeKeysNoFreshness": [("anchor/node.go", "\treturn []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),", "\treturn []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(),")],
+    "nodeKeysNoValidatorKey": [("anchor/node.go", "\t\tkeys: []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(),", "\t\tkeys: []string{cfg.NodeKeyFile(),")],
+}
+MUTANTS.update(REMOVAL_MUTANTS)
+PACKAGES.update({name: "anchor:TestRemovedAnchor(StopsAfter|Rule|MarkerAndErase).*" for name in REMOVAL_MUTANTS})
+PACKAGES.update({name: "anchor:TestRemovedAnchor(ErasesItsKeysAndExits|StopsAtStartWithoutNewBlocks)" for name in ("startCheckGone", "commitHookGone", "nodeKeysNoValidatorKey")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

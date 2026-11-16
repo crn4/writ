@@ -64,6 +64,7 @@ type App struct {
 	dueAt     atomic.Uint64
 	sets      atomic.Pointer[pulseSets]
 	prevSet   []fresh.Anchor
+	prevVals  []op.ValidatorKey
 	headAt    atomic.Uint64
 	recheck   bool
 	errs      []error
@@ -305,6 +306,7 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	}
 	a.snaps.before = before
 	a.prevSet = freshOf(a.s, before)
+	a.prevVals = validatorsOf(before)
 	a.snaps.record(uint64(req.Height), t, req.Txs, errs)
 	updates := validatorUpdates(before, a.s.Control().Anchors)
 	if len(updates) > 0 {
@@ -384,12 +386,34 @@ func (a *App) mark() {
 	if prev == nil {
 		prev = cur
 	}
-	a.sets.Store(&pulseSets{height: uint64(a.height), prev: prev, cur: cur})
+	curVals := validatorsOf(a.s.Control().Anchors)
+	prevVals := a.prevVals
+	if prevVals == nil {
+		prevVals = curVals
+	}
+	a.sets.Store(&pulseSets{height: uint64(a.height), prev: prev, cur: cur, prevVals: prevVals, curVals: curVals})
 }
 
 type pulseSets struct {
-	height    uint64
-	prev, cur []fresh.Anchor
+	height            uint64
+	prev, cur         []fresh.Anchor
+	prevVals, curVals []op.ValidatorKey
+}
+
+func validatorsOf(set []state.Anchor) []op.ValidatorKey {
+	out := make([]op.ValidatorKey, len(set))
+	for i, a := range set {
+		out[i] = a.Validator
+	}
+	return out
+}
+
+func (a *App) validatorIn(v op.ValidatorKey) bool {
+	s := a.sets.Load()
+	if s == nil {
+		return true
+	}
+	return slices.Contains(s.prevVals, v) || slices.Contains(s.curVals, v)
 }
 
 func (a *App) keysAt(h uint64) ([]fresh.Anchor, bool) {

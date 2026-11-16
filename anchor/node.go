@@ -6,11 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -28,6 +30,8 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regenfile"
 )
 
@@ -228,6 +232,9 @@ type Node struct {
 	heavy *sourceLimit
 	boxes *mailboxes
 	refl  *reflector
+	gone  chan uint64
+	keys  []string
+	home  string
 }
 
 func (n *Node) Start() error {
@@ -302,6 +309,15 @@ func (n *Node) Stop() error {
 }
 
 func OpenNode(home string, logger log.Logger) (*Node, error) {
+	if _, err := os.Lstat(filepath.Join(home, RemovedFile)); !errors.Is(err, fs.ErrNotExist) {
+		if !ownMarker(filepath.Join(home, RemovedFile)) {
+			return nil, ErrMarker
+		}
+		if err := eraseKeys(homeKeys(home)); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w; set up a new home with writ-anchor keys", ErrRemoved)
+	}
 	c, err := LoadNodeConfig(home)
 	if err != nil {
 		return nil, err
@@ -371,7 +387,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	nd = &Node{App: app, Comet: n, cfg: c, pace: cfg.Consensus, log: logger}
+	nd = &Node{App: app, Comet: n, cfg: c, pace: cfg.Consensus, log: logger, gone: make(chan uint64, 1), home: home,
+		keys: []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),
+			filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile)}}
 	if answers {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key); err != nil {
 			return nil, err
@@ -409,6 +427,14 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			return nil, err
 		}
 	}
+	committed := app.committed
+	app.committed = func() {
+		if committed != nil {
+			committed()
+		}
+		nd.checkRemoved(gate)
+	}
+	nd.checkRemoved(gate)
 	return nd, nil
 }
 
@@ -448,4 +474,78 @@ func isAnchor(app *App, pv *privval.FilePV, cfg *cmtcfg.Config) bool {
 		}
 	}
 	return false
+}
+
+const RemovedFile = "removed"
+
+var ErrRemoved = errors.New("anchor: this anchor was removed from the set and erased its keys")
+
+func (n *Node) checkRemoved(g *signGate) {
+	pk := g.pv.Key.PubKey.Bytes()
+	if len(pk) != len(op.ValidatorKey{}) {
+		return
+	}
+	v := op.ValidatorKey(pk)
+	if last := g.lastSigned(); last == 0 || last >= n.App.height || n.App.validatorIn(v) {
+		return
+	}
+	select {
+	case n.gone <- uint64(n.App.height):
+	default:
+	}
+}
+
+func (n *Node) Removed() <-chan uint64 { return n.gone }
+
+func (n *Node) MarkRemoved(height uint64) error {
+	return osfile.WriteAtomic(filepath.Join(n.home, RemovedFile), []byte(markerPrefix+strconv.FormatUint(height, 10)+"\n"), 0o600)
+}
+
+const markerPrefix = "writ-anchor removed "
+
+var ErrMarker = errors.New("anchor: the home holds a removed entry that is not this anchor's removal marker; move it away")
+
+func ownMarker(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 64 {
+		return false
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	rest, ok := strings.CutPrefix(string(b), markerPrefix)
+	if !ok || !strings.HasSuffix(rest, "\n") {
+		return false
+	}
+	_, err = strconv.ParseUint(strings.TrimSuffix(rest, "\n"), 10, 64)
+	return err == nil
+}
+
+func (n *Node) EraseKeys() error {
+	return eraseKeys(n.keys)
+}
+
+func homeKeys(home string) []string {
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(home)
+	return []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),
+		filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile)}
+}
+
+func eraseKeys(files []string) error {
+	var errs []error
+	dirs := map[string]bool{}
+	for _, f := range files {
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+		dirs[filepath.Dir(f)] = true
+	}
+	for d := range dirs {
+		if err := osfile.SyncDir(d); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }

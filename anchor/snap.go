@@ -8,6 +8,7 @@ import (
 
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
@@ -183,8 +184,11 @@ func (a *App) loadFile(height int64) (err error) {
 		return err
 	}
 	prev := make([]fresh.Anchor, 0, m.AnchorsPrev.Len())
+	prevVals := make([]op.ValidatorKey, 0, m.AnchorsPrev.Len())
 	for c := m.AnchorsPrev.Cursor(); c.Next(); {
-		k := c.Anchor().Freshness
+		an := c.Anchor()
+		prevVals = append(prevVals, an.Validator)
+		k := an.Freshness
 		p, err := sig.ParsePublicKey(k.Alg, k.Bytes)
 		if err != nil {
 			return err
@@ -193,7 +197,7 @@ func (a *App) loadFile(height int64) (err error) {
 	}
 	sn.genesis, sn.origin = canon, f.Control.GenesisHash
 	sn.prev, sn.file, sn.triedAt, sn.last, sn.lastAt = carriedOf(res.Index), b, m.Time, height, m.Time
-	a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev
+	a.s, a.height, a.time, a.hash, a.prevSet, a.prevVals = res.State, int64(m.Height), m.Time, m.AppHash, prev, prevVals
 	return nil
 }
 

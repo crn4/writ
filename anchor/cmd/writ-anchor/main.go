@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -60,8 +61,17 @@ func main() {
 func run(home string) error {
 	logger := log.NewTMLogger(log.NewSyncWriter(os.Stderr))
 	n, err := anchor.OpenNode(home, logger)
+	if errors.Is(err, anchor.ErrRemoved) {
+		fmt.Fprintln(os.Stderr, "writ-anchor:", err)
+		return nil
+	}
 	if err != nil {
 		return err
+	}
+	select {
+	case h := <-n.Removed():
+		return removed(n, h, false)
+	default:
 	}
 	if err := n.Start(); err != nil {
 		return err
@@ -74,7 +84,23 @@ func run(home string) error {
 	case err := <-n.App.Fatal():
 		n.Stop()
 		return err
+	case h := <-n.Removed():
+		return removed(n, h, true)
 	}
+}
+
+func removed(n *anchor.Node, h uint64, started bool) error {
+	if err := n.MarkRemoved(h); err != nil {
+		return err
+	}
+	if started {
+		n.Stop()
+	}
+	if err := n.EraseKeys(); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "writ-anchor: removed from the anchor set at height %d; its keys are erased\n", h)
+	return nil
 }
 
 func testnet(args []string) error {

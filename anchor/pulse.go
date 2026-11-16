@@ -106,6 +106,12 @@ func (g *signGate) SignProposal(chainID string, proposal *cmtproto.Proposal) err
 	return g.pv.SignProposal(chainID, proposal)
 }
 
+func (g *signGate) lastSigned() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.pv.LastSignState.Height
+}
+
 func (g *signGate) before(height int64, at func() (uint64, error)) (uint64, bool, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
