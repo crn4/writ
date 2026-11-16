@@ -142,7 +142,7 @@ func TestVerifyLabelReusedAfterQuarantine(t *testing.T) {
 	fx.insert(Entry{Height: fx.H, Time: fx.T, Tx: tx})
 	fx.next()
 	ni := netInput(t, fx.full)
-	in := &Input{State: fx.st, Height: fx.H, Time: fx.T, AnchorsPrev: stateAnchors(t, fx.st), Genesis: ni.doc, Regenesis: ni.regens, Source: fx.src}
+	in := &Input{State: fx.st, Height: fx.H, Time: fx.T, AnchorsPrev: prevAnchors(t, fx.st), Genesis: ni.doc, Regenesis: ni.regens, Source: fx.src}
 	f, err := Build(in, &p)
 	if err != nil {
 		t.Fatalf("build: %v", err)

@@ -1464,7 +1464,7 @@ func (c *sdCase) build(st *state.State, src []sdEntry) ([]sdEntry, error) {
 		source = append(source, Entry{Height: uint64(i + 1), Time: opgen.At(e.tau), Tx: tx})
 		byTx[string(tx)] = e.id
 	}
-	in := &Input{State: st, Height: uint64(len(src) + 1), Time: opgen.At(c.now), AnchorsPrev: stateAnchors(c.t, st), Genesis: c.doc,
+	in := &Input{State: st, Height: uint64(len(src) + 1), Time: opgen.At(c.now), AnchorsPrev: prevAnchors(c.t, st), Genesis: c.doc,
 		Source: source}
 	f, err := Build(in, &c.p)
 	if err != nil {

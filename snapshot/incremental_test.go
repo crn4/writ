@@ -47,7 +47,7 @@ func (c *chronicle) stateAt(t testing.TB, h uint64) *state.State {
 
 func (c *chronicle) input(t testing.TB, st *state.State, b Bounds, src Source) *Input {
 	t.Helper()
-	return &Input{State: st, Height: b.Height, Time: b.Time, AnchorsPrev: stateAnchors(t, st), Genesis: c.doc, Source: src}
+	return &Input{State: st, Height: b.Height, Time: b.Time, AnchorsPrev: prevAnchors(t, st), Genesis: c.doc, Source: src}
 }
 
 func (c *chronicle) incremental(t testing.TB, final *state.State, prev, at Bounds, p *Params) {

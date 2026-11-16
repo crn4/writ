@@ -204,7 +204,7 @@ func signRecord(r *regen.Record, signers []*opgen.Key) {
 }
 
 func (n *ctlNet) input(height, tm uint64) *Input {
-	return &Input{State: n.st, Height: height, Time: tm, AnchorsPrev: stateAnchors(n.t, n.st), Genesis: n.doc,
+	return &Input{State: n.st, Height: height, Time: tm, AnchorsPrev: prevAnchors(n.t, n.st), Genesis: n.doc,
 		Regenesis: n.regens, Source: n.src}
 }
 
@@ -571,6 +571,15 @@ func TestVerifyAnchorsPrev(t *testing.T) {
 		swapped = append(swapped, a)
 	}
 	otherKey := mustA(op.NewAnchors(swapped...))
+	var withAddress []op.Anchor
+	for c := after.Cursor(); c.Next(); {
+		a := c.Anchor()
+		if a.Validator == (op.ValidatorKey{1}) {
+			a.HasEndpoint, a.Endpoint = true, op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+		}
+		withAddress = append(withAddress, a)
+	}
+	addressed := mustA(op.NewAnchors(withAddress...))
 	for _, c := range []struct {
 		name     string
 		height   uint64
@@ -582,6 +591,7 @@ func TestVerifyAnchorsPrev(t *testing.T) {
 		{"after the AnchorSet's height, the set after it", n.height + 1, after, true},
 		{"after the AnchorSet's height, the set before it", n.height + 1, before, false},
 		{"after the AnchorSet's height, another freshness key", n.height + 1, otherKey, false},
+		{"after the AnchorSet's height, the set with an address", n.height + 1, addressed, false},
 	} {
 		in := n.input(c.height, n.tm+10*(c.height-n.height))
 		in.AnchorsPrev = c.prev

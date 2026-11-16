@@ -36,7 +36,7 @@ func netBuildInput(t testing.TB, n *opgen.Net) *Input {
 			src = append(src, Entry{Height: s.Height, Time: opgen.At(s.Time), Tx: s.Tx})
 		}
 	}
-	return &Input{State: n.S, Height: last + 1, Time: opgen.At(n.T), AnchorsPrev: stateAnchors(t, n.S), Genesis: ni.doc,
+	return &Input{State: n.S, Height: last + 1, Time: opgen.At(n.T), AnchorsPrev: prevAnchors(t, n.S), Genesis: ni.doc,
 		Regenesis: ni.regens, Source: src}
 }
 
@@ -286,7 +286,7 @@ func factRefs(rs ...op.FactRef) op.FactRefs {
 
 func (m *miniNet) input(t int) *Input {
 	m.t.Helper()
-	return &Input{State: m.st, Height: m.height + 1, Time: opgen.At(t), AnchorsPrev: stateAnchors(m.t, m.st), Genesis: m.doc,
+	return &Input{State: m.st, Height: m.height + 1, Time: opgen.At(t), AnchorsPrev: prevAnchors(m.t, m.st), Genesis: m.doc,
 		Source: m.src}
 }
 
@@ -401,7 +401,7 @@ func mustPaths(ps ...op.Path) op.Paths {
 func loadBuildInput(t testing.TB, mode opgen.Mode, nodes, ops int) *Input {
 	t.Helper()
 	ls := loadInput(t, mode, nodes, ops)
-	return &Input{State: ls.st, Height: ls.in.bounds.Height, Time: ls.in.bounds.Time, AnchorsPrev: stateAnchors(t, ls.st),
+	return &Input{State: ls.st, Height: ls.in.bounds.Height, Time: ls.in.bounds.Time, AnchorsPrev: prevAnchors(t, ls.st),
 		Genesis: ls.in.doc, Source: sliceSource(ls.in.entries)}
 }
 
@@ -670,7 +670,7 @@ func FuzzBuild(f *testing.F) {
 		cfg := opgen.LoadConfig{Seed: seed, Mode: opgen.Mode(mode % 2), Nodes: 10 + int(ops%60), Ops: 40 + int(ops%460),
 			BlockOps: 1 + int(block%16), P256: 7}
 		st, src, b, doc := fuzzLoad(t, cfg)
-		in := &Input{State: st, Height: b.Height, Time: b.Time, AnchorsPrev: stateAnchors(t, st), Genesis: doc, Source: src}
+		in := &Input{State: st, Height: b.Height, Time: b.Time, AnchorsPrev: prevAnchors(t, st), Genesis: doc, Source: src}
 		if after > 0 {
 			in.Height, in.Time = b.Height+1, b.Time+uint64(after)*10
 		}

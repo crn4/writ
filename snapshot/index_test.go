@@ -49,6 +49,15 @@ func stateAnchors(t testing.TB, st *state.State) op.Anchors {
 	return set
 }
 
+func prevAnchors(t testing.TB, st *state.State) op.Anchors {
+	t.Helper()
+	set, err := AnchorsOf(st, st.Control().Anchors)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set
+}
+
 type snapInput struct {
 	doc     []byte
 	control []Entry
@@ -66,7 +75,7 @@ func (in *snapInput) file(t testing.TB, st *state.State, p *Params) (FileV2, err
 		}
 	}
 	head := Head{ChainID: st.ChainID(), Regenesis: uint64(len(in.regens)), Height: in.bounds.Height, Time: in.bounds.Time,
-		AppHash: st.Commit(), AnchorsPrev: stateAnchors(t, st)}
+		AppHash: st.Commit(), AnchorsPrev: prevAnchors(t, st)}
 	var tk Taker
 	meta := tk.Meta(st, 4)
 	chunks := make([][]byte, meta.Chunks())

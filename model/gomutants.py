@@ -2749,10 +2749,14 @@ BEFORE_RULES1_MUTANTS = {
     "manifestPrevAddressed": [("snapshot/verify.go", "\t\tif a.HasEndpoint || !anchorIn(st, set, a.Validator, a.Freshness.ID()) {", "\t\tif !anchorIn(st, set, a.Validator, a.Freshness.ID()) {")],
     "anchorSpecPortZero": [("cli/regen.go", "if err != nil || ap.Port() == 0 ||", "if err != nil ||")],
     "anchorSpecMapped": [("cli/regen.go", " || ap.Addr().Is4In6() {", " {")],
+    "opTextHidesAddress": [("optext/optext.go", "name(a.Freshness.ID()), Endpoint(a))", "name(a.Freshness.ID()), \"\")")],
+    "regenShowHidesAddress": [("cli/regen.go", "a.Freshness.Bytes, optext.Endpoint(a))", "a.Freshness.Bytes, \"\")")],
+    "anchorSpecZone": [("cli/regen.go", " || ap.Addr().Zone() != \"\"", "")],
+    "genesisTakesAddress": [("cli/chain.go", "\t\t\tif a.HasEndpoint {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address", "\t\t\tif a.HasEndpoint && false {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address")],
     "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(a.Endpoint.Addr), a.Endpoint.Port).String()", "\treturn \"\"")],
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
-PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./cli/"})
+PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -223,9 +223,30 @@ func TestAnchorSpecsWithAddresses(t *testing.T) {
 	if as, err := anchorList(v + ":" + k); err != nil || as[0].HasEndpoint || optext.Endpoint(as[0]) != "" {
 		t.Fatalf("an anchor without an address: %v %+v", err, as)
 	}
-	for _, bad := range []string{"@203.0.113.7:0", "@203.0.113.7", "@anchor.example:443", "@[::ffff:203.0.113.7]:443"} {
+	if as, err := anchorList(v + ":" + k + "@[2001:db8::7]:443"); err != nil || optext.Endpoint(as[0]) != " at [2001:db8::7]:443" {
+		t.Fatalf("an IPv6 address: %v %+v", err, as)
+	}
+	for _, bad := range []string{"@203.0.113.7:0", "@203.0.113.7", "@anchor.example:443", "@[::ffff:203.0.113.7]:443", "@[2001:db8::7%eth0]:443", "@2001:db8::7:443"} {
 		if _, err := anchorList(v + ":" + k + bad); err == nil {
 			t.Errorf("%s: accepted", bad)
 		}
+	}
+}
+
+func TestRegenShowPrintsAnchorAddresses(t *testing.T) {
+	s := newShell(t, "f", "g")
+	k1, k2 := strings.Fields(s.run("key show f"))[2], strings.Fields(s.run("key show g"))[2]
+	as, err := parseAnchors(fmt.Sprintf("%064x:%s@203.0.113.7:26662,%064x:%s@[2001:db8::7]:443", 5, k1, 6, k2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &regen.Record{Number: 1, ChainID: []byte("writ-2"), AppVersion: 1, Anchors: as, Height: 3, GenesisTime: genesisTime}
+	path := filepath.Join(t.TempDir(), "record")
+	if err := os.WriteFile(path, r.Append(nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := s.run("regen show " + path)
+	if !strings.Contains(out, " at 203.0.113.7:26662") || !strings.Contains(out, " at [2001:db8::7]:443") {
+		t.Fatalf("regen show:\n%s", out)
 	}
 }

@@ -159,6 +159,14 @@ func opCases() []opCase {
 		Add: must(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{2, 31: 9}, Freshness: pub(7)}))}
 	add("anchor-set", o)
 
+	o = base(op.KeyID{}, op.KindAnchorSet)
+	o.Body.AnchorSet = op.AnchorSet{Remove: must(op.NewValidators()),
+		Add: must(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{3}, Freshness: pub(7), HasEndpoint: true,
+			Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}},
+			op.Anchor{Validator: op.ValidatorKey{4}, Freshness: pub(8), HasEndpoint: true,
+				Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 7}, Size: 16}, Port: 443}}))}
+	add("anchor-set with addresses", o)
+
 	o = base(op.KeyID{}, op.KindRootKeys)
 	o.Body.RootKeys = op.RootKeys{Keys: must(op.NewPubKeys(pub(8), pub(9))), Threshold: 2}
 	add("root-keys", o)

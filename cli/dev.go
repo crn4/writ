@@ -441,7 +441,8 @@ func (e *Env) show() error {
 	s, t := l.State(), l.Time()
 	fmt.Fprintf(e.Out, "height %d, time %s\n", l.Height(), optext.Stamp(t))
 	for _, a := range s.Control().Anchors {
-		fmt.Fprintf(e.Out, "anchor %x freshness %s\n", a.Validator[:], e.nameOf(s.Key(a.Freshness).ID))
+		at := optext.Endpoint(op.Anchor{HasEndpoint: a.Endpoint.Port != 0, Endpoint: a.Endpoint})
+		fmt.Fprintf(e.Out, "anchor %x freshness %s%s\n", a.Validator[:], e.nameOf(s.Key(a.Freshness).ID), at)
 	}
 	for k := range state.KID(s.Keys()) {
 		key := s.Key(k)

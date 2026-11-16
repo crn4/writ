@@ -308,7 +308,7 @@ func (fx *forged) move(i, d int) *forged {
 func (fx *forged) snapshot(p *Params) ([]byte, Trust, error) {
 	t := fx.t
 	ni := netInput(t, fx.full)
-	in := &Input{State: fx.st, Height: fx.H, Time: fx.T, AnchorsPrev: stateAnchors(t, fx.st), Genesis: ni.doc, Regenesis: ni.regens,
+	in := &Input{State: fx.st, Height: fx.H, Time: fx.T, AnchorsPrev: prevAnchors(t, fx.st), Genesis: ni.doc, Regenesis: ni.regens,
 		Source: fx.src}
 	f, err := Build(in, p)
 	if err != nil {

@@ -34,6 +34,7 @@ func TestChainGenesis(t *testing.T) {
 		{name: "an anchor twice", anchors: all + "," + specs[0], err: state.ErrGenesis},
 		{name: "a spec without a freshness key", anchors: specs[0] + "," + strings.Split(specs[1], ":")[0], err: ErrValue},
 		{name: "a freshness key that is not one", anchors: fmt.Sprintf("%064x:%064x", 9, 0), err: ErrValue},
+		{name: "an anchor with an address", anchors: specs[0] + "@203.0.113.7:26662", err: ErrValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "genesis.json")
