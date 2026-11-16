@@ -182,8 +182,6 @@ func (a *App) loadFile(height int64) (err error) {
 	if err != nil {
 		return err
 	}
-	sn.genesis, sn.origin = canon, f.Control.GenesisHash
-	sn.prev, sn.file, sn.triedAt, sn.last, sn.lastAt = carriedOf(res.Index), b, m.Time, height, m.Time
 	prev := make([]fresh.Anchor, 0, m.AnchorsPrev.Len())
 	for c := m.AnchorsPrev.Cursor(); c.Next(); {
 		k := c.Anchor().Freshness
@@ -193,6 +191,8 @@ func (a *App) loadFile(height int64) (err error) {
 		}
 		prev = append(prev, fresh.Anchor{ID: k.ID(), Key: p})
 	}
+	sn.genesis, sn.origin = canon, f.Control.GenesisHash
+	sn.prev, sn.file, sn.triedAt, sn.last, sn.lastAt = carriedOf(res.Index), b, m.Time, height, m.Time
 	a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev
 	return nil
 }

@@ -222,7 +222,7 @@ func (p *pulser) keep(height uint64, hash [32]byte, sigs ...fresh.Signed) {
 		p.at, p.atHash, p.peerSigs = height, hash, map[op.KeyID]fresh.Signed{}
 	}
 	for _, s := range sigs {
-		if old, ok := p.peerSigs[s.Anchor]; ok && s.Time > old.Time || !ok && (len(p.peerSigs) < fresh.MaxSigners || s.Anchor == p.id) {
+		if old, ok := p.peerSigs[s.Anchor]; ok && s.Time > old.Time || !ok && len(p.peerSigs) < fresh.MaxSigners {
 			p.peerSigs[s.Anchor] = s
 		}
 	}

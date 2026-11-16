@@ -2646,9 +2646,21 @@ PULSESETS_MUTANTS = {
     "prevSetNotKept": [("anchor/app.go", "\ta.prevSet = freshOf(a.s, before)\n", "")],
     "prevSetNotRestored": [("anchor/snap.go", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, prev", "a.s, a.height, a.time, a.hash, a.prevSet = res.State, int64(m.Height), m.Time, m.AppHash, nil")],
     "pulseSignsUnknownSet": [("anchor/pulse.go", "\t\tif _, ok := p.keys(uint64(h)); !ok {\n\t\t\treturn nil\n\t\t}\n", "")],
+    "gatherKeysNext": [("anchor/pulse.go", "\tkeys, ok := p.keys(uint64(h))\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg", "\tkeys, ok := p.keys(uint64(h) + 1)\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg")],
+    "gatherKeysPrev": [("anchor/pulse.go", "\tkeys, ok := p.keys(uint64(h))\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg", "\tkeys, ok := p.keys(uint64(h) - 1)\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg")],
+    "gatherUnknownProceeds": [("anchor/pulse.go", "\tkeys, ok := p.keys(uint64(h))\n\tif !ok {\n\t\treturn\n\t}\n\tvar wg", "\tkeys, _ := p.keys(uint64(h))\n\tvar wg")],
+    "pulseTimePrevHeight": [("anchor/pulse.go", "\t\tif keys, ok = p.keys(pulse.Height); !ok {", "\t\tif keys, ok = p.keys(pulse.Height - 1); !ok {")],
+    "pulseTimeNextHeight": [("anchor/pulse.go", "\t\tif keys, ok = p.keys(pulse.Height); !ok {", "\t\tif keys, ok = p.keys(pulse.Height + 1); !ok {")],
+    "peerKeysCurOnly": [("anchor/app.go", "\tfor _, k := range s.prev {", "\tfor _, k := range s.prev[:0] {")],
+    "peerKeysPrevOnly": [("anchor/app.go", "\tout := slices.Clone(s.cur)\n", "\tout := slices.Clone(s.cur[:0])\n")],
+    "completeUnknownTrue": [("anchor/pulse.go", "\tkeys, ok := p.keys(pulse.Height)\n\tif !ok {\n\t\treturn false\n\t}", "\tkeys, ok := p.keys(pulse.Height)\n\tif !ok {\n\t\treturn true\n\t}")],
+    "prevSetAfterBlock": [("anchor/app.go", "\ta.prevSet = freshOf(a.s, before)\n", "\ta.prevSet = freshOf(a.s, a.s.Control().Anchors)\n")],
+    "stepChecksNextHeight": [("anchor/pulse.go", "\t\tif _, ok := p.keys(uint64(h)); !ok {", "\t\tif _, ok := p.keys(uint64(h) + 1); !ok {")],
+    "servingIgnoresComplete": [("anchor/pulse.go", "\tif sp := p.cur.Load(); sp != nil && sp.complete {", "\tif sp := p.cur.Load(); sp != nil {")],
+    "keysAtPrevForNext": [("anchor/app.go", "\tcase h == s.height+1:\n\t\treturn s.cur, true", "\tcase h == s.height+1:\n\t\treturn s.prev, true")],
 }
 MUTANTS.update(PULSESETS_MUTANTS)
-PACKAGES.update({name: "anchor:TestPulseCountsEachHeight.*|TestAnchorKeysA.*" for name in PULSESETS_MUTANTS})
+PACKAGES.update({name: "anchor:TestPulse.*|TestAnchorKeysA.*" for name in PULSESETS_MUTANTS})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
