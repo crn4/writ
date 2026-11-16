@@ -10,7 +10,6 @@ import (
 
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/draft"
-	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
@@ -620,6 +619,9 @@ func (b *builder) anchorSet() (func() error, error) {
 			}
 			as = append(as, op.Anchor{Validator: key, Freshness: p})
 		}
+		if len(as) > 0 && b.l.State().Version(b.now()) >= 1 {
+			return fmt.Errorf("anchor-set: under rules 1 an added anchor carries its address and co-signs; use writ anchor add: %w", ErrValue)
+		}
 		var vs []op.ValidatorKey
 		for _, item := range split(*remove) {
 			key, err := validator(item)
@@ -699,7 +701,7 @@ func (b *builder) upgrade() (func() error, error) {
 		if *version != c.Version(b.now())+1 {
 			return fmt.Errorf("upgrade: the chain runs rules %d, the next is %d: %w", c.Version(b.now()), c.Version(b.now())+1, ErrValue)
 		}
-		if known := max(fold.Rules, b.e.Implements); *version > known {
+		if known := b.e.rules(); *version > known {
 			return fmt.Errorf("upgrade: this writ implements rules up to %d; update writ first: %w", known, ErrValue)
 		}
 		if err := b.e.anchorsImplement(b.l, *version); err != nil {

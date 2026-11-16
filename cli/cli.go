@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,6 +42,7 @@ type Env struct {
 	System     System
 	Paint      tint.Painter
 	Implements uint64
+	Dial       func(ctx context.Context, network, addr string) (net.Conn, error)
 	names      map[op.KeyID]string
 	chainNow   uint64
 }
@@ -58,7 +61,7 @@ writ pool add KEY -as NAME -era REF -owner PATH [-tags PATHS] [-members N] | poo
 writ pool delegate KEY -member ALG:HEX -wg KEY [-for DUR] [-label TEXT] [-out FILE]
 writ sign DRAFT -key NAME              (DRAFT is NAME:COUNTER or NAME:revoke-ID)
 writ queue | queue drop DRAFT [-later]
-` + inviteUsage + gatewayUsage
+` + anchorUsage + inviteUsage + gatewayUsage
 
 func Run(e *Env, args []string) error {
 	if len(args) == 0 {
@@ -67,7 +70,7 @@ func Run(e *Env, args []string) error {
 	}
 	do, ok := map[string]func([]string) error{
 		"key": e.key, "dev": e.dev, "chain": e.chain, "regen": e.regen, "op": e.op, "pool": e.poolCmd,
-		"sign": e.sign, "queue": e.queueCmd, "gateway": e.gateway, "invite": e.invite,
+		"sign": e.sign, "queue": e.queueCmd, "anchor": e.anchorCmd, "gateway": e.gateway, "invite": e.invite,
 	}[args[0]]
 	if !ok {
 		fmt.Fprintln(e.Out, usage)
@@ -298,7 +301,7 @@ func (e *Env) ledger() (*ledger.Ledger, error) {
 	if err != nil {
 		return nil, err
 	}
-	l, err := ledger.OpenTracked(e.Config.Dev(), v)
+	l, err := ledger.OpenTrackedFor(e.Config.Dev(), v, e.rules())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("no dev chain: run writ dev init")
 	}
@@ -310,7 +313,7 @@ func (e *Env) ledgerAt() (*ledger.Ledger, Head, error) {
 	if err != nil {
 		return nil, Head{}, err
 	}
-	l, err := ledger.OpenTracked(e.Config.Chain(), v)
+	l, err := ledger.OpenTrackedFor(e.Config.Chain(), v, e.rules())
 	if err != nil {
 		return nil, Head{}, err
 	}
@@ -329,6 +332,10 @@ func (e *Env) ledgerAt() (*ledger.Ledger, Head, error) {
 		fmt.Fprintf(e.Out, "%v; until a pulse, the time is block %d's\n", err, l.Height())
 	}
 	return l, head, nil
+}
+
+func (e *Env) rules() uint64 {
+	return max(fold.Rules, e.Implements)
 }
 
 func (e *Env) queue() *queue.Queue {

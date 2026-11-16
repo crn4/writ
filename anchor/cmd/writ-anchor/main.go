@@ -23,6 +23,7 @@ writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
 writ-anchor init HOME -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
+writ-anchor init HOME -join -endpoint IP:PORT -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]`
 
 func main() {
@@ -258,8 +259,10 @@ func initHome(args []string) error {
 	}
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
-	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated")
-	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated")
+	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; with -join, every current anchor")
+	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; with -join, every current anchor")
+	join := fs.Bool("join", false, "an anchor added to a running chain by writ anchor add; it catches up by block sync")
+	endpoint := fs.String("endpoint", "", "with -join: the public IP:PORT of this anchor's TLS service; p2p is on the same IP at the -p2p port")
 	def := anchor.DefaultNodeConfig("")
 	p2pAddr := fs.String("p2p", def.P2P, "p2p listen address")
 	rpc := fs.String("rpc", def.RPC, "CometBFT RPC listen address, a loopback address")
@@ -283,7 +286,7 @@ func initHome(args []string) error {
 	if err != nil {
 		return err
 	}
-	done, err := anchor.Init(home, &g, &anchor.Setup{P2P: *p2pAddr, RPC: *rpc, Service: *service, Reflect: *reflect, Peers: list(*peers), PulsePeers: list(*pulse)})
+	done, err := anchor.Init(home, &g, &anchor.Setup{Join: *join, Endpoint: *endpoint, P2P: *p2pAddr, RPC: *rpc, Service: *service, Reflect: *reflect, Peers: list(*peers), PulsePeers: list(*pulse)})
 	if err != nil {
 		return err
 	}
@@ -292,6 +295,13 @@ func initHome(args []string) error {
 		return err
 	}
 	fmt.Printf("%s: anchor %s, node %s, chain %s with %d anchors, genesis.json sha256 %x\n", home, spec, done.Node, g.ChainID, len(g.Anchors), done.Genesis)
+	if *join {
+		line, err := done.Spec()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("start it with writ-anchor run %s, then add it from the root's home:\nwrit anchor add %s\n", home, line)
+	}
 	return nil
 }
 

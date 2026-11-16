@@ -20,6 +20,7 @@ import (
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
 
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
@@ -31,9 +32,15 @@ var (
 	ErrNotAnchor   = errors.New("anchor: the genesis does not name this home's validator and freshness keys")
 	ErrUsed        = errors.New("anchor: the home has signed or stored blocks; make a new home with writ-anchor keys in a new directory")
 	ErrPeers       = errors.New("anchor: every other anchor needs one peer ID@IP:PORT and one pulse peer https://HOST:PORT")
+	ErrJoinMember  = errors.New("anchor: the genesis names this home's keys; an anchor of the genesis is set up without -join")
+	ErrJoinPeers   = errors.New("anchor: a joining anchor needs the current anchors as peers ID@IP:PORT and pulse peers https://HOST:PORT")
+	ErrJoinAddress = errors.New("anchor: a joining anchor needs -endpoint IP:PORT, a public address outside the network's prefix")
+	ErrGenesisAddr = errors.New("anchor: an anchor of the genesis has no endpoint; -endpoint is only for -join")
 )
 
 type Setup struct {
+	Join       bool
+	Endpoint   string
 	P2P        string
 	RPC        string
 	Service    string
@@ -43,9 +50,11 @@ type Setup struct {
 }
 
 type Initialized struct {
-	Anchor  genesis.Anchor
-	Node    p2p.ID
-	Genesis [32]byte
+	Anchor   genesis.Anchor
+	Node     p2p.ID
+	Genesis  [32]byte
+	ChainID  string
+	Endpoint op.Endpoint
 }
 
 func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
@@ -104,10 +113,21 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	}
 	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(validator.Bytes()), Freshness: genesis.KeyOf(fp)}
 	out.Node = nk.ID()
-	if !slices.Contains(g.Anchors, out.Anchor) {
+	out.ChainID = g.ChainID
+	member := slices.Contains(g.Anchors, out.Anchor)
+	switch {
+	case s.Join && member:
+		return out, ErrJoinMember
+	case !s.Join && !member:
 		return out, ErrNotAnchor
+	case !s.Join && s.Endpoint != "":
+		return out, ErrGenesisAddr
+	case s.Join && (len(s.Peers) == 0 || len(s.PulsePeers) == 0):
+		return out, ErrJoinPeers
+	case !s.Join && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):
+		return out, ErrPeers
 	}
-	if err := s.peers(len(g.Anchors)-1, out.Node); err != nil {
+	if err := s.peers(out.Node); err != nil {
 		return out, err
 	}
 	doc, err := CometGenesis(g)
@@ -128,7 +148,21 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		nc.Reflect = s.Reflect
 	}
 	nc.Peers, nc.PulsePeers = slices.Clone(s.Peers), slices.Clone(s.PulsePeers)
-	if len(g.Anchors) == 1 && !loopback(nc.P2P) {
+	if s.Join {
+		var id nodeID
+		if _, err := hex.Decode(id[:], []byte(out.Node)); err != nil {
+			return out, err
+		}
+		ep, err := publicEndpoint(s.Endpoint, nc.P2P, id)
+		if err != nil {
+			return out, fmt.Errorf("%w: %v", ErrJoinAddress, err)
+		}
+		if !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {
+			return out, ErrJoinAddress
+		}
+		nc.PublicEndpoint, out.Endpoint = s.Endpoint, ep
+	}
+	if !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {
 		return out, fmt.Errorf("%w: a single anchor has no peers; give -p2p on a loopback address", ErrConfig)
 	}
 	if !loopback(nc.RPC) {
@@ -185,10 +219,7 @@ func loopback(addr string) bool {
 	return err == nil && ap.Addr().IsLoopback()
 }
 
-func (s *Setup) peers(n int, own p2p.ID) error {
-	if len(s.Peers) != n || len(s.PulsePeers) != n {
-		return ErrPeers
-	}
+func (s *Setup) peers(own p2p.ID) error {
 	ids := []string{strings.ToLower(string(own))}
 	for _, p := range s.Peers {
 		if strings.Contains(p, "://") {
@@ -214,4 +245,16 @@ func (s *Setup) peers(n int, own p2p.ID) error {
 		hosts = append(hosts, strings.ToLower(u.Host))
 	}
 	return nil
+}
+
+func (i *Initialized) Spec() (string, error) {
+	pk, err := i.Anchor.Freshness.PubKey()
+	if err != nil {
+		return "", err
+	}
+	e := &i.Endpoint
+	if e.Port == 0 {
+		return fmt.Sprintf("%s:%x", i.Anchor.Validator, pk.Bytes), nil
+	}
+	return fmt.Sprintf("%s:%x@%s/%d/%x@%s", i.Anchor.Validator, pk.Bytes, netip.AddrPortFrom(addrOf(e.Addr), e.Port), e.P2PPort, e.NodeID[:], i.ChainID), nil
 }

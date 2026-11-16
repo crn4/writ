@@ -497,7 +497,7 @@ func (e *Env) chainTrust(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := ledger.OpenTracked(e.Config.Chain(), v)
+	l, err := ledger.OpenTrackedFor(e.Config.Chain(), v, e.rules())
 	if err != nil {
 		return err
 	}

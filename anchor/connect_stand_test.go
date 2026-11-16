@@ -122,7 +122,7 @@ func (n *standNode) peer() string { return n.id + "@" + n.at(n.ports[0]) }
 
 func (n *standNode) url() string { return "https://" + n.at(n.ports[2]) }
 
-func (c *standCluster) genesis(set ...int) {
+func (c *standCluster) genesis(set ...int) genesis.Genesis {
 	g := genesis.Genesis{ChainID: chainID, Time: c.w.time, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&c.w.root))}}
 	for _, i := range set {
 		g.Anchors = append(g.Anchors, c.nodes[i].anchor)
@@ -147,6 +147,7 @@ func (c *standCluster) genesis(set ...int) {
 			c.t.Fatal(err)
 		}
 	}
+	return g
 }
 
 func (c *standCluster) configure(i int, peers, pulse []int) {

@@ -1439,7 +1439,7 @@ SPARSE_MUTANTS = {
     'promoteAppendsTwice': [('ledger/ledger.go', '\tif len(caught) > 0 && !bytes.HasSuffix(blocks, caught) {', '\tif len(caught) > 0 || bytes.HasSuffix(blocks, caught) {')],
     'discardTwice': [('ledger/ledger.go', '\tl.broken, l.parent.catching, l.parent = true, false, nil', '\tl.broken, l.parent.catching = true, false')],
     'anchorsAfterAlwaysKnown': [('ledger/ledger.go', '\treturn l.before, height+1 == l.block', '\treturn l.before, true')],
-    'openKeepsCatchUp': [('ledger/ledger.go', '\tif err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {\n\t\treturn nil, err\n\t}\n\treturn open(dir, v, true, track)', '\treturn open(dir, v, true, track)')],
+    'openKeepsCatchUp': [('ledger/ledger.go', '\tif err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {\n\t\treturn nil, err\n\t}\n\treturn open(dir, v, true, track, rules)', '\treturn open(dir, v, true, track, rules)')],
     'tornNeverCut': [('ledger/ledger.go', '\t\t\tif !repair || !torn(log[start:], l.height) {', '\t\t\tif true {')],
     'tornAnyFailure': [('ledger/ledger.go', '\t\t\tif !repair || !torn(log[start:], l.height) {', '\t\t\tif !repair {')],
     'tornLengthToo': [('ledger/ledger.go', '\tif _, _, _, _, _, err := decodeBlock(&d, prev); !errors.Is(err, codec.ErrShort) {', '\tif _, _, _, _, _, err := decodeBlock(&d, prev); err == nil {')],
@@ -2425,8 +2425,8 @@ CLI_ANCHORS_MUTANTS = {
 }
 MUTANTS.update(CLI_ANCHORS_MUTANTS)
 GENESIS_TOOLS_MUTANTS = {
-    "initAnyGenesis": [("anchor/init.go", "\tif !slices.Contains(g.Anchors, out.Anchor) {", "\tif false {")],
-    "initPeersUnchecked": [("anchor/init.go", "\tif err := s.peers(len(g.Anchors)-1, out.Node); err != nil {", "\tif err := error(nil); err != nil {")],
+    "initAnyGenesis": [("anchor/init.go", "\tcase !s.Join && !member:", "\tcase false:")],
+    "initPeersUnchecked": [("anchor/init.go", "\tcase !s.Join && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):", "\tcase false:"), ("anchor/init.go", "\tif err := s.peers(out.Node); err != nil {", "\tif err := error(nil); err != nil {")],
     "initOwnPeer": [("anchor/init.go", "ids := []string{strings.ToLower(string(own))}", "ids := []string{}")],
     "initPlainPulsePeer": [("anchor/init.go", "u.Scheme != \"https\" ||", "u.Scheme == \"\" ||")],
     "initOverwrites": [("anchor/init.go", "\t\tif _, err := os.Lstat(f); err == nil {\n\t\t\treturn out, ErrInitialized", "\t\tif _, err := os.Lstat(f); err == nil && false {\n\t\t\treturn out, ErrInitialized")],
@@ -2440,7 +2440,7 @@ GENESIS_TOOLS_MUTANTS = {
     "noUnconditionalPeers": [("anchor/node.go", "\tcfg.P2P.UnconditionalPeerIDs = joinPeers(peerIDs(c.Peers))\n", "")],
     "redialNotStarted": [("anchor/node.go", "\tgo n.rotate()\n\tgo n.redialing()\n", "\tgo n.rotate()\n")],
     "initPeerScheme": [("anchor/init.go", "\t\tif strings.Contains(p, \"://\") {", "\t\tif false {")],
-    "initSingleOpen": [("anchor/init.go", "\tif len(g.Anchors) == 1 && !loopback(nc.P2P) {", "\tif false {")],
+    "initSingleOpen": [("anchor/init.go", "\tif !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {", "\tif false {")],
     "redialConnected": [("anchor/node.go", "\t\tif d.IsDialingOrExistingAddress(addr) {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
 }
 MUTANTS.update(GENESIS_TOOLS_MUTANTS)
@@ -2864,6 +2864,65 @@ MUTANTS["tryNoStartBlock"] = [("fold/chain.go", "\t\treturn err\n\t}\n\tf.startB
 PACKAGES["tryNoStartBlock"] = "anchor:TestIntroduc.*"
 MUTANTS["peersNotMarkedBeforeStart"] = [("anchor/app.go", "\t\ta.markPeers(nil, nil)\n\t\treturn\n", "\t\treturn\n")]
 PACKAGES["peersNotMarkedBeforeStart"] = "anchor:TestPeersAdmittedBeforeTheChainStarts"
+
+COSIGN_FOREIGN = "\tif added.Validator != me.validator || added.Freshness.Alg != me.freshness.Alg || !bytes.Equal(added.Freshness.Bytes, me.freshness.Bytes) {"
+ANCHOR_SET_MUTANTS = {
+    "anchorSetSignsForeignAdd": [("anchor/cosign.go", COSIGN_FOREIGN, "\tif false {")],
+    "anchorSetIgnoresValidator": [("anchor/cosign.go", COSIGN_FOREIGN, "\tif added.Freshness.Alg != me.freshness.Alg || !bytes.Equal(added.Freshness.Bytes, me.freshness.Bytes) {")],
+    "anchorSetIgnoresFreshness": [("anchor/cosign.go", COSIGN_FOREIGN, "\tif added.Validator != me.validator {")],
+    "anchorSetIgnoresEndpointField": [("anchor/cosign.go", "\tif !added.HasEndpoint || added.Endpoint != me.endpoint {", "\tif !added.HasEndpoint || added.Endpoint.Addr != me.endpoint.Addr || added.Endpoint.Port != me.endpoint.Port || added.Endpoint.P2PPort != me.endpoint.P2PPort {")],
+    "anchorSetIgnoresP2PPort": [("anchor/cosign.go", "\tif !added.HasEndpoint || added.Endpoint != me.endpoint {", "\tif !added.HasEndpoint || added.Endpoint.Addr != me.endpoint.Addr || added.Endpoint.Port != me.endpoint.Port || added.Endpoint.NodeID != me.endpoint.NodeID {")],
+    "anchorSetIgnoresPort": [("anchor/cosign.go", "\tif !added.HasEndpoint || added.Endpoint != me.endpoint {", "\tif !added.HasEndpoint || added.Endpoint.Addr != me.endpoint.Addr || added.Endpoint.P2PPort != me.endpoint.P2PPort || added.Endpoint.NodeID != me.endpoint.NodeID {")],
+    "anchorSetIgnoresAddress": [("anchor/cosign.go", "\tif !added.HasEndpoint || added.Endpoint != me.endpoint {", "\tif !added.HasEndpoint || added.Endpoint.Port != me.endpoint.Port || added.Endpoint.P2PPort != me.endpoint.P2PPort || added.Endpoint.NodeID != me.endpoint.NodeID {")],
+    "anchorSetSignsWithSelfInRemove": [("anchor/cosign.go", "\t\tif r.ValidatorKey() == me.validator {", "\t\tif false {")],
+    "anchorSetIgnoresChain": [("anchor/cosign.go", "\tif !bytes.Equal(o.ChainID, a.s.ChainID()) {", "\tif false {")],
+    "anchorSetSignsTwoAdds": [("anchor/cosign.go", "o.Body.AnchorSet.Add.Len() != 1 {", "o.Body.AnchorSet.Add.Len() < 1 {")],
+    "anchorSetAnyAuthor": [("anchor/cosign.go", " || !o.Author.IsRoot() || ", " || ")],
+    "anchorSetNoNotAfterCheck": [("anchor/cosign.go", "\tif o.NotAfter < now || o.NotAfter-now > a.s.Params().NotAfterWindow {", "\tif false && (o.NotAfter < now || o.NotAfter-now > a.s.Params().NotAfterWindow) {")],
+    "anchorSetFarNotAfter": [("anchor/cosign.go", " || o.NotAfter-now > a.s.Params().NotAfterWindow {", " {")],
+    "anchorSetSignsAsMember": [("anchor/cosign.go", "\t\tif an.Validator == me.validator || a.s.Key(an.Freshness).ID == own {", "\t\tif false && (an.Validator == me.validator || a.s.Key(an.Freshness).ID == own) {")],
+    "anchorSetMemberByValidatorOnly": [("anchor/cosign.go", " || a.s.Key(an.Freshness).ID == own {", " || false && a.s.Key(an.Freshness).ID == own {")],
+    "anchorSetWithoutAddress": [("anchor/cosign.go", "\tif !me.addressed {\n\t\treturn sig.Signature{}, ErrCosignNoAddress", "\tif false {\n\t\treturn sig.Signature{}, ErrCosignNoAddress")],
+    "anchorSetUnlocked": [("anchor/cosign.go", "\tabci.Lock()\n\tdefer abci.Unlock()\n\treturn a.anchorSetDraft", "\treturn a.anchorSetDraft")],
+    "anchorSetNoBodyLimit": [("anchor/cosign.go", "\tif err != nil || int64(len(body)) > n.cfg.MaxRPCBody {", "\tif err != nil {")],
+    "publicEndpointP2PSamePort": [("anchor/cosign.go", "\tif err != nil || port == ap.Port() {", "\tif err != nil {")],
+    "publicEndpointMapped": [("anchor/cosign.go", " || ap.Addr().Is4In6() {", " {")],
+    "publicEndpointUnchecked": [("anchor/node.go", "\tif c.PublicEndpoint != \"\" {\n\t\tif _, err := publicEndpoint(", "\tif false {\n\t\tif _, err := publicEndpoint(")],
+    "joinInGenesis": [("anchor/init.go", "\tcase s.Join && member:", "\tcase s.Join && member && false:")],
+    "joinNoPeers": [("anchor/init.go", "\tcase s.Join && (len(s.Peers) == 0 || len(s.PulsePeers) == 0):", "\tcase false:")],
+    "joinReservedEndpoint": [("anchor/init.go", "\t\tif !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {", "\t\tif false && !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {")],
+    "joinEndpointNotSaved": [("anchor/init.go", "\t\tnc.PublicEndpoint, out.Endpoint = s.Endpoint, ep", "\t\tout.Endpoint = ep")],
+    "genesisAnchorTakesEndpoint": [("anchor/init.go", "\tcase !s.Join && s.Endpoint != \"\":", "\tcase false:")],
+}
+MUTANTS.update(ANCHOR_SET_MUTANTS)
+PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|Init|ServiceLimitsHeavyRequests)" for name in ANCHOR_SET_MUTANTS})
+MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.heavy.wrap(n.serveAnchorSet)", "n.serveAnchorSet")]
+PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
+MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self)", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, \"\", c.P2P, nd.self)")]
+PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand,rules1"
+
+ANCHOR_CLI_MUTANTS = {
+    "addSkipsPin": [("cli/anchor.go", "\ttc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)", "\t_ = pinned\n\ttc := &tls.Config{InsecureSkipVerify: true}")],
+    "addTrustsReplyBeyondSignature": [("cli/anchor.go", "\tif len(b) != sig.SignatureSize {", "\tif len(b) < sig.SignatureSize {")],
+    "addAcceptsAnySignature": [("draft/draft.go", "\tif !pub.Verify(d.Message(), s) {", "\tif false && !pub.Verify(d.Message(), s) {")],
+    "addSkipsIntroduce": [("cli/anchor.go", "\tif err := e.introduce(l, &c, tx); err != nil {", "\tif err := error(nil); err != nil {")],
+    "addIntroducesSome": [("cli/anchor.go", "\t\tif !took[a.ID] {", "\t\tif false && !took[a.ID] {")],
+    "addSkipsReadiness": [("cli/anchor.go", "\tif err := e.awaitReady(l, &c, &sp.anchor, head, wait); err != nil {", "\tif err := error(nil); err != nil {")],
+    "addReadyAnyHeight": [("cli/anchor.go", "\tif ans.Pulse.Height < head {", "\tif false {")],
+    "addReadyUnverified": [("cli/anchor.go", "\tif ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(l.State().ChainID(), &nonce, &ans, key) {", "\tif false && (ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(l.State().ChainID(), &nonce, &ans, key)) {")],
+    "addReadyAnySet": [("cli/anchor.go", "\tif !ok {\n\t\treturn fmt.Errorf(\"its pulse at block", "\tif false && !ok {\n\t\treturn fmt.Errorf(\"its pulse at block")],
+    "addReadyAnyClock": [("cli/anchor.go", "\tif t+pulseLag < ans.Clock || ans.Clock+pulseLag < t {", "\tif false {")],
+    "addNoEarlyChecks": [("cli/anchor.go", "\tif err := e.addProblem(s, now, &sp); err != nil {", "\tif err := error(nil); err != nil {")],
+    "addIgnoresChainID": [("cli/anchor.go", "\tif sp.chain != string(s.ChainID()) {", "\tif false {")],
+    "addQueuedIgnored": [("cli/anchor.go", "\tif len(queued) > 0 {", "\tif false {")],
+    "addRulesUnchecked": [("cli/anchor.go", "\tif v := s.Version(t); v < 1 {", "\tif v := s.Version(t); false && v < 1 {")],
+    "addRPCNotUpdated": [("cli/anchor.go", "\t\tc.RPC = append(c.RPC, url)\n", "")],
+    "removeNoSurvivorCheck": [("cli/anchor.go", "\tif s.Version(now) >= 1 && !authz.AnchorChange1(cur, &rm, 0, now) {", "\tif false {")],
+    "opAnchorSetAddUnderRules1": [("cli/ops.go", "\t\tif len(as) > 0 && b.l.State().Version(b.now()) >= 1 {", "\t\tif false {")],
+    "ledgerIgnoresRules": [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")],
+}
+MUTANTS.update(ANCHOR_CLI_MUTANTS)
+PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

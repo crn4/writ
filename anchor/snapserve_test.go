@@ -280,7 +280,7 @@ func TestServiceLimitsHeavyRequests(t *testing.T) {
 	if !n.heavy.take(src) {
 		t.Fatal("the slot is not free")
 	}
-	for _, path := range []string{"/blocks", "/snapshot", "/introduce"} {
+	for _, path := range []string{"/blocks", "/snapshot", "/introduce", "/anchor-set"} {
 		if code := ask(path, snapQuery(100, 0, 0)); code != http.StatusTooManyRequests {
 			t.Fatalf("%s from a source at its limit: %d", path, code)
 		}

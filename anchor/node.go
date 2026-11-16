@@ -72,6 +72,7 @@ type NodeConfig struct {
 	TLSRenewHours      int64          `json:"tls_renew_hours"`
 	RPCMethods         []string       `json:"rpc_methods"`
 	MaxRPCBody         int64          `json:"max_rpc_body"`
+	PublicEndpoint     string         `json:"public_endpoint,omitempty"`
 	Endpoints          EndpointConfig `json:"endpoints"`
 	Blocks             BlocksConfig   `json:"blocks"`
 	Mailbox            MailboxConfig  `json:"mailbox"`
@@ -90,6 +91,11 @@ func (c *NodeConfig) Validate() error {
 	}
 	if _, err := parsePeers(c.Peers); err != nil {
 		return err
+	}
+	if c.PublicEndpoint != "" {
+		if _, err := publicEndpoint(c.PublicEndpoint, c.P2P, nodeID{}); err != nil {
+			return err
+		}
 	}
 	if err := c.Endpoints.Validate(); err != nil {
 		return err
@@ -118,6 +124,7 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /blocks", n.heavy.wrap(n.index.serve))
 	m.HandleFunc("POST /snapshot", n.heavy.wrap(n.snaps.serve))
 	m.HandleFunc("POST /introduce", n.heavy.wrap(n.serveIntroduce))
+	m.HandleFunc("POST /anchor-set", n.heavy.wrap(n.serveAnchorSet))
 	n.boxes.routes(m)
 	m.Handle("/", n.rpc)
 	return m
@@ -270,6 +277,7 @@ type Node struct {
 	refl  *reflector
 	gone  chan uint64
 	self  nodeID
+	me    ownAnchor
 	abci  sync.Locker
 
 	pulseClient *http.Client
@@ -444,6 +452,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	}
 	if answers {
 		if nd.resp, err = newResponder(n.GenesisDoc().ChainID, key); err != nil {
+			return nil, err
+		}
+		if nd.me, err = newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self); err != nil {
 			return nil, err
 		}
 		clock, err := openMono(filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile))

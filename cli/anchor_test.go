@@ -1,0 +1,444 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/sig"
+)
+
+func TestParseAnchorSpec(t *testing.T) {
+	v := strings.Repeat("ab", 32)
+	f := strings.Repeat("cd", 32)
+	id := strings.Repeat("ef", 20)
+	good := v + ":" + f + "@203.0.113.9:443/26656/" + id + "@writ-home"
+	sp, err := parseAnchorSpec(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := sp.anchor.Endpoint
+	if sp.chain != "writ-home" || !sp.anchor.HasEndpoint || e.Port != 443 || e.P2PPort != 26656 || e.NodeID[0] != 0xef || e.Addr.Size != 4 || e.Addr.Addr[0] != 203 || sp.anchor.Validator[0] != 0xab {
+		t.Fatalf("parsed %+v", sp)
+	}
+	six, err := parseAnchorSpec(v + ":" + f + "@[2001:db8::9]:443/26656/" + id + "@c@with@at")
+	if err != nil || six.chain != "c@with@at" || six.anchor.Endpoint.Addr.Size != 16 {
+		t.Fatalf("IPv6 and a chain with @: %+v %v", six, err)
+	}
+	for _, bad := range []string{
+		"",
+		v + ":" + f + "@writ-home",
+		v + ":" + f + "@203.0.113.9:443/26656/" + id,
+		v + ":" + f + "@203.0.113.9:443/26656/" + id + "@",
+		v + ":" + f + "@203.0.113.9:443/26656/" + id + "@writ home",
+		v + ":" + f + "@203.0.113.9:443/26656/" + id + "@" + strings.Repeat("c", op.MaxChainID+1),
+		v + ":" + f + "@203.0.113.9:443/26656/" + id + "@writ\x01",
+		v + ":" + f + "@203.0.113.9:443/443/" + id + "@writ-home",
+		v + ":" + f + "@203.0.113.9:0/26656/" + id + "@writ-home",
+		v + ":" + f + "@anchor.example:443/26656/" + id + "@writ-home",
+		v + ":" + f + "@203.0.113.9:443/26656/" + id[2:] + "@writ-home",
+		v[2:] + ":" + f + "@203.0.113.9:443/26656/" + id + "@writ-home",
+		v + ":" + f[2:] + "@203.0.113.9:443/26656/" + id + "@writ-home",
+		v + ":" + f + "@203.0.113.9:443/26656/" + id + "," + v + ":" + f + "@writ-home",
+		v + f + "@203.0.113.9:443/26656/" + id + "@writ-home",
+	} {
+		if _, err := parseAnchorSpec(bad); !errors.Is(err, ErrSpec) {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+}
+
+type joinRig struct {
+	t      *testing.T
+	s      *shell
+	f      *fakeChain
+	p      *pulser
+	mu     sync.Mutex
+	events []string
+	nc     op.Anchor
+	ncSig  int
+	spec   string
+	dials  map[string]string
+	served struct {
+		cosign    func(d *draft.Draft) []byte
+		height    func(l uint64) uint64
+		introduce int
+		signers   []int
+		skew      uint64
+	}
+}
+
+const (
+	ncAddr   = "203.0.113.9:443"
+	ncP2P    = 26656
+	rigStart = genesisTime + 30
+)
+
+func (r *joinRig) note(s string) {
+	r.mu.Lock()
+	r.events = append(r.events, s)
+	r.mu.Unlock()
+}
+
+func (r *joinRig) seen() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.events)
+}
+
+func rootEnvelope(t *testing.T, s *shell, l *ledger.Ledger, o *op.Op, cosigners ...*sig.PrivateKey) []byte {
+	t.Helper()
+	k, err := s.e.private("root-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.ChainID = l.State().ChainID()
+	o.Counter = s.e.last(l.State(), op.KeyID{}) + 1
+	lim := l.State().Params().Limits
+	d, err := draft.New(o, op.KeyID{}, &lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SignRoot(&k, 0, 1, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cosigners {
+		if _, err := d.Sign(c, rand.Reader); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := d.AppendEnvelope(nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tx
+}
+
+func (r *joinRig) ledger() *ledger.Ledger {
+	r.t.Helper()
+	l, err := ledger.OpenTrackedFor(r.s.e.Config.Chain(), fold.Ed25519P256{}, 1)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return l
+}
+
+func (r *joinRig) apply(at uint64, txs ...[]byte) {
+	r.t.Helper()
+	l := r.ledger()
+	if err := l.ApplyAt(l.Height()+1, txs, at); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func newJoinRig(t *testing.T, rules uint64) *joinRig {
+	t.Helper()
+	s := newShell(t, "nc", "nc-validator", "other")
+	s.e.Implements = 1
+	r := &joinRig{t: t, s: s, dials: map[string]string{}}
+	r.p = newPulser(t, s, []string{"anchor", "nc", "other"})
+	r.f = s.asChain(t, chainJSON(nowhere))
+	if rules > 0 {
+		l := r.ledger()
+		up := op.Op{NotAfter: genesisTime + params.Day, Kind: op.KindUpgrade, Body: op.Body{Upgrade: op.Upgrade{Version: 1, At: genesisTime + 20}}}
+		tx := rootEnvelope(t, s, l, &up)
+		r.apply(genesisTime+10, tx)
+		r.apply(rigStart)
+		if v := r.ledger().State().Version(rigStart); v != 1 {
+			t.Fatalf("rules %d", v)
+		}
+	} else {
+		r.apply(rigStart)
+	}
+	vk, err := s.e.public("nc-validator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fk, err := s.e.public("nc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.nc = op.Anchor{Validator: op.ValidatorKey(vk.Bytes), Freshness: fk, HasEndpoint: true,
+		Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 9}, Size: 4}, Port: 443, P2PPort: ncP2P, NodeID: [20]byte{0xee, 1}}}
+	r.ncSig = 1
+	r.spec = fmt.Sprintf("%x:%x@%s/%d/%x@%s", r.nc.Validator[:], fk.Bytes, ncAddr, ncP2P, r.nc.Endpoint.NodeID[:], r.ledger().State().ChainID())
+	r.served.cosign = func(d *draft.Draft) []byte {
+		s, err := r.p.keys[1].Sign(rand.Reader, d.Message())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s[:]
+	}
+	r.served.height = func(l uint64) uint64 { return l }
+	r.served.introduce = http.StatusOK
+	r.served.signers = []int{0}
+	anchorURL := r.p.start(0, http.HandlerFunc(r.serveAnchor))
+	writeChain(t, s, chainJSON(anchorURL))
+	r.dials[ncAddr] = strings.TrimPrefix(r.p.start(r.ncSig, http.HandlerFunc(r.serveNewcomer)), "https://")
+	s.e.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if to, ok := r.dials[addr]; ok {
+			addr = to
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}
+	return r
+}
+
+func (r *joinRig) serveAnchor(w http.ResponseWriter, req *http.Request) {
+	switch req.URL.Path {
+	case "/introduce":
+		r.note("introduce")
+		w.WriteHeader(r.served.introduce)
+	case "/broadcast_tx_commit":
+		tx, err := hex.DecodeString(strings.TrimPrefix(req.URL.Query().Get("tx"), "0x"))
+		if err != nil {
+			http.Error(w, "bad tx", http.StatusBadRequest)
+			return
+		}
+		r.note("broadcast")
+		r.f.add(tx)
+		fmt.Fprintf(w, `{"result":{"check_tx":{"code":0},"tx_result":{"code":0},"height":"%d"}}`, r.ledger().Height()+1)
+	default:
+		http.NotFound(w, req)
+	}
+}
+
+func (r *joinRig) serveNewcomer(w http.ResponseWriter, req *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(req.Body, 1<<16))
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	switch req.URL.Path {
+	case "/anchor-set":
+		r.note("anchor-set")
+		lim := params.Default().Limits
+		d, err := draft.Decode(body, &lim)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if b := r.served.cosign(d); b != nil {
+			w.Write(b)
+			return
+		}
+		http.Error(w, "anchor: the draft removes this anchor", http.StatusForbidden)
+	case "/fresh":
+		r.note("fresh")
+		_, nonce, err := fresh.DecodeAnyRequest(body)
+		if err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		l := r.ledger()
+		a := fresh.Answer{Anchor: r.p.ids[r.ncSig].Anchor, Pulse: r.p.pulseOf(r.served.height(l.Height()), l.Time(), r.served.signers...), Clock: l.Time() + r.served.skew}
+		dg := a.Pulse.Digest()
+		if a.Sig, err = r.p.keys[r.ncSig].Sign(rand.Reader, fresh.AppendAnswerMessage(nil, r.p.chain, &nonce, &dg, a.Clock)); err != nil {
+			http.Error(w, "sign", http.StatusInternalServerError)
+			return
+		}
+		w.Write(a.Append(nil))
+	default:
+		http.NotFound(w, req)
+	}
+}
+
+func (r *joinRig) behind() {
+	r.t.Helper()
+	l := r.ledger()
+	h := l.Height()
+	pk, err := r.s.e.public("root-key")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	keys, err := op.NewPubKeys(pk)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	o := op.Op{NotAfter: rigStart + params.Day, Kind: op.KindRootKeys, Body: op.Body{RootKeys: op.RootKeys{Keys: keys, Threshold: 1}}}
+	k, err := r.s.e.private("root-key")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.f.add(rootEnvelope(r.t, r.s, l, &o, &k))
+	r.served.height = func(uint64) uint64 { return h }
+}
+
+func (r *joinRig) add(extra ...string) (string, error) {
+	return r.s.exec(strings.Join(append([]string{"anchor", "add", r.spec, "-key", "root-key"}, extra...), " "))
+}
+
+func TestAnchorAddCoSignsIntroducesWaitsAndSubmits(t *testing.T) {
+	r := newJoinRig(t, 1)
+	out, err := r.add()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := r.seen(); len(got) < 4 || got[0] != "anchor-set" || got[1] != "introduce" || got[2] != "fresh" || got[len(got)-1] != "broadcast" || slices.Index(got, "broadcast") != len(got)-1 {
+		t.Fatalf("steps %q", got)
+	}
+	if !strings.Contains(out, "added in block") || !strings.Contains(out, "203.0.113.9:443 p2p 26656") {
+		t.Fatalf("output:\n%s", out)
+	}
+	s := r.ledger().State()
+	as := s.Control().Anchors
+	if len(as) != 2 || as[1].Validator != r.nc.Validator || as[1].Endpoint != r.nc.Endpoint || as[1].Since != rigStart+1 {
+		t.Fatalf("anchors %+v", as)
+	}
+	c, err := r.s.e.chainConfig()
+	if err != nil || !slices.Contains(c.RPC, "https://"+ncAddr) {
+		t.Fatalf("chain.json rpc %q %v", c.RPC, err)
+	}
+	list := r.s.run("anchor list")
+	if !strings.Contains(list, fmt.Sprintf("@%s/%d/%x", ncAddr, ncP2P, r.nc.Endpoint.NodeID[:])) || !strings.Contains(list, "mature from") || !strings.Contains(list, "address from chain.json") {
+		t.Fatalf("list:\n%s", list)
+	}
+}
+
+func TestAnchorAddRefuses(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		rules   uint64
+		setup   func(r *joinRig)
+		args    []string
+		want    string
+		contact bool
+	}{
+		{name: "rules 0", rules: 0, want: "needs rules 1"},
+		{name: "another chain", rules: 1, setup: func(r *joinRig) { r.spec = strings.TrimSuffix(r.spec, "writ") + "other" }, want: "is for chain"},
+		{name: "a validator already in the set", rules: 1, setup: func(r *joinRig) {
+			l := r.ledger()
+			v := l.State().Control().Anchors[0].Validator
+			r.spec = fmt.Sprintf("%x", v[:]) + r.spec[64:]
+		}, want: "already an anchor"},
+		{name: "a reserved address", rules: 1, setup: func(r *joinRig) { r.spec = strings.Replace(r.spec, ncAddr, "127.0.0.1:443", 1) }, want: "reserved"},
+		{name: "not enough root keys", rules: 1, args: []string{"-key", "other"}, want: "not a root key"},
+		{name: "a root key twice", rules: 1, args: []string{"-key", "root-key,root-key"}, want: "twice"},
+		{name: "root drafts queued", rules: 1, setup: func(r *joinRig) {
+			r.s.run("op root-keys -as root -keys root-key -threshold 1")
+		}, want: "one change at a time"},
+		{name: "the newcomer not answering", rules: 1, setup: func(r *joinRig) { r.dials[ncAddr] = "127.0.0.1:1" }, want: "did not co-sign", contact: true},
+		{name: "the newcomer refusing", rules: 1, setup: func(r *joinRig) { r.served.cosign = func(*draft.Draft) []byte { return nil } }, want: "removes this anchor", contact: true},
+		{name: "a wrong pin", rules: 1, setup: func(r *joinRig) {
+			r.dials[ncAddr] = strings.TrimPrefix(r.p.start(2, http.HandlerFunc(r.serveNewcomer)), "https://")
+		}, want: "did not co-sign", contact: true},
+		{name: "a signature by another key", rules: 1, setup: func(r *joinRig) {
+			r.served.cosign = func(d *draft.Draft) []byte {
+				s, _ := r.p.keys[2].Sign(rand.Reader, d.Message())
+				return s[:]
+			}
+		}, want: "co-signature", contact: true},
+		{name: "more than a signature", rules: 1, setup: func(r *joinRig) {
+			good := r.served.cosign
+			r.served.cosign = func(d *draft.Draft) []byte { return append(good(d), 0) }
+		}, want: "not a signature", contact: true},
+		{name: "an introduction refused", rules: 1, setup: func(r *joinRig) { r.served.introduce = http.StatusForbidden }, want: "did not take the introduction", contact: true},
+		{name: "the newcomer behind the head", rules: 1, setup: func(r *joinRig) { r.behind() }, args: []string{"-wait", "1s"}, want: "the chain at", contact: true},
+		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
+		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = pulseLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
+		{name: "the newcomer's pulse by another key", rules: 1, setup: func(r *joinRig) { r.ncSig = 2 }, args: []string{"-wait", "1s"}, want: "not signed by the key of the spec", contact: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newJoinRig(t, c.rules)
+			if c.setup != nil {
+				c.setup(r)
+			}
+			out, err := r.s.exec(strings.Join(append([]string{"anchor", "add", r.spec, "-key", "root-key"}, c.args...), " "))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("got %v, want %q\n%s", err, c.want, out)
+			}
+			if got := r.seen(); slices.Contains(got, "broadcast") || !c.contact && len(got) > 0 {
+				t.Fatalf("steps %q", got)
+			}
+			if n := len(r.ledger().State().Control().Anchors); n != 1 {
+				t.Fatalf("%d anchors", n)
+			}
+		})
+	}
+}
+
+func (r *joinRig) addDirect(b op.Anchor, key string, at uint64) {
+	r.t.Helper()
+	k, err := r.s.e.private(key)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	ad, err := op.NewAnchors(b)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	o := op.Op{NotAfter: at + params.Day, Kind: op.KindAnchorSet, Body: op.Body{AnchorSet: op.AnchorSet{Add: ad}}}
+	r.apply(at, rootEnvelope(r.t, r.s, r.ledger(), &o, &k))
+	if n := len(r.ledger().State().Control().Anchors); n != 2 {
+		r.t.Fatalf("%d anchors", n)
+	}
+}
+
+func TestAnchorRemove(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.addDirect(r.nc, "nc", rigStart+1)
+	r.dials = map[string]string{}
+	l := r.ledger()
+	first := l.State().Control().Anchors[0].Validator
+	out, err := r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", first[:]))
+	if err == nil || !strings.Contains(err.Error(), "no mature anchor") {
+		t.Fatalf("removing the only mature anchor: %v\n%s", err, out)
+	}
+	if slices.Contains(r.seen(), "broadcast") {
+		t.Fatal("sent")
+	}
+	other := r.nc
+	other.Endpoint.Port = ncP2P
+	other.Endpoint.P2PPort = 443
+	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "already an anchor") {
+		t.Fatalf("a second spec with the same validator: %v", err)
+	}
+	other.Validator[0]++
+	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "freshness key") {
+		t.Fatalf("the freshness key of an anchor: %v", err)
+	}
+	pk, err := r.s.e.public("other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other.Freshness = pk
+	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "p2p port or the node ID") {
+		t.Fatalf("an endpoint clash: %v", err)
+	}
+	out, err = r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", r.nc.Validator[:]))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "removed in block") || !slices.Contains(r.seen(), "broadcast") {
+		t.Fatalf("output:\n%s\nsteps %q", out, r.seen())
+	}
+	if n := len(r.ledger().State().Control().Anchors); n != 1 {
+		t.Fatalf("%d anchors", n)
+	}
+	if _, err := r.s.exec("anchor remove " + strings.Repeat("00", 32) + " -key root-key"); err == nil || !strings.Contains(err.Error(), "not an anchor") {
+		t.Fatalf("a stranger: %v", err)
+	}
+}
+
+func TestOpAnchorSetAddUnderRules1(t *testing.T) {
+	r := newJoinRig(t, 1)
+	v := r.ledger().State().Control().Anchors[0].Validator
+	if _, err := r.s.exec(fmt.Sprintf("op anchor-set -as root -add nc@%x", v[:])); err == nil || !strings.Contains(err.Error(), "writ anchor add") {
+		t.Fatalf("op anchor-set -add under rules 1: %v", err)
+	}
+}

@@ -66,6 +66,7 @@ type Ledger struct {
 	cut      int
 	batch    bool
 	pending  []byte
+	rules    uint64
 }
 
 func Init(dir string, g *genesis.Genesis) error {
@@ -86,21 +87,25 @@ func Init(dir string, g *genesis.Genesis) error {
 }
 
 func Open(dir string, v fold.Verifier) (*Ledger, error) {
-	return openLedger(dir, v, false)
+	return openLedger(dir, v, false, fold.Rules)
 }
 
 func OpenTracked(dir string, v fold.Verifier) (*Ledger, error) {
-	return openLedger(dir, v, true)
+	return openLedger(dir, v, true, fold.Rules)
 }
 
-func openLedger(dir string, v fold.Verifier, track bool) (*Ledger, error) {
+func OpenTrackedFor(dir string, v fold.Verifier, rules uint64) (*Ledger, error) {
+	return openLedger(dir, v, true, rules)
+}
+
+func openLedger(dir string, v fold.Verifier, track bool, rules uint64) (*Ledger, error) {
 	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	return open(dir, v, true, track)
+	return open(dir, v, true, track, rules)
 }
 
-func open(dir string, v fold.Verifier, repair, track bool) (*Ledger, error) {
+func open(dir string, v fold.Verifier, repair, track bool, rules uint64) (*Ledger, error) {
 	st, err := startState(dir)
 	if err != nil {
 		return nil, err
@@ -112,8 +117,9 @@ func open(dir string, v fold.Verifier, repair, track bool) (*Ledger, error) {
 		l.included = map[opKey]Included{}
 	}
 	l.chain = fold.NewReplica(s, v, t)
+	l.Implements(rules)
 	if err := l.replay(BlocksFile, repair); errors.Is(err, errCut) {
-		again, err := open(dir, v, false, track)
+		again, err := open(dir, v, false, track, rules)
 		if err != nil {
 			return nil, err
 		}
@@ -529,7 +535,7 @@ func (l *Ledger) CatchUp() (*Ledger, error) {
 	if err := writeNew(path, nil); err != nil {
 		return nil, err
 	}
-	c, err := open(l.dir, l.v, false, l.included != nil)
+	c, err := open(l.dir, l.v, false, l.included != nil, l.rules)
 	if err != nil {
 		os.Remove(path)
 		return nil, err
@@ -744,4 +750,7 @@ func appendSync(path string, b []byte) error {
 
 func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }
 
-func (l *Ledger) Implements(v uint64) { l.chain.Implements(v) }
+func (l *Ledger) Implements(v uint64) {
+	l.rules = v
+	l.chain.Implements(v)
+}
