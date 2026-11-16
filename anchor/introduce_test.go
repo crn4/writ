@@ -3,15 +3,21 @@ package anchor
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 )
 
@@ -176,7 +182,7 @@ func TestIntroduceHoldsTheAppLock(t *testing.T) {
 	}
 }
 
-func TestServeIntroduce(t *testing.T) {
+func TestIntroduceAnswersByOutcome(t *testing.T) {
 	w := rules1Net(t, 1)
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
@@ -201,4 +207,60 @@ func TestServeIntroduce(t *testing.T) {
 			t.Fatalf("%s: %d %s, want %d", s.name, rec.Code, rec.Body, s.code)
 		}
 	}
+}
+
+type faultyVerifier struct{ fail atomic.Bool }
+
+func (v *faultyVerifier) Verify(alg sig.Alg, key, msg []byte, s *sig.Signature) bool {
+	if v.fail.Load() {
+		panic("signature verification failed hard")
+	}
+	return fold.Ed25519P256{}.Verify(alg, key, msg, s)
+}
+
+func TestIntroductionPanicReleasesTheLockAndKeepsTheState(t *testing.T) {
+	v := &faultyVerifier{}
+	w := &testNet{t: t, root: key(t, "root"), time: start}
+	w.g = genesis.Genesis{ChainID: chainID, Time: start, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&w.root))}}
+	vk, fk := key(t, "validator 0"), key(t, "freshness 0")
+	w.anchors = append(w.anchors, vk)
+	w.g.Anchors = append(w.g.Anchors, genesis.Anchor{Validator: fmt.Sprintf("%x", validatorOf(&vk)), Freshness: genesis.KeyOf(pub(&fk))})
+	w.dir = t.TempDir()
+	w.app = newApp(t, w.dir, v)
+	if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
+		t.Fatal(err)
+	}
+	w.app.chain.Implements(1)
+	w.mustBlock(w.upgrade(1, w.time+15, 1))
+	w.block()
+	w.block()
+	a := w.app
+	b := addressed(t, "b", testEndpoint(2, 26660))
+	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
+	mark, anchors := a.s.Mark(), slices.Clone(a.s.Control().Anchors)
+	var mu sync.Mutex
+	v.fail.Store(true)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the verifier's panic did not reach the caller")
+			}
+		}()
+		a.introduce(tx, &mu, 4)
+	}()
+	v.fail.Store(false)
+	if a.s.Mark() != mark || !slices.Equal(a.s.Control().Anchors, anchors) {
+		t.Fatal("a panic inside the check left the committed state changed")
+	}
+	if !mu.TryLock() {
+		t.Fatal("a panic inside the check left the application lock held")
+	}
+	mu.Unlock()
+	if ip, id := admitted(a, b.endpoint); ip || id {
+		t.Fatal("admitted after a failed check")
+	}
+	if err := a.introduce(tx, &mu, 4); err != nil {
+		t.Fatal(err)
+	}
+	w.mustBlock(tx)
 }

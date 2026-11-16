@@ -67,7 +67,7 @@ func addrPath(ip string) string { return filterAddr + ip }
 
 func idPath(id [20]byte) string { return filterID + hex.EncodeToString(id[:]) }
 
-func TestPeerConfig(t *testing.T) {
+func TestPeersAreIPLiteralsAndInboundIsCapped(t *testing.T) {
 	id := strings.Repeat("ab", 20)
 	for _, c := range []struct {
 		name string
@@ -191,7 +191,7 @@ func TestFilterQueryWhileTheAppIsLocked(t *testing.T) {
 	}
 }
 
-func TestJitter(t *testing.T) {
+func TestRedialWaitsUpToAThirdOfThePeriod(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for _, period := range []time.Duration{time.Second, 30 * time.Second, time.Hour} {
 		var top time.Duration
@@ -210,7 +210,7 @@ func TestJitter(t *testing.T) {
 	}
 }
 
-func TestDialAndPulseTargets(t *testing.T) {
+func TestAnchorsOfTheStateAreDialedAndAskedForPulses(t *testing.T) {
 	self, other := testEndpoint(1, 26660), testEndpoint(2, 26660)
 	v6 := op.Endpoint{Addr: op.Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 3}, Size: 16}, Port: 443, P2PPort: 26656, NodeID: [20]byte{3}}
 	l := buildAllowlist(nil, []op.Endpoint{other}, []op.Endpoint{self, other, v6})

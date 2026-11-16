@@ -102,10 +102,14 @@ func (a *App) introduction(tx []byte) (introduction, error) {
 	return n, nil
 }
 
-func (a *App) introduce(tx []byte, abci sync.Locker, limit int) error {
+func (a *App) checkedIntroduction(tx []byte, abci sync.Locker) (introduction, error) {
 	abci.Lock()
-	n, err := a.introduction(tx)
-	abci.Unlock()
+	defer abci.Unlock()
+	return a.introduction(tx)
+}
+
+func (a *App) introduce(tx []byte, abci sync.Locker, limit int) error {
+	n, err := a.checkedIntroduction(tx, abci)
 	if err != nil {
 		return err
 	}

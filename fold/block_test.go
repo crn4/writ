@@ -255,6 +255,17 @@ func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
 				}
 			}
 		}
+		head := chain.head
+		for i, tx := range txs {
+			mark := chain.f.s.Mark()
+			tried := chain.Try(tx, now)
+			if chain.f.s.Mark() != mark || chain.f.s.Commit() != head {
+				t.Fatalf("trying operation %d left a trace in the committed state", i)
+			}
+			if size == 1 && tried != want[i] {
+				t.Fatalf("trying the only operation of a block: %v, the block: %v", tried, want[i])
+			}
+		}
 		for _, tx := range txs {
 			_ = chain.Check(tx)
 		}

@@ -843,8 +843,12 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             pkg, _, only = pkg.partition(":")
             module = os.path.join(work, pkg)
             only, _, tags = only.partition("@")
+            if "stand" in tags.split(",") and not (sys.platform.startswith("linux") and os.geteuid() == 0):
+                return "not run: a stand test, Linux as root only"
             if only:
                 code, out = run(["go", "test", "-count=1", "-tags", tags, "-run", f"^{only}$", "."], module, 900 if tags else 400)
+                if code == 0 and re.search(r"no tests to run", out):
+                    return "not run: no test matched " + only
             elif os.path.exists(os.path.join(module, "go.mod")):
                 code, out = run(["go", "test", "-short", "-count=1", "./..."], module, 200)
             else:
@@ -2835,22 +2839,27 @@ CONNECT_MUTANTS = {
     "dialSkipsStateAnchors": [("anchor/node.go", "\t\tredial(n.Comet.Switch(), dialTargets(n.App.allow.Load(), n.self), n.log)\n", "")],
 }
 MUTANTS.update(CONNECT_MUTANTS)
-PACKAGES.update({name: "anchor:Test(PeerConfig|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|Jitter|DialAndPulseTargets|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
+PACKAGES.update({name: "anchor:Test(PeersAreIPLiteralsAndInboundIsCapped|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|RedialWaitsUpToAThirdOfThePeriod|AnchorsOfTheStateAreDialedAndAskedForPulses|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
 PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand,rules1"
 
 INTRODUCE_MUTANTS = {
-    "introduceNoRollback": [("fold/chain.go", "\terr := f.Apply(&f.env, t)\n\tf.s.Rollback(m)\n", "\terr := f.Apply(&f.env, t)\n\t_ = m\n")],
+    "introduceNoRollback": [("fold/chain.go", "\tdefer f.s.Rollback(m)\n", "\t_ = m\n")],
     "introduceUnchecked": [("anchor/introduce.go", "\tif err := a.chain.Try(tx, max(now, a.time)); err != nil {", "\tif err := a.chain.Try(tx, max(now, a.time)); false && err != nil {")],
     "introduceAfterNotAfter": [("anchor/introduce.go", "\t\tif t <= int64((*l)[i].until) && ok(&(*l)[i].peers) {", "\t\tif t != 0 && ok(&(*l)[i].peers) {")],
     "introduceUnbounded": [("anchor/introduce.go", "\tif len(next) >= limit {", "\tif false && len(next) >= limit {")],
     "introduceTwice": [("anchor/introduce.go", "\t\t\tif x.id == n.id {\n\t\t\t\treturn nil", "\t\t\tif false {\n\t\t\t\treturn nil")],
     "introduceExpiredKept": [("anchor/introduce.go", "\t\t\tif t > int64(x.until) {\n\t\t\t\tcontinue", "\t\t\tif false && t > int64(x.until) {\n\t\t\t\tcontinue")],
-    "introduceUnlocked": [("anchor/introduce.go", "\tabci.Lock()\n\tn, err := a.introduction(tx)\n\tabci.Unlock()\n", "\tn, err := a.introduction(tx)\n")],
+    "introduceUnlocked": [("anchor/introduce.go", "\tabci.Lock()\n\tdefer abci.Unlock()\n", "")],
+    "introduceUnlockLost": [("anchor/introduce.go", "\tdefer abci.Unlock()\n\treturn a.introduction(tx)\n", "\tn, err := a.introduction(tx)\n\tabci.Unlock()\n\treturn n, err\n")],
+    "tryRollbackNotDeferred": [("fold/chain.go", "\tdefer f.s.Rollback(m)\n\treturn f.Apply(&f.env, t)\n", "\terr := f.Apply(&f.env, t)\n\tf.s.Rollback(m)\n\treturn err\n")],
     "introduceNoBodyLimit": [("anchor/introduce.go", "\tif err != nil || int64(len(body)) > n.cfg.MaxRPCBody {", "\tif err != nil {")],
     "introductionsUnchecked": [("anchor/node.go", " || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions", "")],
 }
 MUTANTS.update(INTRODUCE_MUTANTS)
-PACKAGES.update({name: "anchor:Test(Introduce.*|IntroductionsBounded|ServeIntroduce|PeerConfig)" for name in INTRODUCE_MUTANTS})
+PACKAGES.update({name: "anchor:Test(Introduc.*|PeersAreIPLiteralsAndInboundIsCapped)" for name in INTRODUCE_MUTANTS})
+PACKAGES.update({name: "fold:FuzzBlocks" for name in ("introduceNoRollback",)})
+MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.heavy.wrap(n.serveIntroduce)", "n.serveIntroduce")]
+PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
@@ -2881,12 +2890,13 @@ if __name__ == "__main__":
         copy_tree(snapshot, ROOT)
         SRC = snapshot
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
-        missed = 0
+        missed = skipped = 0
         for name in names:
             verdict = caught(MUTANTS[name], quint, quint_only, baseline, fuzz, PACKAGES.get(name, "./fold/"))
             missed += not verdict.startswith("caught")
+            skipped += verdict.startswith("not run")
             print(f"{name}: {verdict}", flush=True)
-        print(f"{len(names) - missed} of {len(names)} caught", flush=True)
+        print(f"{len(names) - missed} of {len(names)} caught, {skipped} not run", flush=True)
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGINT, signal.SIG_IGN)

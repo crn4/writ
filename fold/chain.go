@@ -52,9 +52,8 @@ func (c *Chain) Try(tx []byte, t uint64) error {
 	}
 	f.startBlock()
 	m := f.s.Mark()
-	err := f.Apply(&f.env, t)
-	f.s.Rollback(m)
-	return err
+	defer f.s.Rollback(m)
+	return f.Apply(&f.env, t)
 }
 
 func (c *Chain) ResetPool() {

@@ -274,8 +274,8 @@ type Node struct {
 
 	pulseClient *http.Client
 	pulseFrom   *allowlist
-	keys  []string
-	home  string
+	keys        []string
+	home        string
 }
 
 func (n *Node) Start() error {
