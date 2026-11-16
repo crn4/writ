@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/reach"
+	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/sig"
 )
@@ -22,13 +23,17 @@ type serverAt struct {
 
 type lookedAt struct{ at int64 }
 
-func (c *Core) serverConfig() reach.Config {
-	s := &c.set
-	client := &http.Client{Transport: c.http, CheckRedirect: refuseRedirect}
-	var anchors []reach.Anchor
-	for _, u := range c.net.URLs() {
-		anchors = append(anchors, reach.NewHTTP(u, client, serverAnswer))
+func serverAnchors(r *roster.Roster, client *http.Client) []reach.Anchor {
+	anchors := make([]reach.Anchor, len(r.Entries))
+	for i := range r.Entries {
+		anchors[i] = reach.NewHTTP(r.Entries[i].URL, client, serverAnswer)
 	}
+	return anchors
+}
+
+func (c *Core) serverConfig(r *roster.Roster) reach.Config {
+	s := &c.set
+	anchors := serverAnchors(r, c.client)
 	return reach.Config{ChainID: c.net.ChainID(), Key: c.signer, Timeout: time.Duration(s.Freshness.Timeout), MaxTargets: 1,
 		Switch: time.Duration(s.ServerSwitch), Session: time.Duration(s.ServerSession), Hold: time.Duration(s.ServerLookup),
 		Anchors: anchors, Book: &reach.Book{}, Set: c.setServer, Routable: routable, Log: c.log,

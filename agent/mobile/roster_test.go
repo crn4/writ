@@ -1,0 +1,158 @@
+package mobile
+
+import (
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/agent/reach"
+	"github.com/crn4/writ/agent/reflex"
+	"github.com/crn4/writ/agent/roster"
+	"github.com/crn4/writ/agent/roster/rostertest"
+	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/relay"
+	"golang.zx2c4.com/wireguard/conn"
+)
+
+func swapCore(t *testing.T, rc *rostertest.Chain, n *bundle.Network) *Core {
+	t.Helper()
+	c := &Core{net: n, dir: t.TempDir(), l: rc.Ledger(t, t.TempDir()), set: DefaultSettings(), log: slog.New(slog.DiscardHandler), applied: &sync.Mutex{}, ends: &endpoints{},
+		kick: make(chan struct{}, 1), client: &http.Client{}, fc: &http.Client{}}
+	c.entry, c.relayPort = bootOf(n), relayPortOf(n, 0)
+	r := roster.Build(c.l.State(), c.entry, c.relayPort)
+	sources, asked, err := c.links(&r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.roster.Store(&r)
+	relays := r.Relays()
+	c.relayList.Store(&relays)
+	if c.pinned, err = follow.NewPinned(c.l, follow.Trust{Height: 1}, sources, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	c.server = reach.New(c.serverConfig(&r))
+	if c.gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
+		asked, c.check, c.sets, system{}, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	c.inst = &installer{ends: c.ends, bind: reflex.NewBind(conn.NewStdNetBind(), 1500), installed: &c.installed, routed: []gatewayPeer{{node: op.KeyID{7}}}}
+	c.installed.Store(true)
+	c.inst.target(c.relay())
+	return c
+}
+
+func TestPhoneFollowsTheAnchorSet(t *testing.T) {
+	r1 := netip.MustParseAddrPort("198.51.100.1:26662")
+	b, cc := netip.MustParseAddrPort("203.0.113.2:443"), netip.MustParseAddrPort("203.0.113.3:443")
+	rb, rcc := netip.MustParseAddrPort("203.0.113.2:26662"), netip.MustParseAddrPort("203.0.113.3:26662")
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660", Relay: r1}}})
+	node := op.KeyID{7}
+	steps := []struct {
+		name   string
+		change func()
+		urls   []string
+		relays []netip.AddrPort
+		via    netip.AddrPort
+	}{
+		{"the packaged anchor", func() {}, []string{"https://198.51.100.1:26660"}, []netip.AddrPort{r1}, r1},
+		{"an anchor added: the relay in use stays", func() {
+			rc.Upgrade(t, c.l)
+			rc.Change(t, c.l, nil, rostertest.Added{Name: "b", At: b})
+		}, []string{"https://198.51.100.1:26660", "https://203.0.113.2:443"}, []netip.AddrPort{r1, rb}, r1},
+		{"another anchor added after a switch to the second relay", func() {
+			c.nextRelay()
+			rc.Change(t, c.l, nil, rostertest.Added{Name: "c", At: cc})
+		}, []string{"https://198.51.100.1:26660", "https://203.0.113.2:443", "https://203.0.113.3:443"}, []netip.AddrPort{r1, rb, rcc}, rb},
+		{"the packaged anchor removed: its relay goes, the one in use stays", func() {
+			rc.Pass(t, c.l, 31*params.Day)
+			rc.Change(t, c.l, []string{"a"})
+		}, []string{"https://203.0.113.2:443", "https://203.0.113.3:443"}, []netip.AddrPort{rb, rcc}, rb},
+		{"the anchor of the relay in use removed: the first relay", func() {
+			rc.Pass(t, c.l, 31*params.Day)
+			rc.Change(t, c.l, []string{"b"})
+		}, []string{"https://203.0.113.3:443"}, []netip.AddrPort{rcc}, rcc},
+	}
+	for _, s := range steps {
+		s.change()
+		c.settle()
+		var names []string
+		for _, tr := range c.gate.Tries(nil) {
+			names = append(names, tr.Name)
+		}
+		if !slices.Equal(names, s.urls) || !slices.Equal(c.roster.Load().URLs(), s.urls) {
+			t.Fatalf("%s: the gate asks %v", s.name, names)
+		}
+		if !slices.Equal(c.relayAddrs(), s.relays) || c.relay() != s.via {
+			t.Fatalf("%s: relays %v, in use %v", s.name, c.relayAddrs(), c.relay())
+		}
+		if gws := c.ends.relayed(); len(gws) != 1 || gws[0].target != relay.Target(s.via, &node) {
+			t.Fatalf("%s: gateways %+v", s.name, gws)
+		}
+	}
+}
+
+func TestPhoneTakesTheRelayPort(t *testing.T) {
+	entries := func(relays ...string) *bundle.Network {
+		n := &bundle.Network{}
+		for i, r := range relays {
+			e := bundle.Entry{URL: "https://198.51.100." + string(rune('1'+i)) + ":26660"}
+			if r != "" {
+				e.Relay = netip.MustParseAddrPort(r)
+			}
+			n.Anchors = append(n.Anchors, e)
+		}
+		return n
+	}
+	for _, c := range []struct {
+		name string
+		n    *bundle.Network
+		want uint16
+	}{
+		{"one port in the package", entries("198.51.100.1:26662", "", "198.51.100.3:26662"), 26662},
+		{"ports differ in the package: the settings", entries("198.51.100.1:26662", "198.51.100.2:443"), 8443},
+		{"no relay in the package: the settings", entries(""), 8443},
+	} {
+		if got := relayPortOf(c.n, 8443); got != c.want {
+			t.Fatalf("%s: %d", c.name, got)
+		}
+	}
+}
+
+func TestPhonePinsOnlyUntilTrusted(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
+	next := rostertest.Key(t, "pinned")
+	pins, err := anchortls.Pinned([]genesis.Key{genesis.KeyOf(rostertest.Pub(&next))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.pins = pins
+	pinned := func() bool {
+		k, _ := c.tlsKeys()
+		return len(k) == 2 && k[1].ID == rostertest.Pub(&next).ID()
+	}
+	rc.Pass(t, c.l, 1)
+	c.settle()
+	if !pinned() {
+		t.Fatal("pending: the pinned key is not taken")
+	}
+	if c.pinned, err = follow.NewPinned(c.l, follow.Trust{Height: int64(c.l.Height())}, []follow.Through{&follow.HTTPBlocks{}}, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	c.settle()
+	if pinned() {
+		t.Fatal("trusted: the pinned key is still taken")
+	}
+}

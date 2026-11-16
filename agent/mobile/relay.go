@@ -50,7 +50,7 @@ func (c *Core) relays(ctx context.Context) {
 				continue
 			}
 			c.log.Warn("relay registration", "relay", c.relay().String(), "err", err)
-			delay, next := b.fail(c.set.RelaySwitch, len(c.relayList), time.Duration(c.set.RoundRetry), time.Duration(c.set.RelayEvery))
+			delay, next := b.fail(c.set.RelaySwitch, len(c.relayAddrs()), time.Duration(c.set.RoundRetry), time.Duration(c.set.RelayEvery))
 			if next {
 				c.nextRelay()
 				c.log.Info("trying the next relay", "relay", c.relay().String())

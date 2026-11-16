@@ -169,6 +169,8 @@ func TestSettings(t *testing.T) {
 		{"no DNS queries in flight", `{"dns_inflight": 0}`, false},
 		{"an online threshold", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}, "online": "90s"}`, true},
 		{"no online threshold", `{"online": "0s"}`, false},
+		{"a trusting period beyond an anchor's tenure", `{"trust_period": "721h"}`, false},
+		{"a relay port", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}, "relay_port": 26662}`, true},
 		{"an online threshold in parts of a second", `{"online": "1500ms"}`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

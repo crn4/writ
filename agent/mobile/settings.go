@@ -50,6 +50,7 @@ type Settings struct {
 	Snapshot         bool             `json:"snapshot"`
 	MaxSnapshot      int64            `json:"max_snapshot"`
 	SnapshotFor      config.Duration  `json:"snapshot_timeout"`
+	RelayPort        uint16           `json:"relay_port"`
 }
 
 func DefaultSettings() Settings {
@@ -106,7 +107,7 @@ func (s *Settings) Validate() error {
 		}
 		return true
 	}
-	if s.Freshness.Rule(s.TrustPeriod).Validate() != nil || s.Freshness.Slack < s.Freshness.Lag+s.Freshness.Timeout || s.ClockDrift < s.Freshness.DriftFloor() ||
+	if s.Freshness.Rule(s.TrustPeriod).Validate() != nil || !config.TrustWithinTenure(s.TrustPeriod) || s.Freshness.Slack < s.Freshness.Lag+s.Freshness.Timeout || s.ClockDrift < s.Freshness.DriftFloor() ||
 		!whole(s.Freshness.TTL, s.Freshness.Slack, s.Freshness.Lag, s.Freshness.Window) || s.DNSTTL < config.Duration(time.Second) || s.MaxAnswer < 64<<10 || s.MaxAnswer > 64<<20 ||
 		s.MaxHeader < 1<<10 || s.MaxHeader > 1<<20 || s.MTU < 1280 || s.MTU > 9000 || s.MemoryLimit < 0 || s.Procs < 0 || s.LogLines < 1 || s.LogLines > 1024 || s.RelaySwitch < 2 || s.RoutesMax < 1 || s.RoutesMax > 256 || s.ReloadWait <= 0 || s.RelayEvery < config.Duration(time.Second) || s.RelayWait >= s.RelayEvery ||
 		s.Filter.Capacity < 1 || s.Filter.PerPeer < 1 || s.Filter.Frags < 1 || s.Filter.FragPeer < 1 || s.MaxSnapshot < 1 || s.MaxSnapshot > 256<<20 || s.SnapshotFor <= 0 || s.Procs > 64 {

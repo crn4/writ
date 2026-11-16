@@ -2989,6 +2989,21 @@ PACKAGES["joinNoRelayPort"] = "agent/cmd/writ-agent:Test.*"
 MUTANTS["bundleRelayPortMixed"] = [("bundle/bundle.go", "\t\tif port != 0 && r.Port() != port {", "\t\tif false && port != 0 && r.Port() != port {")]
 PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 
+PHONE_ROSTER_MUTANTS = {
+    "mobileRelaysStatic": [("agent/mobile/mobile.go", "\tc.setRelays(r.Relays())\n", "")],
+    "mobileNotRebuilt": [("agent/mobile/mobile.go", "\t\t} else if err := c.rebuild(); err != nil {", "\t\t} else if err := error(nil); err != nil {")],
+    "mobileGatewaysNotRetargeted": [("agent/mobile/mobile.go", "\t\tc.inst.retarget(c.relay())", "\t\t_ = c.inst")],
+    "mobileRelayInUseLost": [("agent/mobile/mobile.go", "\tc.relayAt.Store(int32(max(slices.Index(next, cur), 0)))", "\tc.relayAt.Store(int32(0 * max(slices.Index(next, cur), 0)))")],
+    "mobileRelayPortIgnored": [("agent/mobile/mobile.go", "\tif p := n.RelayPort(); p != 0 {", "\tif p := n.RelayPort(); false && p != 0 {")],
+}
+MUTANTS.update(PHONE_ROSTER_MUTANTS)
+PACKAGES.update({name: "agent/mobile:TestPhoneFollowsTheAnchorSet$" for name in PHONE_ROSTER_MUTANTS})
+PACKAGES["mobileRelayPortIgnored"] = "agent/mobile:TestPhone(FollowsTheAnchorSet|TakesTheRelayPort)"
+MUTANTS["mobilePinsAfterTrusted"] = [("agent/mobile/mobile.go", "\tif !trusted {\n\t\tset = anchortls.With(set, c.pins)", "\tif true {\n\t\tset = anchortls.With(set, c.pins)")]
+PACKAGES["mobilePinsAfterTrusted"] = "agent/mobile:TestPhonePinsOnlyUntilTrusted"
+MUTANTS["mobileTrustPeriodUnbounded"] = [("agent/mobile/settings.go", " || !config.TrustWithinTenure(s.TrustPeriod) ||", " ||")]
+PACKAGES["mobileTrustPeriodUnbounded"] = "agent/mobile:TestSettings"
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

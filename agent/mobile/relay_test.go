@@ -12,7 +12,9 @@ import (
 
 func TestNextRelayRetargetsGateways(t *testing.T) {
 	a, b := netip.MustParseAddrPort("192.0.2.1:26662"), netip.MustParseAddrPort("192.0.2.2:26662")
-	c := &Core{relayList: []netip.AddrPort{a, b}, applied: &sync.Mutex{}, ends: &endpoints{}}
+	c := &Core{applied: &sync.Mutex{}, ends: &endpoints{}}
+	list := []netip.AddrPort{a, b}
+	c.relayList.Store(&list)
 	node := op.KeyID{7}
 	gws := []gatewayPeer{{node: node, target: relay.Target(a, &node)}}
 	c.ends.gateways.Store(&gws)
