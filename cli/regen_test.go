@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/regenfile"
@@ -209,5 +210,22 @@ func TestChainInitFromRegenesis(t *testing.T) {
 	}
 	if c, err := s.e.chainConfig(); err != nil || c.TrustHeight != 6 {
 		t.Fatalf("the trusted block above H: %+v %v", c, err)
+	}
+}
+
+func TestAnchorSpecsWithAddresses(t *testing.T) {
+	k := strings.Fields(newShell(t, "f").run("key show f"))[2]
+	v := fmt.Sprintf("%064x", 5)
+	as, err := anchorList(v + ":" + k + "@203.0.113.7:26662")
+	if err != nil || len(as) != 1 || !as[0].HasEndpoint || as[0].Endpoint.Port != 26662 || optext.Endpoint(as[0]) != " at 203.0.113.7:26662" {
+		t.Fatalf("an addressed anchor: %v %+v", err, as)
+	}
+	if as, err := anchorList(v + ":" + k); err != nil || as[0].HasEndpoint || optext.Endpoint(as[0]) != "" {
+		t.Fatalf("an anchor without an address: %v %+v", err, as)
+	}
+	for _, bad := range []string{"@203.0.113.7:0", "@203.0.113.7", "@anchor.example:443", "@[::ffff:203.0.113.7]:443"} {
+		if _, err := anchorList(v + ":" + k + bad); err == nil {
+			t.Errorf("%s: accepted", bad)
+		}
 	}
 }

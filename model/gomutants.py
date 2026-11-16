@@ -2745,6 +2745,15 @@ PACKAGES["timelineDupValidator"] = "./snapshot/"
 for _m in (ANCHORSET1_MORE_MUTANTS, ANCHORSET1_SINCE_MUTANTS, ANCHORSET1_BLOCK_MUTANTS):
     MUTANTS.update(_m)
 
+BEFORE_RULES1_MUTANTS = {
+    "manifestPrevAddressed": [("snapshot/verify.go", "\t\tif a.HasEndpoint || !anchorIn(st, set, a.Validator, a.Freshness.ID()) {", "\t\tif !anchorIn(st, set, a.Validator, a.Freshness.ID()) {")],
+    "anchorSpecPortZero": [("cli/regen.go", "if err != nil || ap.Port() == 0 ||", "if err != nil ||")],
+    "anchorSpecMapped": [("cli/regen.go", " || ap.Addr().Is4In6() {", " {")],
+    "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(a.Endpoint.Addr), a.Endpoint.Port).String()", "\treturn \"\"")],
+}
+MUTANTS.update(BEFORE_RULES1_MUTANTS)
+PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./cli/"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

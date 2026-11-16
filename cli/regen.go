@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,7 +64,7 @@ func (e *Env) describeRecord(r *regen.Record) {
 		r.Number, r.ChainID, r.Height, r.HeaderHash[:8], r.AppHash[:8], optext.Stamp(r.GenesisTime), r.AppVersion)
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
-		fmt.Fprintf(e.Out, "  anchor %x freshness %x\n", a.Validator[:], a.Freshness.Bytes)
+		fmt.Fprintf(e.Out, "  anchor %x freshness %x%s\n", a.Validator[:], a.Freshness.Bytes, optext.Endpoint(a))
 	}
 	for _, s := range r.RootSigs {
 		fmt.Fprintf(e.Out, "  signed by root key %d\n", s.Index)
@@ -81,9 +82,10 @@ func parseAnchors(spec string) (op.Anchors, error) {
 func anchorList(spec string) ([]op.Anchor, error) {
 	var as []op.Anchor
 	for _, item := range split(spec) {
+		item, at, addressed := strings.Cut(item, "@")
 		v, f, ok := strings.Cut(item, ":")
 		if !ok {
-			return nil, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX: %w", item, ErrValue)
+			return nil, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT]: %w", item, ErrValue)
 		}
 		key, err := validator(v)
 		if err != nil {
@@ -100,7 +102,15 @@ func anchorList(spec string) ([]op.Anchor, error) {
 		if err != nil {
 			return nil, err
 		}
-		as = append(as, op.Anchor{Validator: key, Freshness: pk})
+		a := op.Anchor{Validator: key, Freshness: pk}
+		if addressed {
+			ap, err := netip.ParseAddrPort(at)
+			if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().Is4In6() {
+				return nil, fmt.Errorf("anchor address %q: want IP:PORT: %w", at, ErrValue)
+			}
+			a.HasEndpoint, a.Endpoint = true, op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port()}
+		}
+		as = append(as, a)
 	}
 	return as, nil
 }
@@ -109,7 +119,7 @@ func (e *Env) regenDraft(args []string) error {
 	fs := newFlags("regen draft")
 	exportFile := fs.String("export", "", "state of the old chain at H, from writ-anchor export")
 	id := fs.String("chain", "", "new chain id")
-	anchors := fs.String("anchors", "", "new anchor set, VALIDATOR-HEX:FRESHNESS-HEX,...")
+	anchors := fs.String("anchors", "", "new anchor set, VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT],...")
 	at := fs.Uint64("time", 0, "genesis time of the new chain, unix (default now)")
 	out := fs.String("out", "", "record file to write")
 	if err := parseFlags(fs, args); err != nil {

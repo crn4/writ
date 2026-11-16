@@ -387,6 +387,9 @@ func (e *Env) chainGenesis(args []string) error {
 			return err
 		}
 		for _, a := range as {
+			if a.HasEndpoint {
+				return fmt.Errorf("chain genesis: anchors of a genesis carry no address: %w", ErrValue)
+			}
 			g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(a.Validator[:]), Freshness: genesis.KeyOf(a.Freshness)})
 		}
 		if _, err := g.State(); err != nil {

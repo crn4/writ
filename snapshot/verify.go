@@ -209,7 +209,7 @@ func (v *Verifier) anchorsPrev(st *state.State, m *Manifest) bool {
 	}
 	for c := m.AnchorsPrev.Cursor(); c.Next(); {
 		a := c.Anchor()
-		if !anchorIn(st, set, a.Validator, a.Freshness.ID()) {
+		if a.HasEndpoint || !anchorIn(st, set, a.Validator, a.Freshness.ID()) {
 			return false
 		}
 	}

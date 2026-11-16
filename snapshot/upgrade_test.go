@@ -262,3 +262,25 @@ func TestSnapshotRegenesisKeepsAnchorAddresses(t *testing.T) {
 		t.Fatalf("the addressed anchor after Regenesis: %+v", got)
 	}
 }
+
+func TestSnapshotRefusesAddressesInTheManifestsPreviousSet(t *testing.T) {
+	p := DefaultParams()
+	n := newCtlNet(t, 1, 1)
+	n.next()
+	n.commit(n.grant(n.quorum(), "a"))
+	in := n.after()
+	var items []op.Anchor
+	for c := in.AnchorsPrev.Cursor(); c.Next(); {
+		items = append(items, c.Anchor())
+	}
+	items[0].HasEndpoint, items[0].Endpoint = true, op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+	in.AnchorsPrev = mustA(op.NewAnchors(items...))
+	f, err := Build(in, &p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := trustOf(&f, in.Genesis)
+	if _, err := Verify(f.Append(nil), &tr, &p); err == nil {
+		t.Fatal("a manifest naming an address in the previous anchor set verified")
+	}
+}

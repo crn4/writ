@@ -131,6 +131,13 @@ func prefix(p op.Prefix) string {
 	return netip.PrefixFrom(a, int(p.Bits)).String()
 }
 
+func Endpoint(a op.Anchor) string {
+	if !a.HasEndpoint {
+		return ""
+	}
+	return " at " + netip.AddrPortFrom(addr(a.Endpoint.Addr), a.Endpoint.Port).String()
+}
+
 func addr(a op.Address) netip.Addr {
 	if a.Size == 4 {
 		return netip.AddrFrom4([4]byte(a.Addr[:4]))
@@ -237,7 +244,7 @@ func Op(o *op.Op, name Namer) string {
 		line("remove validators %s", list(s.Remove.Len(), func(c *op.Cursor) string { v := c.ValidatorKey(); return fmt.Sprintf("%x", v[:]) }, s.Remove.List))
 		line("add %s", list(s.Add.Len(), func(c *op.Cursor) string {
 			a := c.Anchor()
-			return fmt.Sprintf("validator %x freshness %s", a.Validator[:], name(a.Freshness.ID()))
+			return fmt.Sprintf("validator %x freshness %s%s", a.Validator[:], name(a.Freshness.ID()), Endpoint(a))
 		}, s.Add.List))
 	case op.KindRootKeys:
 		r := &body.RootKeys
