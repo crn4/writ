@@ -1,30 +1,30 @@
 package cli
 
 import (
-	"crypto/tls"
-	"net/http/httptest"
-	"time"
-
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/crn4/writ/anchortls"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/sig"
 )
 
@@ -556,10 +556,87 @@ func TestAnchorRemove(t *testing.T) {
 	}
 }
 
-func TestOpAnchorSetAddUnderRules1(t *testing.T) {
-	r := newJoinRig(t, 1)
-	v := r.ledger().State().Control().Anchors[0].Validator
-	if _, err := r.s.exec(fmt.Sprintf("op anchor-set -as root -add nc@%x", v[:])); err == nil || !strings.Contains(err.Error(), "writ anchor add") {
+func TestOpAnchorSetAddUnderRules1OnADevChain(t *testing.T) {
+	s := newShell(t, "nc")
+	s.e.Implements = 1
+	l, err := ledger.OpenTrackedFor(s.e.Config.Dev(), fold.Ed25519P256{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	up := op.Op{NotAfter: genesisTime + params.Day, Kind: op.KindUpgrade, Body: op.Body{Upgrade: op.Upgrade{Version: 1, At: genesisTime + 20}}}
+	for _, txs := range [][][]byte{{rootEnvelope(t, s, l, &up)}, nil} {
+		errs, err := l.Block(txs, l.Time()+15)
+		if err != nil || len(errs) > 0 && errs[0] != nil {
+			t.Fatalf("%v %v", err, errs)
+		}
+	}
+	v := l.State().Control().Anchors[0].Validator
+	if _, err := s.exec(fmt.Sprintf("op anchor-set -as root -add nc@%x", v[:])); err == nil || !strings.Contains(err.Error(), "carries its address") {
 		t.Fatalf("op anchor-set -add under rules 1: %v", err)
+	}
+	if out, err := s.exec(fmt.Sprintf("op anchor-set -as root -remove %x", v[:])); err != nil {
+		t.Fatalf("op anchor-set -remove on a dev chain: %v\n%s", err, out)
+	}
+}
+
+func TestAnchorSetOnAChainOnlyThroughAnchorCommands(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.addDirect(r.nc, "nc", rigStart+1)
+	r.grow(1)
+	r.set = []int{0, 1, 3}
+	r.down[3] = true
+	cmd := fmt.Sprintf("op anchor-set -as root -remove %x", r.nc.Validator[:])
+	if _, err := r.s.exec(cmd); !errors.Is(err, errAnchorSetChain) {
+		t.Fatalf("%s on a chain: %v", cmd, err)
+	}
+	l := r.ledger()
+	rm, err := op.NewValidators(r.nc.Validator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := op.Op{ChainID: l.State().ChainID(), Counter: r.s.e.last(l.State(), op.KeyID{}) + 1, NotAfter: rigStart + params.Day, Kind: op.KindAnchorSet, Body: op.Body{AnchorSet: op.AnchorSet{Remove: rm}}}
+	lim := l.State().Params().Limits
+	d, err := draft.New(&o, op.KeyID{}, &lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := queue.New(r.s.e.Config.Queue()).Put(d, o.Counter-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.s.run("sign root:" + name + " -key root-key")
+	out, _ := r.s.exec("chain submit")
+	if !strings.Contains(out, "not sent") || !strings.Contains(out, "writ anchor remove") || slices.Contains(r.seen(), "broadcast") {
+		t.Fatalf("chain submit of a queued AnchorSet:\n%s\nsteps %q", out, r.seen())
+	}
+	if n := len(r.ledger().State().Control().Anchors); n != 3 {
+		t.Fatalf("%d anchors", n)
+	}
+}
+
+func TestAnchorRemoveOfFourWithOneSilent(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		remove int
+		want   string
+	}{
+		{"a live anchor", 2, "give no fresh pulse"},
+		{"the silent anchor", 3, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newJoinRig(t, 1)
+			r.grow(3)
+			r.down[5] = true
+			v := r.ledger().State().Control().Anchors[c.remove].Validator
+			out, err := r.s.exec(fmt.Sprintf("anchor remove %x -key root-key", v[:]))
+			switch {
+			case c.want == "" && err != nil:
+				t.Fatalf("%v\n%s", err, out)
+			case c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "a003")):
+				t.Fatalf("got %v, want %q naming the silent anchor\n%s", err, c.want, out)
+			case c.want != "" && slices.Contains(r.seen(), "broadcast"):
+				t.Fatal("sent")
+			}
+		})
 	}
 }

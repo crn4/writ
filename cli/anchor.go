@@ -317,11 +317,12 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 	}
 	var missing []string
 	n := 0
-	for _, a := range set {
+	cur := s.Control().Anchors
+	for i, a := range set {
 		if took[a.ID] {
 			n++
 		} else {
-			missing = append(missing, fmt.Sprintf("%x", a.ID[:8]))
+			missing = append(missing, fmt.Sprintf("%x", cur[i].Validator[:8]))
 		}
 	}
 	if !overTwoThirds(n, len(set)) {
@@ -354,7 +355,10 @@ func (e *Env) readyOnce(l *ledger.Ledger, client *http.Client, url string, a *op
 	defer cancel()
 	ans, nonce, err := askPulse(ctx, client, url)
 	if err != nil {
-		return fmt.Errorf("its pulse: %w (503: it has not caught up, cannot reach the anchors over p2p, or its clock is not synchronized)", err)
+		if strings.HasPrefix(err.Error(), "503") {
+			return fmt.Errorf("its pulse: %w: it has not caught up, cannot reach the anchors over p2p, or its clock is not synchronized", err)
+		}
+		return fmt.Errorf("its pulse: %w", err)
 	}
 	chainID := l.State().ChainID()
 	if ans.Anchor != a.Freshness.ID() || !fresh.VerifyAnswer(chainID, &nonce, &ans, key) {

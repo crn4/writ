@@ -2928,6 +2928,12 @@ ANCHOR_CLI_MUTANTS.update({
     "addUpgradePendingIgnored": [("cli/anchor.go", "\tif c := s.Control(); c.Pending(t) {", "\tif c := s.Control(); false && c.Pending(t) {")],
     "removeNoLiveCheck": [("cli/anchor.go", "\tif err := e.liveAfter(l, &c, key); err != nil {", "\tif err := error(nil); err != nil {")],
 })
+ANCHOR_CLI_MUTANTS.update({
+    "liveAfterCountsRemoved": [("cli/anchor.go", "\t\tif cur[i].Validator == removed {\n\t\t\tcontinue\n\t\t}\n\t\ttotal++", "\t\ttotal++")],
+    "overTwoThirdsAtTwoThirds": [("cli/anchor.go", "func overTwoThirds(n, set int) bool { return 3*n > 2*set }", "func overTwoThirds(n, set int) bool { return 3*n >= 2*set }")],
+    "opAnchorSetChainAllowed": [("cli/ops.go", "\t\tif b.e.chainMode() {\n\t\t\treturn errAnchorSetChain", "\t\tif false {\n\t\t\treturn errAnchorSetChain")],
+    "submitSendsAnchorSet": [("cli/chain.go", "\t\tif p.d.Op.Kind == op.KindAnchorSet {", "\t\tif false {")],
+})
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 

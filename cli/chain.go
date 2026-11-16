@@ -41,8 +41,9 @@ const (
 )
 
 var (
-	ErrUnreachable = errors.New("chain not reachable")
-	errNoFollower  = errors.New("this build of writ cannot follow a chain")
+	errAnchorSetChain = errors.New("an AnchorSet on a chain goes through writ anchor add and writ anchor remove, which check the new anchor and the live anchors first; drop the draft")
+	ErrUnreachable    = errors.New("chain not reachable")
+	errNoFollower     = errors.New("this build of writ cannot follow a chain")
 )
 
 type Head struct {
@@ -566,6 +567,11 @@ func (e *Env) submit() error {
 		}
 		if unknown != "" && !p.d.Op.Kind.IsRevoke() {
 			fmt.Fprintf(e.Out, "  %s %s: the outcome of %s is not known yet\n", ref, e.Paint.Paint(tint.Bad, "not sent"), unknown)
+			continue
+		}
+		if p.d.Op.Kind == op.KindAnchorSet {
+			fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "not sent"), errAnchorSetChain)
+			failed[author] = ref
 			continue
 		}
 		if p.d.Op.Kind == op.KindUpgrade {

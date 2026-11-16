@@ -603,6 +603,9 @@ func (b *builder) anchorSet() (func() error, error) {
 	add := b.fs.String("add", "", "anchors to add, FRESHNESS-KEY@VALIDATOR-HEX")
 	remove := b.fs.String("remove", "", "validator keys to remove, hex")
 	return func() error {
+		if b.e.chainMode() {
+			return errAnchorSetChain
+		}
 		var as []op.Anchor
 		for _, item := range split(*add) {
 			name, v, ok := strings.Cut(item, "@")

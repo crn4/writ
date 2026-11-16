@@ -60,7 +60,7 @@ func (f *fakeChain) Follow(_ context.Context, l *ledger.Ledger, k *Link, need ui
 		f.pending = nil
 	}
 	for ; f.blank > 0; f.blank-- {
-		if err := l.ApplyAt(l.Height()+1, nil, l.Time()+1); err != nil {
+		if err := l.Tick(l.Height()+1, l.Time()+1); err != nil {
 			return Head{}, err
 		}
 	}
