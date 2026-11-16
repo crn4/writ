@@ -682,7 +682,7 @@ func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byt
 		f = state.FID(s.Key(k).Owner)
 		found = s.Key(k).Role == state.RoleNode && int(f) < s.Facts() && s.Fact(f).Kind == state.FactNode && s.Node(f).Key == k
 	}
-	raw, _, err := e.buildBundle(l, head, cfg, ent.anchors(), f, found, ep)
+	raw, _, err := e.buildBundle(l, head, cfg, rosterAnchors(s, ent.anchors()), f, found, ep)
 	if err != nil {
 		return nil, nil, fmt.Errorf("invite: %w; if the server changed, run writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] again", err)
 	}

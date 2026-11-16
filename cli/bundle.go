@@ -26,7 +26,7 @@ func (e *Env) chainBundle(args []string) error {
 	out := fs.String("out", "", "file to write (optional)")
 	server := fs.String("server", "", "the server node: its Enroll, NAME:COUNTER[.INDEX]")
 	at := fs.String("endpoint", "", "the server's WireGuard address, IP:PORT")
-	rpc := fs.String("rpc", "", "the anchors' TLS services, comma-separated (default: all of chain.json)")
+	rpc := fs.String("rpc", "", "the anchors' TLS services, comma-separated (default: rpc of chain.json); the anchors with an address in the state are added")
 	via := fs.String("relay", "", "each anchor's relay, IP:PORT, comma-separated in the order of -rpc, empty for none (optional)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -63,7 +63,8 @@ func (e *Env) chainBundle(args []string) error {
 	}
 	s := l.State()
 	f, ok := s.FactByRef(ref)
-	raw, b, err := e.buildBundle(l, head, &cfg, anchors, f, ok, ep)
+	devices := rosterAnchors(s, anchors)
+	raw, b, err := e.buildBundle(l, head, &cfg, devices, f, ok, ep)
 	if err != nil {
 		return fmt.Errorf("chain bundle: %s: %w", *server, err)
 	}
@@ -85,7 +86,7 @@ func (e *Env) chainBundle(args []string) error {
 	}
 	fmt.Fprintf(e.Out, "network %s, chain %s\ntrusting block %d (%x)\nserver %s at %s, WireGuard %s\n",
 		b.Network, s.ChainID(), head.Height, head.Hash, b.Server.Name, b.Server.Address, ep)
-	for _, a := range anchors {
+	for _, a := range devices {
 		if a.Relay != "" {
 			fmt.Fprintf(e.Out, "anchor %s, relay %s\n", a.URL, a.Relay)
 		} else {

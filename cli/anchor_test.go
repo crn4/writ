@@ -90,6 +90,7 @@ type joinRig struct {
 		introduce int
 		signers   []int
 		skew      uint64
+		rules     string
 	}
 }
 
@@ -197,6 +198,7 @@ func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	r.served.height = func(l uint64) uint64 { return l }
 	r.served.introduce = http.StatusOK
 	r.served.signers = []int{0, 1}
+	r.served.rules = "writ-anchor/1 rules 1"
 	anchorURL := r.p.start(0, r.anchorHandler(0))
 	writeChain(t, s, chainJSON(anchorURL))
 	r.dials[ncAddr] = strings.TrimPrefix(r.p.start(r.ncSig, http.HandlerFunc(r.serveNewcomer)), "https://")
@@ -267,6 +269,12 @@ func (r *joinRig) serveNewcomer(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	switch req.URL.Path {
+	case "/abci_info":
+		if r.served.rules == "" {
+			http.NotFound(w, req)
+			return
+		}
+		fmt.Fprintf(w, `{"result":{"response":{"version":%q,"app_version":"0"}}}`, r.served.rules)
 	case "/anchor-set":
 		r.note("anchor-set")
 		lim := params.Default().Limits
@@ -329,12 +337,33 @@ func TestAnchorAddCoSignsIntroducesWaitsAndSubmits(t *testing.T) {
 		t.Fatalf("anchors %+v", as)
 	}
 	c, err := r.s.e.chainConfig()
-	if err != nil || !slices.Contains(c.RPC, "https://"+ncAddr) || c.TrustHeight != 1 {
+	if err != nil || slices.Contains(c.RPC, "https://"+ncAddr) || c.TrustHeight != 1 {
 		t.Fatalf("chain.json rpc %q, trust %d: %v", c.RPC, c.TrustHeight, err)
+	}
+	r.s.run("chain sync")
+	if got := r.f.links[len(r.f.links)-1].RPC; !slices.Contains(got, "https://"+ncAddr) {
+		t.Fatalf("the added anchor is not followed: %q", got)
 	}
 	list := r.s.run("anchor list")
 	if !strings.Contains(list, fmt.Sprintf("@%s/%d/%x", ncAddr, ncP2P, r.nc.Endpoint.NodeID[:])) || !strings.Contains(list, "mature from") || !strings.Contains(list, "address from chain.json") {
 		t.Fatalf("list:\n%s", list)
+	}
+}
+
+func TestAnchorAddWithAPendingUpgradeTheNewcomerImplements(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.pendingUpgrade()
+	r.served.rules = "writ-anchor/1 rules 2"
+	out, err := r.add()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if n := len(r.ledger().State().Control().Anchors); n != 2 {
+		t.Fatalf("%d anchors", n)
+	}
+	c, err := r.s.e.chainConfig()
+	if err != nil || len(c.RPC) != 1 {
+		t.Fatalf("rpc of chain.json changed: %q %v", c.RPC, err)
 	}
 }
 
@@ -380,7 +409,11 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2, 1} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
 		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = pulseLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
 		{name: "a pulse without the newcomer's signature", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{0} }, args: []string{"-wait", "1s"}, want: "no signature of its own", contact: true},
-		{name: "a pending Upgrade", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "pending"},
+		{name: "a pending Upgrade the newcomer does not implement", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "implements rules up to 1"},
+		{name: "a pending Upgrade and a newcomer without abci_info", rules: 1, setup: func(r *joinRig) {
+			r.pendingUpgrade()
+			r.served.rules = ""
+		}, want: "does not report its rules"},
 		{name: "the newcomer's pulse by another key", rules: 1, setup: func(r *joinRig) { r.ncSig = 2 }, args: []string{"-wait", "1s"}, want: "not signed by the key of the spec", contact: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

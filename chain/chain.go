@@ -40,6 +40,13 @@ func New(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*
 	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}}, max: maxAnswer}, nil
 }
 
+func NewClient(addr string, hc *http.Client, maxAnswer int64) (*Client, error) {
+	if maxAnswer < 1 || hc == nil || !ValidURL(addr) {
+		return nil, ErrURL
+	}
+	return &Client{base: strings.TrimSuffix(addr, "/"), http: hc, max: maxAnswer}, nil
+}
+
 func (c *Client) Timeout() time.Duration { return c.http.Timeout }
 
 type rpcError struct {

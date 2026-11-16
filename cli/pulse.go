@@ -63,8 +63,8 @@ func (e *Env) pulseNow(l *ledger.Ledger, c *chainConfig) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if !covered(len(c.RPC), len(keys)) {
-		return 0, fmt.Errorf("%w: rpc in chain.json lists %d of the %d anchors; list every anchor there", ErrNoPulse, len(c.RPC), len(keys))
+	if urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {
+		return 0, fmt.Errorf("%w: rpc in chain.json and the state's addresses give %d of the %d anchors; list the anchors without an address in the state in rpc", ErrNoPulse, len(urls), len(keys))
 	}
 	ask := time.Duration(c.AnchorTimeoutMS) * time.Millisecond
 	deadline := time.Now().Add(time.Duration(c.TimeoutSeconds) * time.Second)
@@ -150,7 +150,7 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 1}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
-	got := gather(l, client, c.RPC, keys, timeout)
+	got := gather(l, client, rosterURLs(l.State(), c.RPC), keys, timeout)
 	if !covered(len(got), len(keys)) {
 		return 0, errNoAnswer
 	}

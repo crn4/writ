@@ -20,6 +20,7 @@ import (
 	"unicode"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/endpoint"
@@ -150,7 +151,7 @@ func (e *Env) chainConfig() (chainConfig, error) {
 	if err := d.Decode(&c); err != nil {
 		return c, err
 	}
-	if _, err := d.Token(); err != io.EOF || c.TrustPeriodSeconds < 1 || c.TimeoutSeconds < 2 || c.MaxLagSeconds < 1 || c.PollMS < 1 || c.AnchorTimeoutMS < 1 ||
+	if _, err := d.Token(); err != io.EOF || c.TrustPeriodSeconds < 1 || c.TrustPeriodSeconds > int64(authz.AnchorTenure) || c.TimeoutSeconds < 2 || c.MaxLagSeconds < 1 || c.PollMS < 1 || c.AnchorTimeoutMS < 1 ||
 		c.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == "") {
 		return c, ErrValue
 	}
@@ -212,7 +213,7 @@ func (e *Env) clients(l *ledger.Ledger, c *chainConfig) ([]*chain.Client, error)
 		return nil, err
 	}
 	var out []*chain.Client
-	for _, u := range c.RPC {
+	for _, u := range rosterURLs(l.State(), c.RPC) {
 		cl, err := chain.New(u, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
 		if err != nil {
 			return nil, err
@@ -234,7 +235,7 @@ func (e *Env) sync(l *ledger.Ledger, need uint64) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
+	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: rosterURLs(l.State(), c.RPC), TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
 		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc}
 	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
 		return Head{}, err
@@ -412,7 +413,7 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the anchors' TLS services: every anchor, at least more than a third of them for a pulse")
+	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors without an address in the state (the genesis anchors), at least more than a third of the set")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -736,7 +737,7 @@ func (e *Env) anchorsImplement(l *ledger.Ledger, version uint64) error {
 	chainID := []byte(l.State().ChainID())
 	ready := make(map[op.KeyID]bool, len(set))
 	var problems []error
-	for _, u := range c.RPC {
+	for _, u := range rosterURLs(l.State(), c.RPC) {
 		var bound op.KeyID
 		tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
 		verify := tc.VerifyConnection
@@ -766,7 +767,7 @@ func (e *Env) anchorsImplement(l *ledger.Ledger, version uint64) error {
 	}
 	for _, a := range set {
 		if !ready[a.ID] {
-			return fmt.Errorf("upgrade: anchor %x has not reported a release implementing rules %d; list every anchor in rpc of chain.json and update it first: %w", a.ID[:8], version, errors.Join(append(problems, ErrValue)...))
+			return fmt.Errorf("upgrade: anchor %x has not reported a release implementing rules %d; list every anchor without an address in the state in rpc of chain.json and update it first: %w", a.ID[:8], version, errors.Join(append(problems, ErrValue)...))
 		}
 	}
 	return nil

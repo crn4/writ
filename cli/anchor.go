@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
@@ -199,9 +199,6 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 	if v := s.Version(t); v < 1 {
 		return fmt.Errorf("the chain runs rules %d; an anchor with an address needs rules 1: %w", v, ErrValue)
 	}
-	if c := s.Control(); c.Pending(t) {
-		return fmt.Errorf("rules %d from %s are pending: add the anchor after the switch, once it runs them: %w", c.Next, optext.Stamp(c.At), ErrValue)
-	}
 	cur := s.Control().Anchors
 	for i := range cur {
 		if cur[i].Validator == a.Validator {
@@ -271,18 +268,6 @@ func cosign(client *http.Client, url string, d *draft.Draft, a *op.Anchor) error
 	return nil
 }
 
-func (e *Env) anchorURLs(s *state.State, c *chainConfig) []string {
-	urls := slices.Clone(c.RPC)
-	for i := range s.Control().Anchors {
-		if ep := &s.Control().Anchors[i].Endpoint; ep.Port != 0 {
-			if u := serviceURL(ep); !slices.Contains(urls, u) {
-				urls = append(urls, u)
-			}
-		}
-	}
-	return urls
-}
-
 func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 	s := l.State()
 	set, err := anchortls.Anchors(s)
@@ -292,7 +277,7 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 	chainID := s.ChainID()
 	took := make(map[op.KeyID]bool, len(set))
 	var problems []error
-	for _, u := range e.anchorURLs(s, c) {
+	for _, u := range rosterURLs(s, c.RPC) {
 		var bound op.KeyID
 		tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
 		verify := tc.VerifyConnection
@@ -417,7 +402,7 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 	tr := e.transport(tc)
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
-	urls := e.anchorURLs(s, c)
+	urls := rosterURLs(s, c.RPC)
 	heardc := make(chan heard, len(urls))
 	timeout := time.Duration(c.AnchorTimeoutMS) * time.Millisecond
 	for _, u := range urls {
@@ -531,6 +516,11 @@ func (e *Env) anchorAdd(args []string) error {
 	if err := e.addProblem(s, now, &sp); err != nil {
 		return err
 	}
+	if ctl := s.Control(); ctl.Pending(now) {
+		if err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {
+			return fmt.Errorf("rules %d from %s are pending: %w", ctl.Next, optext.Stamp(ctl.At), err)
+		}
+	}
 	window := s.Params().NotAfterWindow
 	if window <= notAfterMargin+addSlack {
 		return fmt.Errorf("anchor add: the chain's NotAfter window is too short: %w", ErrValue)
@@ -577,30 +567,30 @@ func (e *Env) anchorAdd(args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "anchor %x %s in block %d\n", sp.anchor.Validator[:], e.Paint.Paint(tint.Good, "added"), at)
-	changed, err := e.updateRPC(func(rpc []string) []string {
-		if slices.Contains(rpc, url) {
-			return rpc
-		}
-		return append(rpc, url)
-	})
-	if err == nil && changed {
-		fmt.Fprintf(e.Out, "rpc in chain.json lists %s\n", url)
-	}
-	return err
+	fmt.Fprintf(e.Out, "anchor %x %s in block %d; clients find it in the state\n", sp.anchor.Validator[:], e.Paint.Paint(tint.Good, "added"), at)
+	return nil
 }
 
-func (e *Env) updateRPC(change func([]string) []string) (bool, error) {
-	c, err := e.chainConfig()
+func (e *Env) newcomerRules(chainID []byte, c *chainConfig, a *op.Anchor, next uint64) error {
+	client, _, err := e.pinnedClient(chainID, a, time.Duration(c.TimeoutSeconds)*time.Second)
 	if err != nil {
-		return false, err
+		return err
 	}
-	next := change(slices.Clone(c.RPC))
-	if slices.Equal(next, c.RPC) {
-		return false, nil
+	defer client.CloseIdleConnections()
+	cl, err := chain.NewClient(serviceURL(&a.Endpoint), client, c.MaxAnswerBytes)
+	if err != nil {
+		return err
 	}
-	c.RPC = next
-	return true, writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &c)
+	ctx, cancel := context.WithTimeout(context.Background(), cl.Timeout())
+	defer cancel()
+	v, err := cl.Rules(ctx)
+	switch {
+	case err != nil:
+		return fmt.Errorf("the new anchor does not report its rules (abci_info in its rpc_methods?): %w: %w", err, ErrValue)
+	case v < next:
+		return fmt.Errorf("the new anchor implements rules up to %d; update it first: %w", v, ErrValue)
+	}
+	return nil
 }
 
 func (e *Env) anchorRemove(args []string) error {
@@ -654,18 +644,7 @@ func (e *Env) anchorRemove(args []string) error {
 	}
 	fmt.Fprintf(e.Out, "anchor %x %s in block %d; it stops and erases its keys two blocks later\n", key[:], e.Paint.Paint(tint.Good, "removed"), at)
 	if gone.Endpoint.Port == 0 {
-		fmt.Fprintln(e.Out, "it had no address in the state: remove its address from rpc in chain.json")
-		return nil
+		fmt.Fprintln(e.Out, "it had no address in the state: its address may go from rpc in chain.json")
 	}
-	u := serviceURL(&gone.Endpoint)
-	changed, err := e.updateRPC(func(rpc []string) []string {
-		if len(rpc) < 2 {
-			return rpc
-		}
-		return slices.DeleteFunc(rpc, func(x string) bool { return x == u })
-	})
-	if err == nil && changed {
-		fmt.Fprintf(e.Out, "rpc in chain.json no longer lists %s\n", u)
-	}
-	return err
+	return nil
 }

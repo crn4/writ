@@ -2417,7 +2417,7 @@ CLI_ANCHORS_MUTANTS = {
     "cliPulseNoRecoverage": [("cli/pulse.go", "\tif !covered(n, len(keys)) || now == 0 {", "\tif now == 0 {")],
     "cliPulseNoDedupe": [("cli/pulse.go", "if !h.ok || slices.ContainsFunc(got, func(x fresh.Answer) bool { return x.Anchor == a.Anchor }) {", "if !h.ok {")],
     "cliPulseLagLate": [("cli/pulse.go", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
-    "cliPulseFewAddresses": [("cli/pulse.go", "\tif !covered(len(c.RPC), len(keys)) {", "\tif false {")],
+    "cliPulseFewAddresses": [("cli/pulse.go", "\tif urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {", "\tif urls := rosterURLs(l.State(), c.RPC); false && !covered(len(urls), len(keys)) {")],
     "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
     "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}", "client := &http.Client{Transport: tr}")],
     "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\tcontinue", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\treturn nil, errors.Join(errs...)")],
@@ -2915,7 +2915,6 @@ ANCHOR_CLI_MUTANTS = {
     "addIgnoresChainID": [("cli/anchor.go", "\tif sp.chain != string(s.ChainID()) {", "\tif false {")],
     "addQueuedIgnored": [("cli/anchor.go", "\tif len(queued) > 0 {", "\tif false {")],
     "addRulesUnchecked": [("cli/anchor.go", "\tif v := s.Version(t); v < 1 {", "\tif v := s.Version(t); false && v < 1 {")],
-    "addRPCNotUpdated": [("cli/anchor.go", "\t\treturn append(rpc, url)\n", "\t\treturn rpc\n")],
     "opAnchorSetAddUnderRules1": [("cli/ops.go", "\t\tif len(as) > 0 && b.l.State().Version(b.now()) >= 1 {", "\t\tif false {")],
     "ledgerIgnoresRules": [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")],
 }
@@ -2925,7 +2924,8 @@ ANCHOR_CLI_MUTANTS.update({
     "addIntroduceAnyBound": [("cli/anchor.go", "\t\ttook[bound] = true\n", "\t\t_ = bound\n\t\tfor _, a := range set {\n\t\t\ttook[a.ID] = true\n\t\t}\n")],
     "addReadyNoOwnSignature": [("cli/anchor.go", "\tif !signedBy(chainID, &ans.Pulse, a.Freshness.ID(), key) {", "\tif false {")],
     "addReadyStartHead": [("cli/anchor.go", "\tif _, err := e.sync(l, 0); err != nil {\n\t\treturn err\n\t}\n\thead := l.Height()", "\thead := l.Height()")],
-    "addUpgradePendingIgnored": [("cli/anchor.go", "\tif c := s.Control(); c.Pending(t) {", "\tif c := s.Control(); false && c.Pending(t) {")],
+    "addUpgradePendingIgnored": [("cli/anchor.go", "\tif ctl := s.Control(); ctl.Pending(now) {", "\tif ctl := s.Control(); false && ctl.Pending(now) {")],
+    "addUpgradePendingNewcomerUnchecked": [("cli/anchor.go", "\tcase v < next:", "\tcase false && v < next:")],
     "removeNoLiveCheck": [("cli/anchor.go", "\tif err := e.liveAfter(l, &c, key); err != nil {", "\tif err := error(nil); err != nil {")],
 })
 ANCHOR_CLI_MUTANTS.update({
@@ -3003,6 +3003,20 @@ MUTANTS["mobilePinsAfterTrusted"] = [("agent/mobile/mobile.go", "\tif !trusted {
 PACKAGES["mobilePinsAfterTrusted"] = "agent/mobile:TestPhonePinsOnlyUntilTrusted"
 MUTANTS["mobileTrustPeriodUnbounded"] = [("agent/mobile/settings.go", " || !config.TrustWithinTenure(s.TrustPeriod) ||", " ||")]
 PACKAGES["mobileTrustPeriodUnbounded"] = "agent/mobile:TestSettings"
+
+CLI_ROSTER_MUTANTS = {
+    "cliRPCOnly": [("cli/roster.go", "\taddressed := stateURLs(s)\n\tif !addressless(s) {\n\t\treturn addressed\n\t}", "\taddressed := stateURLs(s)\n\tif true {\n\t\treturn boot\n\t}")],
+    "cliKeepsRPCWhenAllAddressed": [("cli/roster.go", "\taddressed := stateURLs(s)\n\tif !addressless(s) {", "\taddressed := stateURLs(s)\n\tif false {")],
+    "cliDevicesRelayOfBootOnly": [("cli/roster.go", " && port != 0 && slices.Contains(addressed, u) {", " && port != 0 && slices.Contains(addressed, u) && false {")],
+    "cliTrustPeriodUnbounded": [("cli/chain.go", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) ||", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) && false ||")],
+    "syncRPCOnly": [("cli/chain.go", "RPC: rosterURLs(l.State(), c.RPC), TrustPeriod:", "RPC: c.RPC, TrustPeriod:")],
+}
+MUTANTS.update(CLI_ROSTER_MUTANTS)
+PACKAGES.update({name: "./cli/" for name in CLI_ROSTER_MUTANTS})
+MUTANTS["clichainRPCOnly"] = [("agent/clichain/clichain.go", "\tr := roster.Build(l.State(), boot, 0)\n\treturn r.URLs()", "\t_ = roster.Build\n\treturn rpc")]
+MUTANTS["clichainNoAgedHint"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif true || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
+MUTANTS["clichainAgedAnyError"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
+PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" for name in ("clichainRPCOnly", "clichainNoAgedHint", "clichainAgedAnyError")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

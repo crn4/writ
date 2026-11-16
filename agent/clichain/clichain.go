@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/roster"
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/ledger"
 )
@@ -59,24 +62,49 @@ func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.He
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", u, err))
 	}
-	return cli.Head{}, fmt.Errorf("%w: block %d: %w", cli.ErrUnreachable, height, errors.Join(errs...))
+	return cli.Head{}, c.aged(l, fmt.Errorf("%w: block %d: %w", cli.ErrUnreachable, height, errors.Join(errs...)))
+}
+
+func (c *Chain) aged(l *ledger.Ledger, err error) error {
+	if !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {
+		return err
+	}
+	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: set a recent trusted block with writ chain trust HEIGHT:HASH and the current anchors in rpc of chain.json, or remove chain/ and run writ chain init", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
+}
+
+func links(k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []follow.Tip, error) {
+	hc := client(k)
+	sources := make([]follow.Through, 0, len(urls))
+	tips := make([]follow.Tip, 0, len(urls))
+	for _, u := range urls {
+		s, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
+		if err != nil {
+			return nil, nil, err
+		}
+		t, err := follow.NewHTTPTip(u, hc, maxStatus)
+		if err != nil {
+			return nil, nil, err
+		}
+		sources, tips = append(sources, s), append(tips, t)
+	}
+	return sources, tips, nil
+}
+
+func rosterOf(l *ledger.Ledger, rpc []string) []string {
+	boot := make([]roster.Boot, len(rpc))
+	for i, u := range rpc {
+		boot[i].URL = u
+	}
+	r := roster.Build(l.State(), boot, 0)
+	return r.URLs()
 }
 
 func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need uint64) (cli.Head, error) {
 	lc := c.Light
-	hc := client(k)
-	sources := make([]follow.Through, 0, len(k.RPC))
-	tips := make([]follow.Tip, 0, len(k.RPC))
-	for _, u := range k.RPC {
-		s, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
-		if err != nil {
-			return cli.Head{}, err
-		}
-		t, err := follow.NewHTTPTip(u, hc, lc.MaxStatus)
-		if err != nil {
-			return cli.Head{}, err
-		}
-		sources, tips = append(sources, s), append(tips, t)
+	urls := rosterOf(l, k.RPC)
+	sources, tips, err := links(k, urls, lc.MaxStatus)
+	if err != nil {
+		return cli.Head{}, err
 	}
 	if need > 1<<62 {
 		return cli.Head{}, follow.ErrBlock
@@ -104,13 +132,22 @@ func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need 
 	if err := p.SetSources(sources, tips); err != nil {
 		return cli.Head{}, err
 	}
+	p.SetMoved(func() {
+		next := rosterOf(l, k.RPC)
+		if slices.Equal(next, urls) {
+			return
+		}
+		if s, t, err := links(k, next, lc.MaxStatus); err == nil && p.SetSources(s, t) == nil {
+			urls = next
+		}
+	})
 	p.SetWitness(time.Duration(lc.HeadTimeout))
 	if saved.Root == root {
 		p.Resume(saved.Head)
 	}
 	top, err := p.Until(ctx, int64(need), k.Timeout, k.Poll, time.Duration(lc.HeadTimeout))
 	if err != nil {
-		return cli.Head{}, classify(err)
+		return cli.Head{}, c.aged(l, classify(err))
 	}
 	if next := p.Saved(saved); next != saved {
 		if err := follow.SaveSaved(k.Head, next); err != nil {
