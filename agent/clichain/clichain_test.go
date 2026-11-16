@@ -1,6 +1,8 @@
 package clichain
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -81,5 +83,35 @@ func TestRosterOfTheHome(t *testing.T) {
 	rc.Change(t, l, []string{"a"})
 	if got := rosterOf(l, rpc); !slices.Equal(got, []string{"https://203.0.113.2:443"}) {
 		t.Fatalf("rpc holding only the removed anchor: %q", got)
+	}
+}
+
+func TestRootAsksTheAnchorsOfTheHome(t *testing.T) {
+	dead := "https://127.0.0.1:1"
+	for _, c := range []struct {
+		name     string
+		grow     bool
+		asked    string
+		notAsked string
+	}{
+		{"the genesis anchor at rpc", false, "127.0.0.1:1", "203.0.113.2:443"},
+		{"every anchor with an address: rpc is not asked", true, "203.0.113.2:443", "127.0.0.1:1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rc := rostertest.New(t, "a")
+			l := rc.Ledger(t, t.TempDir())
+			if c.grow {
+				rc.Upgrade(t, l)
+				rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+				rc.Pass(t, l, 31*params.Day)
+				rc.Change(t, l, []string{"a"})
+			}
+			ch := &Chain{Light: New().Light, Now: time.Now}
+			k := &cli.Link{RPC: []string{dead}, Timeout: 300 * time.Millisecond, MaxAnswer: 1 << 20, TLS: &tls.Config{}, TrustPeriod: time.Hour}
+			_, err := ch.Root(context.Background(), l, k)
+			if err == nil || !strings.Contains(err.Error(), c.asked) || strings.Contains(err.Error(), c.notAsked) {
+				t.Fatalf("%v", err)
+			}
+		})
 	}
 }

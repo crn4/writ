@@ -78,7 +78,9 @@ func TestRosterChangesReachTheAgentAndTheMember(t *testing.T) {
 	}
 	var got []member.Anchor
 	members := &fakeRoster{r: first}
-	watchMembers(members, func(as []member.Anchor) { got = as }, &http.Client{}, 1<<20)
+	if first := watchMembers(members, func(as []member.Anchor) { got = as }, &http.Client{}, 1<<20); len(first) != 1 {
+		t.Fatalf("the member directory starts with %d anchors", len(first))
+	}
 	members.change(next)
 	if len(got) != 2 {
 		t.Fatalf("the member directory has %d anchors after a change", len(got))

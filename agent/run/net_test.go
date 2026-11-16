@@ -17,7 +17,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -27,6 +29,7 @@ import (
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netcfg"
 	"github.com/crn4/writ/agent/relayd"
+	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
@@ -656,6 +659,26 @@ func TestNewAllowWithoutEndpointRound(t *testing.T) {
 	ph = cli.phases(srv2, start)
 	within(t, gap+5*time.Second, "a second new peer within the gap after the extra round", func() bool { return cli.reaches(srv2, 22) })
 	ph.report(t, fmt.Sprintf("the second new peer (gap %v)", gap), time.Since(start))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var asked atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			asked.Add(1)
+			conn.Close()
+		}
+	}()
+	r := *cli.agent.chain.Roster()
+	r.Entries = append(slices.Clone(r.Entries), roster.Entry{URL: "https://" + ln.Addr().String()})
+	cli.agent.useRoster(&r)
+	within(t, gap+5*time.Second, "a round to an anchor of a new list without the hourly round", func() bool { return asked.Load() > 0 })
 }
 
 func TestKilledAgentLeavesNoTunnel(t *testing.T) {

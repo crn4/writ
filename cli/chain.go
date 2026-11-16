@@ -413,7 +413,7 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors without an address in the state (the genesis anchors), at least more than a third of the set")
+	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors without an address in the state (the genesis anchors), at least more than a third of the set, or the current anchors when setting up an aged home")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
 	if err := parseFlags(fs, args); err != nil {
 		return err

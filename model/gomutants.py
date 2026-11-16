@@ -3034,6 +3034,11 @@ PACKAGES["chainEntryAnchorDropped"] = "agent/chain:TestRosterFollowsTheState"
 PACKAGES.update({name: "agent/run:TestRoster.*" for name in ("agentRosterUnsubscribed", "memberRosterUnsubscribed", "rosterChangeNoWake")})
 PACKAGES.update({name: "agent/mobile:TestPhone(FollowsTheAnchorSet|AsksTheAnchorsOfTheState)$" for name in ("mobileEntryAnchorDropped", "mobileSourcesNotSwapped", "mobileServerAnchorsStatic", "mobileRetargetWhileStale")})
 
+MUTANTS["rosterWakeIgnored"] = [("agent/run/run.go", "\t\t\tcase <-a.moved:\n\t\t\t\tsoon.Reset(max(time.Until(last.Add(gap)), 0))\n", "")]
+PACKAGES["rosterWakeIgnored"] = "agent/run:TestNewAllowWithoutEndpointRound"
+MUTANTS["clichainRootRPCOnly"] = [("agent/clichain/clichain.go", "\tfor _, u := range rosterOf(l, k.RPC) {", "\tfor _, u := range k.RPC {")]
+PACKAGES["clichainRootRPCOnly"] = "agent/clichain:TestRootAsksTheAnchorsOfTheHome"
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

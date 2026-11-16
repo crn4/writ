@@ -99,7 +99,11 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		return nil, err
 	}
 	policy := reach.Policy{Loopback: cfg.Endpoints.Loopback, Network: ch.Genesis.Params.NetworkPrefix}
-	anchors := memberAnchors(ch.Roster(), ch.HTTP, cfg.Endpoints.MaxAnswer)
+	anchors := watchMembers(ch, func(as []member.Anchor) {
+		if w := m.worker; w != nil {
+			w.SetAnchors(as)
+		}
+	}, ch.HTTP, cfg.Endpoints.MaxAnswer)
 	if m.worker, err = member.NewWorker(member.Config{
 		Handshake: member.Handshake{ChainID: ch.ChainID, Delegation: d, Key: &k.Node, Net: m.bind, Rand: rand.Reader},
 		Timing:    member.Timing{Retry: time.Duration(mc.Retry), RetryMax: time.Duration(mc.RetryMax), Reintroduce: time.Duration(mc.Reintroduce), Stall: time.Duration(mc.Stall)},
@@ -109,12 +113,12 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		m.close()
 		return nil, err
 	}
-	watchMembers(ch, m.worker.SetAnchors, ch.HTTP, cfg.Endpoints.MaxAnswer)
 	return m, nil
 }
 
-func watchMembers(src rosterSource, set func([]member.Anchor), client *http.Client, maxAnswer int64) {
+func watchMembers(src rosterSource, set func([]member.Anchor), client *http.Client, maxAnswer int64) []member.Anchor {
 	src.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })
+	return memberAnchors(src.Roster(), client, maxAnswer)
 }
 
 func memberAnchors(r *roster.Roster, client *http.Client, maxAnswer int64) []member.Anchor {

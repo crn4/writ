@@ -445,6 +445,10 @@ func (a *Agent) endpoints(ctx context.Context) {
 	var snap reach.Snapshot
 	var have bool
 	ifcs := a.interfaces()
+	select {
+	case <-a.moved:
+	default:
+	}
 	var raw []tunnel.Stat
 	var stats []reach.Stat
 	for {
