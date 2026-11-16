@@ -512,7 +512,7 @@ MUTANTS = {
     'pinIgnored': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)', '\t\tif false && !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)')],
     'pinDuplicates': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {', '\t\tif true || !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {')],
     'chainPinIgnored': [('agent/chain/chain.go', '\tk = anchortls.With(k, c.pinned)\n', '')],
-    'cliPinIgnored': [('cli/chain.go', '\t\treturn anchortls.With(set, pinned), err', '\t\treturn anchortls.With(set, pinned[:0]), err')],
+    'cliPinIgnored': [('cli/chain.go', '\tset = anchortls.With(set, k.pinned)\n', '\tset = anchortls.With(set, k.pinned[:0])\n')],
     'configPinUnchecked': [('agent/config/config.go', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); err != nil {\n\t\t\t\treturn ErrInvalid', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); false && err != nil {\n\t\t\t\treturn ErrInvalid')],
 }
 
@@ -3038,6 +3038,12 @@ MUTANTS["rosterWakeIgnored"] = [("agent/run/run.go", "\t\t\tcase <-a.moved:\n\t\
 PACKAGES["rosterWakeIgnored"] = "agent/run:TestNewAllowWithoutEndpointRound"
 MUTANTS["clichainRootRPCOnly"] = [("agent/clichain/clichain.go", "\tfor _, u := range rosterOf(l, k.RPC) {", "\tfor _, u := range k.RPC {")]
 PACKAGES["clichainRootRPCOnly"] = "agent/clichain:TestRootAsksTheAnchorsOfTheHome"
+
+MUTANTS["tlsKeysNeverRetaken"] = [("cli/chain.go", "\tk.cur.Store(&set)\n", "\tk.cur.CompareAndSwap(nil, &set)\n")]
+PACKAGES["tlsKeysNeverRetaken"] = "./cli/"
+MUTANTS["clichainKeysNotRetaken"] = [("agent/clichain/clichain.go", "\tkeys(f.l, f.k)\n\tnext := rosterOf(f.l, f.k.RPC)", "\tnext := rosterOf(f.l, f.k.RPC)")]
+MUTANTS["clichainMovedNoRelink"] = [("agent/clichain/clichain.go", "err == nil && f.p.SetSources(s, t) == nil {", "err == nil && f.p.SetSources(s[:0], t) == nil {")]
+PACKAGES.update({name: "agent/clichain:TestMovedTakesTheKeysAndTheAnchorsOfTheHome" for name in ("clichainKeysNotRetaken", "clichainMovedNoRelink")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

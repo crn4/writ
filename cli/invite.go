@@ -208,7 +208,7 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
-	tc, err := e.anchorTLS(l, &r.cfg)
+	tc, _, err := e.anchorTLS(l, &r.cfg)
 	if err != nil {
 		return err
 	}

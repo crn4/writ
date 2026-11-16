@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -63,6 +64,7 @@ type Link struct {
 	Poll        time.Duration
 	MaxAnswer   int64
 	TLS         *tls.Config
+	Keys        func(*state.State) error
 }
 
 type Follower interface {
@@ -196,19 +198,37 @@ func (n *entryConfig) valid() error {
 	return nil
 }
 
-func (e *Env) anchorTLS(l *ledger.Ledger, c *chainConfig) (*tls.Config, error) {
+type tlsKeys struct {
+	pinned []fresh.Anchor
+	cur    atomic.Pointer[[]fresh.Anchor]
+}
+
+func (k *tlsKeys) take(s *state.State) error {
+	set, err := anchortls.Anchors(s)
+	if err != nil {
+		return err
+	}
+	set = anchortls.With(set, k.pinned)
+	k.cur.Store(&set)
+	return nil
+}
+
+func (k *tlsKeys) get() ([]fresh.Anchor, error) { return *k.cur.Load(), nil }
+
+func (e *Env) anchorTLS(l *ledger.Ledger, c *chainConfig) (*tls.Config, *tlsKeys, error) {
 	pinned, err := anchortls.Pinned(c.AnchorKeys)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) {
-		set, err := anchortls.Anchors(l.State())
-		return anchortls.With(set, pinned), err
-	}, time.Now), nil
+	k := &tlsKeys{pinned: pinned}
+	if err := k.take(l.State()); err != nil {
+		return nil, nil, err
+	}
+	return anchortls.Client([]byte(l.State().ChainID()), k.get, time.Now), k, nil
 }
 
 func (e *Env) clients(l *ledger.Ledger, c *chainConfig) ([]*chain.Client, error) {
-	tc, err := e.anchorTLS(l, c)
+	tc, _, err := e.anchorTLS(l, c)
 	if err != nil {
 		return nil, err
 	}
@@ -231,12 +251,12 @@ func (e *Env) sync(l *ledger.Ledger, need uint64) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	tc, err := e.anchorTLS(l, &c)
+	tc, keys, err := e.anchorTLS(l, &c)
 	if err != nil {
 		return Head{}, err
 	}
 	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
-		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc}
+		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc, Keys: keys.take}
 	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
 		return Head{}, err
 	}

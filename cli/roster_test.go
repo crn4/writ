@@ -79,3 +79,36 @@ func TestChainJSONTrustPeriodWithinTenure(t *testing.T) {
 		}
 	}
 }
+
+func TestTLSKeysAreASnapshot(t *testing.T) {
+	r := newJoinRig(t, 1)
+	c, err := r.s.e.chainConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, keys, err := r.s.e.anchorTLS(r.ledger(), &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		k, err := keys.get()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(k)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("%d keys at the start", n)
+	}
+	r.grow(1)
+	l := r.ledger()
+	if n := count(); n != 1 {
+		t.Fatalf("%d keys before the snapshot is taken again", n)
+	}
+	if err := keys.take(l.State()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("%d keys after an anchor was added and the snapshot taken", n)
+	}
+}

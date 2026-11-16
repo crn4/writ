@@ -72,8 +72,7 @@ func (c *Chain) aged(l *ledger.Ledger, err error) error {
 	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: move chain/ aside, run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with current anchors and put their freshness keys into anchor_keys of chain.json", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
 }
 
-func links(k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []follow.Tip, error) {
-	hc := client(k)
+func links(hc *http.Client, k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []follow.Tip, error) {
 	sources := make([]follow.Through, 0, len(urls))
 	tips := make([]follow.Tip, 0, len(urls))
 	for _, u := range urls {
@@ -90,6 +89,32 @@ func links(k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []fol
 	return sources, tips, nil
 }
 
+type following struct {
+	l         *ledger.Ledger
+	k         *cli.Link
+	hc        *http.Client
+	p         *follow.Pinned
+	urls      []string
+	maxStatus int64
+}
+
+func (f *following) moved() {
+	keys(f.l, f.k)
+	next := rosterOf(f.l, f.k.RPC)
+	if slices.Equal(next, f.urls) {
+		return
+	}
+	if s, t, err := links(f.hc, f.k, next, f.maxStatus); err == nil && f.p.SetSources(s, t) == nil {
+		f.urls = next
+	}
+}
+
+func keys(l *ledger.Ledger, k *cli.Link) {
+	if k.Keys != nil {
+		k.Keys(l.State())
+	}
+}
+
 func rosterOf(l *ledger.Ledger, rpc []string) []string {
 	boot := make([]roster.Boot, len(rpc))
 	for i, u := range rpc {
@@ -101,8 +126,10 @@ func rosterOf(l *ledger.Ledger, rpc []string) []string {
 
 func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need uint64) (cli.Head, error) {
 	lc := c.Light
+	hc := client(k)
+	defer hc.CloseIdleConnections()
 	urls := rosterOf(l, k.RPC)
-	sources, tips, err := links(k, urls, lc.MaxStatus)
+	sources, tips, err := links(hc, k, urls, lc.MaxStatus)
 	if err != nil {
 		return cli.Head{}, err
 	}
@@ -132,19 +159,13 @@ func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need 
 	if err := p.SetSources(sources, tips); err != nil {
 		return cli.Head{}, err
 	}
-	p.SetMoved(func() {
-		next := rosterOf(l, k.RPC)
-		if slices.Equal(next, urls) {
-			return
-		}
-		if s, t, err := links(k, next, lc.MaxStatus); err == nil && p.SetSources(s, t) == nil {
-			urls = next
-		}
-	})
+	f := &following{l: l, k: k, hc: hc, p: p, urls: urls, maxStatus: lc.MaxStatus}
+	p.SetMoved(f.moved)
 	p.SetWitness(time.Duration(lc.HeadTimeout))
 	if saved.Root == root {
 		p.Resume(saved.Head)
 	}
+	keys(l, k)
 	top, err := p.Until(ctx, int64(need), k.Timeout, k.Poll, time.Duration(lc.HeadTimeout))
 	if err != nil {
 		return cli.Head{}, c.aged(l, classify(err))

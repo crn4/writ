@@ -16,6 +16,7 @@ import (
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/state"
 )
 
 func TestClassify(t *testing.T) {
@@ -113,5 +114,33 @@ func TestRootAsksTheAnchorsOfTheHome(t *testing.T) {
 				t.Fatalf("%v", err)
 			}
 		})
+	}
+}
+
+func TestMovedTakesTheKeysAndTheAnchorsOfTheHome(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	rc.Upgrade(t, l)
+	taken := 0
+	k := &cli.Link{RPC: []string{"https://198.51.100.1:26660"}, Timeout: time.Second, MaxAnswer: 1 << 20, TLS: &tls.Config{},
+		Keys: func(*state.State) error { taken++; return nil }}
+	hc := client(k)
+	urls := rosterOf(l, k.RPC)
+	sources, tips, err := links(hc, k, urls, 1<<10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := follow.NewPinned(l, follow.Trust{Height: int64(l.Height())}, sources, time.Now, time.Hour, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetSources(sources, tips); err != nil {
+		t.Fatal(err)
+	}
+	f := &following{l: l, k: k, hc: hc, p: p, urls: urls, maxStatus: 1 << 10}
+	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	f.moved()
+	if taken != 1 || !slices.Equal(f.urls, []string{"https://198.51.100.1:26660", "https://203.0.113.2:443"}) || len(p.Tips()) != 2 {
+		t.Fatalf("after a block that adds an anchor: keys taken %d times, anchors %q, %d tips", taken, f.urls, len(p.Tips()))
 	}
 }

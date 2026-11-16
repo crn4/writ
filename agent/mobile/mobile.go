@@ -482,7 +482,7 @@ func (c *Core) rebuild() error {
 	r := roster.Build(c.l.State(), c.entry, c.relayPort)
 	if old := c.roster.Load(); r.Same(old) {
 		return nil
-	} else if r.Ignored > 0 && old.Ignored == 0 {
+	} else if r.Ignored > 0 && old != nil && old.Ignored == 0 {
 		c.log.Warn("the anchors of the network package are not used: every anchor of the set has an address in the state", "packaged", r.Ignored)
 	}
 	sources, asked, err := c.links(&r)
