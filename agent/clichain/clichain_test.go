@@ -143,4 +143,9 @@ func TestMovedTakesTheKeysAndTheAnchorsOfTheHome(t *testing.T) {
 	if taken != 1 || !slices.Equal(f.urls, []string{"https://198.51.100.1:26660", "https://203.0.113.2:443"}) || len(p.Tips()) != 2 {
 		t.Fatalf("after a block that adds an anchor: keys taken %d times, anchors %q, %d tips", taken, f.urls, len(p.Tips()))
 	}
+	rc.Pass(t, l, 1)
+	f.moved()
+	if taken != 2 || len(f.urls) != 2 {
+		t.Fatalf("after a block that keeps the anchor list: keys taken %d times, anchors %q", taken, f.urls)
+	}
 }

@@ -198,22 +198,30 @@ func (n *entryConfig) valid() error {
 	return nil
 }
 
+type keySnapshot struct {
+	set []fresh.Anchor
+	err error
+}
+
 type tlsKeys struct {
 	pinned []fresh.Anchor
-	cur    atomic.Pointer[[]fresh.Anchor]
+	cur    atomic.Pointer[keySnapshot]
 }
 
 func (k *tlsKeys) take(s *state.State) error {
 	set, err := anchortls.Anchors(s)
 	if err != nil {
+		k.cur.Store(&keySnapshot{err: err})
 		return err
 	}
-	set = anchortls.With(set, k.pinned)
-	k.cur.Store(&set)
+	k.cur.Store(&keySnapshot{set: anchortls.With(set, k.pinned)})
 	return nil
 }
 
-func (k *tlsKeys) get() ([]fresh.Anchor, error) { return *k.cur.Load(), nil }
+func (k *tlsKeys) get() ([]fresh.Anchor, error) {
+	s := k.cur.Load()
+	return s.set, s.err
+}
 
 func (e *Env) anchorTLS(l *ledger.Ledger, c *chainConfig) (*tls.Config, *tlsKeys, error) {
 	pinned, err := anchortls.Pinned(c.AnchorKeys)
@@ -546,11 +554,11 @@ func (e *Env) submit() error {
 	if err != nil {
 		return err
 	}
-	clients, err := e.clients(l, &cfg)
-	if err != nil {
+	if err := e.current(l); err != nil {
 		return err
 	}
-	if err := e.current(l); err != nil {
+	clients, err := e.clients(l, &cfg)
+	if err != nil {
 		return err
 	}
 	q := e.queue()

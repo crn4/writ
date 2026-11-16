@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/op"
@@ -80,35 +82,31 @@ func TestChainJSONTrustPeriodWithinTenure(t *testing.T) {
 	}
 }
 
-func TestTLSKeysAreASnapshot(t *testing.T) {
+func TestTLSKeysFollowTheBlocksTheFollowerApplies(t *testing.T) {
 	r := newJoinRig(t, 1)
-	c, err := r.s.e.chainConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, keys, err := r.s.e.anchorTLS(r.ledger(), &c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := func() int {
-		k, err := keys.get()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(k)
-	}
-	if n := count(); n != 1 {
-		t.Fatalf("%d keys at the start", n)
+	r.s.run("chain sync")
+	link := r.f.links[len(r.f.links)-1]
+	if link.Keys == nil {
+		t.Fatal("the follower is given no way to take the keys")
 	}
 	r.grow(1)
-	l := r.ledger()
-	if n := count(); n != 1 {
-		t.Fatalf("%d keys before the snapshot is taken again", n)
+	added := "https://" + r.dials["203.0.113.11:443"]
+	ask := func() error {
+		c := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: link.TLS}}
+		defer c.CloseIdleConnections()
+		res, err := c.Get(added + "/status")
+		if err == nil {
+			res.Body.Close()
+		}
+		return err
 	}
-	if err := keys.take(l.State()); err != nil {
+	if err := ask(); err == nil {
+		t.Fatal("TLS to an anchor added after the keys were taken")
+	}
+	if err := link.Keys(r.ledger().State()); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(); n != 2 {
-		t.Fatalf("%d keys after an anchor was added and the snapshot taken", n)
+	if err := ask(); err != nil {
+		t.Fatalf("TLS to an anchor of the applied blocks after the keys were taken again: %v", err)
 	}
 }
