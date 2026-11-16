@@ -101,6 +101,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"a removed light client field", `"light": {"trust_height": 7,`, `"light": {"witness_wait": "300ms", "trust_height": 7,`},
 		{"a head timeout above the request timeout", `"light": {"trust_height": 7,`, `"light": {"head_timeout": "6s", "trust_height": 7,`},
 		{"no head timeout", `"light": {"trust_height": 7,`, `"light": {"head_timeout": "0s", "trust_height": 7,`},
+		{"a trusting period beyond an anchor's tenure", `"light": {"trust_height": 7,`, `"light": {"trust_period": "721h", "trust_height": 7,`},
 		{"no clock drift", `"light": {"trust_height": 7,`, `"light": {"clock_drift": "0s", "trust_height": 7,`},
 		{"clock drift below the freshness floor", `"light": {"trust_height": 7,`, `"light": {"clock_drift": "30s", "trust_height": 7,`},
 		{"no status limit", `"light": {"trust_height": 7,`, `"light": {"max_status": 0, "trust_height": 7,`},
@@ -394,6 +395,8 @@ func TestRelayLimits(t *testing.T) {
 		{"no floor", func(r *Relay) { r.Relay.SourceFloor = 0 }, false},
 		{"floors above four times the hello rate", func(r *Relay) { r.Relay.SourceFloor = 2.5 }, false},
 		{"floors at four times the hello rate", func(r *Relay) { r.Relay.SourceFloor = float64(4*2000) / 4096 }, true},
+		{"a trusting period of an anchor's tenure", func(r *Relay) { r.Light.TrustPeriod = Duration(720 * time.Hour) }, true},
+		{"a trusting period beyond an anchor's tenure", func(r *Relay) { r.Light.TrustPeriod = Duration(720*time.Hour + time.Second) }, false},
 	} {
 		r := DefaultRelay()
 		r.Genesis, r.Dir, r.Anchors = "/etc/writ/genesis.json", "/var/lib/writ-relay", []Anchor{{URL: "https://10.0.0.1:26660"}}

@@ -2113,7 +2113,7 @@ CLIMB_MUTANTS = {
     "chainDamagedTrusted": [("agent/chain/chain.go", "\t\tsaved, have = follow.Saved{}, &follow.Saved{}\n", "\t\tsaved = follow.Saved{Root: root}\n")],
     "cliNoBound": [("agent/clichain/clichain.go", "\tcase err == nil:\n\t\thave = &saved\n", "\tcase err == nil:\n")],
     "cliTrustBelow": [("cli/chain.go", "\tif h <= l.Height() {", "\tif h < l.Height() {")],
-    "chainKeysStale": [("agent/chain/chain.go", "\tif h := c.Ledger.Height(); h != c.published {", "\tif h := c.Ledger.Height(); false && h != c.published {")],
+    "chainKeysStale": [("agent/chain/chain.go", "\tif h := c.Ledger.Height(); h != c.published || trusted != c.unpinned {", "\tif h := c.Ledger.Height(); false && (h != c.published || trusted != c.unpinned) {")],
     "chainHeadNotSaved": [("agent/chain/chain.go", "\t\tif err := follow.SaveSaved(c.headPath, next); err != nil {", "\t\tif err := error(nil); err != nil {")],
     "chainTrustedEmpty": [("agent/chain/chain.go", "\tif last.Height < 1 {\n\t\treturn 0, [32]byte{}, follow.ErrBlock", "\tif false {\n\t\treturn 0, [32]byte{}, follow.ErrBlock")],
     "agentImportsComet": [("agent/chain/chain.go", "\t\"github.com/crn4/writ/agent/follow\"\n", "\t\"github.com/crn4/writ/agent/follow\"\n\t_ \"github.com/cometbft/cometbft/types\"\n")],
@@ -2964,6 +2964,16 @@ GATE_SWAP_MUTANTS = {
 }
 MUTANTS.update(GATE_SWAP_MUTANTS)
 PACKAGES.update({name: "agent/gate:Test.*" for name in GATE_SWAP_MUTANTS})
+
+CHAIN_ROSTER_MUTANTS = {
+    "rosterNotRebuilt": [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")],
+    "pinsAfterTrusted": [("agent/chain/chain.go", "\tif !trusted {\n\t\tk = anchortls.With(k, c.pinned)", "\tif true {\n\t\tk = anchortls.With(k, c.pinned)")],
+    "rosterChangeUnreported": [("agent/chain/chain.go", "\tif c.onRoster != nil {", "\tif false && c.onRoster != nil {")],
+}
+MUTANTS.update(CHAIN_ROSTER_MUTANTS)
+PACKAGES.update({name: "agent/chain:Test.*" for name in CHAIN_ROSTER_MUTANTS})
+MUTANTS["trustPeriodUnbounded"] = [("agent/config/config.go", " !TrustWithinTenure(l.TrustPeriod),", "")]
+PACKAGES["trustPeriodUnbounded"] = "agent/config:Test.*"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

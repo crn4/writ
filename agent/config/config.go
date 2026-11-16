@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"io"
@@ -323,7 +324,7 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	_, err := l.Hash()
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
-		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !pos(f.TTL, f.Slack, f.Timeout),
+		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Timeout,
 		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
 		!pos(lp.Tick, lp.Sweep, lp.Step):
@@ -340,6 +341,10 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 		}
 	}
 	return nil
+}
+
+func TrustWithinTenure(d Duration) bool {
+	return time.Duration(d) <= time.Duration(authz.AnchorTenure)*time.Second
 }
 
 func (c *Config) Validate() error {

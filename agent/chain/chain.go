@@ -18,6 +18,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
@@ -26,9 +27,10 @@ import (
 )
 
 var (
-	ErrGenesis = errors.New("agent: the ledger was made from another genesis")
-	ErrPartial = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
-	ErrKeys    = errors.New("agent: no anchor keys from the state")
+	ErrGenesis   = errors.New("agent: the ledger was made from another genesis")
+	ErrPartial   = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
+	ErrKeys      = errors.New("agent: no anchor keys from the state")
+	ErrNoAnchors = errors.New("agent: no anchor of the set has an address in the state or the configuration")
 )
 
 const (
@@ -40,6 +42,7 @@ type Params struct {
 	Genesis   string
 	Dir       string
 	Anchors   []config.Anchor
+	RelayPort uint16
 	Light     config.Light
 	Freshness config.Freshness
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -61,6 +64,13 @@ type Chain struct {
 	published uint64
 	keys      atomic.Pointer[[]fresh.Anchor]
 	pinned    []fresh.Anchor
+	unpinned  bool
+	boot      []roster.Boot
+	relayPort uint16
+	light     config.Light
+	fresh     *http.Client
+	roster    atomic.Pointer[roster.Roster]
+	onRoster  func(*roster.Roster)
 }
 
 type system struct{}
@@ -101,32 +111,23 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath}
+	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: roster.FromConfig(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
 	if c.pinned, err = pinnedKeys(p.Anchors); err != nil {
 		return nil, err
 	}
-	if err := c.publish(); err != nil {
+	if err := c.publish(false); err != nil {
 		return nil, err
 	}
 	c.Now = func() time.Time { return c.Gate.Now() }
 	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
 	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}, CheckRedirect: refuseRedirect}
-	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: refuseRedirect}
-	var sources []follow.Through
-	var tips []follow.Tip
-	var endpoints []gate.Entry
-	for _, an := range p.Anchors {
-		s, err := follow.NewHTTPBlocks(an.URL, c.HTTP, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
-		if err != nil {
-			return nil, err
-		}
-		tip, err := follow.NewHTTPTip(an.URL, c.HTTP, p.Light.MaxStatus)
-		if err != nil {
-			return nil, err
-		}
-		sources, tips = append(sources, s), append(tips, tip)
-		endpoints = append(endpoints, gate.Entry{Name: an.URL, Endpoint: gate.NewHTTP(an.URL, fc)})
+	c.fresh = &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: refuseRedirect}
+	r := c.build()
+	sources, tips, endpoints, err := c.links(&r)
+	if err != nil {
+		return nil, err
 	}
+	c.roster.Store(&r)
 	lc := p.Light
 	if c.Pinned, err = follow.NewPinned(l, root, sources, c.Now, time.Duration(lc.TrustPeriod), time.Duration(lc.ClockDrift)); err != nil {
 		return nil, err
@@ -136,7 +137,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	}
 	c.Pinned.SetLog(log)
 	c.Pinned.SetWitness(time.Duration(lc.HeadTimeout))
-	c.log, c.ask, c.check = log, time.Duration(lc.HeadTimeout), time.Duration(lc.Timeout)
+	c.ask, c.check = time.Duration(lc.HeadTimeout), time.Duration(lc.Timeout)
 	c.published = l.Height()
 	if saved.Root == root {
 		c.Pinned.Resume(saved.Head)
@@ -159,13 +160,73 @@ func (c *Chain) Keys() ([]fresh.Anchor, error) {
 	return nil, ErrKeys
 }
 
-func (c *Chain) publish() error {
+func (c *Chain) publish(trusted bool) error {
 	k, err := gate.Anchors(c.Ledger.State())
 	if err != nil {
 		return err
 	}
-	k = anchortls.With(k, c.pinned)
+	if !trusted {
+		k = anchortls.With(k, c.pinned)
+	}
 	c.keys.Store(&k)
+	return nil
+}
+
+func (c *Chain) Roster() *roster.Roster { return c.roster.Load() }
+
+func (c *Chain) SetOnRoster(f func(*roster.Roster)) { c.onRoster = f }
+
+func (c *Chain) build() roster.Roster {
+	r := roster.Build(c.Ledger.State(), c.boot, c.relayPort)
+	if r.Ignored > 0 {
+		if old := c.roster.Load(); old == nil || old.Ignored == 0 {
+			c.log.Warn("the anchors of the configuration are not used: every anchor of the set has an address in the state", "configured", r.Ignored)
+		}
+	}
+	return r
+}
+
+func (c *Chain) links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
+	sources := make([]follow.Through, 0, len(r.Entries))
+	tips := make([]follow.Tip, 0, len(r.Entries))
+	endpoints := make([]gate.Entry, 0, len(r.Entries))
+	for i := range r.Entries {
+		e := &r.Entries[i]
+		s, err := follow.NewHTTPBlocks(e.URL, c.HTTP, time.Duration(c.light.Timeout), c.light.MaxAnswer)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		tip, err := follow.NewHTTPTip(e.URL, c.HTTP, c.light.MaxStatus)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		sources, tips = append(sources, s), append(tips, tip)
+		endpoints = append(endpoints, gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fresh)})
+	}
+	return sources, tips, endpoints, nil
+}
+
+func (c *Chain) rebuild() error {
+	r := c.build()
+	if r.Same(c.roster.Load()) {
+		return nil
+	}
+	if len(r.Entries) == 0 {
+		return ErrNoAnchors
+	}
+	sources, tips, endpoints, err := c.links(&r)
+	if err != nil {
+		return err
+	}
+	if err := c.Pinned.SetSources(sources, tips); err != nil {
+		return err
+	}
+	c.Gate.SetEndpoints(endpoints)
+	c.roster.Store(&r)
+	c.log.Info("the anchors changed", "anchors", r.URLs())
+	if c.onRoster != nil {
+		c.onRoster(&r)
+	}
 	return nil
 }
 
@@ -203,11 +264,16 @@ func (c *Chain) headerCheck(height uint64, hash [32]byte) (fresh.Head, error) {
 }
 
 func (c *Chain) settle() error {
-	if h := c.Ledger.Height(); h != c.published {
-		if err := c.publish(); err != nil {
+	st, _ := c.Pinned.Standing()
+	trusted := st == follow.Trusted
+	if h := c.Ledger.Height(); h != c.published || trusted != c.unpinned {
+		if err := c.publish(trusted); err != nil {
 			return err
 		}
-		c.published = h
+		c.published, c.unpinned = h, trusted
+		if err := c.rebuild(); err != nil {
+			return err
+		}
 	}
 	if next := c.Pinned.Saved(c.saved); next != c.saved {
 		if err := follow.SaveSaved(c.headPath, next); err != nil {

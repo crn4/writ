@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/anchortls"
@@ -55,11 +54,9 @@ func testLedger(t *testing.T) *ledger.Ledger {
 
 func testChain(t *testing.T, l *ledger.Ledger, root follow.Trust) *Chain {
 	t.Helper()
-	p, err := follow.NewPinned(l, root, []follow.Through{down{}}, time.Now, time.Hour, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &Chain{Ledger: l, Pinned: p, log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height()}
+	c := rosterChain(t, l, root, nil)
+	c.keys.Store(nil)
+	return c
 }
 
 func TestSettlePublishesAnchorKeys(t *testing.T) {

@@ -1,0 +1,154 @@
+package chain
+
+import (
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/agent/roster"
+	"github.com/crn4/writ/agent/roster/rostertest"
+	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/params"
+)
+
+const bootURL = "https://198.51.100.1:26660"
+
+func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genesis.Key) *Chain {
+	t.Helper()
+	d := config.Default()
+	c := &Chain{Ledger: l, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height(),
+		boot: roster.FromConfig([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}), relayPort: 26662, light: d.Light, HTTP: &http.Client{}, fresh: &http.Client{}}
+	var err error
+	if c.pinned, err = anchortls.Pinned(pins); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.publish(false); err != nil {
+		t.Fatal(err)
+	}
+	r := c.build()
+	sources, tips, endpoints, err := c.links(&r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.roster.Store(&r)
+	if c.Pinned, err = follow.NewPinned(l, root, sources, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Pinned.SetSources(sources, tips); err != nil {
+		t.Fatal(err)
+	}
+	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
+		endpoints, nil, c.sets, system{}, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func tryNames(g *gate.Gate) []string {
+	var out []string
+	for _, t := range g.Tries(nil) {
+		out = append(out, t.Name)
+	}
+	return out
+}
+
+func TestRosterFollowsTheState(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	var seen []*roster.Roster
+	c.SetOnRoster(func(r *roster.Roster) { seen = append(seen, r) })
+	rc.Upgrade(t, l)
+	b, cc := netip.MustParseAddrPort("203.0.113.2:443"), netip.MustParseAddrPort("203.0.113.3:443")
+	steps := []struct {
+		name    string
+		change  func()
+		urls    []string
+		relays  []netip.AddrPort
+		ignored int
+	}{
+		{"the genesis anchor from the configuration", func() {}, []string{bootURL}, nil, 0},
+		{"an added anchor beside it", func() { rc.Change(t, l, nil, rostertest.Added{Name: "b", At: b}) },
+			[]string{bootURL, "https://203.0.113.2:443"}, []netip.AddrPort{netip.MustParseAddrPort("203.0.113.2:26662")}, 0},
+		{"another one", func() { rc.Change(t, l, nil, rostertest.Added{Name: "c", At: cc}) },
+			[]string{bootURL, "https://203.0.113.2:443", "https://203.0.113.3:443"}, []netip.AddrPort{netip.MustParseAddrPort("203.0.113.2:26662"), netip.MustParseAddrPort("203.0.113.3:26662")}, 0},
+		{"the genesis anchor removed once the others are mature", func() {
+			rc.Pass(t, l, 31*params.Day)
+			rc.Change(t, l, []string{"a"})
+		}, []string{"https://203.0.113.2:443", "https://203.0.113.3:443"}, []netip.AddrPort{netip.MustParseAddrPort("203.0.113.2:26662"), netip.MustParseAddrPort("203.0.113.3:26662")}, 1},
+	}
+	for i, s := range steps {
+		s.change()
+		if err := c.settle(); err != nil {
+			t.Fatalf("%s: %v", s.name, err)
+		}
+		r := c.Roster()
+		if !slices.Equal(r.URLs(), s.urls) || !slices.Equal(r.Relays(), s.relays) || r.Ignored != s.ignored {
+			t.Fatalf("%s: roster %+v", s.name, r)
+		}
+		if got := tryNames(c.Gate); !slices.Equal(got, s.urls) {
+			t.Fatalf("%s: the gate asks %v", s.name, got)
+		}
+		if got := len(c.Pinned.Tips()); got != len(s.urls) {
+			t.Fatalf("%s: %d tips", s.name, got)
+		}
+		if i > 0 && (len(seen) != i || seen[i-1] != r) {
+			t.Fatalf("%s: %d roster changes reported", s.name, len(seen))
+		}
+	}
+	for _, e := range c.Roster().Entries {
+		if !e.FromState || e.Anchor == ([32]byte{}) {
+			t.Fatalf("an entry of the state without its anchor %+v", e)
+		}
+	}
+	if err := c.settle(); err != nil || len(seen) != 3 {
+		t.Fatalf("an unchanged state reported a change: %d %v", len(seen), err)
+	}
+}
+
+func TestPinsOnlyUntilTrusted(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	next := rostertest.Key(t, "pinned")
+	c := rosterChain(t, l, follow.Trust{Height: 2}, []genesis.Key{genesis.KeyOf(rostertest.Pub(&next))})
+	pinned := func() bool {
+		k, err := c.Keys()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(k) == 2 && k[1].ID == rostertest.Pub(&next).ID()
+	}
+	if err := c.settle(); err != nil || !pinned() {
+		t.Fatalf("pending: the pinned key is not taken: %v", err)
+	}
+	rc.Pass(t, l, 1)
+	if err := c.settle(); err != nil || !pinned() {
+		t.Fatalf("below the trusted block: the pinned key is not taken: %v", err)
+	}
+	rc.Pass(t, l, 1)
+	c.Pinned = mustTrusted(t, l)
+	if err := c.settle(); err != nil || pinned() {
+		t.Fatalf("trusted: the pinned key is still taken: %v", err)
+	}
+}
+
+func mustTrusted(t *testing.T, l *ledger.Ledger) *follow.Pinned {
+	t.Helper()
+	p, err := follow.NewPinned(l, follow.Trust{Height: int64(l.Height())}, []follow.Through{down{}}, time.Now, time.Hour, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := p.Standing(); st != follow.Trusted {
+		t.Fatal("a ledger at the trusted block is not trusted")
+	}
+	return p
+}
