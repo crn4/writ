@@ -305,10 +305,11 @@ func TestSlowReader(t *testing.T) {
 }
 
 func TestAnchorsFromTries(t *testing.T) {
-	tries := []gate.Try{{At: 20, OK: 20, Code: gate.CodeOK}, {At: 21, OK: 5, Code: gate.CodeHTTP, Status: 503, Fails: 3}, {}, {At: 22, Code: gate.CodeAhead}}
-	got := Anchors([]string{"https://a", "https://b", "https://c"}, tries)
+	tries := []gate.Try{{Name: "https://a", At: 20, OK: 20, Code: gate.CodeOK}, {Name: "https://b", At: 21, OK: 5, Code: gate.CodeHTTP, Status: 503, Fails: 3},
+		{Name: "https://c"}, {Name: "https://d", At: 22, Code: gate.CodeAhead}}
+	got := Anchors(tries)
 	want := []Anchor{{URL: "https://a", LastTry: 20, LastOK: 20}, {URL: "https://b", LastTry: 21, LastOK: 5, Error: "http 503", Fails: 3},
-		{URL: "https://c"}, {LastTry: 22, Error: "ahead"}}
+		{URL: "https://c"}, {URL: "https://d", LastTry: 22, Error: "ahead"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v", got)
 	}

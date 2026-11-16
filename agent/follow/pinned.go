@@ -42,10 +42,18 @@ type verdict struct {
 	refusal  error
 }
 
+type sourceSet struct {
+	sources []Through
+	tips    []Tip
+}
+
 type Pinned struct {
 	base     func() uint64
 	f        *replay
 	sources  []Through
+	tips     []Tip
+	pending  atomic.Pointer[sourceSet]
+	moved    func()
 	next     int
 	root     Trust
 	verdict  atomic.Pointer[verdict]
@@ -83,6 +91,32 @@ func NewPinned(l *ledger.Ledger, root Trust, sources []Through, now func() time.
 	return p, nil
 }
 
+func (p *Pinned) SetSources(sources []Through, tips []Tip) error {
+	if len(sources) == 0 {
+		return ErrConfig
+	}
+	p.pending.Store(&sourceSet{sources: sources, tips: tips})
+	return nil
+}
+
+func (p *Pinned) swap() {
+	s := p.pending.Swap(nil)
+	if s == nil {
+		return
+	}
+	p.sources, p.tips = s.sources, s.tips
+	p.next %= len(p.sources)
+}
+
+func (p *Pinned) Tips() []Tip {
+	p.swap()
+	return p.tips
+}
+
+func (p *Pinned) SetMoved(moved func()) {
+	p.moved = moved
+}
+
 func (p *Pinned) SetBase(base func() uint64) {
 	p.base = base
 }
@@ -116,6 +150,7 @@ func (p *Pinned) Head(ctx context.Context, height uint64, hash [32]byte) (fresh.
 	if height == 0 || height > 1<<62 {
 		return fresh.Head{}, ErrBlock
 	}
+	p.swap()
 	if err := p.trusted(ctx); err != nil {
 		return fresh.Head{}, err
 	}

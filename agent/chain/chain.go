@@ -54,7 +54,6 @@ type Chain struct {
 	Now       func() time.Time
 	HTTP      *http.Client
 	log       *slog.Logger
-	tips      []follow.Tip
 	ask       time.Duration
 	check     time.Duration
 	headPath  string
@@ -114,7 +113,8 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}, CheckRedirect: refuseRedirect}
 	fc := &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: refuseRedirect}
 	var sources []follow.Through
-	var endpoints []gate.Endpoint
+	var tips []follow.Tip
+	var endpoints []gate.Entry
 	for _, an := range p.Anchors {
 		s, err := follow.NewHTTPBlocks(an.URL, c.HTTP, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
 		if err != nil {
@@ -124,11 +124,14 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		if err != nil {
 			return nil, err
 		}
-		sources, c.tips = append(sources, s), append(c.tips, tip)
-		endpoints = append(endpoints, gate.NewHTTP(an.URL, fc))
+		sources, tips = append(sources, s), append(tips, tip)
+		endpoints = append(endpoints, gate.Entry{Name: an.URL, Endpoint: gate.NewHTTP(an.URL, fc)})
 	}
 	lc := p.Light
 	if c.Pinned, err = follow.NewPinned(l, root, sources, c.Now, time.Duration(lc.TrustPeriod), time.Duration(lc.ClockDrift)); err != nil {
+		return nil, err
+	}
+	if err := c.Pinned.SetSources(sources, tips); err != nil {
 		return nil, err
 	}
 	c.Pinned.SetLog(log)
@@ -170,7 +173,7 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 	if st, err := c.Pinned.Standing(); st == follow.Refused {
 		return false, err
 	}
-	h, err := follow.Target(ctx, c.tips, c.ask)
+	h, err := follow.Target(ctx, c.Pinned.Tips(), c.ask)
 	if err != nil || !c.Gate.Timed() {
 		return false, err
 	}

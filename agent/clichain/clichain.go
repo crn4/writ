@@ -101,11 +101,14 @@ func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need 
 	if err != nil {
 		return cli.Head{}, err
 	}
+	if err := p.SetSources(sources, tips); err != nil {
+		return cli.Head{}, err
+	}
 	p.SetWitness(time.Duration(lc.HeadTimeout))
 	if saved.Root == root {
 		p.Resume(saved.Head)
 	}
-	top, err := p.Until(ctx, tips, int64(need), k.Timeout, k.Poll, time.Duration(lc.HeadTimeout))
+	top, err := p.Until(ctx, int64(need), k.Timeout, k.Poll, time.Duration(lc.HeadTimeout))
 	if err != nil {
 		return cli.Head{}, classify(err)
 	}

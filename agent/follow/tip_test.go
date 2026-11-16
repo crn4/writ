@@ -175,7 +175,7 @@ func TestUntil(t *testing.T) {
 	c := busyChain(t)
 	l := c.rooted(t)
 	p := c.climber(t, l, &source{c: c, max: 2})
-	top, err := p.Until(ctx, tips(tipAt(c.top)), c.top, time.Second, time.Millisecond, time.Second)
+	top, err := until(p, tips(tipAt(c.top)), c.top, time.Second, time.Millisecond, time.Second)
 	if err != nil || top != c.trust(c.top) {
 		t.Fatalf("to the head over pages: %v %v", top, err)
 	}
@@ -183,7 +183,7 @@ func TestUntil(t *testing.T) {
 
 	h := tipAt(c.top)
 	start := time.Now()
-	if _, err := p.Until(ctx, tips(h), c.top+1, 50*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrBlock) || h.calls.Load() < 2 {
+	if _, err := until(p, tips(h), c.top+1, 50*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrBlock) || h.calls.Load() < 2 {
 		t.Fatalf("a block that never comes: %v after %d asks", err, h.calls.Load())
 	}
 	if d := time.Since(start); d > time.Second {
@@ -193,13 +193,13 @@ func TestUntil(t *testing.T) {
 		t.Fatalf("%d asks in 50 ms with a poll of 5 ms", n)
 	}
 
-	if got, err := p.Until(ctx, tips(tipAt(c.top)), 0, time.Second, time.Millisecond, time.Second); err != nil || got != c.trust(c.top) {
+	if got, err := until(p, tips(tipAt(c.top)), 0, time.Second, time.Millisecond, time.Second); err != nil || got != c.trust(c.top) {
 		t.Fatalf("the head already reached: %v %v", got, err)
 	}
 
 	l = c.rooted(t)
 	p = c.climber(t, l, &source{c: c})
-	if _, err := p.Until(ctx, tips(tipAt(c.top+1000)), 0, 20*time.Millisecond, 5*time.Millisecond, time.Second); err == nil || Fatal(err) {
+	if _, err := until(p, tips(tipAt(c.top+1000)), 0, 20*time.Millisecond, 5*time.Millisecond, time.Second); err == nil || Fatal(err) {
 		t.Fatalf("a claimed head far above the chain: %v", err)
 	}
 	if l.Height() > uint64(c.top) {
@@ -208,7 +208,7 @@ func TestUntil(t *testing.T) {
 
 	down := &tip{err: errors.New("no anchor answered")}
 	p = c.climber(t, c.rooted(t), &source{c: c})
-	if _, err := p.Until(ctx, tips(down), 0, 50*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrNoHeads) || down.calls.Load() < 2 {
+	if _, err := until(p, tips(down), 0, 50*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrNoHeads) || down.calls.Load() < 2 {
 		t.Fatalf("unreachable heads: %v after %d asks", err, down.calls.Load())
 	}
 
@@ -218,13 +218,13 @@ func TestUntil(t *testing.T) {
 	}}
 	p = c.climber(t, l, withhold)
 	start = time.Now()
-	if _, err := p.Until(ctx, tips(tipAt(c.top)), 0, 10*time.Second, time.Millisecond, time.Second); !Fatal(err) || time.Since(start) > time.Second {
+	if _, err := until(p, tips(tipAt(c.top)), 0, 10*time.Second, time.Millisecond, time.Second); !Fatal(err) || time.Since(start) > time.Second {
 		t.Fatalf("a withholding source is not waited out: %v", err)
 	}
 
 	l = c.rooted(t)
 	p = c.climber(t, l, &source{c: c, err: errors.New("down")})
-	if _, err := p.Until(ctx, tips(tipAt(c.top)), 0, 50*time.Millisecond, time.Millisecond, time.Second); err == nil || l.Height() != 1 {
+	if _, err := until(p, tips(tipAt(c.top)), 0, 50*time.Millisecond, time.Millisecond, time.Second); err == nil || l.Height() != 1 {
 		t.Fatalf("no blocks: %v at %d", err, l.Height())
 	}
 
@@ -235,13 +235,20 @@ func TestUntil(t *testing.T) {
 	}
 	q := c.climber(t, l, &source{c: c})
 	h = tipAt(c.top)
-	if _, err := q.Until(ctx, tips(h), 0, 30*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrBlock) {
+	if _, err := until(q, tips(h), 0, 30*time.Millisecond, 5*time.Millisecond, time.Second); !errors.Is(err, ErrBlock) {
 		t.Fatalf("a ledger at the head without its hash: %v", err)
 	}
 	if !q.Resume(c.trust(c.top)) {
 		t.Fatal("not resumed")
 	}
-	if got, err := q.Until(ctx, tips(h), 0, 30*time.Millisecond, 5*time.Millisecond, time.Second); err != nil || got != c.trust(c.top) {
+	if got, err := until(q, tips(h), 0, 30*time.Millisecond, 5*time.Millisecond, time.Second); err != nil || got != c.trust(c.top) {
 		t.Fatalf("a resumed head: %v %v", got, err)
 	}
+}
+
+func until(p *Pinned, t []Tip, need int64, wait, poll, ask time.Duration) (Trust, error) {
+	if err := p.SetSources(p.sources, t); err != nil {
+		return Trust{}, err
+	}
+	return p.Until(ctx, need, wait, poll, ask)
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -81,6 +82,7 @@ type world struct {
 	seen    []time.Time
 	floor   uint64
 	beyond  uint64
+	inCheck func()
 }
 
 func newWorld(t *testing.T) *world {
@@ -131,6 +133,10 @@ func (w *world) check(height uint64, hash [32]byte) (fresh.Head, error) {
 	if w.g != nil {
 		w.seen = append(w.seen, w.g.Now())
 	}
+	if f := w.inCheck; f != nil {
+		w.inCheck = nil
+		f()
+	}
 	if height < w.head.Height || height > w.head.Height+w.beyond || hash != w.hash(height) {
 		return fresh.Head{}, errors.New("unverified")
 	}
@@ -142,12 +148,17 @@ func (w *world) sets(after uint64) ([]fresh.Signer, bool) {
 	return w.signers, after+1 >= w.floor
 }
 
+func (w *world) entries() []Entry {
+	var es []Entry
+	for i, a := range w.anchors {
+		es = append(es, Entry{Name: fmt.Sprintf("https://192.0.2.%d:26660", i+1), Endpoint: a})
+	}
+	return es
+}
+
 func (w *world) gate(t *testing.T) *Gate {
 	t.Helper()
-	var es []Endpoint
-	for _, a := range w.anchors {
-		es = append(es, a)
-	}
+	es := w.entries()
 	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path}, es, w.check, w.sets, w.clock,
 		func() time.Time { return time.Unix(int64(w.real), 0) })
 	if err != nil {
@@ -317,10 +328,7 @@ func TestBadAnswerSignatureDoesNotCount(t *testing.T) {
 func TestNewerTrustDropsTheOldGrant(t *testing.T) {
 	w := newWorld(t)
 	round(t, w.gate(t), w)
-	var es []Endpoint
-	for _, a := range w.anchors {
-		es = append(es, a)
-	}
+	es := w.entries()
 	for _, c := range []struct {
 		trusted uint64
 		kept    bool
@@ -504,7 +512,7 @@ func TestAnchorTriesIgnoreACancelledRound(t *testing.T) {
 	}
 	g.Round(cancelled, w.set, func() uint64 { return w.head.Height })
 	for i, tr := range g.Tries(nil) {
-		if tr != (Try{}) {
+		if tr != (Try{Name: tr.Name}) {
 			t.Fatalf("a cancelled round recorded anchor %d: %+v", i, tr)
 		}
 	}

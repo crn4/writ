@@ -11,6 +11,7 @@ func (p *Pinned) Climb(ctx context.Context, height int64) (bool, error) {
 	if height < 1 || height > 1<<62 {
 		return false, ErrBlock
 	}
+	p.swap()
 	if err := p.trusted(ctx); err != nil {
 		return false, err
 	}
@@ -72,12 +73,12 @@ func (p *Pinned) Resume(t Trust) bool {
 	return true
 }
 
-func (p *Pinned) Until(ctx context.Context, tips []Tip, need int64, wait, poll, ask time.Duration) (Trust, error) {
+func (p *Pinned) Until(ctx context.Context, need int64, wait, poll, ask time.Duration) (Trust, error) {
 	wctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	waited := ErrBlock
 	for {
-		h, err := Target(wctx, tips, ask)
+		h, err := Target(wctx, p.Tips(), ask)
 		if err == nil && h >= need {
 			if err = p.upTo(ctx, h); err == nil && p.last.Height == int64(p.f.l.Height()) {
 				return p.last, nil
@@ -102,6 +103,9 @@ func (p *Pinned) upTo(ctx context.Context, h int64) error {
 		moved, err := p.Climb(ctx, h)
 		if !moved {
 			return err
+		}
+		if p.moved != nil {
+			p.moved()
 		}
 	}
 	return nil

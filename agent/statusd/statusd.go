@@ -55,14 +55,10 @@ type Anchor struct {
 	Fails   uint32 `json:"fails"`
 }
 
-func Anchors(urls []string, tries []gate.Try) []Anchor {
+func Anchors(tries []gate.Try) []Anchor {
 	out := make([]Anchor, 0, len(tries))
-	for i, t := range tries {
-		a := Anchor{LastTry: t.At, LastOK: t.OK, Error: t.Reason(), Fails: t.Fails}
-		if i < len(urls) {
-			a.URL = urls[i]
-		}
-		out = append(out, a)
+	for _, t := range tries {
+		out = append(out, Anchor{URL: t.Name, LastTry: t.At, LastOK: t.OK, Error: t.Reason(), Fails: t.Fails})
 	}
 	return out
 }

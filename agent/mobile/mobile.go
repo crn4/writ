@@ -295,9 +295,9 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	c.pinned.SetLog(c.log)
 	c.pinned.SetWitness(time.Duration(s.Witness))
 	fc := &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: refuseRedirect}
-	var asked []gate.Endpoint
+	var asked []gate.Entry
 	for _, u := range c.net.URLs() {
-		asked = append(asked, gate.NewHTTP(u, fc))
+		asked = append(asked, gate.Entry{Name: u, Endpoint: gate.NewHTTP(u, fc)})
 	}
 	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0))},
 		asked, c.check, c.sets, clk, time.Now); err != nil {
@@ -741,7 +741,7 @@ func (c *Core) Status() Status {
 	if at, ok := c.gate.LastRound(); !at.IsZero() {
 		st.LastRound, st.RoundOK = at.Unix(), ok
 	}
-	st.Anchors = statusd.Anchors(c.net.URLs(), c.gate.Tries(nil))
+	st.Anchors = statusd.Anchors(c.gate.Tries(nil))
 	st.Devices = []statusd.Peer{}
 	if v := c.devices.Load(); v != nil {
 		st.Protocol = v.Protocol

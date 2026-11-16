@@ -129,12 +129,12 @@ func (a *agent) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var endpoints []gate.Endpoint
+	var endpoints []gate.Entry
 	var sources []follow.Through
 	var tips []follow.Tip
 	for i := range 4 {
 		hc := &http.Client{Transport: &http.Transport{TLSClientConfig: c.TLS()}}
-		endpoints = append(endpoints, gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}}))
+		endpoints = append(endpoints, gate.Entry{Name: c.URL(i), Endpoint: gate.NewHTTP(c.URL(i), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}})})
 		s, err := follow.NewHTTPBlocks(c.URL(i), hc, 5*time.Second, 64<<20)
 		if err != nil {
 			t.Fatal(err)

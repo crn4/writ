@@ -107,7 +107,7 @@ func TestPinnedOneAnchor(t *testing.T) {
 	ttl := time.Duration(fp.TTL) * time.Second
 	endpoint := gate.NewHTTP(c.URL(0), &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{TLSClientConfig: c.TLS()}})
 	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Rule: fp, Timeout: 2 * time.Second,
-		SavePath: filepath.Join(t.TempDir(), "fresh")}, []gate.Endpoint{endpoint}, p.HeaderCheck(5*time.Second), func(h uint64) ([]fresh.Signer, bool) {
+		SavePath: filepath.Join(t.TempDir(), "fresh")}, []gate.Entry{{Name: c.URL(0), Endpoint: endpoint}}, p.HeaderCheck(5*time.Second), func(h uint64) ([]fresh.Signer, bool) {
 		as, ok := l.AnchorsAfter(h)
 		if !ok {
 			return nil, false
