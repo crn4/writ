@@ -271,6 +271,15 @@ func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 				return ErrTimeline
 			}
 		}
+		same := 0
+		for o := b.Add.Cursor(); o.Next(); {
+			if o.Anchor().Validator == v {
+				same++
+			}
+		}
+		if same > 1 {
+			return ErrTimeline
+		}
 	}
 	n := 0
 	for _, a := range tl.cur {

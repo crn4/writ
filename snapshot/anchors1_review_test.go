@@ -1,0 +1,281 @@
+package snapshot
+
+import (
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"slices"
+	"testing"
+
+	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/internal/opgen"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
+)
+
+type rvAdd struct {
+	v  byte
+	ep op.Endpoint
+}
+
+func (n *ctlNet) rvAnchorSet(remove []byte, adds []rvAdd) []byte {
+	rm := make([]op.ValidatorKey, len(remove))
+	for i, v := range remove {
+		rm[i] = op.ValidatorKey{v}
+	}
+	var anchors []op.Anchor
+	keys := map[string]*opgen.Key{}
+	for _, a := range adds {
+		n.fresh++
+		f := opgen.NewEd25519(fmt.Sprintf("ctl/new%d", n.fresh))
+		keys[string(f.Pub.Bytes)] = f
+		anchors = append(anchors, op.Anchor{Validator: op.ValidatorKey{a.v}, Freshness: f.Pub, HasEndpoint: true, Endpoint: a.ep})
+	}
+	list := mustA(op.NewAnchors(anchors...))
+	var cos []*opgen.Key
+	for c := list.Cursor(); c.Next(); {
+		cos = append(cos, keys[string(c.Anchor().Freshness.Bytes)])
+	}
+	o := n.op(op.KindAnchorSet)
+	o.Body.AnchorSet = op.AnchorSet{Remove: mustV(op.NewValidators(rm...)), Add: list}
+	return n.sign(&o, n.quorum(), cos...)
+}
+
+func TestReviewTimelineEndpointCases(t *testing.T) {
+	p := DefaultParams()
+	n := rules1CtlNet(t)
+	ep := op2(203, 0, 113, 7)
+	n.commit(n.rvAnchorSet([]byte{1}, nil))
+	n.next()
+	n.commit(n.rvAnchorSet([]byte{2}, nil))
+	n.next()
+	n.commit(n.rvAnchorSet(nil, []rvAdd{{9, ep}}))
+	n.next()
+	n.commit(n.rvAnchorSet([]byte{9}, []rvAdd{{11, ep}}))
+	n.next()
+	n.commit(n.grant(n.quorum(), "b"))
+	s := honestSnap(t, n.after(), &p)
+	mustVerify(t, s.b, &s.trust, &p)
+	var inNet op.Address
+	prm := params.Default()
+	copy(inNet.Addr[:], prm.NetworkPrefix[:])
+	inNet.Size, inNet.Addr[15] = 16, 1
+	for _, tc := range []struct {
+		name string
+		tx   func() []byte
+	}{
+		{"two added at one address", func() []byte { return n.rvAnchorSet(nil, []rvAdd{{12, op2(203, 0, 113, 8)}, {13, op2(203, 0, 113, 8)}}) }},
+		{"an address in the network's /48", func() []byte { return n.rvAnchorSet(nil, []rvAdd{{12, op.Endpoint{Addr: inNet, Port: 443}}}) }},
+	} {
+		b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
+			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: tc.tx()})
+		})
+		if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrTimeline) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func TestReviewTimelineMatchesFoldV1(t *testing.T) {
+	p := DefaultParams()
+	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(203, 0, 113, 5)}
+	total, refused, regens := 0, 0, 0
+	for seed := range 40 {
+		rng := rand.New(rand.NewPCG(uint64(seed), 7))
+		n := rules1CtlNet(t)
+		nextV := byte(20)
+		for range 30 {
+			n.height++
+			switch rng.IntN(4) {
+			case 0:
+				n.tm += 1 + uint64(rng.IntN(20))
+			case 1:
+				n.tm += uint64(rng.IntN(86400 * 40))
+			case 2:
+				n.tm += authz.AnchorTenure
+			default:
+				n.tm += uint64(rng.IntN(86400 * 5))
+			}
+			if rng.IntN(12) == 0 {
+				n.regen(n.st.Version(n.tm), n.quorum())
+				n.chain.Implements(2)
+				regens++
+				continue
+			}
+			cur := n.st.Control().Anchors
+			var txs [][]byte
+			for range 1 + rng.IntN(2) {
+				var rm []byte
+				for _, a := range cur {
+					if rng.IntN(3) == 0 {
+						rm = append(rm, a.Validator[0])
+					}
+				}
+				var adds []rvAdd
+				for range rng.IntN(3) {
+					adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+					nextV++
+				}
+				if len(rm)+len(adds) == 0 {
+					adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+					nextV++
+				}
+				txs = append(txs, n.rvAnchorSet(rm, adds))
+			}
+			errs := make([]error, len(txs))
+			if _, err := n.chain.Replay(txs, n.tm, errs); err != nil {
+				t.Fatal(err)
+			}
+			for i, err := range errs {
+				if err == nil {
+					n.src = append(n.src, Entry{Height: n.height, Time: n.tm, Tx: txs[i]})
+					total++
+				} else {
+					refused++
+				}
+			}
+			n.counter = n.st.Control().RootCounter
+		}
+		n.next()
+		n.commit(n.grant(n.quorum(), "z"))
+		s := honestSnap(t, n.after(), &p)
+		c := mustVerify(t, s.b, &s.trust, &p).State.Control()
+		if !slices.Equal(c.Anchors, n.st.Control().Anchors) {
+			t.Fatalf("seed %d: anchors differ", seed)
+		}
+	}
+	t.Logf("applied %d, refused %d, regenesis %d", total, refused, regens)
+}
+
+func TestReviewTimelineVerdictMatchesFold(t *testing.T) {
+	rvVerdict(t, false)
+}
+
+func TestReviewTimelineVerdictDupValidators(t *testing.T) {
+	rvVerdict(t, true)
+}
+
+func rvVerdict(t *testing.T, dupValidators bool) {
+	p := DefaultParams()
+	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(127, 0, 0, 1)}
+	kinds := map[string]int{}
+	for seed := range 25 {
+		rng := rand.New(rand.NewPCG(uint64(seed), 11))
+		n := rules1CtlNet(t)
+		nextV := byte(20)
+		for range 25 {
+			n.height++
+			switch rng.IntN(4) {
+			case 0:
+				n.tm += 1 + uint64(rng.IntN(20))
+			case 1:
+				n.tm += uint64(rng.IntN(86400 * 40))
+			case 2:
+				n.tm += authz.AnchorTenure
+			default:
+				n.tm += uint64(rng.IntN(86400 * 5))
+			}
+			if rng.IntN(15) == 0 {
+				n.regen(n.st.Version(n.tm), n.quorum())
+				n.chain.Implements(2)
+				continue
+			}
+			cur := n.st.Control().Anchors
+			var rm []byte
+			for _, a := range cur {
+				if rng.IntN(3) == 0 {
+					rm = append(rm, a.Validator[0])
+				}
+			}
+			if rng.IntN(10) == 0 {
+				rm = append(rm, 200)
+			}
+			var adds []rvAdd
+			for range rng.IntN(3) {
+				v := nextV
+				if rng.IntN(10) == 0 && len(cur) > 0 {
+					v = cur[rng.IntN(len(cur))].Validator[0]
+				}
+				if dupValidators && len(adds) > 0 && rng.IntN(3) == 0 {
+					v = adds[0].v
+				}
+				adds = append(adds, rvAdd{v, pool[rng.IntN(len(pool))]})
+				nextV++
+			}
+			if len(rm)+len(adds) == 0 {
+				adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+				nextV++
+			}
+			slices.Sort(rm)
+			rm = slices.Compact(rm)
+			tx := n.rvAnchorSet(rm, adds)
+			s := honestSnap(t, n.input(n.height+1, n.tm+10), &p)
+			mustVerify(t, s.b, &s.trust, &p)
+			b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
+				ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: tx})
+			})
+			_, verr := Verify(b, &tr, &p)
+			timeline := !errors.Is(verr, ErrTimeline)
+			errs := make([]error, 1)
+			if _, err := n.chain.Replay([][]byte{tx}, n.tm, errs); err != nil {
+				t.Fatal(err)
+			}
+			if errs[0] == nil {
+				n.src = append(n.src, Entry{Height: n.height, Time: n.tm, Tx: tx})
+			}
+			short := "accepted"
+			if errors.Is(verr, ErrTimeline) {
+				short = "ErrTimeline"
+			} else if errors.Is(verr, ErrOpKey) {
+				short = "ErrOpKey (passed the rule checks)"
+			} else if errors.Is(verr, ErrControlEnd) {
+				short = "ErrControlEnd (passed the rule checks)"
+			} else if verr != nil {
+				short = verr.Error()
+			}
+			kinds[fmt.Sprintf("fold %v / timeline %s", errs[0], short)]++
+			if timeline != (errs[0] == nil) {
+				t.Errorf("seed %d: fold %v, timeline %v (rm %v adds %v, set %+v)", seed, errs[0], verr, rm, adds, cur)
+			}
+			n.counter = n.st.Control().RootCounter
+		}
+	}
+	for k, v := range kinds {
+		t.Logf("%5d %s", v, k)
+	}
+}
+
+func TestReviewTimelineDupValidatorV0(t *testing.T) {
+	p := DefaultParams()
+	n := newCtlNet(t, 1, 1)
+	n.next()
+	n.commit(n.grant(n.quorum(), "a"))
+	for v := byte(20); v < 23; v++ {
+		n.next()
+		n.commit(n.anchorSet(n.quorum(), v))
+	}
+	n.next()
+	f1, f2 := opgen.NewEd25519("ctl/dup1"), opgen.NewEd25519("ctl/dup2")
+	o := n.op(op.KindAnchorSet)
+	list := mustA(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{9}, Freshness: f1.Pub}, op.Anchor{Validator: op.ValidatorKey{9}, Freshness: f2.Pub}))
+	var cos []*opgen.Key
+	for c := list.Cursor(); c.Next(); {
+		if string(c.Anchor().Freshness.Bytes) == string(f1.Pub.Bytes) {
+			cos = append(cos, f1)
+		} else {
+			cos = append(cos, f2)
+		}
+	}
+	o.Body.AnchorSet = op.AnchorSet{Remove: mustV(op.NewValidators()), Add: list}
+	tx := n.sign(&o, n.quorum(), cos...)
+	errs := make([]error, 1)
+	s := honestSnap(t, n.input(n.height+1, n.tm+10), &p)
+	b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
+		ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: tx})
+	})
+	_, verr := Verify(b, &tr, &p)
+	if _, err := n.chain.Replay([][]byte{tx}, n.tm, errs); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("fold: %v; timeline: %v (ErrTimeline: %v)", errs[0], verr, errors.Is(verr, ErrTimeline))
+}

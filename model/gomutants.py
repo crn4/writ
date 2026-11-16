@@ -2699,6 +2699,50 @@ PACKAGES.update({name: "./regen/" for name in ("regenAddrReserved", "regenAddrDu
 PACKAGES["timelineRegenDropsAddress"] = "./snapshot/"
 PACKAGES.update({"timelineAddrUnderRules0": "./snapshot/", "regenAddrUnderRules0": "./regen/", "endpointPortZero": "./op/"})
 
+ANCHORSET1_REVIEW_MUTANTS = {
+    "rvTwoPerBlockLenOnly": [("fold/control.go", "\tcase v1 && !slices.Equal(f.anchors, cur):", "\tcase v1 && len(f.anchors) != len(cur) && !slices.Equal(f.anchors, cur):")],
+    "rvFoldAddsSameEndpoint": [("fold/control.go", "keys[a.Freshness.ID()], validators[a.Validator], endpoints[a.Endpoint] = struct{}{}, struct{}{}, struct{}{}", "keys[a.Freshness.ID()], validators[a.Validator] = struct{}{}, struct{}{}")],
+    "rvFoldNoNetwork": [("fold/control.go", "\tnetwork := f.s.Params().NetworkPrefix\n", "\tvar network [6]byte\n")],
+    "rvTimelineEndpointRemovedStillTaken": [("snapshot/timeline.go", "\t\tif a.Endpoint == e && !removedIn(b, a.Validator) {", "\t\tif a.Endpoint == e {")],
+    "rvTimelineAddsSameEndpoint": [("snapshot/timeline.go", "\treturn seen > 1\n", "\treturn seen > 1 && false\n")],
+    "rvTimelineNoNetwork": [("snapshot/timeline.go", "authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix)", "authz.PublicAddress(&a.Endpoint.Addr, params.ULA{})")],
+    "rvRegenNoNetwork": [("regen/regen.go", "!authz.PublicAddress(&a.Endpoint.Addr, network)", "!authz.PublicAddress(&a.Endpoint.Addr, params.ULA{})")],
+    "rvTenureOneSecondAuthz": [("authz/bounds.go", "const AnchorTenure = 30 * params.Day", "const AnchorTenure = 1")],
+    "rvThirdOfSetAfter": [("authz/bounds.go", "\tn := len(cur)\n", "\tn := len(cur) - remove.Len() + added\n")],
+    "rvThirdIgnoresPureGrowth": [("authz/bounds.go", "\tif n >= 4 && 3*(remove.Len()+added) >= n {", "\tif n >= 4 && remove.Len() > 0 && 3*(remove.Len()+added) >= n {")],
+    "rvHashLongBySinceState": [("state/hash.go", "\t\tif a.Endpoint.Port == 0 {\n\t\t\tdst = codec.AppendArray(dst, 2)", "\t\tif a.Since == 0 {\n\t\t\tdst = codec.AppendArray(dst, 2)"), ("state/hash.go", "\t\tif a.Endpoint.Port != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)", "\t\tif a.Since != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)")],
+    "rvHashLongBySinceSnap": [("state/hash.go", "\t\tif a.Endpoint.Port == 0 {\n\t\t\tdst = codec.AppendArray(dst, 2)", "\t\tif a.Since == 0 {\n\t\t\tdst = codec.AppendArray(dst, 2)"), ("state/hash.go", "\t\tif a.Endpoint.Port != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)", "\t\tif a.Since != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)")],
+    "rvStateRegenDropsAddress": [("state/ops.go", "\t\tif a.HasEndpoint {\n\t\t\tanchor.Endpoint = a.Endpoint\n\t\t}\n", "")],
+    "rvRegenKeptDropsAddress": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", " && (o.Endpoint == a.Endpoint || !a.HasEndpoint))")],
+    "rvRegenIdsNoEndpoint": [("regen/regen.go", "Freshness: s.Key(a.Freshness).ID, Endpoint: a.Endpoint}", "Freshness: s.Key(a.Freshness).ID}")],
+    "rvTimelineRegenIdsNoEndpoint": [("snapshot/timeline.go", "Freshness: ix.st.Key(a.Freshness).ID, Endpoint: a.Endpoint})", "Freshness: ix.st.Key(a.Freshness).ID})")],
+}
+
+ANCHORSET1_REVIEW2_MUTANTS = {
+    "rvSurvivorSinceResetState": [("state/ops.go", "\t\tif !gone {\n\t\t\tnext = append(next, a)\n\t\t}", "\t\tif !gone {\n\t\t\tif a.Endpoint.Port != 0 {\n\t\t\t\ta.Since = since\n\t\t\t}\n\t\t\tnext = append(next, a)\n\t\t}")],
+    "rvSurvivorSinceResetStateSnap": [("state/ops.go", "\t\tif !gone {\n\t\t\tnext = append(next, a)\n\t\t}", "\t\tif !gone {\n\t\t\tif a.Endpoint.Port != 0 {\n\t\t\t\ta.Since = since\n\t\t\t}\n\t\t\tnext = append(next, a)\n\t\t}")],
+    "rvSurvivorSinceResetTimeline": [("snapshot/timeline.go", "\t\tif !gone {\n\t\t\ttl.cur[n] = a\n", "\t\tif !gone {\n\t\t\tif v1 && a.Endpoint.Port != 0 {\n\t\t\t\ta.Since = t\n\t\t\t}\n\t\t\ttl.cur[n] = a\n")],
+}
+
+ANCHORSET1_REVIEW3_MUTANTS = {
+    "rvFlagNotCompare": [
+        ("fold/fold.go", "\tanchors []state.Anchor\n", "\tanchors []state.Anchor\n\tseen    bool\n"),
+        ("fold/fold.go", "func (f *Fold) startBlock() {\n\tf.anchors = f.s.Control().Anchors\n", "func (f *Fold) startBlock() {\n\tf.anchors = f.s.Control().Anchors\n\tf.seen = false\n"),
+        ("fold/control.go", "\tcase v1 && !slices.Equal(f.anchors, cur):\n", "\tcase v1 && (f.seen || len(cur) < 0 && !slices.Equal(f.anchors, cur)):\n"),
+        ("fold/control.go", "\tf.s.SetAnchors(&b.Remove, &b.Add, x.t)\n", "\tf.s.SetAnchors(&b.Remove, &b.Add, x.t)\n\tf.seen = f.seen || v1\n"),
+    ],
+}
+
+PACKAGES.update({"rvTimelineEndpointRemovedStillTaken": "./snapshot/", "rvTimelineAddsSameEndpoint": "./snapshot/", "rvTimelineNoNetwork": "./snapshot/",
+    "rvRegenNoNetwork": "./regen/", "rvTenureOneSecondAuthz": "./authz/", "rvThirdOfSetAfter": "./authz/",
+    "rvThirdIgnoresPureGrowth": "./authz/", "rvHashLongBySinceState": "./state/", "rvHashLongBySinceSnap": "./snapshot/", "rvStateRegenDropsAddress": "./regen/",
+    "rvRegenKeptDropsAddress": "./regen/", "rvRegenIdsNoEndpoint": "./regen/", "rvTimelineRegenIdsNoEndpoint": "./snapshot/",
+    "rvSurvivorSinceResetStateSnap": "./snapshot/", "rvSurvivorSinceResetTimeline": "./snapshot/"})
+ANCHORSET1_REVIEW_MUTANTS["timelineDupValidator"] = [("snapshot/timeline.go", "\t\tif same > 1 {\n\t\t\treturn ErrTimeline", "\t\tif same > 2 {\n\t\t\treturn ErrTimeline")]
+PACKAGES["timelineDupValidator"] = "./snapshot/"
+for _m in (ANCHORSET1_REVIEW_MUTANTS, ANCHORSET1_REVIEW2_MUTANTS, ANCHORSET1_REVIEW3_MUTANTS):
+    MUTANTS.update(_m)
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
