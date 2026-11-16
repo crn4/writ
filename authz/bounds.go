@@ -103,6 +103,47 @@ func AnchorChange1(cur []state.Anchor, remove *op.Validators, added int, t uint6
 	return false
 }
 
+func EndpointsDistinct(cur []state.Anchor, b *op.AnchorSet) bool {
+	for i := range cur {
+		e := &cur[i].Endpoint
+		if e.Port == 0 || removed(&b.Remove, cur[i].Validator) {
+			continue
+		}
+		for j := i + 1; j < len(cur); j++ {
+			if o := &cur[j].Endpoint; o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o) {
+				return false
+			}
+		}
+		for c := b.Add.Cursor(); c.Next(); {
+			if a := c.Anchor(); a.HasEndpoint && clash(e, &a.Endpoint) {
+				return false
+			}
+		}
+	}
+	for c := b.Add.Cursor(); c.Next(); {
+		a := c.Anchor()
+		if !a.HasEndpoint {
+			continue
+		}
+		for o := c; o.Next(); {
+			if n := o.Anchor(); n.HasEndpoint && clash(&a.Endpoint, &n.Endpoint) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func clash(a, b *op.Endpoint) bool {
+	if a.NodeID == b.NodeID {
+		return true
+	}
+	if a.Addr != b.Addr {
+		return false
+	}
+	return a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort
+}
+
 func removed(remove *op.Validators, v op.ValidatorKey) bool {
 	for c := remove.Cursor(); c.Next(); {
 		if c.ValidatorKey() == v {

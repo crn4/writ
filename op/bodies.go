@@ -370,7 +370,7 @@ func (a Anchor) Append(dst []byte) []byte {
 }
 
 func (e *Endpoint) Decode(d *codec.Decoder) error {
-	if err := d.ArrayOf(2); err != nil {
+	if err := d.ArrayOf(4); err != nil {
 		return err
 	}
 	if err := e.Addr.decode(d, nil); err != nil {
@@ -383,14 +383,23 @@ func (e *Endpoint) Decode(d *codec.Decoder) error {
 	if p == 0 || p > 65535 {
 		return ErrValue
 	}
-	e.Port = uint16(p)
-	return nil
+	q, err := d.Uint()
+	if err != nil {
+		return err
+	}
+	if q == 0 || q > 65535 || q == p {
+		return ErrValue
+	}
+	e.Port, e.P2PPort = uint16(p), uint16(q)
+	return d.FixedBytes(e.NodeID[:])
 }
 
 func (e Endpoint) Append(dst []byte) []byte {
-	dst = codec.AppendArray(dst, 2)
+	dst = codec.AppendArray(dst, 4)
 	dst = e.Addr.Append(dst)
-	return codec.AppendUint(dst, uint64(e.Port))
+	dst = codec.AppendUint(dst, uint64(e.Port))
+	dst = codec.AppendUint(dst, uint64(e.P2PPort))
+	return codec.AppendBytes(dst, e.NodeID[:])
 }
 
 func (a *AnchorSet) decode(d *codec.Decoder, lim *Limits) error {

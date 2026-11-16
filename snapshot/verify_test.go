@@ -575,7 +575,7 @@ func TestVerifyAnchorsPrev(t *testing.T) {
 	for c := after.Cursor(); c.Next(); {
 		a := c.Anchor()
 		if a.Validator == (op.ValidatorKey{1}) {
-			a.HasEndpoint, a.Endpoint = true, op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+			a.HasEndpoint, a.Endpoint = true, op2(203, 0, 113, 7)
 		}
 		withAddress = append(withAddress, a)
 	}

@@ -3,7 +3,6 @@ package regen
 import (
 	"crypto/sha256"
 	"errors"
-	"slices"
 
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/codec"
@@ -256,16 +255,15 @@ func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool, netwo
 	if r.Anchors.Len() == 0 {
 		return ErrAnchors
 	}
+	if !authz.EndpointsDistinct(nil, &op.AnchorSet{Add: r.Anchors}) {
+		return ErrAnchors
+	}
 	var keys []op.KeyID
 	var validators []op.ValidatorKey
-	var endpoints []op.Endpoint
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
-		if a.HasEndpoint && (r.AppVersion == 0 || !authz.PublicAddress(&a.Endpoint.Addr, network) || slices.Contains(endpoints, a.Endpoint)) {
+		if a.HasEndpoint && (r.AppVersion == 0 || !authz.PublicAddress(&a.Endpoint.Addr, network)) {
 			return ErrAnchors
-		}
-		if a.HasEndpoint {
-			endpoints = append(endpoints, a.Endpoint)
 		}
 		id := a.Freshness.ID()
 		for _, k := range keys {

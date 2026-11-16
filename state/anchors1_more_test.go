@@ -10,7 +10,7 @@ import (
 func TestAnchorSet1RegenesisAnchorAddressIsLong(t *testing.T) {
 	w := newWorld(t)
 	s := w.s
-	ep := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+	ep := testEndpoint
 	c := s.Control()
 	s.Regenesis([]byte("writ-next"), c.AppVersion, []op.Anchor{{Validator: op.ValidatorKey{1}, Freshness: pub("anchor")},
 		{Validator: op.ValidatorKey{0xee}, Freshness: pub("regen anchor"), HasEndpoint: true, Endpoint: ep}})

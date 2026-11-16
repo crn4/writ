@@ -145,7 +145,7 @@ func sampleOps(t testing.TB) []Op {
 	})
 	add(base(KindAnchorSet, KeyID{}, false), func(b *Body) {
 		b.AnchorSet = AnchorSet{Remove: must(NewValidators()), Add: must(NewAnchors(Anchor{Validator: ValidatorKey{3}, Freshness: newKey, HasEndpoint: true,
-			Endpoint: Endpoint{Addr: Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}))}
+			Endpoint: Endpoint{Addr: Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662, P2PPort: 26656, NodeID: [20]byte{7, 19: 7}}}))}
 	})
 	return ops
 }
@@ -725,25 +725,45 @@ func TestAnchorEndpoint(t *testing.T) {
 	}
 	validator := func(b []byte) []byte { return codec.AppendBytes(b, make([]byte, 32)) }
 	fresh := func(b []byte) []byte { return key.Append(b) }
-	endpoint := func(addr []byte, port uint64) func([]byte) []byte {
+	node := make([]byte, 20)
+	node[0] = 0xab
+	endpoint := func(addr []byte, port, p2p uint64, id []byte) func([]byte) []byte {
+		return func(b []byte) []byte {
+			b = codec.AppendUint(codec.AppendUint(codec.AppendBytes(codec.AppendArray(b, 4), addr), port), p2p)
+			return codec.AppendBytes(b, id)
+		}
+	}
+	short := func(addr []byte, port uint64) func([]byte) []byte {
 		return func(b []byte) []byte {
 			return codec.AppendUint(codec.AppendBytes(codec.AppendArray(b, 2), addr), port)
 		}
 	}
-	v4 := []byte{203, 0, 113, 7}
+	five := func(b []byte) []byte {
+		b = codec.AppendUint(codec.AppendUint(codec.AppendBytes(codec.AppendArray(b, 5), v4()), 26662), 26656)
+		return codec.AppendUint(codec.AppendBytes(b, node), 1)
+	}
 	for _, c := range []struct {
 		name string
 		in   []byte
 		ok   bool
 	}{
 		{"without an address", enc(validator, fresh), true},
-		{"with an IPv4 address", enc(validator, fresh, endpoint(v4, 26662)), true},
-		{"with an IPv6 address", enc(validator, fresh, endpoint(append([]byte{0x20, 1, 0xd, 0xb8}, make([]byte, 12)...), 443)), true},
-		{"port 0", enc(validator, fresh, endpoint(v4, 0)), false},
-		{"port 65536", enc(validator, fresh, endpoint(v4, 65536)), false},
-		{"a 5-byte address", enc(validator, fresh, endpoint(append(v4, 1), 443)), false},
-		{"an IPv4-mapped address", enc(validator, fresh, endpoint(append(append(make([]byte, 10), 0xff, 0xff), v4...), 443)), false},
-		{"four items", enc(validator, fresh, endpoint(v4, 443), endpoint(v4, 443)), false},
+		{"with an IPv4 address", enc(validator, fresh, endpoint(v4(), 26662, 26656, node)), true},
+		{"with an IPv6 address", enc(validator, fresh, endpoint(append([]byte{0x20, 1, 0xd, 0xb8}, make([]byte, 12)...), 443, 26656, node)), true},
+		{"with the highest ports", enc(validator, fresh, endpoint(v4(), 65535, 1, node)), true},
+		{"port 0", enc(validator, fresh, endpoint(v4(), 0, 26656, node)), false},
+		{"port 65536", enc(validator, fresh, endpoint(v4(), 65536, 26656, node)), false},
+		{"p2p port 0", enc(validator, fresh, endpoint(v4(), 26662, 0, node)), false},
+		{"p2p port 65536", enc(validator, fresh, endpoint(v4(), 26662, 65536, node)), false},
+		{"p2p port equal to the service port", enc(validator, fresh, endpoint(v4(), 26662, 26662, node)), false},
+		{"a 19-byte node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, node[:19])), false},
+		{"a 21-byte node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, append(node[:20:20], 1))), false},
+		{"an empty node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, nil)), false},
+		{"five endpoint items", enc(validator, fresh, five), false},
+		{"only an address and a port", enc(validator, fresh, short(v4(), 26662)), false},
+		{"a 5-byte address", enc(validator, fresh, endpoint(append(v4(), 1), 443, 26656, node)), false},
+		{"an IPv4-mapped address", enc(validator, fresh, endpoint(append(append(make([]byte, 10), 0xff, 0xff), v4()...), 443, 26656, node)), false},
+		{"four items", enc(validator, fresh, endpoint(v4(), 443, 26656, node), endpoint(v4(), 443, 26656, node)), false},
 		{"one item", enc(validator), false},
 	} {
 		var a Anchor
@@ -757,3 +777,5 @@ func TestAnchorEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func v4() []byte { return []byte{203, 0, 113, 7} }

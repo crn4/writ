@@ -100,7 +100,7 @@ func TestAnchorSet1NetworkAddress(t *testing.T) {
 	var a op.Address
 	copy(a.Addr[:], net[:])
 	a.Size, a.Addr[15] = 16, 1
-	if err := n.anchorSet(nil, n.newAnchor(9, op.Endpoint{Addr: a, Port: 443})); err != ErrReserved {
+	if err := n.anchorSet(nil, n.newAnchor(9, op.Endpoint{Addr: a, Port: 443, P2PPort: 444, NodeID: [20]byte{1}})); err != ErrReserved {
 		t.Fatalf("an address in the network's /48: %v", err)
 	}
 }

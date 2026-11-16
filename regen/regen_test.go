@@ -386,7 +386,7 @@ func TestRecordRefusesAnchorAddressesUnderRules0(t *testing.T) {
 	n := newNet(t, 3, 2)
 	nk := key(t, "addressed anchor under rules 0")
 	a := op.Anchor{Validator: op.ValidatorKey{9}, Freshness: pub(&nk), HasEndpoint: true,
-		Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}
+		Endpoint: ep(7)}
 	r := n.record(t, n.anchors[0], a)
 	for _, i := range []uint8{0, 1} {
 		if err := r.Sign(&n.roots[i], i, rand.Reader); err != nil {
@@ -399,9 +399,6 @@ func TestRecordRefusesAnchorAddressesUnderRules0(t *testing.T) {
 }
 
 func TestRecordAnchorAddressesUnderRules1(t *testing.T) {
-	ep := func(last byte) op.Endpoint {
-		return op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, last}, Size: 4}, Port: 26662}
-	}
 	nk, nk2 := key(t, "addressed anchor"), key(t, "second addressed anchor")
 	fresh := func(k *sig.PrivateKey, v byte, e op.Endpoint) op.Anchor {
 		return op.Anchor{Validator: op.ValidatorKey{v}, Freshness: pub(k), HasEndpoint: true, Endpoint: e}
@@ -418,11 +415,26 @@ func TestRecordAnchorAddressesUnderRules1(t *testing.T) {
 			return []op.Anchor{a, n.anchors[1]}
 		}, ErrAnchors},
 		{"a loopback address", func(n *net) []op.Anchor {
-			return []op.Anchor{n.anchors[0], fresh(&nk, 9, op.Endpoint{Addr: op.Address{Addr: [16]byte{127, 0, 0, 1}, Size: 4}, Port: 1})}
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, op.Endpoint{Addr: op.Address{Addr: [16]byte{127, 0, 0, 1}, Size: 4}, Port: 1, P2PPort: 2, NodeID: [20]byte{1}})}
 		}, ErrAnchors},
 		{"two anchors at one address", func(n *net) []op.Anchor {
 			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, ep(7))}
 		}, ErrAnchors},
+		{"two anchors with one node ID", func(n *net) []op.Anchor {
+			b := ep(8)
+			b.NodeID = ep(7).NodeID
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, b)}
+		}, ErrAnchors},
+		{"a service port that is another anchor's p2p port", func(n *net) []op.Anchor {
+			b := ep(7)
+			b.Port, b.P2PPort, b.NodeID[0] = b.P2PPort, b.P2PPort+1, 0xee
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, b)}
+		}, ErrAnchors},
+		{"two anchors at one IP with four different ports", func(n *net) []op.Anchor {
+			b := ep(7)
+			b.Port, b.P2PPort, b.NodeID[0] = 443, 444, 0xee
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, b)}
+		}, nil},
 	} {
 		n := newNet(t, 3, 2)
 		n.s.SetUpgrade(n.g.Time, 1, n.timeH)
@@ -442,7 +454,7 @@ func TestRecordAnchorAddressesUnderRules1(t *testing.T) {
 		}
 		r.Apply(n.s)
 		got := n.s.Control().Anchors
-		if len(got) != 2 || got[1].Endpoint != ep(7) || got[1].Since != 0 {
+		if len(got) != r.Anchors.Len() || got[1].Endpoint != ep(7) || got[1].Since != 0 {
 			t.Fatalf("%s: anchors after Regenesis %+v", c.name, got)
 		}
 	}

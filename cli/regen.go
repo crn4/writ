@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/crn4/writ/chain"
@@ -85,7 +86,7 @@ func anchorList(spec string) ([]op.Anchor, error) {
 		item, at, addressed := strings.Cut(item, "@")
 		v, f, ok := strings.Cut(item, ":")
 		if !ok {
-			return nil, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT]: %w", item, ErrValue)
+			return nil, fmt.Errorf("anchor %q: want VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT/P2P-PORT/NODE-ID-HEX]: %w", item, ErrValue)
 		}
 		key, err := validator(v)
 		if err != nil {
@@ -104,22 +105,47 @@ func anchorList(spec string) ([]op.Anchor, error) {
 		}
 		a := op.Anchor{Validator: key, Freshness: pk}
 		if addressed {
-			ap, err := netip.ParseAddrPort(at)
-			if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().Is4In6() {
-				return nil, fmt.Errorf("anchor address %q: want IP:PORT: %w", at, ErrValue)
+			e, err := endpointSpec(at)
+			if err != nil {
+				return nil, err
 			}
-			a.HasEndpoint, a.Endpoint = true, op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port()}
+			a.HasEndpoint, a.Endpoint = true, e
 		}
 		as = append(as, a)
 	}
 	return as, nil
 }
 
+func endpointSpec(spec string) (op.Endpoint, error) {
+	bad := fmt.Errorf("anchor endpoint %q: want IP:PORT/P2P-PORT/NODE-ID-HEX: %w", spec, ErrValue)
+	at, rest, ok := strings.Cut(spec, "/")
+	p2p, node, ok2 := strings.Cut(rest, "/")
+	if !ok || !ok2 {
+		return op.Endpoint{}, bad
+	}
+	ap, err := netip.ParseAddrPort(at)
+	if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().Is4In6() {
+		return op.Endpoint{}, bad
+	}
+	port, err := strconv.ParseUint(p2p, 10, 16)
+	if err != nil || port == 0 || port == uint64(ap.Port()) {
+		return op.Endpoint{}, bad
+	}
+	e := op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port(), P2PPort: uint16(port)}
+	if len(node) != 2*len(e.NodeID) {
+		return op.Endpoint{}, bad
+	}
+	if _, err := hex.Decode(e.NodeID[:], []byte(node)); err != nil {
+		return op.Endpoint{}, bad
+	}
+	return e, nil
+}
+
 func (e *Env) regenDraft(args []string) error {
 	fs := newFlags("regen draft")
 	exportFile := fs.String("export", "", "state of the old chain at H, from writ-anchor export")
 	id := fs.String("chain", "", "new chain id")
-	anchors := fs.String("anchors", "", "new anchor set, VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT],...")
+	anchors := fs.String("anchors", "", "new anchor set, VALIDATOR-HEX:FRESHNESS-HEX[@IP:PORT/P2P-PORT/NODE-ID-HEX],...")
 	at := fs.Uint64("time", 0, "genesis time of the new chain, unix (default now)")
 	out := fs.String("out", "", "record file to write")
 	if err := parseFlags(fs, args); err != nil {

@@ -263,7 +263,7 @@ func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 		if a.HasEndpoint != v1 || anchorPresent(tl.cur, v) {
 			return ErrTimeline
 		}
-		if v1 && (!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b)) {
+		if v1 && !authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) {
 			return ErrTimeline
 		}
 		for r := b.Remove.Cursor(); r.Next(); {
@@ -280,6 +280,9 @@ func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 		if same > 1 {
 			return ErrTimeline
 		}
+	}
+	if v1 && !authz.EndpointsDistinct(tl.cur, b) {
+		return ErrTimeline
 	}
 	n := 0
 	for _, a := range tl.cur {
@@ -307,30 +310,6 @@ func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 	}
 	ix.pushAnchors(pos + 1)
 	return nil
-}
-
-func (ix *Index) endpointTaken(e op.Endpoint, b *op.AnchorSet) bool {
-	for _, a := range ix.tl.cur {
-		if a.Endpoint == e && !removedIn(b, a.Validator) {
-			return true
-		}
-	}
-	seen := 0
-	for c := b.Add.Cursor(); c.Next(); {
-		if a := c.Anchor(); a.HasEndpoint && a.Endpoint == e {
-			seen++
-		}
-	}
-	return seen > 1
-}
-
-func removedIn(b *op.AnchorSet, v op.ValidatorKey) bool {
-	for r := b.Remove.Cursor(); r.Next(); {
-		if r.ValidatorKey() == v {
-			return true
-		}
-	}
-	return false
 }
 
 func anchorPresent(set []state.Anchor, v op.ValidatorKey) bool {

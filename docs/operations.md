@@ -79,7 +79,8 @@ Fact    = [0, node FactRef, Path]                                         node t
         | [2, node FactRef, [Prefix]+ set]                                Route
         | [2, node FactRef, [Prefix]+ set, dns [Address]+ set]            Route with DNS servers
 Anchor  = [validator bytes(32), freshness PubKey] / [validator bytes(32), freshness PubKey, Endpoint]
-Endpoint = [Address, port]                      port 1..65535; the anchor's service address
+Endpoint = [Address, port, p2pPort, nodeID bytes(20)]   the anchor's service address IP:port, its CometBFT p2p address IP:p2pPort and node ID;
+           ports 1..65535, p2pPort ≠ port
 ```
 
 - `grant`: `[Cap]` has at most one Cap per action. `subject` is either a key never introduced (a new subject, with a `label`) or the key of a subject that is not revoked (`label` is `null`).

@@ -121,8 +121,10 @@ type Adopt struct {
 type ValidatorKey [32]byte
 
 type Endpoint struct {
-	Addr Address
-	Port uint16
+	Addr    Address
+	Port    uint16
+	P2PPort uint16
+	NodeID  [20]byte
 }
 
 type Anchor struct {

@@ -68,7 +68,21 @@ func TestAnchorSet1TimelineEndpointCases(t *testing.T) {
 		{"two added at one address", func() []byte {
 			return n.anchorSetOp(nil, []addAnchor{{12, op2(203, 0, 113, 8)}, {13, op2(203, 0, 113, 8)}})
 		}},
-		{"an address in the network's /48", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, op.Endpoint{Addr: inNet, Port: 443}}}) }},
+		{"an address in the network's /48", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, op.Endpoint{Addr: inNet, Port: 443, P2PPort: 444, NodeID: [20]byte{1}}}})
+		}},
+		{"a kept anchor's node ID", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, withNodeID(op2(203, 0, 113, 8), ep.NodeID)}})
+		}},
+		{"a kept anchor's p2p address", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, 1000, ep.P2PPort, 12)}}) }},
+		{"a service port that is a kept anchor's p2p port", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, ep.P2PPort, 1000, 12)}}) }},
+		{"a p2p port that is a kept anchor's service port", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, 1000, ep.Port, 12)}}) }},
+		{"two added with one node ID", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, op2(203, 0, 113, 8)}, {13, withNodeID(op2(203, 0, 113, 9), op2(203, 0, 113, 8).NodeID)}})
+		}},
+		{"two added at one p2p address", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, withPorts(op2(203, 0, 113, 8), 1000, 26656, 12)}, {13, withPorts(op2(203, 0, 113, 8), 1001, 26656, 13)}})
+		}},
 	} {
 		b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
 			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: tc.tx()})
@@ -160,7 +174,9 @@ func TestAnchorSet1TimelineVerdictDupValidators(t *testing.T) {
 
 func verdictOf(t *testing.T, dupValidators bool) {
 	p := DefaultParams()
-	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(127, 0, 0, 1)}
+	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(127, 0, 0, 1),
+		withPorts(op2(203, 0, 113, 1), 26656, 26662, 31), withPorts(op2(203, 0, 113, 1), 1000, 26656, 32), withPorts(op2(203, 0, 113, 1), 1000, 1001, 33),
+		withNodeID(op2(203, 0, 113, 9), op2(203, 0, 113, 2).NodeID)}
 	kinds := map[string]int{}
 	for seed := range 25 {
 		rng := rand.New(rand.NewPCG(uint64(seed), 11))
@@ -282,5 +298,31 @@ func TestAnchorSet1TimelineDupValidatorV0(t *testing.T) {
 	}
 	if errs[0] != fold.ErrTaken || !errors.Is(verr, ErrTimeline) {
 		t.Fatalf("two added anchors with one validator under rules 0: fold %v, timeline %v", errs[0], verr)
+	}
+}
+
+func withNodeID(e op.Endpoint, id [20]byte) op.Endpoint {
+	e.NodeID = id
+	return e
+}
+
+func withPorts(e op.Endpoint, port, p2p uint16, id byte) op.Endpoint {
+	e.Port, e.P2PPort, e.NodeID = port, p2p, [20]byte{id, 19: id}
+	return e
+}
+
+func TestAnchorSet1TimelineAcceptsDistinctPortsOnOneIP(t *testing.T) {
+	p := DefaultParams()
+	n := rules1CtlNet(t)
+	ep := op2(203, 0, 113, 7)
+	n.commit(n.anchorSetOp(nil, []addAnchor{{9, ep}}))
+	n.next()
+	n.commit(n.anchorSetOp(nil, []addAnchor{{10, withPorts(ep, 1000, 1001, 10)}}))
+	n.next()
+	n.commit(n.grant(n.quorum(), "b"))
+	s := honestSnap(t, n.after(), &p)
+	c := mustVerify(t, s.b, &s.trust, &p).State.Control()
+	if !slices.Equal(c.Anchors, n.st.Control().Anchors) || c.Anchors[len(c.Anchors)-1].Endpoint != withPorts(ep, 1000, 1001, 10) {
+		t.Fatalf("anchors %+v", c.Anchors)
 	}
 }

@@ -20,7 +20,7 @@ Control = [chainID, Version, regenesis, Params, rootKeys [kid]+, threshold, root
 Version = appVersion / [appVersion, next, T]
 Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, networkPrefix(6), networkName(label)]
 Anchor  = [validator bytes(32), freshness kid] / [validator bytes(32), freshness kid, Endpoint, since]
-          the long form exactly when the anchor has an address (Endpoint of operations.md); since is 0 for anchors of a Regenesis record
+          the long form exactly when the anchor has an address (Endpoint of operations.md: `[ip, port, p2pPort, nodeID]`); since is 0 for anchors of a Regenesis record
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
 Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?]
 Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, body]

@@ -50,24 +50,20 @@ func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
 	}
 	keys := make(map[op.KeyID]struct{}, b.Add.Len())
 	validators := make(map[op.ValidatorKey]struct{}, b.Add.Len()+b.Remove.Len())
-	endpoints := make(map[op.Endpoint]struct{}, len(cur)+b.Add.Len())
 	for c := b.Remove.Cursor(); c.Next(); {
 		validators[c.ValidatorKey()] = struct{}{}
-	}
-	for _, a := range cur {
-		if _, gone := validators[a.Validator]; !gone && a.Endpoint.Port != 0 {
-			endpoints[a.Endpoint] = struct{}{}
-		}
 	}
 	for c := b.Add.Cursor(); c.Next(); {
 		a := c.Anchor()
 		_, dupKey := keys[a.Freshness.ID()]
 		_, dupValidator := validators[a.Validator]
-		_, dupEndpoint := endpoints[a.Endpoint]
-		if dupKey || dupValidator || v1 && dupEndpoint {
+		if dupKey || dupValidator {
 			return ErrTaken
 		}
-		keys[a.Freshness.ID()], validators[a.Validator], endpoints[a.Endpoint] = struct{}{}, struct{}{}, struct{}{}
+		keys[a.Freshness.ID()], validators[a.Validator] = struct{}{}, struct{}{}
+	}
+	if v1 && !authz.EndpointsDistinct(cur, b) {
+		return ErrTaken
 	}
 	f.s.SetAnchors(&b.Remove, &b.Add, x.t)
 	return nil

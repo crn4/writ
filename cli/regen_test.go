@@ -216,17 +216,24 @@ func TestChainInitFromRegenesis(t *testing.T) {
 func TestAnchorSpecsWithAddresses(t *testing.T) {
 	k := strings.Fields(newShell(t, "f").run("key show f"))[2]
 	v := fmt.Sprintf("%064x", 5)
-	as, err := anchorList(v + ":" + k + "@203.0.113.7:26662")
-	if err != nil || len(as) != 1 || !as[0].HasEndpoint || as[0].Endpoint.Port != 26662 || optext.Endpoint(as[0]) != " at 203.0.113.7:26662" {
+	const node = "ab000000000000000000000000000000000000cd"
+	as, err := anchorList(v + ":" + k + "@203.0.113.7:26662/26656/" + node)
+	want := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662, P2PPort: 26656, NodeID: [20]byte{0xab, 19: 0xcd}}
+	if err != nil || len(as) != 1 || !as[0].HasEndpoint || as[0].Endpoint != want || optext.Endpoint(as[0]) != " at 203.0.113.7:26662 p2p 26656 node "+node {
 		t.Fatalf("an addressed anchor: %v %+v", err, as)
 	}
 	if as, err := anchorList(v + ":" + k); err != nil || as[0].HasEndpoint || optext.Endpoint(as[0]) != "" {
 		t.Fatalf("an anchor without an address: %v %+v", err, as)
 	}
-	if as, err := anchorList(v + ":" + k + "@[2001:db8::7]:443"); err != nil || optext.Endpoint(as[0]) != " at [2001:db8::7]:443" {
+	if as, err := anchorList(v + ":" + k + "@[2001:db8::7]:443/1/" + node); err != nil || optext.Endpoint(as[0]) != " at [2001:db8::7]:443 p2p 1 node "+node {
 		t.Fatalf("an IPv6 address: %v %+v", err, as)
 	}
-	for _, bad := range []string{"@203.0.113.7:0", "@203.0.113.7", "@anchor.example:443", "@[::ffff:203.0.113.7]:443", "@[2001:db8::7%eth0]:443", "@2001:db8::7:443"} {
+	for _, bad := range []string{"@203.0.113.7:0/26656/" + node, "@203.0.113.7/26656/" + node, "@anchor.example:443/26656/" + node,
+		"@[::ffff:203.0.113.7]:443/26656/" + node, "@[2001:db8::7%eth0]:443/26656/" + node, "@2001:db8::7:443/26656/" + node,
+		"@203.0.113.7:26662", "@203.0.113.7:26662/26656", "@203.0.113.7:26662/" + node, "@203.0.113.7:26662/0/" + node,
+		"@203.0.113.7:26662/65536/" + node, "@203.0.113.7:26662/26662/" + node, "@203.0.113.7:26662/-1/" + node,
+		"@203.0.113.7:26662/26656/" + node[:38], "@203.0.113.7:26662/26656/" + node + "00", "@203.0.113.7:26662/26656/" + node[:39] + "g",
+		"@203.0.113.7:26662/26656/" + node + "/1"} {
 		if _, err := anchorList(v + ":" + k + bad); err == nil {
 			t.Errorf("%s: accepted", bad)
 		}
@@ -236,7 +243,7 @@ func TestAnchorSpecsWithAddresses(t *testing.T) {
 func TestRegenShowPrintsAnchorAddresses(t *testing.T) {
 	s := newShell(t, "f", "g")
 	k1, k2 := strings.Fields(s.run("key show f"))[2], strings.Fields(s.run("key show g"))[2]
-	as, err := parseAnchors(fmt.Sprintf("%064x:%s@203.0.113.7:26662,%064x:%s@[2001:db8::7]:443", 5, k1, 6, k2))
+	as, err := parseAnchors(fmt.Sprintf("%064x:%s@203.0.113.7:26662/26656/%040x,%064x:%s@[2001:db8::7]:443/26656/%040x", 5, k1, 1, 6, k2, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +253,7 @@ func TestRegenShowPrintsAnchorAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := s.run("regen show " + path)
-	if !strings.Contains(out, " at 203.0.113.7:26662") || !strings.Contains(out, " at [2001:db8::7]:443") {
+	if !strings.Contains(out, fmt.Sprintf(" at 203.0.113.7:26662 p2p 26656 node %040x\n", 1)) || !strings.Contains(out, fmt.Sprintf(" at [2001:db8::7]:443 p2p 26656 node %040x\n", 2)) {
 		t.Fatalf("regen show:\n%s", out)
 	}
 }

@@ -12,7 +12,7 @@ import (
 func TestAnchorRecords(t *testing.T) {
 	w := newWorld(t)
 	s := w.s
-	ep := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+	ep := testEndpoint
 	remove, err := op.NewValidators()
 	if err != nil {
 		t.Fatal(err)
@@ -58,10 +58,13 @@ func TestAnchorRecords(t *testing.T) {
 		edit func([]byte) []byte
 	}{
 		{"three items", func(b []byte) []byte { b[at] = 0x83; return b }},
-		{"port 0", func(b []byte) []byte {
-			zero := codec.AppendUint(codec.AppendBytes(codec.AppendArray(nil, 2), ep.Addr.Addr[:4]), 0)
-			i := bytes.Index(b, ep.Append(nil))
-			return append(append(append([]byte(nil), b[:i]...), zero...), b[i+len(ep.Append(nil)):]...)
+		{"port 0", endpointAs(ep.Addr.Addr[:4], 0, 26656, ep.NodeID[:])},
+		{"p2p port 0", endpointAs(ep.Addr.Addr[:4], 26662, 0, ep.NodeID[:])},
+		{"p2p port equal to the service port", endpointAs(ep.Addr.Addr[:4], 26662, 26662, ep.NodeID[:])},
+		{"a 19-byte node ID", endpointAs(ep.Addr.Addr[:4], 26662, 26656, ep.NodeID[:19])},
+		{"a 21-byte node ID", endpointAs(ep.Addr.Addr[:4], 26662, 26656, append(ep.NodeID[:], 0))},
+		{"an address and a port only", func(b []byte) []byte {
+			return replaced(b, ep.Append(nil), codec.AppendUint(codec.AppendBytes(codec.AppendArray(nil, 2), ep.Addr.Addr[:4]), 26662))
 		}},
 	} {
 		if _, err := restored(s, c.edit); err == nil {
@@ -69,3 +72,17 @@ func TestAnchorRecords(t *testing.T) {
 		}
 	}
 }
+
+func endpointAs(addr []byte, port, p2p uint64, node []byte) func([]byte) []byte {
+	return func(b []byte) []byte {
+		e := codec.AppendUint(codec.AppendUint(codec.AppendBytes(codec.AppendArray(nil, 4), addr), port), p2p)
+		return replaced(b, testEndpoint.Append(nil), codec.AppendBytes(e, node))
+	}
+}
+
+func replaced(b, old, new []byte) []byte {
+	i := bytes.Index(b, old)
+	return append(append(append([]byte(nil), b[:i]...), new...), b[i+len(old):]...)
+}
+
+var testEndpoint = op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662, P2PPort: 26656, NodeID: [20]byte{0xab, 19: 0xcd}}

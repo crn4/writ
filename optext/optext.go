@@ -135,7 +135,8 @@ func Endpoint(a op.Anchor) string {
 	if !a.HasEndpoint {
 		return ""
 	}
-	return " at " + netip.AddrPortFrom(addr(a.Endpoint.Addr), a.Endpoint.Port).String()
+	e := &a.Endpoint
+	return " at " + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + " p2p " + strconv.Itoa(int(e.P2PPort)) + " node " + hex.EncodeToString(e.NodeID[:])
 }
 
 func addr(a op.Address) netip.Addr {

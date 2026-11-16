@@ -384,7 +384,7 @@ MUTANTS = {
     "filterNoPerPeer": [("filter/filter.go", "\tif c.Add(1) > int32(f.cfg.PerPeer) || !s.insert(fl, h) {", "\tif c.Add(1) < 0 || !s.insert(fl, h) {")],
     "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("authz/bounds.go", "< len(start)\n", "< 2*len(start)\n")],
-    "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator || v1 && dupEndpoint {", "\t\tif dupKey || dupValidator && false || v1 && dupEndpoint {")],
+    "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
     "rootKeysMinority": [("authz/bounds.go", "\treturn int(threshold)*2 > keys", "\treturn int(threshold) >= 1")],
     "rootKeysReuse": [("fold/control.go", "\t\tif !f.newKey(k) {\n\t\t\treturn ErrTaken\n\t\t}\n\t\tx.cosigner(k.Alg, k.Bytes)", "\t\tx.cosigner(k.Alg, k.Bytes)")],
     "anchorSetPerOp": [("authz/bounds.go", "3*(changed(start, cur)+removed+added)", "3*(removed+added)")],
@@ -2668,17 +2668,17 @@ ANCHORSET1_MUTANTS = {
     "anchorTwoPerBlock": [("fold/control.go", "\tcase v1 && !slices.Equal(f.anchors, cur):", "\tcase v1 && !slices.Equal(f.anchors, cur) && false:")],
     "anchorRule1Unchecked": [("fold/control.go", "\tcase v1 && !authz.AnchorChange1(cur, &b.Remove, b.Add.Len(), x.t):\n\t\treturn ErrState\n", "")],
     "anchorReservedEndpoint": [("fold/control.go", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, network) {", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, network) && false {")],
-    "anchorEndpointTaken": [("fold/control.go", "dupKey || dupValidator || v1 && dupEndpoint", "dupKey || dupValidator || v1 && dupEndpoint && false")],
-    "anchorEndpointRemovedStillTaken": [("fold/control.go", "\t\tif _, gone := validators[a.Validator]; !gone && a.Endpoint.Port != 0 {", "\t\tif a.Endpoint.Port != 0 {")],
+    "anchorEndpointTaken": [("fold/control.go", "\tif v1 && !authz.EndpointsDistinct(cur, b) {", "\tif v1 && !authz.EndpointsDistinct(cur, b) && false {")],
+    "anchorEndpointRemovedStillTaken": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif e.Port == 0 {")],
     "timelineAddrUnderRules0": [("snapshot/timeline.go", "\t\tif a.HasEndpoint != v1 || anchorPresent(tl.cur, v) {", "\t\tif !a.HasEndpoint && v1 || anchorPresent(tl.cur, v) {")],
     "timelineTwoPerBlock": [("snapshot/timeline.go", "\tif tl.startAt == h && v1 {", "\tif tl.startAt == h && v1 && false {")],
     "timelineRule1Unchecked": [("snapshot/timeline.go", "\tcase v1 && !authz.AnchorChange1(tl.cur, &b.Remove, b.Add.Len(), t):", "\tcase v1 && !authz.AnchorChange1(tl.cur, &b.Remove, b.Add.Len(), t) && false:")],
-    "timelineReservedEndpoint": [("snapshot/timeline.go", "(!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b))", "ix.endpointTaken(a.Endpoint, b)")],
-    "timelineEndpointTaken": [("snapshot/timeline.go", "(!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) || ix.endpointTaken(a.Endpoint, b))", "!authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix)")],
+    "timelineReservedEndpoint": [("snapshot/timeline.go", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) {", "\t\tif v1 && !authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) && false {")],
+    "timelineEndpointTaken": [("snapshot/timeline.go", "\tif v1 && !authz.EndpointsDistinct(tl.cur, b) {", "\tif v1 && !authz.EndpointsDistinct(tl.cur, b) && false {")],
     "timelineSinceNotSet": [("snapshot/timeline.go", "\t\t\tnext.Endpoint, next.Since = a.Endpoint, t", "\t\t\tnext.Endpoint = a.Endpoint")],
     "regenAddrUnderRules0": [("regen/regen.go", "(r.AppVersion == 0 || !authz.PublicAddress", "(!authz.PublicAddress")],
-    "regenAddrReserved": [("regen/regen.go", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) ||", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) && false ||")],
-    "regenAddrDuplicate": [("regen/regen.go", " || slices.Contains(endpoints, a.Endpoint))", " || slices.Contains(endpoints, a.Endpoint) && false)")],
+    "regenAddrReserved": [("regen/regen.go", "|| !authz.PublicAddress(&a.Endpoint.Addr, network)) {", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) && false) {")],
+    "regenAddrDuplicate": [("regen/regen.go", "\tif !authz.EndpointsDistinct(nil, &op.AnchorSet{Add: r.Anchors}) {", "\tif false && !authz.EndpointsDistinct(nil, &op.AnchorSet{Add: r.Anchors}) {")],
     "regenAddrChangeKept": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", ")")],
     "timelineRegenDropsAddress": [("snapshot/timeline.go", "Freshness: k, Endpoint: a.Endpoint})", "Freshness: k})")],
     "anchorRecordDropsAddress": [("state/hash.go", "\t\tif a.Endpoint.Port != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)", "\t\tif false {\n\t\t\tdst = a.Endpoint.Append(dst)")],
@@ -2701,10 +2701,10 @@ PACKAGES.update({"timelineAddrUnderRules0": "./snapshot/", "regenAddrUnderRules0
 
 ANCHORSET1_MORE_MUTANTS = {
     "anchorSet1TwoPerBlockLenOnly": [("fold/control.go", "\tcase v1 && !slices.Equal(f.anchors, cur):", "\tcase v1 && len(f.anchors) != len(cur) && !slices.Equal(f.anchors, cur):")],
-    "anchorSet1FoldAddsSameEndpoint": [("fold/control.go", "keys[a.Freshness.ID()], validators[a.Validator], endpoints[a.Endpoint] = struct{}{}, struct{}{}, struct{}{}", "keys[a.Freshness.ID()], validators[a.Validator] = struct{}{}, struct{}{}")],
+    "anchorSet1FoldAddsSameEndpoint": [("authz/bounds.go", "\t\tfor o := c; o.Next(); {", "\t\tfor o := c; false && o.Next(); {")],
     "anchorSet1FoldNoNetwork": [("fold/control.go", "\tnetwork := f.s.Params().NetworkPrefix\n", "\tvar network [6]byte\n")],
-    "anchorSet1TimelineEndpointRemovedStillTaken": [("snapshot/timeline.go", "\t\tif a.Endpoint == e && !removedIn(b, a.Validator) {", "\t\tif a.Endpoint == e {")],
-    "anchorSet1TimelineAddsSameEndpoint": [("snapshot/timeline.go", "\treturn seen > 1\n", "\treturn seen > 1 && false\n")],
+    "anchorSet1TimelineEndpointRemovedStillTaken": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif e.Port == 0 {")],
+    "anchorSet1TimelineAddsSameEndpoint": [("authz/bounds.go", "\t\tfor o := c; o.Next(); {", "\t\tfor o := c; false && o.Next(); {")],
     "anchorSet1TimelineNoNetwork": [("snapshot/timeline.go", "authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix)", "authz.PublicAddress(&a.Endpoint.Addr, params.ULA{})")],
     "anchorSet1RegenNoNetwork": [("regen/regen.go", "!authz.PublicAddress(&a.Endpoint.Addr, network)", "!authz.PublicAddress(&a.Endpoint.Addr, params.ULA{})")],
     "anchorSet1TenureOneSecondAuthz": [("authz/bounds.go", "const AnchorTenure = 30 * params.Day", "const AnchorTenure = 1")],
@@ -2753,7 +2753,7 @@ BEFORE_RULES1_MUTANTS = {
     "regenShowHidesAddress": [("cli/regen.go", "a.Freshness.Bytes, optext.Endpoint(a))", "a.Freshness.Bytes, \"\")")],
     "anchorSpecZone": [("cli/regen.go", " || ap.Addr().Zone() != \"\"", "")],
     "genesisTakesAddress": [("cli/chain.go", "\t\t\tif a.HasEndpoint {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address", "\t\t\tif a.HasEndpoint && false {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address")],
-    "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(a.Endpoint.Addr), a.Endpoint.Port).String()", "\treturn \"\"")],
+    "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + \" p2p \" + strconv.Itoa(int(e.P2PPort)) + \" node \" + hex.EncodeToString(e.NodeID[:])", "\t_ = e\n\treturn \"\"")],
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
 PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
@@ -2779,6 +2779,41 @@ REMOVAL_MUTANTS = {
 MUTANTS.update(REMOVAL_MUTANTS)
 PACKAGES.update({name: "anchor:TestRemovedAnchor(StopsAfter|Rule|MarkerAndErase).*" for name in REMOVAL_MUTANTS})
 PACKAGES.update({name: "anchor:TestRemovedAnchor(ErasesItsKeysAndExits|StopsAtStartWithoutNewBlocks)" for name in ("startCheckGone", "commitHookGone", "nodeKeysNoValidatorKey")})
+
+NODEID_LAX = ("op/bodies.go", "\treturn d.FixedBytes(e.NodeID[:])\n", "\tb, err := d.Bytes()\n\tcopy(e.NodeID[:], b)\n\treturn err\n")
+ENDPOINT_NODEID_MUTANTS = {
+    "endpointCrossPortTaken": [("authz/bounds.go", "a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort", "a.Port == b.Port || a.P2PPort == b.P2PPort")],
+    "endpointNodeIDTaken": [("authz/bounds.go", "\tif a.NodeID == b.NodeID {", "\tif a.NodeID == b.NodeID && false {")],
+    "endpointP2PTaken": [("authz/bounds.go", "a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort", "a.Port == b.Port")],
+    "endpointKeptPairRemoved": [("authz/bounds.go", "o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o)", "o.Port != 0 && clash(e, o)")],
+    "endpointKeptPairsUnchecked": [("authz/bounds.go", "\t\tfor j := i + 1; j < len(cur); j++ {", "\t\tfor j := len(cur); j < len(cur); j++ {")],
+    "endpointWithoutAddressCounted": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif removed(&b.Remove, cur[i].Validator) {")],
+    "endpointNodeIDLenAny": [NODEID_LAX],
+    "endpointP2PPortZero": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q > 65535 || q == p {")],
+    "endpointP2PEqualsService": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q == 0 || q > 65535 {")],
+    "endpointNoP2PPort": [("op/bodies.go", "\te.Port, e.P2PPort = uint16(p), uint16(q)", "\te.Port, e.P2PPort = uint16(p), uint16(p)")],
+    "timelineEndpointRuleDiverges": [("snapshot/timeline.go", "\tif v1 && !authz.EndpointsDistinct(tl.cur, b) {", "\tif v1 && !authz.EndpointsDistinct(nil, b) {")],
+    "regenEndpointPartial": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", " && o.Endpoint.Addr == a.Endpoint.Addr && o.Endpoint.Port == a.Endpoint.Port)")],
+    "restoreNodeIDNonCanonical": [NODEID_LAX],
+    "endpointShowsNoP2P": [("optext/optext.go", " + \" p2p \" + strconv.Itoa(int(e.P2PPort))", "")],
+    "endpointShowsNoNodeID": [("optext/optext.go", " + \" node \" + hex.EncodeToString(e.NodeID[:])", " + \" node \" + hex.EncodeToString(e.NodeID[:4])")],
+    "anchorSpecP2PEqualsPort": [("cli/regen.go", "if err != nil || port == 0 || port == uint64(ap.Port()) {", "if err != nil || port == 0 {")],
+    "anchorSpecNodeIDShort": [("cli/regen.go", "\tif len(node) != 2*len(e.NodeID) {", "\tif len(node) > 2*len(e.NodeID) {")],
+}
+ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointP2PTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointP2PTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenTimeline"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenTimeline"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenRegen"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenRegen"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
+MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
+PACKAGES.update({"endpointCrossPortTakenTimeline": "./snapshot/", "endpointNodeIDTakenTimeline": "./snapshot/", "endpointNodeIDTakenRegen": "./regen/", "endpointCrossPortTakenRegen": "./regen/"})
+PACKAGES.update({name: "./authz/" for name in ("endpointCrossPortTaken", "endpointNodeIDTaken", "endpointP2PTaken", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
+PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
+PACKAGES["timelineEndpointRuleDiverges"] = "./snapshot/"
+PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/",
+    "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

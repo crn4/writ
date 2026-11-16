@@ -169,7 +169,7 @@ func TestSnapshotRefusesAnchorAddressesUnderRules0(t *testing.T) {
 	f := opgen.NewEd25519(fmt.Sprintf("ctl/new%d", n.fresh))
 	o := n.op(op.KindAnchorSet)
 	o.Body.AnchorSet = op.AnchorSet{Remove: mustV(op.NewValidators()), Add: mustA(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{9}, Freshness: f.Pub,
-		HasEndpoint: true, Endpoint: op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}}))}
+		HasEndpoint: true, Endpoint: op2(203, 0, 113, 7)}))}
 	extra := n.sign(&o, n.quorum(), f)
 	s := honestSnap(t, n.after(), &p)
 	b, tr := s.reseal(t, &p, func(c *Control, _ [][]byte, _ *Head) {
@@ -204,7 +204,7 @@ func rules1CtlNet(t *testing.T) *ctlNet {
 func TestSnapshotCarriesAnchorAddresses(t *testing.T) {
 	p := DefaultParams()
 	n := rules1CtlNet(t)
-	ep := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}
+	ep := op2(203, 0, 113, 7)
 	n.commit(n.anchorAt(n.quorum(), 9, ep))
 	at := n.tm
 	n.next()
@@ -242,7 +242,7 @@ func TestSnapshotCarriesAnchorAddresses(t *testing.T) {
 }
 
 func op2(a, b, c, d byte) op.Endpoint {
-	return op.Endpoint{Addr: op.Address{Addr: [16]byte{a, b, c, d}, Size: 4}, Port: 26662}
+	return op.Endpoint{Addr: op.Address{Addr: [16]byte{a, b, c, d}, Size: 4}, Port: 26662, P2PPort: 26656, NodeID: [20]byte{a, b, c, d}}
 }
 
 func TestSnapshotRegenesisKeepsAnchorAddresses(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 )
 
 func endpoint(a, b, c, d byte, port uint16) op.Endpoint {
-	return op.Endpoint{Addr: op.Address{Addr: [16]byte{a, b, c, d}, Size: 4}, Port: port}
+	return op.Endpoint{Addr: op.Address{Addr: [16]byte{a, b, c, d}, Size: 4}, Port: port, P2PPort: port + 1, NodeID: [20]byte{a, b, c, d, byte(port >> 8), byte(port)}}
 }
 
 func (n *net) anchorSet(remove []byte, add ...op.Anchor) error {
@@ -96,5 +96,43 @@ func TestAnchorSetUnderRules1AtFour(t *testing.T) {
 	n.newBlock()
 	if err := n.anchorSet([]byte{9}); err != nil {
 		t.Fatalf("5 → 4: %v", err)
+	}
+}
+
+func TestAnchorSet1EndpointClashes(t *testing.T) {
+	ep := endpoint(203, 0, 113, 7, 26662)
+	with := func(port, p2p uint16, id byte) op.Endpoint {
+		e := ep
+		e.Port, e.P2PPort, e.NodeID = port, p2p, [20]byte{id}
+		return e
+	}
+	for _, c := range []struct {
+		name   string
+		remove []byte
+		add    []op.Endpoint
+		want   error
+	}{
+		{"one IP, four different ports", nil, []op.Endpoint{with(443, 444, 1)}, nil},
+		{"the kept anchor's service address", nil, []op.Endpoint{with(26662, 444, 1)}, ErrTaken},
+		{"the kept anchor's p2p address", nil, []op.Endpoint{with(443, 26663, 1)}, ErrTaken},
+		{"a service port that is the kept anchor's p2p port", nil, []op.Endpoint{with(26663, 444, 1)}, ErrTaken},
+		{"a p2p port that is the kept anchor's service port", nil, []op.Endpoint{with(443, 26662, 1)}, ErrTaken},
+		{"the kept anchor's node ID at another IP", nil, []op.Endpoint{func() op.Endpoint { e := endpoint(203, 0, 113, 8, 26662); e.NodeID = ep.NodeID; return e }()}, ErrTaken},
+		{"two added with one node ID", nil, []op.Endpoint{with(443, 444, 1), func() op.Endpoint { e := endpoint(203, 0, 113, 8, 26662); e.NodeID = [20]byte{1}; return e }()}, ErrTaken},
+		{"two added at one p2p address", nil, []op.Endpoint{with(443, 444, 1), with(445, 444, 2)}, ErrTaken},
+		{"the removed anchor's whole endpoint", []byte{9}, []op.Endpoint{ep}, nil},
+	} {
+		n := rules1Net(t, 1)
+		if err := n.anchorSet(nil, n.newAnchor(9, ep)); err != nil {
+			t.Fatal(err)
+		}
+		n.newBlock()
+		var adds []op.Anchor
+		for i, e := range c.add {
+			adds = append(adds, n.newAnchor(byte(20+i), e))
+		}
+		if err := n.anchorSet(c.remove, adds...); err != c.want {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }
