@@ -7,7 +7,7 @@ import (
 	"github.com/crn4/writ/op"
 )
 
-func TestReviewCheckerPoolOneAnchorSetV1(t *testing.T) {
+func TestAnchorSet1CheckerPoolOneAnchorSetV1(t *testing.T) {
 	n := rules1Net(t, 1)
 	c := NewChain(n.s, n.f.verify, n.now)
 	c.Implements(1)
@@ -39,7 +39,7 @@ func TestReviewCheckerPoolOneAnchorSetV1(t *testing.T) {
 	}
 }
 
-func TestReviewOnePerBlockRollsBackWithAFailedOp(t *testing.T) {
+func TestAnchorSet1OnePerBlockRollsBackWithAFailedOp(t *testing.T) {
 	n := rules1Net(t, 1)
 	bad := n.newAnchor(9, endpoint(203, 0, 113, 7, 26662))
 	n.pub("not-the-anchor")
@@ -76,7 +76,7 @@ func TestReviewOnePerBlockRollsBackWithAFailedOp(t *testing.T) {
 	}
 }
 
-func TestReviewReplaceThenSecondInBlock(t *testing.T) {
+func TestAnchorSet1ReplaceThenSecondInBlock(t *testing.T) {
 	n := rules1Net(t, 2)
 	if err := n.anchorSet([]byte{2}, n.newAnchor(9, endpoint(203, 0, 113, 7, 26662))); err != nil {
 		t.Fatalf("replace: %v", err)
@@ -86,7 +86,7 @@ func TestReviewReplaceThenSecondInBlock(t *testing.T) {
 	}
 }
 
-func TestReviewAddsSameEndpoint(t *testing.T) {
+func TestAnchorSet1AddsSameEndpoint(t *testing.T) {
 	n := rules1Net(t, 1)
 	ep := endpoint(203, 0, 113, 7, 26662)
 	if err := n.anchorSet(nil, n.newAnchor(9, ep), n.newAnchor(10, ep)); err != ErrTaken {
@@ -94,7 +94,7 @@ func TestReviewAddsSameEndpoint(t *testing.T) {
 	}
 }
 
-func TestReviewNetworkAddress(t *testing.T) {
+func TestAnchorSet1NetworkAddress(t *testing.T) {
 	n := rules1Net(t, 1)
 	net := n.s.Params().NetworkPrefix
 	var a op.Address
@@ -105,7 +105,7 @@ func TestReviewNetworkAddress(t *testing.T) {
 	}
 }
 
-func TestReviewRevokesFirstWithAnchorSet(t *testing.T) {
+func TestAnchorSet1RevokesFirstWithAnchorSet(t *testing.T) {
 	n := rules1Net(t, 1)
 	n.admin("A", "a", "t1", 2, 60)
 	c := NewChain(n.s, n.f.verify, n.now)
@@ -125,7 +125,7 @@ func TestReviewRevokesFirstWithAnchorSet(t *testing.T) {
 	}
 }
 
-func TestReviewKeptAnchorKeepsSince(t *testing.T) {
+func TestAnchorSet1KeptAnchorKeepsSince(t *testing.T) {
 	n := rules1Net(t, 1)
 	if err := n.anchorSet(nil, n.newAnchor(9, endpoint(203, 0, 113, 7, 26662))); err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 	"github.com/crn4/writ/op"
 )
 
-func TestReviewRecordKeptAddressedAnchor(t *testing.T) {
+func TestAnchorSet1RecordKeptAddressedAnchor(t *testing.T) {
 	ep := func(last byte) op.Endpoint {
 		return op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, last}, Size: 4}, Port: 26662}
 	}
@@ -42,7 +42,7 @@ func TestReviewRecordKeptAddressedAnchor(t *testing.T) {
 	}
 }
 
-func TestReviewRecordNetworkAddress(t *testing.T) {
+func TestAnchorSet1RecordNetworkAddress(t *testing.T) {
 	n := newNet(t, 3, 2)
 	n.s.SetUpgrade(n.g.Time, 1, n.timeH)
 	n.s.Commit()

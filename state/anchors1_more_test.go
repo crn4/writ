@@ -7,7 +7,7 @@ import (
 	"github.com/crn4/writ/op"
 )
 
-func TestReviewRegenesisAnchorAddressIsLong(t *testing.T) {
+func TestAnchorSet1RegenesisAnchorAddressIsLong(t *testing.T) {
 	w := newWorld(t)
 	s := w.s
 	ep := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}, Port: 26662}

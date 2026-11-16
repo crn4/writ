@@ -8,17 +8,18 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/internal/opgen"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 )
 
-type rvAdd struct {
+type addAnchor struct {
 	v  byte
 	ep op.Endpoint
 }
 
-func (n *ctlNet) rvAnchorSet(remove []byte, adds []rvAdd) []byte {
+func (n *ctlNet) anchorSetOp(remove []byte, adds []addAnchor) []byte {
 	rm := make([]op.ValidatorKey, len(remove))
 	for i, v := range remove {
 		rm[i] = op.ValidatorKey{v}
@@ -41,17 +42,17 @@ func (n *ctlNet) rvAnchorSet(remove []byte, adds []rvAdd) []byte {
 	return n.sign(&o, n.quorum(), cos...)
 }
 
-func TestReviewTimelineEndpointCases(t *testing.T) {
+func TestAnchorSet1TimelineEndpointCases(t *testing.T) {
 	p := DefaultParams()
 	n := rules1CtlNet(t)
 	ep := op2(203, 0, 113, 7)
-	n.commit(n.rvAnchorSet([]byte{1}, nil))
+	n.commit(n.anchorSetOp([]byte{1}, nil))
 	n.next()
-	n.commit(n.rvAnchorSet([]byte{2}, nil))
+	n.commit(n.anchorSetOp([]byte{2}, nil))
 	n.next()
-	n.commit(n.rvAnchorSet(nil, []rvAdd{{9, ep}}))
+	n.commit(n.anchorSetOp(nil, []addAnchor{{9, ep}}))
 	n.next()
-	n.commit(n.rvAnchorSet([]byte{9}, []rvAdd{{11, ep}}))
+	n.commit(n.anchorSetOp([]byte{9}, []addAnchor{{11, ep}}))
 	n.next()
 	n.commit(n.grant(n.quorum(), "b"))
 	s := honestSnap(t, n.after(), &p)
@@ -64,8 +65,10 @@ func TestReviewTimelineEndpointCases(t *testing.T) {
 		name string
 		tx   func() []byte
 	}{
-		{"two added at one address", func() []byte { return n.rvAnchorSet(nil, []rvAdd{{12, op2(203, 0, 113, 8)}, {13, op2(203, 0, 113, 8)}}) }},
-		{"an address in the network's /48", func() []byte { return n.rvAnchorSet(nil, []rvAdd{{12, op.Endpoint{Addr: inNet, Port: 443}}}) }},
+		{"two added at one address", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, op2(203, 0, 113, 8)}, {13, op2(203, 0, 113, 8)}})
+		}},
+		{"an address in the network's /48", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, op.Endpoint{Addr: inNet, Port: 443}}}) }},
 	} {
 		b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
 			ctl.Ops = append(ctl.Ops, Entry{Height: n.height, Time: n.tm, Tx: tc.tx()})
@@ -76,7 +79,7 @@ func TestReviewTimelineEndpointCases(t *testing.T) {
 	}
 }
 
-func TestReviewTimelineMatchesFoldV1(t *testing.T) {
+func TestAnchorSet1TimelineMatchesFoldV1(t *testing.T) {
 	p := DefaultParams()
 	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(203, 0, 113, 5)}
 	total, refused, regens := 0, 0, 0
@@ -111,16 +114,16 @@ func TestReviewTimelineMatchesFoldV1(t *testing.T) {
 						rm = append(rm, a.Validator[0])
 					}
 				}
-				var adds []rvAdd
+				var adds []addAnchor
 				for range rng.IntN(3) {
-					adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+					adds = append(adds, addAnchor{nextV, pool[rng.IntN(len(pool))]})
 					nextV++
 				}
 				if len(rm)+len(adds) == 0 {
-					adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+					adds = append(adds, addAnchor{nextV, pool[rng.IntN(len(pool))]})
 					nextV++
 				}
-				txs = append(txs, n.rvAnchorSet(rm, adds))
+				txs = append(txs, n.anchorSetOp(rm, adds))
 			}
 			errs := make([]error, len(txs))
 			if _, err := n.chain.Replay(txs, n.tm, errs); err != nil {
@@ -147,15 +150,15 @@ func TestReviewTimelineMatchesFoldV1(t *testing.T) {
 	t.Logf("applied %d, refused %d, regenesis %d", total, refused, regens)
 }
 
-func TestReviewTimelineVerdictMatchesFold(t *testing.T) {
-	rvVerdict(t, false)
+func TestAnchorSet1TimelineVerdictMatchesFold(t *testing.T) {
+	verdictOf(t, false)
 }
 
-func TestReviewTimelineVerdictDupValidators(t *testing.T) {
-	rvVerdict(t, true)
+func TestAnchorSet1TimelineVerdictDupValidators(t *testing.T) {
+	verdictOf(t, true)
 }
 
-func rvVerdict(t *testing.T, dupValidators bool) {
+func verdictOf(t *testing.T, dupValidators bool) {
 	p := DefaultParams()
 	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(127, 0, 0, 1)}
 	kinds := map[string]int{}
@@ -190,7 +193,7 @@ func rvVerdict(t *testing.T, dupValidators bool) {
 			if rng.IntN(10) == 0 {
 				rm = append(rm, 200)
 			}
-			var adds []rvAdd
+			var adds []addAnchor
 			for range rng.IntN(3) {
 				v := nextV
 				if rng.IntN(10) == 0 && len(cur) > 0 {
@@ -199,16 +202,16 @@ func rvVerdict(t *testing.T, dupValidators bool) {
 				if dupValidators && len(adds) > 0 && rng.IntN(3) == 0 {
 					v = adds[0].v
 				}
-				adds = append(adds, rvAdd{v, pool[rng.IntN(len(pool))]})
+				adds = append(adds, addAnchor{v, pool[rng.IntN(len(pool))]})
 				nextV++
 			}
 			if len(rm)+len(adds) == 0 {
-				adds = append(adds, rvAdd{nextV, pool[rng.IntN(len(pool))]})
+				adds = append(adds, addAnchor{nextV, pool[rng.IntN(len(pool))]})
 				nextV++
 			}
 			slices.Sort(rm)
 			rm = slices.Compact(rm)
-			tx := n.rvAnchorSet(rm, adds)
+			tx := n.anchorSetOp(rm, adds)
 			s := honestSnap(t, n.input(n.height+1, n.tm+10), &p)
 			mustVerify(t, s.b, &s.trust, &p)
 			b, tr := s.reseal(t, &p, func(ctl *Control, _ [][]byte, _ *Head) {
@@ -245,7 +248,7 @@ func rvVerdict(t *testing.T, dupValidators bool) {
 	}
 }
 
-func TestReviewTimelineDupValidatorV0(t *testing.T) {
+func TestAnchorSet1TimelineDupValidatorV0(t *testing.T) {
 	p := DefaultParams()
 	n := newCtlNet(t, 1, 1)
 	n.next()
@@ -277,5 +280,7 @@ func TestReviewTimelineDupValidatorV0(t *testing.T) {
 	if _, err := n.chain.Replay([][]byte{tx}, n.tm, errs); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("fold: %v; timeline: %v (ErrTimeline: %v)", errs[0], verr, errors.Is(verr, ErrTimeline))
+	if errs[0] != fold.ErrTaken || !errors.Is(verr, ErrTimeline) {
+		t.Fatalf("two added anchors with one validator under rules 0: fold %v, timeline %v", errs[0], verr)
+	}
 }

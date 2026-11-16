@@ -7,13 +7,13 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-func TestReviewAnchorTenureIs30Days(t *testing.T) {
+func TestAnchorSet1AnchorTenureIs30Days(t *testing.T) {
 	if AnchorTenure != 30*86400 {
 		t.Fatalf("AnchorTenure %d", AnchorTenure)
 	}
 }
 
-func TestReviewAnchorChange1More(t *testing.T) {
+func TestAnchorSet1AnchorChange1More(t *testing.T) {
 	const now = 1_800_000_000
 	set := func(n int) []state.Anchor {
 		out := make([]state.Anchor, n)
