@@ -68,8 +68,13 @@ func run(home string) error {
 	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
-	return n.Stop()
+	select {
+	case <-stop:
+		return n.Stop()
+	case err := <-n.App.Fatal():
+		n.Stop()
+		return err
+	}
 }
 
 func testnet(args []string) error {

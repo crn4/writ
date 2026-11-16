@@ -461,12 +461,13 @@ func holdFromOneSource(t *testing.T, addr string, n int) int {
 func TestFreshnessRounds(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 3)
+	c.waitHeight(1, 3)
 	rpc, err := rpchttp.NewWithClient(c.tn.URL(1), "/websocket", c.tlsClient(c.freshAnchors()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if st, err := rpc.Status(context.Background()); err != nil || st.SyncInfo.LatestBlockHeight < 3 {
-		t.Fatalf("CometBFT RPC through the anchor's TLS service: %v", err)
+		t.Fatalf("CometBFT RPC through the anchor's TLS service: %v %+v", err, st)
 	}
 	stranger, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
 	if err != nil {

@@ -105,14 +105,14 @@ MUTANTS = {
     "shortKeyNames": [("cli/cli.go", "return hex.EncodeToString(id[:])", "return hex.EncodeToString(id[:4])")],
     "retirePoolAnyFact": [("cli/ops.go", "if f, ok := st.FactByRef(r); !ok || st.Fact(f).Kind != state.FactPool {", "if _, ok := st.FactByRef(r); !ok {")],
     "retirePoolAnyKey": [("cli/ops.go", "if !ok || st.Key(k).Role != state.RolePool {", "if !ok {")],
-    "sameSecondPrepare": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t < a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "sameSecondPrepare": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) || a.unknownRules(t) != nil {", "\tif t < a.time || a.asleep(req.Time) || a.unknownRules(t) != nil {")],
     "sameSecondProcess": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && (t < a.time || a.asleep(req.Time)) {")],
     "sameSecondEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif t <= a.time || len(req.Txs) > 0 && a.asleep(req.Time) {")],
-    "wakePrepareIgnored": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", "\tif t <= a.time {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "wakePrepareIgnored": [("anchor/app.go", "\tif t <= a.time || a.asleep(req.Time) || a.unknownRules(t) != nil {", "\tif t <= a.time || a.unknownRules(t) != nil {")],
     "wakeProcessIgnored": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && t <= a.time {")],
     "wakeEmptyRefused": [("anchor/app.go", "\tif len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {", "\tif len(req.Txs) > 0 && t <= a.time || a.asleep(req.Time) {")],
     "paceNoUpdateBlocks": [("anchor/app.go", "\tif a.update > 0 && a.height < a.update+2 || a.cfg.HaltHeight > a.height {", "\tif a.update > 0 && a.height < a.update+1 || a.cfg.HaltHeight > a.height {")],
-    "paceNoRenewal": [("anchor/app.go", "\treturn min(a.chain.Table().ValidUntil(), renew)", "\treturn a.chain.Table().ValidUntil()")],
+    "paceNoRenewal": [("anchor/app.go", "\td := min(a.chain.Table().ValidUntil(), renew)", "\td := a.chain.Table().ValidUntil()")],
     "paceNotOnCommit": [("anchor/app.go", "\tif a.pace != nil {\n\t\ta.pace(a.nextBlock(a.clock()))\n\t}", "")],
     "checkNoTolerance": [("fold/check.go", "\tps := probes(t, tol, c.f.last)", "\tps := probes(t, 0, c.f.last)")],
     "checkAtHead": [("fold/check.go", "\tps := probes(t, tol, c.f.last)", "\tps := probes(c.f.last, tol, c.f.last)")],
@@ -142,7 +142,7 @@ MUTANTS = {
     "pulseStaleNoTime": [("anchor/pulse.go", "\tsp.time = p.pulseTime(&sp.pulse)\n", "")],
     "answerUnsynced": [("anchor/pulse.go", "\tif !p.synced() {\n\t\treturn nil, ErrUnsynced\n\t}", "")],
     "memberWindowAtHead": [("anchor/member.go", "\tat := uint64(max(e.now().Unix(), 0))", "\tat := uint64(max(e.blocks.LoadBlockMeta(e.blocks.Height()).Header.Time.Unix(), 0))")],
-    "paceNoValidUntil": [("anchor/app.go", "\treturn min(a.chain.Table().ValidUntil(), renew)", "\treturn renew")],
+    "paceNoValidUntil": [("anchor/app.go", "\td := min(a.chain.Table().ValidUntil(), renew)", "\td := renew")],
     "paceNoHalt": [("anchor/app.go", "\tif a.update > 0 && a.height < a.update+2 || a.cfg.HaltHeight > a.height {", "\tif a.update > 0 && a.height < a.update+2 {")],
     "paceRenewOverflow": [("anchor/app.go", "\tif renew < a.time {\n\t\trenew = ^uint64(0)\n\t}", "")],
     "paceUpdateLostOnStart": [("anchor/app.go", "\t\ta.update = a.height\n", "")],
@@ -199,7 +199,6 @@ MUTANTS = {
     "checkReplayAtHead": [("fold/check.go", "c.f.Apply(e, c.at[i]) != nil {", "c.f.Apply(e, c.f.last) != nil {"), ("fold/check.go", "\tfor i, end := range c.ends {", "\tfor _, end := range c.ends {")],
     "timeAheadAccepted": [("anchor/app.go", "\tif req.Time.After(a.clock().Add(time.Duration(a.cfg.TimeTolerance) * time.Second)) {", "\tif false {")],
     "haltIgnored": [("anchor/app.go", "return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }", "return false }")],
-    "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
     "regenGenesisNotAnchors": [("anchor/node.go", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn true", "\t\tfor _, a := range st.Control().Anchors {\n\t\t\tif bytes.Equal(a.Validator[:], key) {\n\t\t\t\treturn false")],
     "exportUnlocked": [("anchor/regenesis.go", "\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(", "\tif _, err := New(fold.Ed25519P256{}, nc.App); err != nil {\n\t\treturn nil, err\n\t}\n\tcfg := nc.comet(home)\n\tdb, err := dbm.NewDB(")],
     "dpNoOutbound": [("dataplane/dataplane.go", "\t\tif peer[f] || f == self || !t.InForce(f) {\n\t\t\tcontinue", "\t\tif true {\n\t\t\tcontinue")],
@@ -562,6 +561,30 @@ PACKAGES.update({name: "./state/" for name in ("upgradePendingUnhashed", "upgrad
 PACKAGES["regenAnyVersion"] = "./regen/"
 PACKAGES["regenVersionAtGenesis"] = "./regen/"
 MUTANTS.update({
+    "snapUpgradeNotControl": [("snapshot/index.go", " || k == op.KindUpgrade\n", "\n")],
+    "snapUpgradeNoRule": [("snapshot/timeline.go", "\tif !authz.Upgrade(*v, t, b.Version, b.At) {\n\t\treturn ErrTimeline", "\tif false {\n\t\treturn ErrTimeline")],
+    "snapUpgradeEndUnchecked": [("snapshot/timeline.go", ", ix.tl.version.Next != c.Next, ix.tl.version.At != c.At,", ",")],
+    "snapRegenAnyVersion": [("snapshot/timeline.go", "\tif r.AppVersion != tl.version.Version(ix.lastTime) && r.AppVersion != tl.version.Version(r.GenesisTime) {\n\t\treturn regen.ErrVersion", "\tif false {\n\t\treturn regen.ErrVersion")],
+    "snapUpgradeEndAnyT": [("snapshot/timeline.go", ", ix.tl.version.At != c.At,", ",")],
+    "snapRegenVersionNoLastTime": [("snapshot/timeline.go", "r.AppVersion != tl.version.Version(ix.lastTime) &&", "r.AppVersion != tl.version.AppVersion &&")],
+    "snapUpgradeAtLastTime": [("snapshot/index.go", "return ix.upgrade(c.Time, &b.Upgrade)", "return ix.upgrade(ix.lastTime, &b.Upgrade)")],
+    "snapRegenKeepsSwitch": [("snapshot/timeline.go", "\ttl.version = state.Control{AppVersion: r.AppVersion}\n", "\ttl.version.AppVersion = r.AppVersion\n")],
+})
+MUTANTS.update({
+    "anchorCheckTxPastT": [("anchor/app.go", "\tif a.chain.Implemented(now) {\n\t\tnotAfter, err = a.chain.CheckAt", "\tif true {\n\t\tnotAfter, err = a.chain.CheckAt")],
+    "anchorPrepareAtT": [("anchor/app.go",  " || a.unknownRules(t) != nil {\n\t\treturn &abci.ResponsePrepareProposal{}, nil", " {\n\t\treturn &abci.ResponsePrepareProposal{}, nil")],
+    "anchorFinalizeAtT": [("anchor/app.go", "\tif err := a.unknownRules(t); err != nil {\n\t\treturn nil, err", "\tif false {\n\t\treturn nil, nil")],
+    "anchorNoFatal": [("anchor/app.go", "\tselect {\n\tcase a.fatal <- err:\n\tdefault:\n\t}\n", "")],
+    "anchorProcessAtT": [("anchor/app.go", "\tif err != nil || a.unknownRules(t) != nil {\n\t\treturn reject, nil", "\tif err != nil {\n\t\treturn reject, nil")],
+    "anchorStartUnknownRules": [("anchor/app.go", "\tif a.s != nil && a.s.Version(a.time) > fold.Rules {", "\tif false {")],
+    "anchorInitAnyApp": [("anchor/app.go", "\tif req.ConsensusParams.GetVersion().GetApp() != c.AppVersion {", "\tif false {")],
+    "anchorNoWakeAtT": [("anchor/app.go", "\tif c := a.s.Control(); c.At > a.time {", "\tif c := a.s.Control(); false {")],
+    "anchorInfoFolded": [("anchor/app.go", "\t\tr.AppVersion = a.chainApp", "\t\tr.AppVersion = a.s.Control().Version(a.time)")],
+    "checkTxUnknownUpgrade": [("fold/check.go", "\tif e.Op.Kind == op.KindUpgrade && e.Op.Body.Upgrade.Version > c.f.known {", "\tif e.Op.Kind == op.KindUpgrade && false {")],
+})
+PACKAGES.update({name: "anchor:TestUpgrade.*|TestCheckTxRefusesUnknownUpgrade" for name in ("anchorCheckTxPastT", "anchorPrepareAtT", "anchorFinalizeAtT", "anchorNoFatal", "anchorProcessAtT", "anchorStartUnknownRules", "anchorInitAnyApp", "anchorNoWakeAtT", "anchorInfoFolded", "checkTxUnknownUpgrade")})
+PACKAGES.update({name: "./snapshot/" for name in ("snapUpgradeNotControl", "snapUpgradeNoRule", "snapUpgradeEndUnchecked", "snapRegenAnyVersion", "snapRegenKeepsSwitch", "snapUpgradeEndAnyT", "snapRegenVersionNoLastTime", "snapUpgradeAtLastTime")})
+MUTANTS.update({
     "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
     "regenRootSameKeyTwice": [("regen/regen.go", "if c == index || a == alg && string(b) == string(raw) {", "if c == index || false && a == alg && string(b) == string(raw) {")],
     "regenRootKeysNoThreshold": [("regen/regen.go", "\tif threshold == 0 {\n\t\treturn ErrSignature\n\t}\n", "")],
@@ -656,7 +679,7 @@ PACKAGES.update({name: "anchor:TestPulse.*|TestSignGate.*|TestMonoClock|TestFres
 PACKAGES["movedWhileSyncing"] = "anchor:TestRecentByTheAnchorsClock"
 PACKAGES["heldNoReconcile"] = "anchor:TestHeldReconcilesWithTheMempool"
 PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in ("guardNoUpper", "clockErrorZero", "pulseNoUpper")})
-PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "appVersionDropped": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
+PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
                                          "submitRevokeSubjectAnyState", "submitAnyOpAtCounter", "submitStopsOnAnswer", "submitCountersAfterUnknown", "queueListDrops",
@@ -1825,7 +1848,7 @@ VERIFY_MUTANTS = {
     'snapVerifyAnchorsPrevAnyKey': [('snapshot/verify.go', '\t\t\treturn st.Key(a.Freshness).ID == id', '\t\t\treturn true')],
     'snapVerifyAnchorsPrevCount': [('snapshot/verify.go', '\tif m.AnchorsPrev.Len() != len(set) {\n\t\treturn false\n\t}\n', '')],
     'snapNoGenesisParams': [('snapshot/timeline.go', '\tif ix.st.Params() != o.params {', '\tif false {')],
-    'snapNoAppVersion': [('snapshot/timeline.go', '\t\tix.tl.appVersion != c.AppVersion,\n', '')],
+    'snapNoAppVersion': [('snapshot/timeline.go', '\t\tix.tl.version.AppVersion != c.AppVersion, ix.tl.version.Next', '\t\tix.tl.version.Next')],
 }
 MUTANTS.update(VERIFY_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in VERIFY_MUTANTS})
@@ -2002,7 +2025,7 @@ PINNED_MUTANTS = {
     "pinnedEquivocationCounted": [("agent/follow/pinned.go", "\tif to.Height == p.last.Height || ahead && p.disputed(ctx, &to) {", "\tif ahead && p.disputed(ctx, &to) {")],
     "pinnedConflictsUncounted": [("agent/follow/pinned.go", "\t\tp.ignored.Add(1)\n", "")],
     "pinnedReopenForgetsRoot": [("agent/follow/pinned.go", "\tif int64(l.Height()) == root.Height {\n\t\tp.last, p.lastTime = root, l.Time()\n\t}\n", "")],
-    "followImportsComet": [("agent/follow/follow.go", "\t\"github.com/crn4/writ/block\"\n\t\"github.com/crn4/writ/ledger\"\n", "\t_ \"github.com/cometbft/cometbft/types\"\n\t\"github.com/crn4/writ/block\"\n\t\"github.com/crn4/writ/ledger\"\n")],
+    "followImportsComet": [("agent/follow/follow.go", "\t\"github.com/crn4/writ/block\"\n", "\t_ \"github.com/cometbft/cometbft/types\"\n\t\"github.com/crn4/writ/block\"\n")],
     "fatalNoRoot": [("agent/follow/follow.go", " ||\n\t\terrors.Is(err, ErrRoot) || errors.Is(err, ErrOld)", " ||\n\t\terrors.Is(err, ErrOld)")],
 }
 MUTANTS.update(PINNED_MUTANTS)

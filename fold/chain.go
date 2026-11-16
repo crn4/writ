@@ -108,3 +108,14 @@ func (c *Chain) Table() *access.Table {
 	}
 	return c.table.Load()
 }
+
+func (c *Chain) Implements(v uint64) {
+	c.f.known = v
+	if c.check != nil {
+		c.check.f.known = v
+	}
+}
+
+func (c *Chain) Implemented(t uint64) bool {
+	return c.f.s.Version(t) <= c.f.known
+}

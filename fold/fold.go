@@ -25,9 +25,8 @@ var (
 	ErrReserved  = errors.New("fold: a route to the network's, loopback, multicast or link-local addresses")
 	ErrDNS       = errors.New("fold: a Route's DNS server outside its prefixes or in reserved addresses")
 	ErrUpgrade   = errors.New("fold: the chain runs rules this release does not implement; update")
+	ErrNewRules  = errors.New("fold: an Upgrade to rules this release does not implement")
 )
-
-const Rules uint64 = 0
 
 type Verifier interface {
 	Verify(alg sig.Alg, key []byte, msg []byte, s *sig.Signature) bool

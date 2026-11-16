@@ -345,7 +345,7 @@ func (ix *Index) add(e *Entry, part, off uint32) error {
 }
 
 func control(k op.Kind) bool {
-	return k == op.KindRootKeys || k == op.KindAnchorSet
+	return k == op.KindRootKeys || k == op.KindAnchorSet || k == op.KindUpgrade
 }
 
 func (ix *Index) envelope(pos uint32, c *Carried, o *op.Op, inControl bool) error {
@@ -519,6 +519,8 @@ func (ix *Index) body(pos uint32, c *Carried, o *op.Op) error {
 		return ix.rootKeys(pos, &b.RootKeys)
 	case op.KindAnchorSet:
 		return ix.anchorSet(pos, c.Height, &b.AnchorSet)
+	case op.KindUpgrade:
+		return ix.upgrade(c.Time, &b.Upgrade)
 	default:
 		return ErrOpKind
 	}

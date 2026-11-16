@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
 
@@ -32,6 +33,9 @@ func (c *Checker) CheckAt(tx []byte, t, tol uint64) (uint64, error) {
 	e := &c.f.env
 	if err := e.Decode(tx, &lim); err != nil {
 		return 0, err
+	}
+	if e.Op.Kind == op.KindUpgrade && e.Op.Body.Upgrade.Version > c.f.known {
+		return 0, ErrNewRules
 	}
 	var err error
 	ps := probes(t, tol, c.f.last)

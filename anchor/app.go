@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -21,8 +23,9 @@ import (
 	"github.com/crn4/writ/state"
 )
 
+var Version = "writ-anchor/1 rules " + strconv.FormatUint(fold.Rules, 10)
+
 const (
-	Version   = "writ-anchor/1"
 	codespace = "writ"
 	codeError = 1
 )
@@ -35,6 +38,8 @@ var (
 	ErrHeight     = errors.New("anchor: the block height does not follow the last one")
 	ErrHalted     = errors.New("anchor: the block is above the halt height")
 	ErrStarted    = errors.New("anchor: the chain is already initialized")
+	ErrAppVersion = errors.New("anchor: the CometBFT application version differs from the state's")
+	ErrRules      = errors.New("anchor: the chain runs rules this release does not implement; update writ-anchor")
 )
 
 type App struct {
@@ -64,6 +69,8 @@ type App struct {
 	keep      [][]byte
 	clock     func() time.Time
 	view      atomic.Pointer[directory]
+	chainApp  uint64
+	fatal     chan error
 }
 
 func New(v fold.Verifier, cfg Config) (*App, error) {
@@ -74,10 +81,13 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now, guard: newGuard()}
+	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now, guard: newGuard(), fatal: make(chan error, 1)}
 	a.snaps.p = cfg.snapshotParams()
 	if err := a.loadSnapshot(); err != nil {
 		return nil, err
+	}
+	if a.s != nil && a.s.Version(a.time) > fold.Rules {
+		return nil, rulesError(a.s.Control(), a.time)
 	}
 	if a.s != nil {
 		a.chain = fold.NewChain(a.s, v, a.time)
@@ -98,15 +108,20 @@ func (a *App) Skipped() []Skipped { return a.skipped }
 
 func (a *App) halted(height int64) bool { return a.cfg.HaltHeight > 0 && height > a.cfg.HaltHeight }
 
-func (a *App) initResponse() *abci.ResponseInitChain {
+func (a *App) initResponse(req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
+	c := a.s.Control()
+	if req.ConsensusParams.GetVersion().GetApp() != c.AppVersion {
+		return nil, ErrAppVersion
+	}
+	a.chainApp = c.AppVersion
 	return &abci.ResponseInitChain{AppHash: slices.Clone(a.hash[:]),
-		ConsensusParams: &cmtproto.ConsensusParams{Version: &cmtproto.VersionParams{App: a.s.Control().AppVersion}}}
+		ConsensusParams: &cmtproto.ConsensusParams{Version: &cmtproto.VersionParams{App: c.AppVersion}}}, nil
 }
 
 func (a *App) Info(context.Context, *abci.RequestInfo) (*abci.ResponseInfo, error) {
 	r := &abci.ResponseInfo{Version: Version, LastBlockHeight: a.height}
 	if a.s != nil {
-		r.AppVersion = a.s.Control().AppVersion
+		r.AppVersion = a.chainApp
 	}
 	if a.height > 0 {
 		r.LastBlockAppHash = slices.Clone(a.hash[:])
@@ -135,7 +150,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 			return nil, ErrValidators
 		}
 		a.mark()
-		return a.initResponse(), nil
+		return a.initResponse(req)
 	}
 	g, err := genesis.Parse(req.AppStateBytes)
 	if err != nil {
@@ -164,7 +179,7 @@ func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.Re
 	a.hash = s.AppHash()
 	a.snaps.triedAt = g.Time
 	a.mark()
-	return a.initResponse(), nil
+	return a.initResponse(req)
 }
 
 func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.ResponseCheckTx, error) {
@@ -180,7 +195,10 @@ func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.Respon
 	if err != nil {
 		return nil, err
 	}
-	notAfter, err := a.chain.CheckAt(req.Tx, now, 2*a.cfg.ClockError)
+	notAfter, err := uint64(0), error(ErrRules)
+	if a.chain.Implemented(now) {
+		notAfter, err = a.chain.CheckAt(req.Tx, now, 2*a.cfg.ClockError)
+	}
 	if err != nil {
 		if req.Type == abci.CheckTxType_Recheck {
 			a.guard.drop(req.Tx)
@@ -204,7 +222,7 @@ func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposa
 	if err != nil {
 		return nil, err
 	}
-	if t <= a.time || a.asleep(req.Time) {
+	if t <= a.time || a.asleep(req.Time) || a.unknownRules(t) != nil {
 		return &abci.ResponsePrepareProposal{}, nil
 	}
 	txs := fit(req.Txs, req.MaxTxBytes)
@@ -239,7 +257,7 @@ func (a *App) ProcessProposal(_ context.Context, req *abci.RequestProcessProposa
 		return reject, nil
 	}
 	t, err := seconds(req.Time)
-	if err != nil {
+	if err != nil || a.unknownRules(t) != nil {
 		return reject, nil
 	}
 	if len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {
@@ -269,6 +287,9 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	}
 	t, err := seconds(req.Time)
 	if err != nil {
+		return nil, err
+	}
+	if err := a.unknownRules(t); err != nil {
 		return nil, err
 	}
 	before := a.s.Control().Anchors
@@ -340,7 +361,11 @@ func (a *App) deadline() uint64 {
 	if renew < a.time {
 		renew = ^uint64(0)
 	}
-	return min(a.chain.Table().ValidUntil(), renew)
+	d := min(a.chain.Table().ValidUntil(), renew)
+	if c := a.s.Control(); c.At > a.time {
+		d = min(d, c.At)
+	}
+	return d
 }
 
 func (a *App) mark() {
@@ -473,4 +498,25 @@ func validatorUpdates(before, after []state.Anchor) []abci.ValidatorUpdate {
 		return bytes.Compare(x.PubKey.GetEd25519(), y.PubKey.GetEd25519())
 	})
 	return out
+}
+
+func (a *App) Fatal() <-chan error { return a.fatal }
+
+func (a *App) unknownRules(t uint64) error {
+	if a.chain.Implemented(t) {
+		return nil
+	}
+	err := rulesError(a.s.Control(), t)
+	select {
+	case a.fatal <- err:
+	default:
+	}
+	return err
+}
+
+func rulesError(c state.Control, t uint64) error {
+	if c.At != 0 && t >= c.At {
+		return fmt.Errorf("%w: rules %d from %s", ErrRules, c.Next, time.Unix(int64(c.At), 0).UTC().Format(time.RFC3339))
+	}
+	return fmt.Errorf("%w: rules %d", ErrRules, c.Version(t))
 }

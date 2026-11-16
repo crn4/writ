@@ -59,7 +59,7 @@ type timeline struct {
 	startAt    uint64
 	nextRegen  int
 	rootLast   uint64
-	appVersion uint64
+	version    state.Control
 	pubs       []op.PubKey
 	raw        []byte
 	ids        []regen.Anchor
@@ -108,7 +108,7 @@ func (ix *Index) startTimeline() error {
 	tl := &ix.tl
 	tl.roots, tl.rootKeys, tl.anchorVers, tl.anchorKeys = tl.roots[:0], tl.rootKeys[:0], tl.anchorVers[:0], tl.anchorKeys[:0]
 	tl.chains, tl.cur, tl.start = tl.chains[:0], tl.cur[:0], tl.start[:0]
-	tl.startAt, tl.nextRegen, tl.rootLast, tl.appVersion = 0, 0, 0, 0
+	tl.startAt, tl.nextRegen, tl.rootLast, tl.version = 0, 0, 0, state.Control{}
 	o := &ix.origin
 	if ix.st.Params() != o.params {
 		return ErrParamsDoc
@@ -163,6 +163,9 @@ func (ix *Index) regenesis(e *RegenEntry) error {
 	if err := r.Check(uint64(tl.nextRegen), ix.chainID(), ix.lastTime); err != nil {
 		return err
 	}
+	if r.AppVersion != tl.version.Version(ix.lastTime) && r.AppVersion != tl.version.Version(r.GenesisTime) {
+		return regen.ErrVersion
+	}
 	keys, threshold := ix.RootAt(uint32(len(ix.ops)))
 	tl.pubs, tl.raw = tl.pubs[:0], tl.raw[:0]
 	for _, k := range keys {
@@ -204,7 +207,16 @@ func (ix *Index) regenesis(e *RegenEntry) error {
 	}
 	ix.pushAnchors(pos)
 	tl.chains = append(tl.chains, chainVersion{height: e.Height, chainID: r.ChainID})
-	tl.appVersion = r.AppVersion
+	tl.version = state.Control{AppVersion: r.AppVersion}
+	return nil
+}
+
+func (ix *Index) upgrade(t uint64, b *op.Upgrade) error {
+	v := &ix.tl.version
+	if !authz.Upgrade(*v, t, b.Version, b.At) {
+		return ErrTimeline
+	}
+	v.AppVersion, v.Next, v.At = v.Version(t), b.Version, b.At
 	return nil
 }
 
@@ -291,7 +303,7 @@ func (ix *Index) finishTimeline() error {
 	switch {
 	case ix.tl.nextRegen != len(ix.control.Regenesis),
 		uint64(len(ix.control.Regenesis)) != c.Regenesis,
-		ix.tl.appVersion != c.AppVersion,
+		ix.tl.version.AppVersion != c.AppVersion, ix.tl.version.Next != c.Next, ix.tl.version.At != c.At,
 		!bytes.Equal(ix.chainID(), c.ChainID),
 		!slices.Equal(keys, c.RootKeys), threshold != c.Threshold,
 		!slices.Equal(ix.tl.cur, c.Anchors),

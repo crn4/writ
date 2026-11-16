@@ -188,6 +188,12 @@ func (n *ctlNet) regen(appVersion uint64, signers []*opgen.Key) *regen.Record {
 	return r
 }
 
+func (n *ctlNet) upgrade(signers []*opgen.Key, version, at uint64) []byte {
+	o := n.op(op.KindUpgrade)
+	o.Body.Upgrade = op.Upgrade{Version: version, At: at}
+	return n.sign(&o, signers)
+}
+
 func signRecord(r *regen.Record, signers []*opgen.Key) {
 	r.RootSigs = nil
 	for i, k := range signers {
@@ -479,7 +485,7 @@ func TestVerifyRefuses(t *testing.T) {
 				signRecord(&r, oldRegenSigners(full))
 				c.Regenesis[0].Record = &r
 			})
-		}, ErrControlEnd},
+		}, regen.ErrVersion},
 		{"RootKeys dropped", func() ([]byte, Trust) {
 			return ctl.reseal(t, &p, func(c *Control, _ [][]byte, _ *Head) {
 				i := controlTx(ctl, op.KindRootKeys)
