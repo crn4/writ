@@ -341,7 +341,7 @@ func TestAnchorAddCoSignsIntroducesWaitsAndSubmits(t *testing.T) {
 		t.Fatalf("chain.json rpc %q, trust %d: %v", c.RPC, c.TrustHeight, err)
 	}
 	r.s.run("chain sync")
-	if got := r.f.links[len(r.f.links)-1].RPC; !slices.Contains(got, "https://"+ncAddr) {
+	if got := rosterURLs(r.ledger().State(), r.f.links[len(r.f.links)-1].RPC); !slices.Contains(got, "https://"+ncAddr) {
 		t.Fatalf("the added anchor is not followed: %q", got)
 	}
 	list := r.s.run("anchor list")

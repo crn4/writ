@@ -172,9 +172,8 @@ MUTANTS = {
     "pulseTimeAny": [('fresh/verify.go', '\t\tif 3*acc > 2*total {', '\t\tif acc > 0 {')],
     "pulseTimeNoSig": [('fresh/verify.go', '\t\tif !set[j].Anchor.Key.Verify(msg, &s.Sig) {', '\t\tif false {')],
     "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {', '\tif j < 0 || a.Pulse.Height < 1 {')],
-    "gateIgnoresApplied": [('agent/gate/gate.go', '\tif newest != nil && height() < newest.Height {', '\tif false {')],
     "gateCountsAhead": [('agent/gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
-    "gateAheadFails": [('agent/gate/gate.go', 'return code != CodeOK && code != CodeAhead && code != CodeNone }', 'return code != CodeOK && code != CodeNone }')],
+    "gateAheadFails": [('agent/gate/gate.go', '\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n', '\t\t\tfailed[i] = true\n\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n')],
     "chainClimbsUntimed": [('agent/chain/chain.go', '\tif err != nil || !c.Gate.Timed() {', '\tif err != nil || !c.Gate.Timed() && false {')],
     "chainNeverClimbs": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn false && err == nil && g.rule.Granted(boot)')],
     "gateTimedAnyBoot": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
@@ -695,7 +694,7 @@ PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
 PACKAGES["gateHidesTrustExpiry"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
-PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateIgnoresApplied", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails")})
+PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
@@ -3009,7 +3008,6 @@ CLI_ROSTER_MUTANTS = {
     "cliKeepsRPCWhenAllAddressed": [("cli/roster.go", "\taddressed := stateURLs(s)\n\tif !addressless(s) {", "\taddressed := stateURLs(s)\n\tif false {")],
     "cliDevicesRelayOfBootOnly": [("cli/roster.go", " && port != 0 && slices.Contains(addressed, u) {", " && port != 0 && slices.Contains(addressed, u) && false {")],
     "cliTrustPeriodUnbounded": [("cli/chain.go", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) ||", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) && false ||")],
-    "syncRPCOnly": [("cli/chain.go", "RPC: rosterURLs(l.State(), c.RPC), TrustPeriod:", "RPC: c.RPC, TrustPeriod:")],
 }
 MUTANTS.update(CLI_ROSTER_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in CLI_ROSTER_MUTANTS})
@@ -3020,6 +3018,21 @@ PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" 
 
 MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")]
 PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand,rules1"
+
+REVIEW_ROSTER_MUTANTS = {
+    "chainEntryAnchorDropped": [("agent/chain/chain.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, c.fresh)}")],
+    "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],
+    "memberRosterUnsubscribed": [("agent/run/member.go", "\tsrc.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })", "\t_, _, _, _ = src, set, client, maxAnswer")],
+    "rosterChangeNoWake": [("agent/run/run.go", "\tcase a.moved <- struct{}{}:\n\tdefault:", "\tdefault:")],
+    "mobileEntryAnchorDropped": [("agent/mobile/mobile.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fc)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, c.fc)}")],
+    "mobileSourcesNotSwapped": [("agent/mobile/mobile.go", "\tif err := c.pinned.SetSources(sources, nil); err != nil {", "\tif err := c.pinned.SetSources(sources[:0:0], nil); false && err != nil {")],
+    "mobileServerAnchorsStatic": [("agent/mobile/mobile.go", "\tc.server.SetAnchors(serverAnchors(&r, c.client))\n", "")],
+    "mobileRetargetWhileStale": [("agent/mobile/mobile.go", "\tif i.installed.Load() {\n\t\ti.target(via)", "\tif true {\n\t\ti.target(via)")],
+}
+MUTANTS.update(REVIEW_ROSTER_MUTANTS)
+PACKAGES["chainEntryAnchorDropped"] = "agent/chain:TestRosterFollowsTheState"
+PACKAGES.update({name: "agent/run:TestRoster.*" for name in ("agentRosterUnsubscribed", "memberRosterUnsubscribed", "rosterChangeNoWake")})
+PACKAGES.update({name: "agent/mobile:TestPhone(FollowsTheAnchorSet|AsksTheAnchorsOfTheState)$" for name in ("mobileEntryAnchorDropped", "mobileSourcesNotSwapped", "mobileServerAnchorsStatic", "mobileRetargetWhileStale")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

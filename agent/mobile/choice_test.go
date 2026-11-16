@@ -289,18 +289,18 @@ func TestGatewaysThroughTheRelay(t *testing.T) {
 	}
 	id := func(f state.FID) op.KeyID { return op.KeyID{byte(f)} }
 	server := [32]byte{3}
-	got := gatewayPeers(peers, id, &server, via)
+	got := withTargets(routedPeers(peers, id, &server), via)
 	k := op.KeyID{2}
 	if len(got) != 1 || got[0].wg != [32]byte{2} || got[0].node != k || got[0].target != relay.Target(via, &k) {
 		t.Fatalf("gateways %+v", got)
 	}
-	if got := gatewayPeers(peers, id, &server, netip.AddrPort{}); got != nil {
+	if got := withTargets(routedPeers(peers, id, &server), netip.AddrPort{}); got != nil {
 		t.Fatalf("gateways without a relay: %+v", got)
 	}
 	e := &endpoints{}
 	e.at.Store(&serverAt{at: "192.0.2.1:51820"})
 	e.key.Store(&server)
-	gws := gatewayPeers(peers, id, nil, via)
+	gws := withTargets(routedPeers(peers, id, nil), via)
 	e.gateways.Store(&gws)
 	for _, tc := range []struct {
 		key  [32]byte

@@ -16,11 +16,10 @@ type Boot struct {
 }
 
 type Entry struct {
-	Anchor    op.KeyID
-	URL       string
-	Reflect   netip.AddrPort
-	Relay     netip.AddrPort
-	FromState bool
+	Anchor  op.KeyID
+	URL     string
+	Reflect netip.AddrPort
+	Relay   netip.AddrPort
 }
 
 type Roster struct {
@@ -53,7 +52,7 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 			continue
 		}
 		ip := Addr(e.Addr)
-		en := Entry{Anchor: s.Key(set[i].Freshness).ID, URL: ServiceURL(ip, e.Port), Reflect: netip.AddrPortFrom(ip, e.Port), FromState: true}
+		en := Entry{Anchor: s.Key(set[i].Freshness).ID, URL: ServiceURL(ip, e.Port), Reflect: netip.AddrPortFrom(ip, e.Port)}
 		if relayPort != 0 {
 			en.Relay = netip.AddrPortFrom(ip, relayPort)
 		}

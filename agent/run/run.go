@@ -81,6 +81,7 @@ type Agent struct {
 	bind    *reflex.Bind
 	reflect atomic.Pointer[[]netip.AddrPort]
 	relays  atomic.Pointer[[]netip.AddrPort]
+	moved   chan struct{}
 	sym     atomic.Bool
 	relayed atomic.Int32
 	plane
@@ -189,7 +190,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	g, l := ch.Genesis, ch.Ledger
-	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, chain: ch, http: ch.HTTP, plane: plane{log: log, parent: parent}, gate: ch.Gate,
+	a := &Agent{cfg: cfg, keys: k, chainID: ch.ChainID, l: l, chain: ch, http: ch.HTTP, plane: plane{log: log, parent: parent}, gate: ch.Gate, moved: make(chan struct{}, 1),
 		network: string(g.Params.NetworkName.Bytes())}
 	if rebinding {
 		a.bound.b, a.bound.idle = rb, dialer.Reset
@@ -332,9 +333,18 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 	w := reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Seq: seq,
 		Book: &a.book, Set: a.tun.SetEndpoint, Routable: a.routable, Log: a.log, Policy: policy})
 	a.reach = w
-	a.useRoster(a.chain.Roster())
-	a.chain.SetOnRoster(a.useRoster)
+	a.watchRoster(a.chain)
 	return w, nil
+}
+
+type rosterSource interface {
+	Roster() *roster.Roster
+	SetOnRoster(func(*roster.Roster))
+}
+
+func (a *Agent) watchRoster(src rosterSource) {
+	a.useRoster(src.Roster())
+	src.SetOnRoster(a.useRoster)
 }
 
 func (a *Agent) useRoster(r *roster.Roster) {
@@ -347,6 +357,10 @@ func (a *Agent) useRoster(r *roster.Roster) {
 	a.relays.Store(&relays)
 	a.reach.SetAnchors(anchors)
 	a.reach.SetRelays(relays)
+	select {
+	case a.moved <- struct{}{}:
+	default:
+	}
 }
 
 func (a *Agent) relayList() []netip.AddrPort {
@@ -466,6 +480,8 @@ func (a *Agent) endpoints(ctx context.Context) {
 				return
 			case <-round.C:
 				ifcs, next = a.interfaces(), true
+			case <-a.moved:
+				soon.Reset(max(time.Until(last.Add(gap)), 0))
 			case <-a.peers.wake:
 				if wait := time.Until(last.Add(gap)); wait > 0 {
 					soon.Reset(wait)

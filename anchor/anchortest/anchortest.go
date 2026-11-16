@@ -170,6 +170,7 @@ func (c *Cluster) Start(i int) {
 	c.T.Helper()
 	cmd := exec.Command(c.bin, "run", c.TN.Home(i))
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	reaped(cmd)
 	logf, err := os.Create(filepath.Join(c.TN.Home(i), "anchor.log"))
 	if err != nil {
 		c.T.Fatal(err)

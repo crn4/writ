@@ -85,27 +85,27 @@ func TestBuild(t *testing.T) {
 		}, 26662, []Entry{
 			{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.1:26662")},
 			{URL: "https://198.51.100.2:26660"},
-			{Anchor: idOf("c"), URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662"), FromState: true},
+			{Anchor: idOf("c"), URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662")},
 		}, 0},
 		{"no relay port: no relay from the state", 1, func(t *testing.T, s *state.State) {
 			change(t, s, nil, addressed("c", 3, "2001:db8::3", 8443))
 		}, 0, []Entry{
 			{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.1:26662")},
 			{URL: "https://198.51.100.2:26660"},
-			{Anchor: idOf("c"), URL: "https://[2001:db8::3]:8443", Reflect: netip.MustParseAddrPort("[2001:db8::3]:8443"), FromState: true},
+			{Anchor: idOf("c"), URL: "https://[2001:db8::3]:8443", Reflect: netip.MustParseAddrPort("[2001:db8::3]:8443")},
 		}, 0},
 		{"every anchor addressed: the config is ignored", 1, func(t *testing.T, s *state.State) {
 			change(t, s, nil, addressed("c", 3, "203.0.113.3", 443), addressed("d", 4, "203.0.113.4", 443))
 			change(t, s, []op.ValidatorKey{{1}})
 		}, 26662, []Entry{
-			{Anchor: idOf("c"), URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662"), FromState: true},
-			{Anchor: idOf("d"), URL: "https://203.0.113.4:443", Reflect: netip.MustParseAddrPort("203.0.113.4:443"), Relay: netip.MustParseAddrPort("203.0.113.4:26662"), FromState: true},
+			{Anchor: idOf("c"), URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662")},
+			{Anchor: idOf("d"), URL: "https://203.0.113.4:443", Reflect: netip.MustParseAddrPort("203.0.113.4:443"), Relay: netip.MustParseAddrPort("203.0.113.4:26662")},
 		}, 2},
 		{"a config URL of an addressed anchor: the state's entry", 1, func(t *testing.T, s *state.State) {
 			change(t, s, nil, addressed("c", 3, "198.51.100.2", 26660))
 		}, 26662, []Entry{
 			{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.1:26662")},
-			{Anchor: idOf("c"), URL: "https://198.51.100.2:26660", Reflect: netip.MustParseAddrPort("198.51.100.2:26660"), Relay: netip.MustParseAddrPort("198.51.100.2:26662"), FromState: true},
+			{Anchor: idOf("c"), URL: "https://198.51.100.2:26660", Reflect: netip.MustParseAddrPort("198.51.100.2:26660"), Relay: netip.MustParseAddrPort("198.51.100.2:26662")},
 		}, 0},
 	}
 	for _, c := range cases {
@@ -124,7 +124,7 @@ func TestLists(t *testing.T) {
 	r := Roster{Entries: []Entry{
 		{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.9:26662")},
 		{URL: "https://198.51.100.2:26660", Relay: netip.MustParseAddrPort("198.51.100.9:26662")},
-		{URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662"), FromState: true},
+		{URL: "https://203.0.113.3:443", Reflect: netip.MustParseAddrPort("203.0.113.3:443"), Relay: netip.MustParseAddrPort("203.0.113.3:26662")},
 	}}
 	if got := r.URLs(); !slices.Equal(got, []string{"https://198.51.100.1:26660", "https://198.51.100.2:26660", "https://203.0.113.3:443"}) {
 		t.Fatalf("urls %v", got)

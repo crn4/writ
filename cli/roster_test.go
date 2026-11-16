@@ -23,7 +23,11 @@ func TestAnchorsFromTheState(t *testing.T) {
 	synced := func() []string {
 		t.Helper()
 		r.s.run("chain sync")
-		return r.f.links[len(r.f.links)-1].RPC
+		k := r.f.links[len(r.f.links)-1]
+		if !slices.Equal(k.RPC, []string{rpc}) {
+			t.Fatalf("the follower gets rpc %q, not the configured one", k.RPC)
+		}
+		return rosterURLs(r.ledger().State(), k.RPC)
 	}
 	if got := synced(); !slices.Equal(got, []string{rpc, a1, a2}) {
 		t.Fatalf("beside the genesis anchor: %q", got)

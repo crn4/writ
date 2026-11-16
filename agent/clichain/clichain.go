@@ -34,7 +34,7 @@ func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.He
 	height := int64(l.Height()) + 1
 	hc := client(k)
 	var errs []error
-	for _, u := range k.RPC {
+	for _, u := range rosterOf(l, k.RPC) {
 		b, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
 		if err != nil {
 			return cli.Head{}, err
@@ -69,7 +69,7 @@ func (c *Chain) aged(l *ledger.Ledger, err error) error {
 	if !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {
 		return err
 	}
-	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: set a recent trusted block with writ chain trust HEIGHT:HASH and the current anchors in rpc of chain.json, or remove chain/ and run writ chain init", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
+	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: move chain/ aside, run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with current anchors and put their freshness keys into anchor_keys of chain.json", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
 }
 
 func links(k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []follow.Tip, error) {

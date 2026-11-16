@@ -235,7 +235,7 @@ func (e *Env) sync(l *ledger.Ledger, need uint64) (Head, error) {
 	if err != nil {
 		return Head{}, err
 	}
-	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: rosterURLs(l.State(), c.RPC), TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
+	k := &Link{Head: filepath.Join(e.Config.Chain(), headFile), RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second,
 		Timeout: time.Duration(c.TimeoutSeconds) * time.Second, Poll: time.Duration(c.PollMS) * time.Millisecond, MaxAnswer: c.MaxAnswerBytes, TLS: tc}
 	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
 		return Head{}, err

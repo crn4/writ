@@ -101,18 +101,33 @@ func TestRosterFollowsTheState(t *testing.T) {
 		if got := len(c.Pinned.Tips()); got != len(s.urls) {
 			t.Fatalf("%s: %d tips", s.name, got)
 		}
+		if _, _, endpoints, err := c.links(r); err != nil || !entriesMatch(endpoints, r) {
+			t.Fatalf("%s: the gate's entries do not carry the anchors of the list: %v", s.name, err)
+		}
 		if i > 0 && (len(seen) != i || seen[i-1] != r) {
 			t.Fatalf("%s: %d roster changes reported", s.name, len(seen))
 		}
 	}
 	for _, e := range c.Roster().Entries {
-		if !e.FromState || e.Anchor == ([32]byte{}) {
+		if e.Anchor == ([32]byte{}) {
 			t.Fatalf("an entry of the state without its anchor %+v", e)
 		}
 	}
 	if err := c.settle(); err != nil || len(seen) != 3 {
 		t.Fatalf("an unchanged state reported a change: %d %v", len(seen), err)
 	}
+}
+
+func entriesMatch(es []gate.Entry, r *roster.Roster) bool {
+	if len(es) != len(r.Entries) {
+		return false
+	}
+	for i := range es {
+		if es[i].Name != r.Entries[i].URL || es[i].Anchor != r.Entries[i].Anchor {
+			return false
+		}
+	}
+	return true
 }
 
 func TestPinsOnlyUntilTrusted(t *testing.T) {

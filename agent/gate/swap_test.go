@@ -57,9 +57,6 @@ func TestEndpointsSwapKeepsTriesByName(t *testing.T) {
 	if after[3] != (Try{Name: "https://203.0.113.9:443"}) {
 		t.Fatalf("a new endpoint has a history %+v", after[3])
 	}
-	if g.Endpoints() != 4 {
-		t.Fatalf("%d endpoints", g.Endpoints())
-	}
 }
 
 func TestSetChangesInsideARound(t *testing.T) {

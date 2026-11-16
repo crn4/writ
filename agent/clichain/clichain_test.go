@@ -59,7 +59,7 @@ func TestAgedHome(t *testing.T) {
 	} {
 		ch := &Chain{Now: func() time.Time { return c.now }}
 		err := ch.aged(l, c.err)
-		if !errors.Is(err, c.err) || strings.Contains(err.Error(), "writ chain trust") != c.hint {
+		if !errors.Is(err, c.err) || strings.Contains(err.Error(), "writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH") != c.hint {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 	}

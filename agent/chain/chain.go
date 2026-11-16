@@ -27,10 +27,9 @@ import (
 )
 
 var (
-	ErrGenesis   = errors.New("agent: the ledger was made from another genesis")
-	ErrPartial   = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
-	ErrKeys      = errors.New("agent: no anchor keys from the state")
-	ErrNoAnchors = errors.New("agent: no anchor of the set has an address in the state or the configuration")
+	ErrGenesis = errors.New("agent: the ledger was made from another genesis")
+	ErrPartial = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
+	ErrKeys    = errors.New("agent: no anchor keys from the state")
 )
 
 const (
@@ -211,9 +210,6 @@ func (c *Chain) rebuild() error {
 	if r.Same(c.roster.Load()) {
 		return nil
 	}
-	if len(r.Entries) == 0 {
-		return ErrNoAnchors
-	}
 	sources, tips, endpoints, err := c.links(&r)
 	if err != nil {
 		return err
@@ -270,10 +266,10 @@ func (c *Chain) settle() error {
 		if err := c.publish(trusted); err != nil {
 			return err
 		}
-		c.published, c.unpinned = h, trusted
 		if err := c.rebuild(); err != nil {
 			return err
 		}
+		c.published, c.unpinned = h, trusted
 	}
 	if next := c.Pinned.Saved(c.saved); next != c.saved {
 		if err := follow.SaveSaved(c.headPath, next); err != nil {

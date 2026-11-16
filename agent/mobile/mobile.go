@@ -705,10 +705,6 @@ func (i *installer) retarget(via netip.AddrPort) {
 	}
 }
 
-func gatewayPeers(peers []dataplane.Peer, id func(state.FID) op.KeyID, server *[32]byte, via netip.AddrPort) []gatewayPeer {
-	return withTargets(routedPeers(peers, id, server), via)
-}
-
 func routedPeers(peers []dataplane.Peer, id func(state.FID) op.KeyID, server *[32]byte) []gatewayPeer {
 	var out []gatewayPeer
 	for j := range peers {

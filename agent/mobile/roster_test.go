@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -97,6 +99,13 @@ func TestPhoneFollowsTheAnchorSet(t *testing.T) {
 		if !slices.Equal(c.relayAddrs(), s.relays) || c.relay() != s.via {
 			t.Fatalf("%s: relays %v, in use %v", s.name, c.relayAddrs(), c.relay())
 		}
+		r := c.roster.Load()
+		if _, asked, err := c.links(r); err != nil || len(asked) != len(r.Entries) || slices.ContainsFunc(asked, func(e gate.Entry) bool {
+			i := slices.IndexFunc(r.Entries, func(x roster.Entry) bool { return x.URL == e.Name })
+			return i < 0 || r.Entries[i].Anchor != e.Anchor
+		}) {
+			t.Fatalf("%s: the gate's entries do not carry the anchors of the list: %v", s.name, err)
+		}
 		if gws := c.ends.relayed(); len(gws) != 1 || gws[0].target != relay.Target(s.via, &node) {
 			t.Fatalf("%s: gateways %+v", s.name, gws)
 		}
@@ -154,5 +163,65 @@ func TestPhonePinsOnlyUntilTrusted(t *testing.T) {
 	c.settle()
 	if pinned() {
 		t.Fatal("trusted: the pinned key is still taken")
+	}
+}
+
+type recorder struct {
+	mu    sync.Mutex
+	hosts []string
+}
+
+func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hosts = append(r.hosts, req.URL.Host)
+	return nil, errors.New("down")
+}
+
+func (r *recorder) take() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.hosts
+	r.hosts = nil
+	return out
+}
+
+func TestPhoneAsksTheAnchorsOfTheState(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660", Relay: netip.MustParseAddrPort("198.51.100.1:26662")}}})
+	rec := &recorder{}
+	c.client.Transport = rec
+	k := rostertest.Key(t, "phone")
+	c.signer, c.node = &k, rostertest.Pub(&k)
+	c.server = reach.New(c.serverConfig(c.roster.Load()))
+	snap := reach.Snapshot{Self: c.node, Height: 5, Hash: [32]byte{5}, Peers: []reach.Peer{{ID: op.KeyID{9}}}}
+	asked := func() (blocks, servers []string) {
+		rec.take()
+		c.pinned.Climb(context.Background(), int64(c.l.Height())+10)
+		blocks = rec.take()
+		c.server.Round(context.Background(), &snap, &reach.Local{})
+		return blocks, rec.take()
+	}
+	added := "203.0.113.2:443"
+	rc.Upgrade(t, c.l)
+	rc.Change(t, c.l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort(added)})
+	old, _, err := c.links(c.roster.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.pinned, err = follow.NewPinned(c.l, follow.Trust{Height: int64(c.l.Height())}, old, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	c.settle()
+	blocks, servers := asked()
+	if !slices.Contains(blocks, added) || !slices.Contains(servers, added) {
+		t.Fatalf("after an anchor was added: blocks asked of %q, the server's address of %q", blocks, servers)
+	}
+	c.installed.Store(false)
+	c.ends.gateways.Store(nil)
+	rc.Change(t, c.l, nil, rostertest.Added{Name: "c", At: netip.MustParseAddrPort("203.0.113.3:443")})
+	c.settle()
+	if len(c.relayAddrs()) != 3 || c.ends.relayed() != nil {
+		t.Fatalf("a relay change while not installed set gateways: %v %+v", c.relayAddrs(), c.ends.relayed())
 	}
 }

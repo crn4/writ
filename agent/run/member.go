@@ -109,8 +109,12 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		m.close()
 		return nil, err
 	}
-	ch.SetOnRoster(func(r *roster.Roster) { m.worker.SetAnchors(memberAnchors(r, ch.HTTP, cfg.Endpoints.MaxAnswer)) })
+	watchMembers(ch, m.worker.SetAnchors, ch.HTTP, cfg.Endpoints.MaxAnswer)
 	return m, nil
+}
+
+func watchMembers(src rosterSource, set func([]member.Anchor), client *http.Client, maxAnswer int64) {
+	src.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })
 }
 
 func memberAnchors(r *roster.Roster, client *http.Client, maxAnswer int64) []member.Anchor {

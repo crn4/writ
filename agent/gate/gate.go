@@ -150,12 +150,6 @@ func (g *Gate) SetEndpoints(endpoints []Entry) {
 	g.endpoints, g.tries = slices.Clone(endpoints), next
 }
 
-func (g *Gate) Endpoints() int {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return len(g.endpoints)
-}
-
 func (g *Gate) Damaged() bool { return g.damaged }
 
 func load(path string) (fresh.RuleState, error) {
@@ -257,7 +251,7 @@ func (g *Gate) record(name string, code Code, status uint16) {
 	}
 }
 
-func failing(code Code) bool { return code != CodeOK && code != CodeAhead && code != CodeNone }
+func failing(code Code) bool { return code != CodeOK && code != CodeNone }
 
 func (g *Gate) Due(applied uint64) bool {
 	clock, err := g.clock.Seconds()
@@ -330,9 +324,6 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		if covered && newest != nil {
 			break
 		}
-	}
-	if newest != nil && height() < newest.Height {
-		newest = nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()

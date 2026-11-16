@@ -311,7 +311,7 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 		}
 	}
 	if !overTwoThirds(n, len(set)) {
-		return fmt.Errorf("anchors %s did not take the introduction and those that did hold no more than 2/3 of the set; list every anchor in rpc of chain.json: %w", strings.Join(missing, ", "), errors.Join(append(problems, ErrValue)...))
+		return fmt.Errorf("anchors %s did not take the introduction and those that did hold no more than 2/3 of the set; list in rpc of chain.json every anchor without an address in the state: %w", strings.Join(missing, ", "), errors.Join(append(problems, ErrValue)...))
 	}
 	if len(missing) > 0 {
 		fmt.Fprintf(e.Out, "  %s: anchors %s did not take the introduction\n", e.Paint.Paint(tint.Warn, "warning"), strings.Join(missing, ", "))
@@ -449,7 +449,7 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 		}
 	}
 	if !overTwoThirds(n, total) {
-		return fmt.Errorf("anchors %s give no fresh pulse, and those that do hold no more than 2/3 of the set after the removal, which would stop the chain; bring them back (and list every anchor in rpc of chain.json) first: %w", strings.Join(silent, ", "), ErrValue)
+		return fmt.Errorf("anchors %s give no fresh pulse, and those that do hold no more than 2/3 of the set after the removal, which would stop the chain; bring them back (and list in rpc of chain.json every anchor without an address in the state) first: %w", strings.Join(silent, ", "), ErrValue)
 	}
 	return nil
 }
