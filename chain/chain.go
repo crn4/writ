@@ -172,3 +172,23 @@ func AppState(cometGenesis []byte) (chainID string, appState []byte, err error) 
 	}
 	return doc.ChainID, doc.AppState, nil
 }
+
+func (c *Client) Rules(ctx context.Context) (uint64, error) {
+	var r struct {
+		Response struct {
+			Version string `json:"version"`
+		} `json:"response"`
+	}
+	if err := c.call(ctx, "abci_info", url.Values{}, &r); err != nil {
+		return 0, err
+	}
+	_, n, ok := strings.Cut(r.Response.Version, " rules ")
+	if !ok {
+		return 0, nil
+	}
+	v, err := strconv.ParseUint(n, 10, 64)
+	if err != nil {
+		return 0, ErrRPC
+	}
+	return v, nil
+}

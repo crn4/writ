@@ -51,6 +51,7 @@ final class WritBarTests: XCTestCase {
             ("stale with an error", .status(status(fresh: false, up: false, error: "anchor down", roundOk: false)), true, .connecting, "Paused: out of date", "Last check failed 38 s ago · retrying"),
             ("before the first check", .status(status(fresh: false, up: false, lastRound: 0)), true, .connecting, "Connecting", "First check of the network"),
             ("trust expired", .status(status(fresh: false, up: false, error: "any text", code: "expired", roundOk: false)), true, .error, "Trust expired", "Not connected · needs a new network package"),
+            ("rules update", .status(status(fresh: false, up: false, error: "any text", code: "update", roundOk: false)), true, .error, "Update writ", "Not connected · the network runs newer rules"),
             ("fresh, not enrolled", .status(status(up: false)), true, .connecting, "Not in the network", "Up to date, but this Mac has no place in the network"),
             ("loaded, no socket yet", .noSocket, true, .connecting, "Starting", "The agent is starting"),
             ("not loaded", .noSocket, false, .off, "Off", "The agent is not running"),

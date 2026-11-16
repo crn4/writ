@@ -278,6 +278,11 @@ struct PhoneSummary: Equatable {
                            body: "This iPhone was offline longer than the network allows, so it can't check the network on its own any more. On the Mac run writ chain bundle and paste the new package; the keys stay the same.",
                            fix: "Paste a new network package")
         }
+        if code == "update" {
+            return Problem(tone: .error, title: "Update the app",
+                           body: "The network switched to rules this version of the app does not know, so it stopped following the network. Install the new version; the keys and this iPhone's history stay.",
+                           fix: nil)
+        }
         if code == "package" {
             return Problem(tone: .error, title: "The network package can't be used",
                            body: reason + " Make a new package on the Mac with writ chain bundle and paste it; the keys and this iPhone's history stay.",

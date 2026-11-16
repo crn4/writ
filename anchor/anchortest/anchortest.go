@@ -28,8 +28,12 @@ import (
 const ChainID = "writ-test"
 
 func Build(dir, anchorModule string) (string, error) {
+	return BuildTags(dir, anchorModule, "")
+}
+
+func BuildTags(dir, anchorModule, tags string) (string, error) {
 	bin := filepath.Join(dir, "writ-anchor")
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/writ-anchor")
+	cmd := exec.Command("go", "build", "-p", "2", "-tags", tags, "-o", bin, "./cmd/writ-anchor")
 	cmd.Dir, cmd.Stdout, cmd.Stderr = anchorModule, os.Stderr, os.Stderr
 	return bin, cmd.Run()
 }

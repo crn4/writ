@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/block"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/state"
 )
@@ -15,6 +16,7 @@ import (
 var (
 	ErrBlock    = errors.New("follow: no source gave the blocks up to the verified head")
 	ErrDiverged = errors.New("follow: the state differs from the verified chain")
+	ErrUpgrade  = errors.New("follow: the chain runs rules this release does not implement; update writ")
 	ErrSource   = errors.New("follow: the source's blocks do not verify")
 	ErrWithheld = errors.New("follow: the source's blocks skip a block that changes the state")
 	ErrConflict = errors.New("follow: the anchors signed conflicting headers")
@@ -47,7 +49,7 @@ func first(n int) int {
 }
 
 func Fatal(err error) bool {
-	return errors.Is(err, ErrDiverged) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, ErrConflict) || errors.Is(err, ErrExpired) ||
+	return errors.Is(err, ErrDiverged) || errors.Is(err, ErrUpgrade) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, ErrConflict) || errors.Is(err, ErrExpired) ||
 		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld)
 }
 
@@ -60,7 +62,11 @@ func (f *replay) tick(l *ledger.Ledger, top *block.Header) error {
 	if t <= 0 || uint64(t) < l.Time() {
 		return ErrDiverged
 	}
-	return l.Tick(uint64(top.Height), uint64(t))
+	err := l.Tick(uint64(top.Height), uint64(t))
+	if errors.Is(err, fold.ErrUpgrade) {
+		return ErrUpgrade
+	}
+	return err
 }
 
 func (f *replay) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header, topHash *[block.HashSize]byte, last int64) (int, block.Time, error) {
@@ -76,6 +82,9 @@ func (f *replay) apply(l *ledger.Ledger, blocks []Delivered, top *block.Header, 
 			if err := l.ApplyAt(uint64(d.Header.Height), d.Txs, uint64(d.Header.Time.Seconds)); err != nil {
 				if errors.Is(err, ledger.ErrBroken) {
 					return err
+				}
+				if errors.Is(err, fold.ErrUpgrade) {
+					return ErrUpgrade
 				}
 				return fmt.Errorf("%w: %w", ErrDiverged, err)
 			}

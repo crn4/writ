@@ -3,6 +3,7 @@ package relayd
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"log/slog"
 	"net"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
@@ -29,6 +31,7 @@ type Relay struct {
 	srv  *Server
 	conn *net.UDPConn
 	d    *daemon.Daemon[*nodes.Directory]
+	log  *slog.Logger
 }
 
 func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
@@ -46,7 +49,7 @@ func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
 	if _, err := rand.Read(sc.Secret[:]); err != nil {
 		return nil, err
 	}
-	r := &Relay{}
+	r := &Relay{log: log}
 	if r.srv, err = New(sc); err != nil {
 		return nil, err
 	}
@@ -76,5 +79,10 @@ func (r *Relay) Run(ctx context.Context) error {
 	err := r.d.Run(ctx)
 	r.conn.Close()
 	<-done
+	if errors.Is(err, follow.ErrUpgrade) {
+		r.log.Error("the network runs rules this release does not implement; install a newer writ-relay", "err", err)
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	return err
 }

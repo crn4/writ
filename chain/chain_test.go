@@ -99,3 +99,25 @@ func TestAppState(t *testing.T) {
 		}
 	}
 }
+
+func TestRules(t *testing.T) {
+	info := func(version string) string {
+		return `{"result":{"response":{"version":"` + version + `","app_version":"0"}}}`
+	}
+	for _, c := range []struct {
+		name string
+		body string
+		want uint64
+		ok   bool
+	}{
+		{"names its rules", info("writ-anchor/1 rules 3"), 3, true},
+		{"a release before rules versions", info("writ-anchor/1"), 0, true},
+		{"garbled rules", info("writ-anchor/1 rules x"), 0, false},
+		{"an error", `{"error":{"code":-32601,"message":"Method not found"}}`, 0, false},
+	} {
+		got, err := server(t, map[string]string{"/abci_info": c.body}).Rules(context.Background())
+		if (err == nil) != c.ok || got != c.want || !c.ok && !errors.Is(err, ErrRPC) {
+			t.Fatalf("%s: %d %v", c.name, got, err)
+		}
+	}
+}

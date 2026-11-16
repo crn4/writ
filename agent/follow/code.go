@@ -16,6 +16,8 @@ func Code(err error) string {
 		return "root"
 	case errors.Is(err, ErrConflict):
 		return "conflict"
+	case errors.Is(err, ErrUpgrade):
+		return "update"
 	case errors.Is(err, ErrDiverged):
 		return "diverged"
 	}

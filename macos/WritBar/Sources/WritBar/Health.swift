@@ -31,6 +31,9 @@ struct Summary: Equatable {
 
     init(_ reading: Reading, loaded: Bool, now: Int64, noSocketSince: Int64? = nil, anchorWarning: Int64 = Summary.anchorWarning) {
         switch reading {
+        case .status(let s) where s.code == "update":
+            (health, title, detail) = (.error, "Update writ", "Not connected · the network runs newer rules")
+            explain = "The network switched to rules this version of writ does not know. Install the new release."
         case .status(let s) where s.code == "expired":
             (health, title, detail) = (.error, "Trust expired", "Not connected · needs a new network package")
             explain = "Offline longer than the network's trusting period."

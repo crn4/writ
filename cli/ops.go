@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
@@ -30,6 +32,7 @@ writ op retire -as NAME [-era REF] (-node REF | -pool KEY|REF)
 writ op adopt -as NAME [-era REF] [-eras REFS] [-facts REFS]
 writ op anchor-set -as root [-add NAME@VALIDATOR,...] [-remove VALIDATOR,...]
 writ op root-keys -as root -keys NAMES -threshold N
+writ op upgrade -as root -version N -at DUR
 REF is NAME:COUNTER for an era and NAME:COUNTER.INDEX for a fact (root:COUNTER for the root);
 TAG is a path or @NAME; CAPS is ACTION:PATH[/*][|PATH...],... ; DUR is 30s, 15m, 2h, 3d or @UNIX.`
 
@@ -56,7 +59,7 @@ func (e *Env) op(args []string) error {
 		"grant": b.grant, "extend": b.extend, "revoke-era": b.revokeEra, "revoke-subject": b.revokeSubject,
 		"enroll": b.enroll, "pool": b.pool,
 		"tag": b.tag, "allow": b.allow, "route": b.route, "retract": b.retract, "retire": b.retire, "adopt": b.adopt,
-		"anchor-set": b.anchorSet, "root-keys": b.rootKeys,
+		"anchor-set": b.anchorSet, "root-keys": b.rootKeys, "upgrade": b.upgrade,
 	}[kind]
 	if !ok {
 		fmt.Fprintln(e.Out, opUsage)
@@ -668,6 +671,41 @@ func (b *builder) rootKeys() (func() error, error) {
 			return err
 		}
 		b.o.Kind, b.o.Body.RootKeys = op.KindRootKeys, op.RootKeys{Keys: list, Threshold: uint8(*threshold)}
+		return nil
+	}, nil
+}
+
+const (
+	upgradeMinLead = 86400
+	upgradeMaxLead = authz.UpgradeLead - 86400
+)
+
+func (b *builder) upgrade() (func() error, error) {
+	version := b.fs.Uint64("version", 0, "rules version from T")
+	at := b.fs.String("at", "", "T: @UNIX or a duration from now, at least a day and at most 29 days ahead")
+	return func() error {
+		now := b.e.Now()
+		t, err := parseTime(*at, now)
+		if err != nil {
+			return err
+		}
+		if t < now+upgradeMinLead || t > now+upgradeMaxLead {
+			return fmt.Errorf("upgrade: T must be 1 to 29 days ahead: %w", ErrValue)
+		}
+		c := b.l.State().Control()
+		if c.Pending(b.now()) {
+			return fmt.Errorf("upgrade: rules %d from %s are pending: %w", c.Next, optext.Stamp(c.At), ErrValue)
+		}
+		if *version != c.Version(b.now())+1 {
+			return fmt.Errorf("upgrade: the chain runs rules %d, the next is %d: %w", c.Version(b.now()), c.Version(b.now())+1, ErrValue)
+		}
+		if known := max(fold.Rules, b.e.Implements); *version > known {
+			return fmt.Errorf("upgrade: this writ implements rules up to %d; update writ first: %w", known, ErrValue)
+		}
+		if err := b.e.anchorsImplement(b.l, *version); err != nil {
+			return err
+		}
+		b.o.Kind, b.o.Body.Upgrade = op.KindUpgrade, op.Upgrade{Version: *version, At: t}
 		return nil
 	}, nil
 }

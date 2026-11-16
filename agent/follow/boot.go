@@ -84,7 +84,7 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 			break
 		}
 		os.RemoveAll(b.staging())
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || errors.Is(err, ErrUpgrade) {
 			break
 		}
 	}

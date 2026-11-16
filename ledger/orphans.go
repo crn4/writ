@@ -50,7 +50,9 @@ func (l *Ledger) OrphansAfter(revokes [][]byte) []Orphan {
 	s := l.s.Rebuilt()
 	t := l.time + 1
 	f := fold.New(s, l.v)
-	f.Block(revokes, t, make([]error, len(revokes)))
+	if f.Block(revokes, t, make([]error, len(revokes))) != nil {
+		return l.orphans(l.s, l.time)
+	}
 	return l.orphans(s, t)
 }
 

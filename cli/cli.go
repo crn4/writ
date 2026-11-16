@@ -39,6 +39,7 @@ type Env struct {
 	In         io.Reader
 	System     System
 	Paint      tint.Painter
+	Implements uint64
 	names      map[op.KeyID]string
 	chainNow   uint64
 }

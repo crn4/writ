@@ -1,0 +1,74 @@
+package follow
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+)
+
+func TestUpgradeStopsTheFollower(t *testing.T) {
+	for _, afterT := range []string{"grant", "empty"} {
+		c := newTestChain(t, 4)
+		c.ref.Implements(1)
+		c.next(c.grant())
+		T := int64(c.ref.Time()) + 3*gap
+		up := op.Op{Kind: op.KindUpgrade}
+		up.Body.Upgrade = op.Upgrade{Version: 1, At: uint64(T)}
+		c.next(c.rootOp(&up))
+		c.next(c.grant())
+		before := c.top
+		c.nextAt(T)
+		if afterT == "grant" {
+			c.next(c.grant())
+		}
+		c.quiet(2)
+		dir := t.TempDir()
+		l := c.ledgerIn(dir)
+		if err := l.ApplyAt(1, c.txs[1], uint64(c.headers[1].Time.Unix())); err != nil {
+			t.Fatal(err)
+		}
+		p := c.climber(t, l, &source{c: c})
+		err := climb(t, p, c.top)
+
+		if !errors.Is(err, ErrUpgrade) || errors.Is(err, ErrDiverged) || Code(err) != "update" || int64(l.Height()) != before {
+			t.Fatalf("%s after T: %v at %d", afterT, err, l.Height())
+		}
+		again, err := ledger.Open(dir, fold.Ed25519P256{})
+		if err != nil || int64(again.Height()) != before {
+			t.Fatalf("reopened: %v at %d", err, again.Height())
+		}
+		again.Implements(1)
+		if err := climb(t, c.climber(t, again, &source{c: c}), c.top); err != nil {
+			t.Fatalf("with rules 1: %v", err)
+		}
+		c.same(t, again)
+	}
+}
+
+func TestBootStopsAtUnknownRules(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.ref.Implements(1)
+	c.next(c.grant())
+	T := int64(c.ref.Time()) + 3*gap
+	up := op.Op{Kind: op.KindUpgrade}
+	up.Body.Upgrade = op.Upgrade{Version: 1, At: uint64(T)}
+	c.next(c.rootOp(&up))
+	c.nextAt(T)
+	c.next(c.grant())
+	at := c.top
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	first := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 512}
+	second := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 512}
+	b, _ := c.boot(t, c.trust(c.top), first, second)
+	if _, err := b.Run(ctx); !errors.Is(err, ErrUpgrade) {
+		t.Fatalf("a snapshot under unknown rules: %v", err)
+	}
+	if first.pieces == 0 || second.pieces != 0 {
+		t.Fatalf("pieces asked: %d, then %d", first.pieces, second.pieces)
+	}
+	absent(t, b.staging(), b.marker())
+}

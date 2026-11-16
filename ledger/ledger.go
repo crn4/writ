@@ -420,6 +420,9 @@ func (l *Ledger) Follow(txs [][]byte, t uint64, want [32]byte) error {
 		return err
 	}
 	h, err := l.apply(l.height+1, txs, t, make([]error, len(txs)), true, l.caught)
+	if errors.Is(err, fold.ErrUpgrade) {
+		return err
+	}
 	if err != nil {
 		l.broken = true
 		return err
@@ -446,6 +449,9 @@ func (l *Ledger) ApplyAt(height uint64, txs [][]byte, t uint64) error {
 		return fold.ErrTime
 	}
 	h, err := l.apply(height, txs, t, make([]error, len(txs)), true, l.caught)
+	if errors.Is(err, fold.ErrUpgrade) {
+		return err
+	}
 	if err != nil {
 		l.broken = true
 		return err
@@ -488,6 +494,9 @@ func (l *Ledger) Tick(height, t uint64) error {
 		return fold.ErrTime
 	}
 	h, err := l.chain.Tick(t)
+	if errors.Is(err, fold.ErrUpgrade) {
+		return err
+	}
 	if err != nil {
 		l.broken = true
 		return err
@@ -734,3 +743,5 @@ func appendSync(path string, b []byte) error {
 }
 
 func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }
+
+func (l *Ledger) Implements(v uint64) { l.chain.Implements(v) }

@@ -43,7 +43,7 @@ RootSigs  = [[keyIndex, Signature]+]      keyIndex strictly ascending, exactly t
 Signature = bytes(64)                      Ed25519 R‖S, or P-256 r‖s with low s
 ```
 
-- `chainID` is bytes(1..50), equal to the current ChainID. Format changes go through Regenesis, which changes the ChainID, so the operation carries no version.
+- `chainID` is bytes(1..50), equal to the current ChainID. The operation carries no version: a format change comes with a rules version (an Upgrade from time T, `architecture.md`), and which forms are valid follows from the rules version at the block time.
 - `author` = `null` means the root: `RootSigs` holds threshold signatures by the root keys of the state before the operation, indexed in their order, and the author role is absent from `[Signature]`. Otherwise `RootSigs` is `null` and the first signature is the author's.
 - The other signatures follow in the role order of the kind (table below). The number of signatures is exactly the number of roles.
 - At most 32 signatures, 32 root signatures and 32 root keys; `keyIndex` < 32.

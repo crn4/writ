@@ -25,6 +25,7 @@ import (
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/dnsd"
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
@@ -809,7 +810,13 @@ func (a *Agent) Run(ctx context.Context) error {
 		cancel()
 		<-done
 	}()
-	return a.d.Run(ctx)
+	err := a.d.Run(ctx)
+	if errors.Is(err, follow.ErrUpgrade) {
+		a.log.Error("the network runs rules this release does not implement; install a newer writ-agent", "err", err)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
 }
 
 func (a *Agent) Status() control.Status {

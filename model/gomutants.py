@@ -441,7 +441,7 @@ MUTANTS = {
     "bootPieceHeight": [("agent/follow/boot.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
     "bootPieceSize": [("agent/follow/boot.go", " || p.Size != first.Size || ", " || ")],
     "bootPieceOverrun": [("agent/follow/boot.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
-    "bootFirstSourceOnly": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
+    "bootFirstSourceOnly": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
     "bootAnyNextSet": [("agent/follow/boot.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
     "phoneBootNoTrust": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tif err := saveRoot(c.dir, r); err != nil {")],
@@ -452,7 +452,7 @@ MUTANTS = {
     "bootNoLastBlock": [("agent/follow/boot.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
     "bootUnsigned": [("agent/follow/boot.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
     "bootInstallBeforeRoot": [("agent/follow/boot.go", "\tif err := pin.trusted(ctx); err != nil {\n\t\treturn 0, err\n\t}\n\tif int64(l.Height()) < b.Root.Height {\n\t\treturn 0, ErrPending\n\t}\n", "\t_ = pin\n")],
-    "bootKeepsStaging": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tif ctx.Err() != nil {")],
+    "bootKeepsStaging": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {", "\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "followSwallowsAll": [("cli/cli.go", "\t\tif !errors.Is(err, ErrUnreachable) {\n\t\t\treturn nil, Head{}, err", "\t\tif false {\n\t\t\treturn nil, Head{}, err")],
     "submitTrustsAnchor": [("cli/chain.go", "\t\tcase !ok:\n", "\t\tcase false && !ok:\n")],
@@ -560,6 +560,31 @@ MUTANTS.update({
 PACKAGES.update({name: "./state/" for name in ("upgradePendingUnhashed", "upgradeRestoreAnyNext", "upgradeRestoreWrap", "upgradeRegenKeepsPending")})
 PACKAGES["regenAnyVersion"] = "./regen/"
 PACKAGES["regenVersionAtGenesis"] = "./regen/"
+MUTANTS.update({
+    "ledgerFollowBreaksOnRules": [("ledger/ledger.go", "\th, err := l.apply(l.height+1, txs, t, make([]error, len(txs)), true, l.caught)\n\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn err\n\t}\n", "\th, err := l.apply(l.height+1, txs, t, make([]error, len(txs)), true, l.caught)\n")],
+    "ledgerApplyAtBreaksOnRules": [("ledger/ledger.go", "\th, err := l.apply(height, txs, t, make([]error, len(txs)), true, l.caught)\n\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn err\n\t}\n", "\th, err := l.apply(height, txs, t, make([]error, len(txs)), true, l.caught)\n")],
+    "ledgerTickBreaksOnRules": [("ledger/ledger.go", "\th, err := l.chain.Tick(t)\n\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn err\n\t}\n", "\th, err := l.chain.Tick(t)\n")],
+    "followApplyAsDiverged": [("agent/follow/follow.go", "\t\t\t\tif errors.Is(err, fold.ErrUpgrade) {\n\t\t\t\t\treturn ErrUpgrade\n\t\t\t\t}\n", "")],
+    "followTickRaw": [("agent/follow/follow.go", "\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn ErrUpgrade\n\t}\n\treturn err\n", "\treturn err\n")],
+    "bootTriesEveryAnchorOnRules": [("agent/follow/boot.go", "\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {", "\t\tif ctx.Err() != nil {")],
+    "cliGateAnyAnchor": [("cli/chain.go", "\t\tif !ready[a.ID] {", "\t\tif false {")],
+    "cliGateOldAnchor": [("cli/chain.go", "\t\tcase v < version:", "\t\tcase v < 0:")],
+    "cliNoAnchorGate": [("cli/ops.go", "\t\tif err := b.e.anchorsImplement(b.l, *version); err != nil {", "\t\tif false {")],
+    "cliGateNoVerify": [("cli/chain.go", "\t\t\tif err := verify(cs); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tb, err := anchortls.Bound(", "\t\t\t_ = verify\n\t\t\tb, err := anchortls.Bound(")],
+    "cliGateAnyBound": [("cli/chain.go", "\t\tdefault:\n\t\t\tready[bound] = true\n", "\t\tdefault:\n\t\t\t_ = bound\n\t\t\tfor _, a := range set {\n\t\t\t\tready[a.ID] = true\n\t\t\t}\n")],
+    "cliUpgradeOpAt": [("cli/ops.go", "op.Upgrade{Version: *version, At: t}", "op.Upgrade{Version: *version, At: t + 1}")],
+    "cliSubmitNoRegate": [("cli/chain.go", "\t\t\t\terr = e.anchorsImplement(l, p.d.Op.Body.Upgrade.Version)", "\t\t\t\terr = nil")],
+    "cliSubmitNoLead": [("cli/chain.go", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now()+upgradeMinLead {", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now() {")],
+    "agentNoHoldOnRules": [("agent/run/run.go", "\tif errors.Is(err, follow.ErrUpgrade) {\n\t\ta.log.Error(", "\tif errors.Is(err, follow.ErrUpgrade) && false {\n\t\ta.log.Error(")],
+    "relayNoHoldOnRules": [("agent/relayd/run.go", "\tif errors.Is(err, follow.ErrUpgrade) {\n\t\tr.log.Error(", "\tif errors.Is(err, follow.ErrUpgrade) && false {\n\t\tr.log.Error(")],
+    "cliUpgradeWhilePending": [("cli/ops.go", "\t\tif c.Pending(b.now()) {", "\t\tif false {")],
+})
+PACKAGES.update({name: "./ledger/" for name in ("ledgerFollowBreaksOnRules", "ledgerApplyAtBreaksOnRules", "ledgerTickBreaksOnRules")})
+PACKAGES.update({name: "agent/follow:TestUpgrade.*|TestBootStops.*" for name in ("followApplyAsDiverged", "followTickRaw", "bootTriesEveryAnchorOnRules")})
+PACKAGES.update({name: "./cli/" for name in ("cliGateNoVerify", "cliGateAnyBound", "cliUpgradeOpAt", "cliSubmitNoRegate", "cliSubmitNoLead")})
+PACKAGES["agentNoHoldOnRules"] = "agent/run:TestUpgradeHolds.*"
+PACKAGES["relayNoHoldOnRules"] = "agent/relayd:TestUpgradeHolds.*"
+PACKAGES.update({name: "./cli/" for name in ("cliGateAnyAnchor", "cliGateOldAnchor", "cliNoAnchorGate", "cliUpgradeWhilePending")})
 MUTANTS.update({
     "snapUpgradeNotControl": [("snapshot/index.go", " || k == op.KindUpgrade\n", "\n")],
     "snapUpgradeNoRule": [("snapshot/timeline.go", "\tif !authz.Upgrade(*v, t, b.Version, b.At) {\n\t\treturn ErrTimeline", "\tif false {\n\t\treturn ErrTimeline")],

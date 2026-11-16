@@ -297,6 +297,11 @@ func (e *Env) chain(args []string) error {
 		if head.Height > 0 {
 			fmt.Fprintf(e.Out, "verified head %d:%x\n", head.Height, head.Hash)
 		}
+		if c := l.State().Control(); c.Pending(l.Time()) {
+			fmt.Fprintf(e.Out, "rules %d, rules %d from %s\n", c.Version(l.Time()), c.Next, optext.Stamp(c.At))
+		} else if v := c.Version(l.Time()); v > 0 {
+			fmt.Fprintf(e.Out, "rules %d\n", v)
+		}
 		return nil
 	case "trust":
 		return e.chainTrust(args[1:])
@@ -560,6 +565,17 @@ func (e *Env) submit() error {
 			fmt.Fprintf(e.Out, "  %s %s: the outcome of %s is not known yet\n", ref, e.Paint.Paint(tint.Bad, "not sent"), unknown)
 			continue
 		}
+		if p.d.Op.Kind == op.KindUpgrade {
+			err := fmt.Errorf("upgrade: T is less than a day ahead; draft a new Upgrade: %w", ErrValue)
+			if p.d.Op.Body.Upgrade.At >= e.Now()+upgradeMinLead {
+				err = e.anchorsImplement(l, p.d.Op.Body.Upgrade.Version)
+			}
+			if err != nil {
+				fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "not sent"), printable(err.Error()))
+				failed[author] = ref
+				continue
+			}
+		}
 		tx, err := p.d.AppendEnvelope(nil, int(threshold))
 		if err != nil {
 			return err
@@ -694,4 +710,55 @@ func printable(s string) string {
 		}
 		return '?'
 	}, s)
+}
+
+func (e *Env) anchorsImplement(l *ledger.Ledger, version uint64) error {
+	if e.Chain == nil {
+		return errNoFollower
+	}
+	c, err := e.chainConfig()
+	if err != nil {
+		return err
+	}
+	set, err := anchortls.Anchors(l.State())
+	if err != nil {
+		return err
+	}
+	chainID := []byte(l.State().ChainID())
+	ready := make(map[op.KeyID]bool, len(set))
+	var problems []error
+	for _, u := range c.RPC {
+		var bound op.KeyID
+		tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
+		verify := tc.VerifyConnection
+		tc.VerifyConnection = func(cs tls.ConnectionState) error {
+			if err := verify(cs); err != nil {
+				return err
+			}
+			b, err := anchortls.Bound(cs.PeerCertificates[0])
+			bound = b.Anchor
+			return err
+		}
+		cl, err := chain.New(u, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), cl.Timeout())
+		v, err := cl.Rules(ctx)
+		cancel()
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Errorf("%s does not report its rules (abci_info in its rpc_methods?): %w", u, err))
+		case v < version:
+			problems = append(problems, fmt.Errorf("%s implements rules up to %d", u, v))
+		default:
+			ready[bound] = true
+		}
+	}
+	for _, a := range set {
+		if !ready[a.ID] {
+			return fmt.Errorf("upgrade: anchor %x has not reported a release implementing rules %d; list every anchor in rpc of chain.json and update it first: %w", a.ID[:8], version, errors.Join(append(problems, ErrValue)...))
+		}
+	}
+	return nil
 }

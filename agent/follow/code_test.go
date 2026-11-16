@@ -20,11 +20,18 @@ func TestCode(t *testing.T) {
 		{ErrRoot, "root"},
 		{ErrConflict, "conflict"},
 		{fmt.Errorf("apply: %w", ErrDiverged), "diverged"},
+		{fmt.Errorf("%w: %w", ErrUpgrade, errors.New("fold")), "update"},
 		{ErrSource, "failed"},
 		{errors.New("follow: the trusted header is older than the trusting period"), "failed"},
 	} {
 		if got := Code(c.err); got != c.want {
 			t.Errorf("%v: %q, want %q", c.err, got, c.want)
 		}
+	}
+}
+
+func TestUpgradeIsFatal(t *testing.T) {
+	if !Fatal(fmt.Errorf("apply: %w", ErrUpgrade)) {
+		t.Fatal("unknown rules do not stop the follower")
 	}
 }
