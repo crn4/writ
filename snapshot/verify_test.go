@@ -608,6 +608,64 @@ func TestVerifyAnchorsPrev(t *testing.T) {
 	}
 }
 
+func TestVerifyAnchorsPrevEndpoints(t *testing.T) {
+	p := DefaultParams()
+	n := rules1CtlNet(t)
+	ep := op2(203, 0, 113, 7)
+	n.commit(n.anchorSetOp(nil, []addAnchor{{9, ep}}))
+	after := stateAnchors(t, n.st)
+	if got := prevAnchors(t, n.st); !bytes.Equal(got.Bytes(), after.Bytes()) {
+		t.Fatalf("AnchorsOf %x, want %x", got.Bytes(), after.Bytes())
+	}
+	edited := func(edit func(*op.Endpoint) bool) op.Anchors {
+		var out []op.Anchor
+		for c := after.Cursor(); c.Next(); {
+			a := c.Anchor()
+			if a.Validator == (op.ValidatorKey{9}) {
+				a.HasEndpoint = edit(&a.Endpoint)
+			}
+			out = append(out, a)
+		}
+		return mustA(op.NewAnchors(out...))
+	}
+	for _, c := range []struct {
+		name     string
+		prev     op.Anchors
+		accepted bool
+	}{
+		{"the set with its endpoint", after, true},
+		{"without the endpoint", edited(func(e *op.Endpoint) bool { *e = op.Endpoint{}; return false }), false},
+		{"another address", edited(func(e *op.Endpoint) bool { e.Addr.Addr[3]++; return true }), false},
+		{"another service port", edited(func(e *op.Endpoint) bool { e.Port++; return true }), false},
+		{"another p2p port", edited(func(e *op.Endpoint) bool { e.P2PPort++; return true }), false},
+		{"another node ID", edited(func(e *op.Endpoint) bool { e.NodeID[19]++; return true }), false},
+		{"an endpoint on an anchor without one", func() op.Anchors {
+			var out []op.Anchor
+			for c := after.Cursor(); c.Next(); {
+				a := c.Anchor()
+				if !a.HasEndpoint {
+					a.HasEndpoint, a.Endpoint = true, op2(203, 0, 113, 8)
+				}
+				out = append(out, a)
+			}
+			return mustA(op.NewAnchors(out...))
+		}(), false},
+	} {
+		in := n.input(n.height+1, n.tm+10)
+		in.AnchorsPrev = c.prev
+		s := honestSnap(t, in, &p)
+		r, err := Verify(s.b, &s.trust, &p)
+		switch {
+		case c.accepted && err != nil:
+			t.Errorf("%s: %v", c.name, err)
+		case c.accepted && !bytes.Equal(r.AnchorsPrev.Append(nil), c.prev.Append(nil)):
+			t.Errorf("%s: anchorsPrev is not returned", c.name)
+		case !c.accepted && !errors.Is(err, ErrAnchorsPrev):
+			t.Errorf("%s: %v, want %v", c.name, err, ErrAnchorsPrev)
+		}
+	}
+}
+
 func TestVerifyReuseAllocs(t *testing.T) {
 	p := DefaultParams()
 	full, _ := fullCtlNet(t)

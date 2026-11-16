@@ -81,7 +81,8 @@ func AnchorsOf(st *state.State, set []state.Anchor) (op.Anchors, error) {
 	items := make([]op.Anchor, 0, len(set))
 	for _, a := range set {
 		k := st.Key(a.Freshness)
-		items = append(items, op.Anchor{Validator: a.Validator, Freshness: op.PubKey{Alg: k.Alg, Bytes: slices.Clone(k.Raw())}})
+		items = append(items, op.Anchor{Validator: a.Validator, Freshness: op.PubKey{Alg: k.Alg, Bytes: slices.Clone(k.Raw())},
+			HasEndpoint: a.Endpoint.Port != 0, Endpoint: a.Endpoint})
 	}
 	return op.NewAnchors(items...)
 }

@@ -209,17 +209,17 @@ func (v *Verifier) anchorsPrev(st *state.State, m *Manifest) bool {
 	}
 	for c := m.AnchorsPrev.Cursor(); c.Next(); {
 		a := c.Anchor()
-		if a.HasEndpoint || !anchorIn(st, set, a.Validator, a.Freshness.ID()) {
+		if !anchorIn(st, set, &a) {
 			return false
 		}
 	}
 	return true
 }
 
-func anchorIn(st *state.State, set []state.Anchor, v op.ValidatorKey, id op.KeyID) bool {
-	for _, a := range set {
-		if a.Validator == v {
-			return st.Key(a.Freshness).ID == id
+func anchorIn(st *state.State, set []state.Anchor, a *op.Anchor) bool {
+	for i := range set {
+		if set[i].Validator == a.Validator {
+			return set[i].Endpoint == a.Endpoint && st.Key(set[i].Freshness).ID == a.Freshness.ID()
 		}
 	}
 	return false

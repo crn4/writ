@@ -1870,7 +1870,7 @@ VERIFY_MUTANTS = {
     'snapVerifyNoControlCosig': [('snapshot/verify.go', '\t\tif !verifySig(v.pubs[i].Alg, v.pubs[i].Bytes, v.msg, s) {', '\t\tif !verifySig(v.pubs[i].Alg, v.pubs[i].Bytes, v.msg, s) && false {')],
     'snapNoAnchorsPrev': [('snapshot/verify.go', '\tif !v.anchorsPrev(st, m) {', '\tif false {')],
     'snapVerifyAnchorsPrevAtH': [('snapshot/verify.go', 'return ops[i].Height >= m.Height })', 'return ops[i].Height > m.Height })')],
-    'snapVerifyAnchorsPrevAnyKey': [('snapshot/verify.go', '\t\t\treturn st.Key(a.Freshness).ID == id', '\t\t\treturn true')],
+    'snapVerifyAnchorsPrevAnyKey': [('snapshot/verify.go', '\t\t\treturn set[i].Endpoint == a.Endpoint && st.Key(set[i].Freshness).ID == a.Freshness.ID()', '\t\t\treturn set[i].Endpoint == a.Endpoint')],
     'snapVerifyAnchorsPrevCount': [('snapshot/verify.go', '\tif m.AnchorsPrev.Len() != len(set) {\n\t\treturn false\n\t}\n', '')],
     'snapNoGenesisParams': [('snapshot/timeline.go', '\tif ix.st.Params() != o.params {', '\tif false {')],
     'snapNoAppVersion': [('snapshot/timeline.go', '\t\tix.tl.version.AppVersion != c.AppVersion, ix.tl.version.Next', '\t\tix.tl.version.Next')],
@@ -2746,7 +2746,6 @@ for _m in (ANCHORSET1_MORE_MUTANTS, ANCHORSET1_SINCE_MUTANTS, ANCHORSET1_BLOCK_M
     MUTANTS.update(_m)
 
 BEFORE_RULES1_MUTANTS = {
-    "manifestPrevAddressed": [("snapshot/verify.go", "\t\tif a.HasEndpoint || !anchorIn(st, set, a.Validator, a.Freshness.ID()) {", "\t\tif !anchorIn(st, set, a.Validator, a.Freshness.ID()) {")],
     "anchorSpecPortZero": [("cli/regen.go", "if err != nil || ap.Port() == 0 ||", "if err != nil ||")],
     "anchorSpecMapped": [("cli/regen.go", " || ap.Addr().Is4In6() {", " {")],
     "opTextHidesAddress": [("optext/optext.go", "name(a.Freshness.ID()), Endpoint(a))", "name(a.Freshness.ID()), \"\")")],
@@ -2756,7 +2755,7 @@ BEFORE_RULES1_MUTANTS = {
     "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + \" p2p \" + strconv.Itoa(int(e.P2PPort)) + \" node \" + hex.EncodeToString(e.NodeID[:])", "\t_ = e\n\treturn \"\"")],
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
-PACKAGES.update({"manifestPrevAddressed": "./snapshot/", "anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
+PACKAGES.update({"anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
 
 REMOVAL_MUTANTS = {
     "removalWithoutSigning": [("anchor/node.go", "last == 0 || last >= n.App.height || n.App.validatorIn(v)", "last >= n.App.height || n.App.validatorIn(v)")],
@@ -2793,6 +2792,8 @@ ENDPOINT_NODEID_MUTANTS = {
     "endpointP2PEqualsService": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q == 0 || q > 65535 {")],
     "endpointNoP2PPort": [("op/bodies.go", "\te.Port, e.P2PPort = uint16(p), uint16(q)", "\te.Port, e.P2PPort = uint16(p), uint16(p)")],
     "timelineEndpointRuleDiverges": [("snapshot/timeline.go", "\tif v1 && !authz.EndpointsDistinct(tl.cur, b) {", "\tif v1 && !authz.EndpointsDistinct(nil, b) {")],
+    "anchorsPrevEndpointUnchecked": [("snapshot/verify.go", "\t\t\treturn set[i].Endpoint == a.Endpoint && st.Key(set[i].Freshness).ID == a.Freshness.ID()", "\t\t\treturn st.Key(set[i].Freshness).ID == a.Freshness.ID()")],
+    "anchorsOfDropsEndpoint": [("snapshot/filev2.go", "\t\t\tHasEndpoint: a.Endpoint.Port != 0, Endpoint: a.Endpoint})", "\t\t\tHasEndpoint: false})")],
     "regenEndpointPartial": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", " && o.Endpoint.Addr == a.Endpoint.Addr && o.Endpoint.Port == a.Endpoint.Port)")],
     "restoreNodeIDNonCanonical": [NODEID_LAX],
     "endpointShowsNoP2P": [("optext/optext.go", " + \" p2p \" + strconv.Itoa(int(e.P2PPort))", "")],
@@ -2811,7 +2812,7 @@ MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
 PACKAGES.update({"endpointCrossPortTakenTimeline": "./snapshot/", "endpointNodeIDTakenTimeline": "./snapshot/", "endpointNodeIDTakenRegen": "./regen/", "endpointCrossPortTakenRegen": "./regen/"})
 PACKAGES.update({name: "./authz/" for name in ("endpointCrossPortTaken", "endpointNodeIDTaken", "endpointP2PTaken", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
 PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
-PACKAGES["timelineEndpointRuleDiverges"] = "./snapshot/"
+PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
 PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/",
     "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/"})
 
