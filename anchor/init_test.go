@@ -251,8 +251,9 @@ func TestInit(t *testing.T) {
 				}
 				return d
 			}
-			cc := nc.comet(home).P2P
-			if nc.LocalPeers || cc.PexReactor || cc.MaxNumInboundPeers != 0 || cc.UnconditionalPeerIDs != strings.Join(ids[:len(s.Peers)], ",") || !slices.Equal(nc.Peers, s.Peers) || !slices.Equal(nc.PulsePeers, s.PulsePeers) ||
+			comet := nc.comet(home)
+			cc := comet.P2P
+			if nc.LocalPeers || !comet.FilterPeers || cc.PexReactor || cc.MaxNumInboundPeers != def.MaxInboundPeers || cc.UnconditionalPeerIDs != strings.Join(ids[:len(s.Peers)], ",") || !slices.Equal(nc.Peers, s.Peers) || !slices.Equal(nc.PulsePeers, s.PulsePeers) ||
 				nc.P2P != addr(s.P2P, def.P2P) || nc.RPC != addr(s.RPC, def.RPC) || nc.Service != addr(s.Service, def.Service) || nc.Reflect != addr(s.Reflect, def.Reflect) {
 				t.Fatalf("node.json %+v", nc)
 			}

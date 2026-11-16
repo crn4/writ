@@ -22,7 +22,7 @@ const usage = `writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
-writ-anchor init HOME -genesis FILE -peers ID@HOST:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
+writ-anchor init HOME -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]`
 
 func main() {
@@ -258,7 +258,7 @@ func initHome(args []string) error {
 	}
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
-	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@HOST:PORT, comma separated")
+	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated")
 	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated")
 	def := anchor.DefaultNodeConfig("")
 	p2pAddr := fs.String("p2p", def.P2P, "p2p listen address")

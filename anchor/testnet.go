@@ -28,6 +28,7 @@ const FreshnessFile = "freshness.key"
 type Testnet struct {
 	Dir         string
 	Anchors     int
+	Followers   int
 	Host        string
 	BasePort    int
 	Renewal     int64
@@ -114,6 +115,18 @@ func (tn *Testnet) Keys() ([]genesis.Anchor, error) {
 		}
 		anchors = append(anchors, genesis.Anchor{Validator: hex.EncodeToString(pv.Key.PubKey.Bytes()), Freshness: genesis.KeyOf(fp)})
 	}
+	for i := tn.Anchors; i < tn.Anchors+tn.Followers; i++ {
+		cfg := cmtcfg.DefaultConfig()
+		cfg.SetRoot(tn.Home(i))
+		if err := os.MkdirAll(filepath.Dir(cfg.NodeKeyFile()), 0o700); err != nil {
+			return nil, err
+		}
+		nk, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile())
+		if err != nil {
+			return nil, err
+		}
+		tn.ids = append(tn.ids, nk.ID())
+	}
 	return anchors, nil
 }
 
@@ -164,7 +177,7 @@ func CometGenesis(g *genesis.Genesis) (*types.GenesisDoc, error) {
 }
 
 func (tn *Testnet) Write(doc *types.GenesisDoc) error {
-	if len(tn.ids) != tn.Anchors {
+	if len(tn.ids) != tn.Anchors+tn.Followers {
 		return ErrConfig
 	}
 	for i := range tn.Anchors {
@@ -210,7 +223,7 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	if tn.Keep > 0 {
 		nc.App.SnapshotKeep = tn.Keep
 	}
-	for j := range tn.Anchors {
+	for j := range len(tn.ids) {
 		if j != i {
 			nc.Peers = append(nc.Peers, fmt.Sprintf("%s@%s:%d", tn.ids[j], tn.Host, tn.port(j, 0)))
 		}

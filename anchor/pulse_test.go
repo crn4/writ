@@ -298,13 +298,13 @@ func TestPulseExchange(t *testing.T) {
 	p.step()
 	forged := signed(&other, oid, 5, head.hash, 1_800_000_009)
 	forged.Time++
-	p.peers = []asker{&fakePeer{answer(signed(&other, oid, 5, head.hash, 1_800_000_009), signed(&stranger, sid, 5, head.hash, 1_800_000_009))}}
+	p.setPeers([]asker{&fakePeer{answer(signed(&other, oid, 5, head.hash, 1_800_000_009), signed(&stranger, sid, 5, head.hash, 1_800_000_009))}})
 	p.gather(context.Background(), time.Second)
 	got := p.cur.Load().pulse.Sigs
 	if len(got) != 2 || !slices.ContainsFunc(got, func(s fresh.Signed) bool { return s.Anchor == oid }) {
 		t.Fatalf("after the exchange: %d signatures", len(got))
 	}
-	p.peers = []asker{&fakePeer{answer(forged)}}
+	p.setPeers([]asker{&fakePeer{answer(forged)}})
 	p.gather(context.Background(), time.Second)
 	for _, s := range p.cur.Load().pulse.Sigs {
 		if s.Anchor == oid && s.Time != 1_800_000_009 {

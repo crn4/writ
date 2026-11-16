@@ -30,7 +30,7 @@ var (
 	ErrNoKeys      = errors.New("anchor: the home has no keys; run writ-anchor keys first")
 	ErrNotAnchor   = errors.New("anchor: the genesis does not name this home's validator and freshness keys")
 	ErrUsed        = errors.New("anchor: the home has signed or stored blocks; make a new home with writ-anchor keys in a new directory")
-	ErrPeers       = errors.New("anchor: every other anchor needs one peer ID@HOST:PORT and one pulse peer https://HOST:PORT")
+	ErrPeers       = errors.New("anchor: every other anchor needs one peer ID@IP:PORT and one pulse peer https://HOST:PORT")
 )
 
 type Setup struct {

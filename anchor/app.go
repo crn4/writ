@@ -65,6 +65,9 @@ type App struct {
 	sets      atomic.Pointer[pulseSets]
 	prevSet   []fresh.Anchor
 	prevVals  []op.ValidatorKey
+	prevEnds  []op.Endpoint
+	peers     []configPeer
+	allow     atomic.Pointer[allowlist]
 	headAt    atomic.Uint64
 	recheck   bool
 	errs      []error
@@ -129,10 +132,6 @@ func (a *App) Info(context.Context, *abci.RequestInfo) (*abci.ResponseInfo, erro
 		r.LastBlockAppHash = slices.Clone(a.hash[:])
 	}
 	return r, nil
-}
-
-func (a *App) Query(context.Context, *abci.RequestQuery) (*abci.ResponseQuery, error) {
-	return &abci.ResponseQuery{Code: codeError, Codespace: codespace, Log: "anchor: no queries"}, nil
 }
 
 func (a *App) InitChain(_ context.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
@@ -307,6 +306,7 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	a.snaps.before = before
 	a.prevSet = freshOf(a.s, before)
 	a.prevVals = validatorsOf(before)
+	a.prevEnds = endpointsOf(before)
 	a.snaps.record(uint64(req.Height), t, req.Txs, errs)
 	updates := validatorUpdates(before, a.s.Control().Anchors)
 	if len(updates) > 0 {
@@ -374,8 +374,15 @@ func (a *App) deadline() uint64 {
 
 func (a *App) mark() {
 	if a.chain == nil {
+		a.markPeers(nil, nil)
 		return
 	}
+	curEnds := endpointsOf(a.s.Control().Anchors)
+	prevEnds := a.prevEnds
+	if a.prevVals == nil {
+		prevEnds = curEnds
+	}
+	a.markPeers(prevEnds, curEnds)
 	a.dueAt.Store(a.deadline())
 	a.headAt.Store(a.time)
 	cur, err := anchortls.Anchors(a.s)

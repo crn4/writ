@@ -7,7 +7,7 @@ writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
-writ-anchor init HOME -genesis FILE -peers ID@HOST:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
+writ-anchor init HOME -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]
 ```
 
@@ -120,10 +120,11 @@ Unknown fields and trailing data are refused.
 | `blocks.max_blocks`, `blocks.max_bytes` | 512, 4 MiB | blocks and bytes in one `POST /blocks` answer, and the bytes of one `POST /snapshot` piece; agents read at most their `light.max_answer` (64 MiB), so a larger page is refused by every agent |
 | `blocks.max_requests`, `blocks.max_requests_per_source` | 16, 4 | `POST /blocks` and `POST /snapshot` requests answered at once, in total (1–4096, below `service_max_conns`) and from one source (at most the total) |
 | `mailbox.max_boxes`, `mailbox.max_waits`, `mailbox.wait_ms` | 64, 16, 20000 | open invitation boxes (1–4096); reads waiting at once, below `service_max_conns` so waits never take every connection; longest wait of one read, below `service_timeout_ms` |
-| `peers` | — | persistent peers, `ID@host:port`, the node ID in lower case and without a scheme |
-| `local_peers` | false | allow several peers on one IP address and inbound p2p connections from any node (local test networks) |
-| `redial_seconds` | 30 | how often the anchor dials each of its `peers` it is not connected to (1 to 3600); CometBFT's own reconnection of a persistent peer gives up after about a day, and it is started only by the side that dialed. CometBFT's peer exchange is always off: an anchor dials only its `peers`, tells no one about other addresses and, unless `local_peers` is set, accepts inbound p2p connections only from the node IDs in `peers` (CometBFT caps open inbound p2p connections, handshakes included, at the number of peers, so the firewall must open the p2p port to the other anchors only) |
-| `pulse_peers` | — | service URLs of the other anchors to exchange pulse signatures with (`writ-anchor testnet` and `writ-anchor init` fill them) |
+| `peers` | — | persistent peers, `ID@IP:PORT`: the node ID in lower case, an IP address (no host name, no IPv6 zone, IPv6 in brackets) and no scheme; their addresses and node IDs are always admitted by the p2p filter |
+| `local_peers` | false | allow several peers on one IP address (local test networks) |
+| `max_inbound_peers` | 16 | inbound p2p connections at once, not counting `peers` (1–1024); only addresses the filter admits get one |
+| `redial_seconds` | 30 | how often the anchor dials each of its `peers` and each anchor of its set with an address in the state (`NODEID@IP:P2PPORT` from the endpoint; the set after its last block and the one before it, not itself) it is not connected to (1 to 3600), each round after a random delay of up to a third of the period so two anchors do not dial each other at the same moment; CometBFT's own reconnection of a persistent peer gives up after about a day, and it is started only by the side that dialed. CometBFT's peer exchange is always off: an anchor tells no one about other addresses. The p2p filter (CometBFT's `filter_peers`, answered by the anchor from its own lists without waiting for a block in progress) admits only the IP addresses and node IDs of `peers`, of the anchors of its set with an address in both directions; `docs/running-anchors.md` has what this asks of the host |
+| `pulse_peers` | — | service URLs of the other anchors to exchange pulse signatures with (`writ-anchor testnet` and `writ-anchor init` fill them); the anchor also asks every anchor of its set with an address in the state at `https://IP:PORT` of its endpoint, the set after its last block and the one before it (after a restart from a snapshot, the one before it from the snapshot's manifest) |
 | `pulse_seconds` | 5 | pulse period (1–3600); `pulse_seconds` + 2 × `app.clock_error_seconds` must stay below the nodes' LAG (20 s), or honest answers do not count |
 | `commit_timeout_ms` | 1000 | CometBFT commit timeout; below 1000 an operation can wait for the next second, since a block carries operations only when its second is later than the previous block's |
 | `sig_cache_log` | 16 | signature cache of 2^k entries (k ≤ 24) |

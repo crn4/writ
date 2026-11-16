@@ -67,12 +67,12 @@ func TestPulseOverTheAppsSetsAcrossAChange(t *testing.T) {
 		t.Fatalf("TLS to pulse peers at the change: %d keys", len(w.app.peerKeys()))
 	}
 	p.step()
-	p.peers = []asker{&fakePeer{answer(c, head.hash, &fk[1], &fk[2], &fk[3], &fk[4], &nf)}}
+	p.setPeers([]asker{&fakePeer{answer(c, head.hash, &fk[1], &fk[2], &fk[3], &fk[4], &nf)}})
 	p.gather(context.Background(), time.Second)
 	check("the head with the change", s0, &fk[3], &nf)
 	head.h, head.hash[0] = int64(c+1), 2
 	p.step()
-	p.peers = []asker{&fakePeer{answer(c+1, head.hash, &fk[1], &fk[2], &fk[3], &fk[4], &nf)}}
+	p.setPeers([]asker{&fakePeer{answer(c+1, head.hash, &fk[1], &fk[2], &fk[3], &fk[4], &nf)}})
 	p.gather(context.Background(), time.Second)
 	check("the next head, stored before its block is applied", s1, &nf, &fk[3])
 	w.blocks(1)
@@ -83,7 +83,7 @@ func TestPulseOverTheAppsSetsAcrossAChange(t *testing.T) {
 	}
 	head.h, head.hash[0] = int64(c+3), 3
 	p.step()
-	p.peers = []asker{&fakePeer{answer(c+3, head.hash, &fk[1], &fk[2], &fk[4], &fk[5], &nf)}}
+	p.setPeers([]asker{&fakePeer{answer(c+3, head.hash, &fk[1], &fk[2], &fk[4], &fk[5], &nf)}})
 	p.gather(context.Background(), time.Second)
 	if sp := p.cur.Load(); sp.pulse.Height != c+1 || !sp.complete {
 		t.Fatalf("signed or gathered for a head whose set the anchor does not know: height %d", sp.pulse.Height)

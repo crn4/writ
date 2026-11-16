@@ -176,7 +176,7 @@ type pulser struct {
 	cur      atomic.Pointer[signedPulse]
 	whole    atomic.Pointer[signedPulse]
 	kick     chan struct{}
-	peers    []asker
+	peers    atomic.Pointer[[]asker]
 	keys     func(height uint64) ([]fresh.Anchor, bool)
 	stale    uint64
 	mu       sync.Mutex
@@ -298,7 +298,8 @@ func (p *pulser) serving() *signedPulse {
 }
 
 func (p *pulser) gather(ctx context.Context, timeout time.Duration) {
-	if len(p.peers) == 0 {
+	peers := p.peerList()
+	if len(peers) == 0 {
 		return
 	}
 	h := p.head.Height()
@@ -311,7 +312,7 @@ func (p *pulser) gather(ctx context.Context, timeout time.Duration) {
 		return
 	}
 	var wg sync.WaitGroup
-	for _, e := range p.peers {
+	for _, e := range peers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -388,7 +389,7 @@ func (p *pulser) run(stop <-chan struct{}, period time.Duration, fail func(error
 		}
 		for try := 0; try < gatherTries; try++ {
 			p.gather(ctx, period/2)
-			if sp := p.cur.Load(); sp == nil || sp.complete || len(p.peers) == 0 {
+			if sp := p.cur.Load(); sp == nil || sp.complete || len(p.peerList()) == 0 {
 				break
 			}
 			select {
@@ -469,4 +470,15 @@ func poolHashes(txs cmttypes.Txs) map[[32]byte]struct{} {
 		m[sha256.Sum256(tx)] = struct{}{}
 	}
 	return m
+}
+
+func (p *pulser) peerList() []asker {
+	if l := p.peers.Load(); l != nil {
+		return *l
+	}
+	return nil
+}
+
+func (p *pulser) setPeers(peers []asker) {
+	p.peers.Store(&peers)
 }

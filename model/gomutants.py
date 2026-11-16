@@ -842,8 +842,9 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
         if not quint_only:
             pkg, _, only = pkg.partition(":")
             module = os.path.join(work, pkg)
+            only, _, tags = only.partition("@")
             if only:
-                code, out = run(["go", "test", "-count=1", "-run", f"^{only}$", "."], module, 400)
+                code, out = run(["go", "test", "-count=1", "-tags", tags, "-run", f"^{only}$", "."], module, 900 if tags else 400)
             elif os.path.exists(os.path.join(module, "go.mod")):
                 code, out = run(["go", "test", "-short", "-count=1", "./..."], module, 200)
             else:
@@ -2432,7 +2433,6 @@ GENESIS_TOOLS_MUTANTS = {
     "initIDCase": [("anchor/init.go", "\t\tif string(a.ID) != id || slices.Contains(ids, id) {", "\t\tif slices.Contains(ids, string(a.ID)) {")],
     "initHashesInput": [("anchor/init.go", "\tout.Genesis = sha256.Sum256(b)\n", "\tout.Genesis = sha256.Sum256(append(b, 0))\n")],
     "pexOn": [("anchor/node.go", "\tcfg.P2P.PexReactor = false\n", "\tcfg.P2P.PexReactor = true\n")],
-    "inboundOpen": [("anchor/node.go", "\tif !c.LocalPeers {\n\t\tcfg.P2P.MaxNumInboundPeers = 0", "\tif false {\n\t\tcfg.P2P.MaxNumInboundPeers = 0")],
     "noUnconditionalPeers": [("anchor/node.go", "\tcfg.P2P.UnconditionalPeerIDs = joinPeers(peerIDs(c.Peers))\n", "")],
     "redialNotStarted": [("anchor/node.go", "\tgo n.rotate()\n\tgo n.redialing()\n", "\tgo n.rotate()\n")],
     "initPeerScheme": [("anchor/init.go", "\t\tif strings.Contains(p, \"://\") {", "\t\tif false {")],
@@ -2440,7 +2440,7 @@ GENESIS_TOOLS_MUTANTS = {
     "redialConnected": [("anchor/node.go", "\t\tif d.IsDialingOrExistingAddress(addr) {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
 }
 MUTANTS.update(GENESIS_TOOLS_MUTANTS)
-PACKAGES.update({name: "anchor:TestInit$" for name in ("initAnyGenesis", "initPeersUnchecked", "initOwnPeer", "initPlainPulsePeer", "initOverwrites", "pexOn", "initPulsePeersFromPeers", "initUsedHome", "initRPCAnywhere", "initGenesisOverwrite", "initIDCase", "initHashesInput", "inboundOpen", "noUnconditionalPeers")})
+PACKAGES.update({name: "anchor:TestInit$" for name in ("initAnyGenesis", "initPeersUnchecked", "initOwnPeer", "initPlainPulsePeer", "initOverwrites", "pexOn", "initPulsePeersFromPeers", "initUsedHome", "initRPCAnywhere", "initGenesisOverwrite", "initIDCase", "initHashesInput", "noUnconditionalPeers")})
 PACKAGES["redialConnected"] = "anchor:TestRedial$"
 PACKAGES["redialNotStarted"] = "anchor:TestAnchorRedialsItsPeers$"
 PACKAGES.update({name: "anchor:TestInit$" for name in ("initPeerScheme", "initSingleOpen")})
@@ -2815,6 +2815,28 @@ PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointP2P
 PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
 PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/",
     "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/"})
+
+CONNECT_MUTANTS = {
+    "filterAllowsAll": [("anchor/peers.go", "\t\tif a.admits(req.Path) {", "\t\tif a.admits(req.Path) || true {")],
+    "filterIgnoresID": [("anchor/peers.go", "\t\treturn a.allow.Load().admitsID(id)", "\t\treturn a.allow.Load() != nil")],
+    "filterIgnoresUnmap": [("anchor/peers.go", "admitsIP(ap.Addr().Unmap())", "admitsIP(ap.Addr())")],
+    "allowlistNoPrev": [("anchor/peers.go", "slices.Concat(cur, prev)", "slices.Concat(cur, prev[:0])")],
+    "allowlistNotFromState": [("anchor/peers.go", "\tfor _, e := range l.ends {\n\t\tadd(", "\tfor _, e := range l.ends[:0] {\n\t\tadd(")],
+    "allowlistNoPeers": [("anchor/peers.go", "\tfor _, p := range peers {\n\t\tadd(", "\tfor _, p := range peers[:0] {\n\t\tadd(")],
+    "inboundZero": [("anchor/node.go", "\tcfg.P2P.MaxNumInboundPeers = c.MaxInboundPeers\n", "\tcfg.P2P.MaxNumInboundPeers = 0\n")],
+    "filterOff": [("anchor/node.go", "\tcfg.FilterPeers = true\n", "")],
+    "peersHostNames": [("anchor/node.go", "\tif _, err := parsePeers(c.Peers); err != nil {", "\tif _, err := parsePeers(c.Peers); false && err != nil {")],
+    "noJitter": [("anchor/peers.go", "\treturn time.Duration(r.Int64N(int64(period/3) + 1))", "\treturn time.Duration(0 * r.Int64N(int64(period/3)+1))")],
+    "dialTargetsSelf": [("anchor/peers.go", "\t\tif e.NodeID != self {\n\t\t\tout = append(out, hex", "\t\tif true {\n\t\t\tout = append(out, hex")],
+    "pulsePeersNotFromState": [("anchor/peers.go", "\t\tif e.NodeID != self && !slices.Contains(out, u) {", "\t\tif false && e.NodeID != self && !slices.Contains(out, u) {")],
+    "queryTakesLock": [("anchor/peers.go", "\treturn q.app.Query(ctx, req)\n", "\treturn q.Client.Query(ctx, req)\n")],
+    "prevEndpointsNotRestored": [("anchor/snap.go", "\ta.prevEnds = prevEnds\n", "")],
+    "prevEndpointsNotKept": [("anchor/app.go", "\ta.prevEnds = endpointsOf(before)\n", "")],
+    "dialSkipsStateAnchors": [("anchor/node.go", "\t\tredial(n.Comet.Switch(), dialTargets(n.App.allow.Load(), n.self), n.log)\n", "")],
+}
+MUTANTS.update(CONNECT_MUTANTS)
+PACKAGES.update({name: "anchor:Test(PeerConfig|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|Jitter|DialAndPulseTargets|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
+PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand,rules1"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

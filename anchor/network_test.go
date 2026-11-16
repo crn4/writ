@@ -102,7 +102,7 @@ func newClusterPaced(t *testing.T, n, followers int, snapshots int64, rootKey op
 	}
 	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(rootKey)}}
-	c := &cluster{t: t, w: w, bin: anchorBin, tn: Testnet{Dir: t.TempDir(), Anchors: n, Host: "127.0.0.1", BasePort: freeBase(t, n+followers),
+	c := &cluster{t: t, w: w, bin: anchorBin, tn: Testnet{Dir: t.TempDir(), Anchors: n, Followers: followers, Host: "127.0.0.1", BasePort: freeBase(t, n+followers),
 		CommitMS: 300, Renewal: renew, Snapshots: snapshots, Keep: 20}}
 	if err := c.tn.Generate(&g); err != nil {
 		t.Fatal(err)
