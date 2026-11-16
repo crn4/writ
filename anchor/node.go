@@ -15,12 +15,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
 	"github.com/cometbft/cometbft/libs/log"
-	cmtsync "github.com/cometbft/cometbft/libs/sync"
 	"github.com/cometbft/cometbft/node"
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
@@ -40,7 +40,10 @@ const NodeFile = "node.json"
 
 const nodeLag = 20
 
-const maxInboundPeers = 1024
+const (
+	maxInboundPeers  = 1024
+	maxIntroductions = 64
+)
 
 type NodeConfig struct {
 	App                Config         `json:"app"`
@@ -54,6 +57,7 @@ type NodeConfig struct {
 	LocalPeers         bool           `json:"local_peers"`
 	RedialSeconds      int64          `json:"redial_seconds"`
 	MaxInboundPeers    int            `json:"max_inbound_peers"`
+	MaxIntroductions   int            `json:"max_introductions"`
 	PulsePeers         []string       `json:"pulse_peers"`
 	CommitTimeoutMS    int64          `json:"commit_timeout_ms"`
 	SigCacheLog        uint8          `json:"sig_cache_log"`
@@ -76,12 +80,12 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
 		RPCMethods: []string{"status", "abci_info", "block", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if _, err := parsePeers(c.Peers); err != nil {
@@ -113,6 +117,7 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
 	m.HandleFunc("POST /blocks", n.heavy.wrap(n.index.serve))
 	m.HandleFunc("POST /snapshot", n.heavy.wrap(n.snaps.serve))
+	m.HandleFunc("POST /introduce", n.heavy.wrap(n.serveIntroduce))
 	n.boxes.routes(m)
 	m.Handle("/", n.rpc)
 	return m
@@ -265,7 +270,7 @@ type Node struct {
 	refl  *reflector
 	gone  chan uint64
 	self  nodeID
-	abci  *cmtsync.Mutex
+	abci  sync.Locker
 
 	pulseClient *http.Client
 	pulseFrom   *allowlist

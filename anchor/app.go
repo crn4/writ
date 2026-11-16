@@ -68,6 +68,7 @@ type App struct {
 	prevEnds  []op.Endpoint
 	peers     []configPeer
 	allow     atomic.Pointer[allowlist]
+	intros    introductions
 	headAt    atomic.Uint64
 	recheck   bool
 	errs      []error

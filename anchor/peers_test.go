@@ -87,6 +87,9 @@ func TestPeerConfig(t *testing.T) {
 		{"one inbound peer", func(c *NodeConfig) { c.MaxInboundPeers = 1 }, true},
 		{"no inbound peers", func(c *NodeConfig) { c.MaxInboundPeers = 0 }, false},
 		{"inbound peers over the cap", func(c *NodeConfig) { c.MaxInboundPeers = maxInboundPeers + 1 }, false},
+		{"one introduction", func(c *NodeConfig) { c.MaxIntroductions = 1 }, true},
+		{"no introductions", func(c *NodeConfig) { c.MaxIntroductions = 0 }, false},
+		{"introductions over the cap", func(c *NodeConfig) { c.MaxIntroductions = maxIntroductions + 1 }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			n := DefaultNodeConfig(t.TempDir())
@@ -104,8 +107,8 @@ func TestPeerConfig(t *testing.T) {
 			t.Fatalf("local %v: filter %v, inbound %d", local, cc.FilterPeers, cc.P2P.MaxNumInboundPeers)
 		}
 	}
-	if d := DefaultNodeConfig(t.TempDir()); d.MaxInboundPeers != 16 {
-		t.Fatalf("default inbound peers %d", d.MaxInboundPeers)
+	if d := DefaultNodeConfig(t.TempDir()); d.MaxInboundPeers != 16 || d.MaxIntroductions != 4 {
+		t.Fatalf("default inbound peers %d, introductions %d", d.MaxInboundPeers, d.MaxIntroductions)
 	}
 }
 

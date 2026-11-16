@@ -2819,7 +2819,7 @@ PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical"
 CONNECT_MUTANTS = {
     "filterAllowsAll": [("anchor/peers.go", "\t\tif a.admits(req.Path) {", "\t\tif a.admits(req.Path) || true {")],
     "filterIgnoresID": [("anchor/peers.go", "\t\treturn a.allow.Load().admitsID(id)", "\t\treturn a.allow.Load() != nil")],
-    "filterIgnoresUnmap": [("anchor/peers.go", "admitsIP(ap.Addr().Unmap())", "admitsIP(ap.Addr())")],
+    "filterIgnoresUnmap": [("anchor/peers.go", "\t\tip := ap.Addr().Unmap()\n", "\t\tip := ap.Addr()\n")],
     "allowlistNoPrev": [("anchor/peers.go", "slices.Concat(cur, prev)", "slices.Concat(cur, prev[:0])")],
     "allowlistNotFromState": [("anchor/peers.go", "\tfor _, e := range l.ends {\n\t\tadd(", "\tfor _, e := range l.ends[:0] {\n\t\tadd(")],
     "allowlistNoPeers": [("anchor/peers.go", "\tfor _, p := range peers {\n\t\tadd(", "\tfor _, p := range peers[:0] {\n\t\tadd(")],
@@ -2837,6 +2837,20 @@ CONNECT_MUTANTS = {
 MUTANTS.update(CONNECT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(PeerConfig|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|Jitter|DialAndPulseTargets|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
 PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand,rules1"
+
+INTRODUCE_MUTANTS = {
+    "introduceNoRollback": [("fold/chain.go", "\terr := f.Apply(&f.env, t)\n\tf.s.Rollback(m)\n", "\terr := f.Apply(&f.env, t)\n\t_ = m\n")],
+    "introduceUnchecked": [("anchor/introduce.go", "\tif err := a.chain.Try(tx, max(now, a.time)); err != nil {", "\tif err := a.chain.Try(tx, max(now, a.time)); false && err != nil {")],
+    "introduceAfterNotAfter": [("anchor/introduce.go", "\t\tif t <= int64((*l)[i].until) && ok(&(*l)[i].peers) {", "\t\tif t != 0 && ok(&(*l)[i].peers) {")],
+    "introduceUnbounded": [("anchor/introduce.go", "\tif len(next) >= limit {", "\tif false && len(next) >= limit {")],
+    "introduceTwice": [("anchor/introduce.go", "\t\t\tif x.id == n.id {\n\t\t\t\treturn nil", "\t\t\tif false {\n\t\t\t\treturn nil")],
+    "introduceExpiredKept": [("anchor/introduce.go", "\t\t\tif t > int64(x.until) {\n\t\t\t\tcontinue", "\t\t\tif false && t > int64(x.until) {\n\t\t\t\tcontinue")],
+    "introduceUnlocked": [("anchor/introduce.go", "\tabci.Lock()\n\tn, err := a.introduction(tx)\n\tabci.Unlock()\n", "\tn, err := a.introduction(tx)\n")],
+    "introduceNoBodyLimit": [("anchor/introduce.go", "\tif err != nil || int64(len(body)) > n.cfg.MaxRPCBody {", "\tif err != nil {")],
+    "introductionsUnchecked": [("anchor/node.go", " || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions", "")],
+}
+MUTANTS.update(INTRODUCE_MUTANTS)
+PACKAGES.update({name: "anchor:Test(Introduce.*|IntroductionsBounded|ServeIntroduce|PeerConfig)" for name in INTRODUCE_MUTANTS})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -44,6 +44,19 @@ func (c *Chain) CheckAt(tx []byte, t, tol uint64) (uint64, error) {
 	return c.check.CheckAt(tx, t, tol)
 }
 
+func (c *Chain) Try(tx []byte, t uint64) error {
+	f := c.f
+	lim := f.s.Params().Limits
+	if err := f.env.Decode(tx, &lim); err != nil {
+		return err
+	}
+	f.startBlock()
+	m := f.s.Mark()
+	err := f.Apply(&f.env, t)
+	f.s.Rollback(m)
+	return err
+}
+
 func (c *Chain) ResetPool() {
 	c.check.Reset()
 }

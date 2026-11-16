@@ -126,7 +126,8 @@ func (a *App) admits(path string) bool {
 		if err != nil {
 			return false
 		}
-		return a.allow.Load().admitsIP(ap.Addr().Unmap())
+		ip := ap.Addr().Unmap()
+		return a.allow.Load().admitsIP(ip) || a.intros.admits(a.clock(), func(l *allowlist) bool { return l.admitsIP(ip) })
 	}
 	if rest, ok := strings.CutPrefix(path, filterID); ok {
 		var id nodeID
@@ -136,7 +137,7 @@ func (a *App) admits(path string) bool {
 		if _, err := hex.Decode(id[:], []byte(rest)); err != nil {
 			return false
 		}
-		return a.allow.Load().admitsID(id)
+		return a.allow.Load().admitsID(id) || a.intros.admits(a.clock(), func(l *allowlist) bool { return l.admitsID(id) })
 	}
 	return false
 }
