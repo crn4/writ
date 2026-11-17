@@ -428,7 +428,7 @@ MUTANTS = {
     "baseGenesisFileAny": [("ledger/ledger.go", "\t\tif !bytes.Equal(g, canon) {", "\t\tif !bytes.Equal(g, canon) && false {")],
     "initSnapshotFirst": [("ledger/ledger.go", "\tif err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, GenesisFile), canon); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {\n\t\treturn err\n\t}\n", "\tif err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {\n\t\treturn err\n\t}\n\tif err := writeNew(filepath.Join(dir, GenesisFile), canon); err != nil {\n\t\treturn err\n\t}\n")],
     "baseAnyChain": [("ledger/ledger.go", "\tif !bytes.Equal(s.ChainID(), m.ChainID) || ", "\tif false || ")],
-    "baseAnyAnchorKey": [("ledger/ledger.go", "\t\tif !ok {\n\t\t\treturn opening{}, ErrSnapshot", "\t\tif !ok && false {\n\t\t\treturn opening{}, ErrSnapshot")],
+    "baseAnyAnchorKey": [("ledger/ledger.go", "\t\tif !ok {\n\t\t\treturn nil, ErrSnapshot", "\t\tif !ok && false {\n\t\t\treturn nil, ErrSnapshot")],
     "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
     "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
     "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
@@ -3051,6 +3051,14 @@ PACKAGES["tlsKeysNeverRetaken"] = "./cli/"
 MUTANTS["clichainKeysNotRetaken"] = [("agent/clichain/clichain.go", "\tkeys(f.l, f.k)\n\tnext := rosterOf(f.l, f.k.RPC)", "\tnext := rosterOf(f.l, f.k.RPC)")]
 MUTANTS["clichainMovedNoRelink"] = [("agent/clichain/clichain.go", "err == nil && f.p.SetSources(s, t) == nil {", "err == nil && f.p.SetSources(s[:0], t) == nil {")]
 PACKAGES.update({name: "agent/clichain:TestMovedTakesTheKeysAndTheAnchorsOfTheHome" for name in ("clichainKeysNotRetaken", "clichainMovedNoRelink")})
+
+LEDGER_BEFORE_MUTANTS = {
+    "ledgerBeforeDropsEndpoint": [("ledger/ledger.go", "state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint}", "state.Anchor{Validator: a.Validator, Freshness: k}")],
+    "ledgerBeforeDropsSince": [("ledger/ledger.go", "\t\t\t\t\tb.Since = x.Time\n", "")],
+    "ledgerBeforeSinceOfAddressless": [("ledger/ledger.go", "if b := &before[j]; a.HasEndpoint && b.Validator", "if b := &before[j]; b.Validator")],
+}
+MUTANTS.update(LEDGER_BEFORE_MUTANTS)
+PACKAGES.update({name: "./ledger/" for name in LEDGER_BEFORE_MUTANTS})
 
 MUTANTS["syncKeysNotGiven"] = [("cli/chain.go", "TLS: tc, Keys: keys.take}", "TLS: tc, Keys: func(*state.State) error { _ = keys; return nil }}")]
 PACKAGES["syncKeysNotGiven"] = "./cli/"

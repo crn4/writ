@@ -303,16 +303,51 @@ func snapshotStart(b []byte) (opening, error) {
 	if !bytes.Equal(s.ChainID(), m.ChainID) || !bytes.Equal(s.ChainID(), []byte(g.ChainID)) {
 		return opening{}, ErrSnapshot
 	}
-	before := make([]state.Anchor, 0, m.AnchorsPrev.Len())
-	for c := m.AnchorsPrev.Cursor(); c.Next(); {
+	before, err := anchorsBefore(&f, s)
+	if err != nil {
+		return opening{}, err
+	}
+	return opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil
+}
+
+func anchorsBefore(f *snapshot.FileV2, s *state.State) ([]state.Anchor, error) {
+	prev := &f.Manifest.AnchorsPrev
+	before := make([]state.Anchor, 0, prev.Len())
+	addressed := 0
+	for c := prev.Cursor(); c.Next(); {
 		a := c.Anchor()
 		k, ok := s.KeyByID(a.Freshness.ID())
 		if !ok {
-			return opening{}, ErrSnapshot
+			return nil, ErrSnapshot
 		}
-		before = append(before, state.Anchor{Validator: a.Validator, Freshness: k})
+		before = append(before, state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint})
+		if a.HasEndpoint {
+			addressed++
+		}
 	}
-	return opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil
+	if addressed == 0 {
+		return before, nil
+	}
+	lim := s.Params().Limits
+	var e op.Envelope
+	for i := range f.Control.Ops {
+		x := &f.Control.Ops[i]
+		if err := e.Decode(x.Tx, &lim); err != nil {
+			return nil, ErrSnapshot
+		}
+		if e.Op.Kind != op.KindAnchorSet {
+			continue
+		}
+		for c := e.Op.Body.AnchorSet.Add.Cursor(); c.Next(); {
+			a := c.Anchor()
+			for j := range before {
+				if b := &before[j]; a.HasEndpoint && b.Validator == a.Validator && b.Endpoint == a.Endpoint && s.Key(b.Freshness).ID == a.Freshness.ID() {
+					b.Since = x.Time
+				}
+			}
+		}
+	}
+	return before, nil
 }
 
 func InitSnapshot(dir string, b []byte) error {

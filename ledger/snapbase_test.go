@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/crn4/writ/draft"
@@ -16,7 +17,9 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regen"
+	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
+	"github.com/crn4/writ/state"
 )
 
 type entries []snapshot.Entry
@@ -61,13 +64,23 @@ func (h *history) add(t uint64, txs ...[]byte) {
 }
 
 func (h *history) anchorSet(counter uint64) []byte {
-	h.d.t.Helper()
 	var gone op.ValidatorKey
 	copy(gone[:], bytes.Repeat([]byte{1}, 32))
-	rm, _ := op.NewValidators(gone)
-	add, _ := op.NewAnchors()
+	return h.anchorChange(counter, []op.ValidatorKey{gone}, nil)
+}
+
+func (h *history) anchorChange(counter uint64, remove []op.ValidatorKey, add []op.Anchor, cosigners ...*sig.PrivateKey) []byte {
+	h.d.t.Helper()
+	rm, err := op.NewValidators(remove...)
+	if err != nil {
+		h.d.t.Fatal(err)
+	}
+	ad, err := op.NewAnchors(add...)
+	if err != nil {
+		h.d.t.Fatal(err)
+	}
 	o := op.Op{ChainID: []byte("writ-dev"), Counter: counter, NotAfter: h.d.l.Time() + params.Day, Kind: op.KindAnchorSet}
-	o.Body.AnchorSet = op.AnchorSet{Remove: rm, Add: add}
+	o.Body.AnchorSet = op.AnchorSet{Remove: rm, Add: ad}
 	lim := h.d.l.State().Params().Limits
 	dr, err := draft.New(&o, op.KeyID{}, &lim)
 	if err != nil {
@@ -75,6 +88,11 @@ func (h *history) anchorSet(counter uint64) []byte {
 	}
 	if err := dr.SignRoot(&h.d.root, 0, 1, rand.Reader); err != nil {
 		h.d.t.Fatal(err)
+	}
+	for _, k := range cosigners {
+		if _, err := dr.Sign(k, rand.Reader); err != nil {
+			h.d.t.Fatal(err)
+		}
 	}
 	enc, err := dr.AppendEnvelope(nil, 1)
 	if err != nil {
@@ -120,17 +138,71 @@ func (h *history) snapshot() []byte {
 	return b
 }
 
+type anchorView struct {
+	validator op.ValidatorKey
+	key       op.KeyID
+	endpoint  op.Endpoint
+	since     uint64
+}
+
+func anchorViews(l *Ledger, set []state.Anchor) []anchorView {
+	out := make([]anchorView, len(set))
+	for i, a := range set {
+		out[i] = anchorView{a.Validator, l.State().Key(a.Freshness).ID, a.Endpoint, a.Since}
+	}
+	slices.SortFunc(out, func(p, q anchorView) int { return bytes.Compare(p.validator[:], q.validator[:]) })
+	return out
+}
+
 func sameAnchors(t *testing.T, a, b *Ledger, after uint64) {
 	t.Helper()
 	x, okx := a.AnchorsAfter(after)
 	y, oky := b.AnchorsAfter(after)
-	if okx != oky || len(x) != len(y) {
-		t.Fatalf("anchors after %d: %d %v and %d %v", after, len(x), okx, len(y), oky)
+	if vx, vy := anchorViews(a, x), anchorViews(b, y); okx != oky || !slices.Equal(vx, vy) {
+		t.Fatalf("anchors after %d: %+v %v and %+v %v", after, vx, okx, vy, oky)
 	}
-	for i := range x {
-		if x[i].Validator != y[i].Validator || a.State().Key(x[i].Freshness).ID != b.State().Key(y[i].Freshness).ID {
-			t.Fatalf("anchor %d after %d differs", i, after)
+}
+
+func TestSnapshotBaseKeepsTheEndpointsOfTheSetBeforeIt(t *testing.T) {
+	h := newHistory(t)
+	h.d.l.Implements(1)
+	T := uint64(start + 100)
+	kc, ka, kb := gen(t), gen(t), gen(t)
+	at := func(last byte) op.Endpoint {
+		return op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, last}, Size: 4}, Port: 26662, P2PPort: 26656, NodeID: [20]byte{last, 19: last}}
+	}
+	c := op.Anchor{Validator: op.ValidatorKey{0xa0}, Freshness: pub(&kc)}
+	a := op.Anchor{Validator: op.ValidatorKey{0xa1}, Freshness: pub(&ka), HasEndpoint: true, Endpoint: at(7)}
+	b := op.Anchor{Validator: op.ValidatorKey{0xa2}, Freshness: pub(&kb), HasEndpoint: true, Endpoint: at(8)}
+	h.add(start+10, h.d.upgrade(1, T))
+	h.add(start+20, h.anchorChange(2, nil, []op.Anchor{c}, &kc))
+	h.add(T)
+	h.add(T+10, h.anchorChange(3, nil, []op.Anchor{a}, &ka))
+	h.add(T+20, h.anchorChange(4, nil, []op.Anchor{b}, &kb))
+	h.add(T+30, h.anchorChange(5, []op.ValidatorKey{a.Validator}, nil))
+	base := h.snapshot()
+	top := h.d.l.Height()
+	dir := filepath.Join(t.TempDir(), "ledger")
+	if err := InitSnapshot(dir, base); err != nil {
+		t.Fatal(err)
+	}
+	l, err := OpenTrackedFor(dir, fold.Ed25519P256{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameAnchors(t, l, h.d.l, top-1)
+	sameAnchors(t, l, h.d.l, top)
+	set, _ := l.AnchorsAfter(top - 1)
+	want := map[op.ValidatorKey]anchorView{c.Validator: {c.Validator, c.Freshness.ID(), op.Endpoint{}, 0},
+		a.Validator: {a.Validator, a.Freshness.ID(), a.Endpoint, T + 10}, b.Validator: {b.Validator, b.Freshness.ID(), b.Endpoint, T + 20}}
+	for _, v := range anchorViews(l, set) {
+		if w, ok := want[v.validator]; ok && v != w {
+			t.Fatalf("anchor %x before the base: %+v, want %+v", v.validator[:1], v, w)
 		}
+		delete(want, v.validator)
+	}
+	if len(want) != 0 || len(set) != 7 {
+		t.Fatalf("the set before the base: %d anchors, missing %d", len(set), len(want))
 	}
 }
 
