@@ -135,13 +135,7 @@ func EndpointsDistinct(cur []state.Anchor, b *op.AnchorSet) bool {
 }
 
 func clash(a, b *op.Endpoint) bool {
-	if a.NodeID == b.NodeID {
-		return true
-	}
-	if a.Addr != b.Addr {
-		return false
-	}
-	return a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort
+	return a.NodeID == b.NodeID || a.Addr == b.Addr
 }
 
 func removed(remove *op.Validators, v op.ValidatorKey) bool {

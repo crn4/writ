@@ -74,6 +74,10 @@ func TestAnchorSet1TimelineEndpointCases(t *testing.T) {
 		{"a kept anchor's node ID", func() []byte {
 			return n.anchorSetOp(nil, []addAnchor{{12, withNodeID(op2(203, 0, 113, 8), ep.NodeID)}})
 		}},
+		{"a kept anchor's IP with other ports", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, 1000, 1001, 12)}}) }},
+		{"two added at one IP with other ports", func() []byte {
+			return n.anchorSetOp(nil, []addAnchor{{12, withPorts(op2(203, 0, 113, 8), 1000, 1001, 12)}, {13, withPorts(op2(203, 0, 113, 8), 1002, 1003, 13)}})
+		}},
 		{"a kept anchor's p2p address", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, 1000, ep.P2PPort, 12)}}) }},
 		{"a service port that is a kept anchor's p2p port", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, ep.P2PPort, 1000, 12)}}) }},
 		{"a p2p port that is a kept anchor's service port", func() []byte { return n.anchorSetOp(nil, []addAnchor{{12, withPorts(ep, 1000, ep.Port, 12)}}) }},
@@ -311,18 +315,18 @@ func withPorts(e op.Endpoint, port, p2p uint16, id byte) op.Endpoint {
 	return e
 }
 
-func TestAnchorSet1TimelineAcceptsDistinctPortsOnOneIP(t *testing.T) {
+func TestAnchorSet1TimelineAcceptsTheSamePortsAtAnotherIP(t *testing.T) {
 	p := DefaultParams()
 	n := rules1CtlNet(t)
-	ep := op2(203, 0, 113, 7)
+	ep, next := op2(203, 0, 113, 7), op2(203, 0, 113, 8)
 	n.commit(n.anchorSetOp(nil, []addAnchor{{9, ep}}))
 	n.next()
-	n.commit(n.anchorSetOp(nil, []addAnchor{{10, withPorts(ep, 1000, 1001, 10)}}))
+	n.commit(n.anchorSetOp(nil, []addAnchor{{10, next}}))
 	n.next()
 	n.commit(n.grant(n.quorum(), "b"))
 	s := honestSnap(t, n.after(), &p)
 	c := mustVerify(t, s.b, &s.trust, &p).State.Control()
-	if !slices.Equal(c.Anchors, n.st.Control().Anchors) || c.Anchors[len(c.Anchors)-1].Endpoint != withPorts(ep, 1000, 1001, 10) {
+	if next.Port != ep.Port || next.P2PPort != ep.P2PPort || !slices.Equal(c.Anchors, n.st.Control().Anchors) || c.Anchors[len(c.Anchors)-1].Endpoint != next {
 		t.Fatalf("anchors %+v", c.Anchors)
 	}
 }

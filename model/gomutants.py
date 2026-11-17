@@ -2784,9 +2784,9 @@ PACKAGES.update({name: "anchor:TestRemovedAnchor(ErasesItsKeysAndExits|StopsAtSt
 
 NODEID_LAX = ("op/bodies.go", "\treturn d.FixedBytes(e.NodeID[:])\n", "\tb, err := d.Bytes()\n\tcopy(e.NodeID[:], b)\n\treturn err\n")
 ENDPOINT_NODEID_MUTANTS = {
-    "endpointCrossPortTaken": [("authz/bounds.go", "a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort", "a.Port == b.Port || a.P2PPort == b.P2PPort")],
-    "endpointNodeIDTaken": [("authz/bounds.go", "\tif a.NodeID == b.NodeID {", "\tif a.NodeID == b.NodeID && false {")],
-    "endpointP2PTaken": [("authz/bounds.go", "a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort", "a.Port == b.Port")],
+    "endpointIPTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID\n")],
+    "endpointNodeIDTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.Addr == b.Addr\n")],
+    "endpointIPTakenOnlyAtAPort": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr && (a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort)\n")],
     "endpointKeptPairRemoved": [("authz/bounds.go", "o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o)", "o.Port != 0 && clash(e, o)")],
     "endpointKeptPairsUnchecked": [("authz/bounds.go", "\t\tfor j := i + 1; j < len(cur); j++ {", "\t\tfor j := len(cur); j < len(cur); j++ {")],
     "endpointWithoutAddressCounted": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif removed(&b.Remove, cur[i].Validator) {")],
@@ -2804,16 +2804,17 @@ ENDPOINT_NODEID_MUTANTS = {
     "anchorSpecP2PEqualsPort": [("cli/regen.go", "if err != nil || port == 0 || port == uint64(ap.Port()) {", "if err != nil || port == 0 {")],
     "anchorSpecNodeIDShort": [("cli/regen.go", "\tif len(node) != 2*len(e.NodeID) {", "\tif len(node) > 2*len(e.NodeID) {")],
 }
-ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointP2PTakenFold"] = ENDPOINT_NODEID_MUTANTS["endpointP2PTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenTimeline"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenTimeline"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointNodeIDTakenRegen"] = ENDPOINT_NODEID_MUTANTS["endpointNodeIDTaken"]
-ENDPOINT_NODEID_MUTANTS["endpointCrossPortTakenRegen"] = ENDPOINT_NODEID_MUTANTS["endpointCrossPortTaken"]
+ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"] = [("authz/bounds.go", "\t\t\tif a := c.Anchor(); a.HasEndpoint && clash(e, &a.Endpoint) {", "\t\t\tif a := c.Anchor(); a.HasEndpoint && false && clash(e, &a.Endpoint) {")]
+for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("CLI", "./cli/")):
+    ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked" + _where] = ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"]
+    PACKAGES["endpointKeptVsAddedUnchecked" + _where] = _pkg
+PACKAGES["endpointKeptVsAddedUnchecked"] = "./authz/"
+for _name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort"):
+    for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("Regen", "./regen/")):
+        ENDPOINT_NODEID_MUTANTS[_name + _where] = ENDPOINT_NODEID_MUTANTS[_name]
+        PACKAGES[_name + _where] = _pkg
 MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
-PACKAGES.update({"endpointCrossPortTakenTimeline": "./snapshot/", "endpointNodeIDTakenTimeline": "./snapshot/", "endpointNodeIDTakenRegen": "./regen/", "endpointCrossPortTakenRegen": "./regen/"})
-PACKAGES.update({name: "./authz/" for name in ("endpointCrossPortTaken", "endpointNodeIDTaken", "endpointP2PTaken", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
+PACKAGES.update({name: "./authz/" for name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
 PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
 PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
 PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/",

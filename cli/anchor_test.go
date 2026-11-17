@@ -384,6 +384,14 @@ func TestAnchorAddRefuses(t *testing.T) {
 			r.spec = fmt.Sprintf("%x", v[:]) + r.spec[64:]
 		}, want: "already an anchor"},
 		{name: "a reserved address", rules: 1, setup: func(r *joinRig) { r.spec = strings.Replace(r.spec, ncAddr, "127.0.0.1:443", 1) }, want: "reserved"},
+		{name: "the IP of an anchor of the set", rules: 1, setup: func(r *joinRig) {
+			r.grow(1)
+			r.spec = strings.Replace(r.spec, ncAddr, "203.0.113.11:444", 1)
+		}, want: "already has the IP address or the node ID"},
+		{name: "the node ID of an anchor of the set", rules: 1, setup: func(r *joinRig) {
+			r.grow(1)
+			r.spec = strings.Replace(r.spec, fmt.Sprintf("%x", r.nc.Endpoint.NodeID[:]), fmt.Sprintf("%x", [20]byte{0xa0, 1}), 1)
+		}, want: "already has the IP address or the node ID"},
 		{name: "not enough root keys", rules: 1, args: []string{"-key", "other"}, want: "not a root key"},
 		{name: "a root key twice", rules: 1, args: []string{"-key", "root-key,root-key"}, want: "twice"},
 		{name: "root drafts queued", rules: 1, setup: func(r *joinRig) {
@@ -421,6 +429,7 @@ func TestAnchorAddRefuses(t *testing.T) {
 			if c.setup != nil {
 				c.setup(r)
 			}
+			before := len(r.ledger().State().Control().Anchors)
 			out, err := r.s.exec(strings.Join(append([]string{"anchor", "add", r.spec, "-key", "root-key"}, c.args...), " "))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q\n%s", err, c.want, out)
@@ -428,8 +437,8 @@ func TestAnchorAddRefuses(t *testing.T) {
 			if got := r.seen(); slices.Contains(got, "broadcast") || !c.contact && len(got) > 0 {
 				t.Fatalf("steps %q", got)
 			}
-			if n := len(r.ledger().State().Control().Anchors); n != 1 {
-				t.Fatalf("%d anchors", n)
+			if n := len(r.ledger().State().Control().Anchors); n != before {
+				t.Fatalf("%d anchors, %d before", n, before)
 			}
 		})
 	}
@@ -566,7 +575,7 @@ func TestAnchorRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	other.Freshness = pk
-	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "p2p port or the node ID") {
+	if err := r.s.e.addProblem(r.ledger().State(), rigStart+2, &anchorSpec{chain: string(l.State().ChainID()), anchor: other}); err == nil || !strings.Contains(err.Error(), "the IP address or the node ID") {
 		t.Fatalf("an endpoint clash: %v", err)
 	}
 	r.down[0] = true

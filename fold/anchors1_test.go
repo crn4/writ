@@ -106,21 +106,27 @@ func TestAnchorSet1EndpointClashes(t *testing.T) {
 		e.Port, e.P2PPort, e.NodeID = port, p2p, [20]byte{id}
 		return e
 	}
+	other := func(port, p2p uint16, id byte) op.Endpoint {
+		e := with(port, p2p, id)
+		e.Addr.Addr[3] = 8
+		return e
+	}
 	for _, c := range []struct {
 		name   string
 		remove []byte
 		add    []op.Endpoint
 		want   error
 	}{
-		{"one IP, four different ports", nil, []op.Endpoint{with(443, 444, 1)}, nil},
+		{"another IP with the kept anchor's ports", nil, []op.Endpoint{other(ep.Port, ep.P2PPort, 1)}, nil},
+		{"the kept anchor's IP with four other ports", nil, []op.Endpoint{with(443, 444, 1)}, ErrTaken},
 		{"the kept anchor's service address", nil, []op.Endpoint{with(26662, 444, 1)}, ErrTaken},
 		{"the kept anchor's p2p address", nil, []op.Endpoint{with(443, 26663, 1)}, ErrTaken},
 		{"a service port that is the kept anchor's p2p port", nil, []op.Endpoint{with(26663, 444, 1)}, ErrTaken},
-		{"a p2p port that is the kept anchor's service port", nil, []op.Endpoint{with(443, 26662, 1)}, ErrTaken},
 		{"the kept anchor's node ID at another IP", nil, []op.Endpoint{func() op.Endpoint { e := endpoint(203, 0, 113, 8, 26662); e.NodeID = ep.NodeID; return e }()}, ErrTaken},
-		{"two added with one node ID", nil, []op.Endpoint{with(443, 444, 1), func() op.Endpoint { e := endpoint(203, 0, 113, 8, 26662); e.NodeID = [20]byte{1}; return e }()}, ErrTaken},
-		{"two added at one p2p address", nil, []op.Endpoint{with(443, 444, 1), with(445, 444, 2)}, ErrTaken},
+		{"two added with one node ID", nil, []op.Endpoint{other(443, 444, 1), func() op.Endpoint { e := endpoint(203, 0, 113, 9, 26662); e.NodeID = [20]byte{1}; return e }()}, ErrTaken},
+		{"two added at one IP with other ports", nil, []op.Endpoint{other(443, 444, 1), other(445, 446, 2)}, ErrTaken},
 		{"the removed anchor's whole endpoint", []byte{9}, []op.Endpoint{ep}, nil},
+		{"the removed anchor's IP with other ports", []byte{9}, []op.Endpoint{with(443, 444, 1)}, nil},
 	} {
 		n := rules1Net(t, 1)
 		if err := n.anchorSet(nil, n.newAnchor(9, ep)); err != nil {

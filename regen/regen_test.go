@@ -434,6 +434,9 @@ func TestRecordAnchorAddressesUnderRules1(t *testing.T) {
 			b := ep(7)
 			b.Port, b.P2PPort, b.NodeID[0] = 443, 444, 0xee
 			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, b)}
+		}, ErrAnchors},
+		{"two anchors at two IPs with the same ports", func(n *net) []op.Anchor {
+			return []op.Anchor{n.anchors[0], fresh(&nk, 9, ep(7)), fresh(&nk2, 10, ep(8))}
 		}, nil},
 	} {
 		n := newNet(t, 3, 2)

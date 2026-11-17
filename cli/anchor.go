@@ -217,7 +217,7 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 	}
 	set := op.AnchorSet{Add: add}
 	if !authz.EndpointsDistinct(cur, &set) {
-		return fmt.Errorf("an anchor of the set already has the address and port, the p2p port or the node ID of %s: %w", serviceURL(&a.Endpoint), ErrValue)
+		return fmt.Errorf("an anchor of the set already has the IP address or the node ID of %s: %w", serviceURL(&a.Endpoint), ErrValue)
 	}
 	if !authz.AnchorChange1(cur, &set.Remove, 1, t) {
 		return fmt.Errorf("no anchor of the set is mature (%s in the set); wait until one is: %w", time.Duration(authz.AnchorTenure)*time.Second, ErrValue)
