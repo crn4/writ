@@ -615,6 +615,7 @@ MUTANTS.update({
     "anchorNoWakeAtT": [("anchor/app.go", "\tif c := a.s.Control(); c.At > a.time {", "\tif c := a.s.Control(); false {")],
     "anchorInfoFolded": [("anchor/app.go", "\t\tr.AppVersion = a.chainApp", "\t\tr.AppVersion = a.s.Control().Version(a.time)")],
     "checkTxUnknownUpgrade": [("fold/check.go", "\tif e.Op.Kind == op.KindUpgrade && e.Op.Body.Upgrade.Version > c.f.known {", "\tif e.Op.Kind == op.KindUpgrade && false {")],
+    "checkTxKnownRefused": [("fold/check.go", "e.Op.Body.Upgrade.Version > c.f.known {", "e.Op.Body.Upgrade.Version >= c.f.known {")],
 })
 PACKAGES.update({name: "anchor:TestUpgrade.*|TestCheckTxRefusesUnknownUpgrade" for name in ("anchorCheckTxPastT", "anchorPrepareAtT", "anchorFinalizeAtT", "anchorNoFatal", "anchorProcessAtT", "anchorStartUnknownRules", "anchorInitAnyApp", "anchorNoWakeAtT", "anchorInfoFolded", "checkTxUnknownUpgrade")})
 MUTANTS.update({

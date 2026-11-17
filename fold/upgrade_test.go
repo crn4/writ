@@ -147,3 +147,25 @@ func TestEmptyBlockAtTKeepsAppHash(t *testing.T) {
 		t.Fatal("the switch at T wrote the state")
 	}
 }
+
+func TestCheckerUpgradeVersions(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		at      uint64
+		version uint64
+		want    error
+	}{
+		{"the rules this release implements", Rules - 1, Rules, nil},
+		{"rules this release does not implement", Rules, Rules + 1, ErrNewRules},
+	} {
+		n := newNet(t)
+		n.toRules(c.at)
+		n.hold = true
+		n.ok2(upgrade("root", "", c.version, n.now+100))
+		n.s.Commit()
+		ch := NewChecker(n.s, Ed25519P256{}, n.now)
+		if _, err := ch.CheckAt(n.held[0], n.now, 0); err != c.want {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+	}
+}
