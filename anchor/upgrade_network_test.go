@@ -27,7 +27,7 @@ func buildRules(t *testing.T, tag string) string {
 func TestUpgradeStopsAnOldAnchorAndItCatchesUpAfterUpdate(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 2)
-	c.bin = buildRules(t, "rules2")
+	c.bin = buildRules(t, "testrules2")
 	for i := range 3 {
 		c.kill(i)
 		c.start(i)

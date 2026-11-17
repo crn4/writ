@@ -1,4 +1,4 @@
-//go:build rules2
+//go:build testrules2
 
 package fold
 
