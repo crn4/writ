@@ -83,8 +83,8 @@ func TestVersionIsTheRulesInForceAtTheHead(t *testing.T) {
 		{"after T", T + 5, 1},
 	} {
 		d.block(c.at)
-		if v := d.l.Version(); v != c.want || d.l.State().Control().AppVersion != 0 {
-			t.Fatalf("%s: rules %d at the head, want %d", c.name, v, c.want)
+		if v, stored := d.l.Version(), d.l.State().Control().AppVersion; v != c.want || stored != 0 {
+			t.Fatalf("%s: rules %d at the head, want %d; stored version %d, want 0", c.name, v, c.want, stored)
 		}
 	}
 	d.reopen()
