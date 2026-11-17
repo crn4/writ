@@ -583,6 +583,16 @@ PACKAGES.update({name: "agent/follow:TestUpgrade.*|TestBootStops.*" for name in 
 PACKAGES.update({name: "./cli/" for name in ("cliGateNoVerify", "cliGateAnyBound", "cliUpgradeOpAt", "cliSubmitNoRegate", "cliSubmitNoLead")})
 PACKAGES["agentNoHoldOnRules"] = "agent/run:TestUpgradeHolds.*"
 PACKAGES["relayNoHoldOnRules"] = "agent/relayd:TestUpgradeHolds.*"
+MUTANTS.update({
+    "ledgerVersionFolded": [("ledger/ledger.go", "{ return l.s.Version(l.time) }", "{ return l.s.Control().AppVersion }")],
+    "daemonGenerationIgnoresRules": [("agent/daemon/ledger.go", " || rules != s.rules {", " || false && rules != s.rules {")],
+    "daemonProtocolFolded": [("agent/daemon/ledger.go", "Protocol: s.l.Version()}", "Protocol: st.Control().AppVersion}")],
+    "mobileProtocolFolded": [("agent/mobile/mobile.go", "peerview.New(c, table, i.l.Version())", "peerview.New(c, table, s.Control().AppVersion)")],
+})
+PACKAGES["ledgerVersionFolded"] = "./ledger/"
+PACKAGES["daemonGenerationIgnoresRules"] = "agent/daemon:TestLedgerGenerationFollowsTheRules"
+PACKAGES["daemonProtocolFolded"] = "agent/run:TestUpgradeHolds.*"
+PACKAGES["mobileProtocolFolded"] = "agent/mobile:TestPhoneStatusShowsTheRulesInForce"
 PACKAGES.update({name: "./cli/" for name in ("cliGateAnyAnchor", "cliGateOldAnchor", "cliNoAnchorGate", "cliUpgradeWhilePending")})
 MUTANTS.update({
     "snapUpgradeNotControl": [("snapshot/index.go", " || k == op.KindUpgrade\n", "\n")],

@@ -30,6 +30,7 @@ type Ledger struct {
 	choice  Chooser
 	table   uint64
 	chosen  uint64
+	rules   uint64
 	gen     uint64
 }
 
@@ -52,8 +53,8 @@ func (s *Ledger) Generation() uint64 {
 	if s.members != nil {
 		joined = s.members.Generation()
 	}
-	if table := s.l.Chain().Table().Generation(); table != s.table || chosen != s.chosen || joined != s.joined {
-		s.table, s.chosen, s.joined = table, chosen, joined
+	if table, rules := s.l.Chain().Table().Generation(), s.l.Version(); table != s.table || chosen != s.chosen || joined != s.joined || rules != s.rules {
+		s.table, s.chosen, s.joined, s.rules = table, chosen, joined, rules
 		s.gen++
 	}
 	return s.gen
@@ -95,5 +96,5 @@ func (s *Ledger) Plan() (Plan, error) {
 	if s.members != nil {
 		c = s.members.Attach(members.View{State: st, Table: tbl, Self: self, Base: c})
 	}
-	return Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Routes: tbl.Routes(c.Self), Choice: choice, Chosen: c.Explain(st, tbl, choice), Protocol: st.Control().AppVersion}, nil
+	return Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Routes: tbl.Routes(c.Self), Choice: choice, Chosen: c.Explain(st, tbl, choice), Protocol: s.l.Version()}, nil
 }

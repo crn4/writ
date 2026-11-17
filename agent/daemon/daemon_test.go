@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/agent/roster/rostertest"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/fold"
@@ -500,6 +501,32 @@ func TestLedgerGenerationFollowsChoice(t *testing.T) {
 	c.gen++
 	if s.Generation() == g {
 		t.Fatal("a changed choice left the generation")
+	}
+}
+
+func TestLedgerGenerationFollowsTheRules(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	s, err := NewLedger(l, op.KeyID{1}, 5, &counted{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	T := l.Time() + 20
+	rc.Schedule(t, l, 1, T)
+	for _, c := range []struct {
+		name  string
+		at    uint64
+		moves bool
+	}{
+		{"an empty block before T", T - 1, false},
+		{"the first block at T", T, true},
+		{"an empty block after T", T + 1, false},
+	} {
+		g := s.Generation()
+		rc.EmptyAt(t, l, c.at)
+		if moved := s.Generation() != g; moved != c.moves {
+			t.Fatalf("%s: the generation moved: %v", c.name, moved)
+		}
 	}
 }
 

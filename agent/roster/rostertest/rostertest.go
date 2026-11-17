@@ -105,11 +105,23 @@ func (c *Chain) sign(t testing.TB, l *ledger.Ledger, o *op.Op, signers ...*sig.P
 
 func (c *Chain) Upgrade(t testing.TB, l *ledger.Ledger) {
 	t.Helper()
-	o := op.Op{Kind: op.KindUpgrade}
-	o.Body.Upgrade = op.Upgrade{Version: 1, At: l.Time() + 3}
-	c.apply(t, l, c.sign(t, l, &o))
+	c.Schedule(t, l, 1, l.Time()+3)
 	for l.State().Version(l.Time()) < 1 {
 		c.apply(t, l)
+	}
+}
+
+func (c *Chain) Schedule(t testing.TB, l *ledger.Ledger, version, at uint64) {
+	t.Helper()
+	o := op.Op{Kind: op.KindUpgrade}
+	o.Body.Upgrade = op.Upgrade{Version: version, At: at}
+	c.apply(t, l, c.sign(t, l, &o))
+}
+
+func (c *Chain) EmptyAt(t testing.TB, l *ledger.Ledger, at uint64) {
+	t.Helper()
+	if err := l.ApplyAt(l.Height()+1, nil, at); err != nil {
+		t.Fatal(err)
 	}
 }
 

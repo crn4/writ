@@ -68,3 +68,27 @@ func TestUnknownRulesLeaveTheLedgerWritable(t *testing.T) {
 		t.Fatalf("the ledger after refused blocks: height %d", d.l.Height())
 	}
 }
+
+func TestVersionIsTheRulesInForceAtTheHead(t *testing.T) {
+	d := newDev(t)
+	T := d.l.Time() + 20
+	d.block(d.l.Time()+10, d.upgrade(1, T))
+	for _, c := range []struct {
+		name string
+		at   uint64
+		want uint64
+	}{
+		{"pending", T - 1, 0},
+		{"at T", T, 1},
+		{"after T", T + 5, 1},
+	} {
+		d.block(c.at)
+		if v := d.l.Version(); v != c.want || d.l.State().Control().AppVersion != 0 {
+			t.Fatalf("%s: rules %d at the head, want %d", c.name, v, c.want)
+		}
+	}
+	d.reopen()
+	if v := d.l.Version(); v != 1 {
+		t.Fatalf("reopened: rules %d", v)
+	}
+}

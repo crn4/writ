@@ -668,7 +668,7 @@ func (i *installer) Apply(c *dataplane.Config, p filter.Policy) error {
 	i.view.Store(newView(s, tbl, c, e, i.choice.max))
 	table := dns.Build(s, c, i.ttl)
 	i.res.table.Store(table)
-	i.peers.Store(peerview.New(c, table, s.Control().AppVersion))
+	i.peers.Store(peerview.New(c, table, i.l.Version()))
 	if err := i.t.Apply(c, p); err != nil {
 		i.installed.Store(false)
 		i.res.up.Store(nil)

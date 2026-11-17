@@ -633,6 +633,7 @@ func (l *Ledger) AnchorsAfter(height uint64) ([]state.Anchor, bool) {
 func (l *Ledger) Chain() *fold.Chain { return l.chain }
 func (l *Ledger) Time() uint64       { return l.time }
 func (l *Ledger) Height() uint64     { return l.height }
+func (l *Ledger) Version() uint64    { return l.s.Version(l.time) }
 
 func (l *Ledger) Included(author op.KeyID, counter uint64) (Included, bool) {
 	i, ok := l.included[opKey{author, counter}]
