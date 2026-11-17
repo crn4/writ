@@ -61,6 +61,7 @@ type diff struct {
 	fuzz     bool
 	gateways bool
 	keys     int
+	upgrades bool
 }
 
 type reject struct {

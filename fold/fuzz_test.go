@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -64,6 +65,9 @@ var fuzzOnlySteps = append(slices.Clone(diffSteps), []struct {
 }{
 	{2, (*diff).anchorSet, false},
 	{1, (*diff).rootKeys, false},
+	{2, (*diff).upgrade, false},
+	{1, (*diff).mature, true},
+	{2, (*diff).block, false},
 }...)
 
 func (d *diff) freshName() string {
@@ -96,11 +100,12 @@ func (d *diff) anchorSet() {
 	}
 	var add []op.Anchor
 	var sign []string
+	addressed := d.n.s.Version(d.n.now) >= 1 != (d.pick(12) == 0)
 	for range d.pick(3) {
 		name := d.freshName()
 		if d.pick(8) == 0 && len(cur) > 0 {
 			k := d.n.s.Key(cur[d.pick(len(cur))].Freshness)
-			add = append(add, op.Anchor{Validator: op.ValidatorKey{0xdd, byte(d.keys)}, Freshness: op.PubKey{Alg: k.Alg, Bytes: k.Raw()}})
+			add = append(add, d.withEndpoint(op.Anchor{Validator: op.ValidatorKey{0xdd, byte(d.keys)}, Freshness: op.PubKey{Alg: k.Alg, Bytes: k.Raw()}}, addressed, cur))
 			sign = append(sign, d.n.holder(k.Raw()))
 			continue
 		}
@@ -111,7 +116,7 @@ func (d *diff) anchorSet() {
 		case d.pick(6) == 0 && len(add) > 0:
 			v = add[len(add)-1].Validator
 		}
-		add = append(add, op.Anchor{Validator: v, Freshness: d.n.pub(name)})
+		add = append(add, d.withEndpoint(op.Anchor{Validator: v, Freshness: d.n.pub(name)}, addressed, cur))
 		sign = append(sign, d.cosigner(name))
 	}
 	vs, err1 := op.NewValidators(remove...)
@@ -122,6 +127,80 @@ func (d *diff) anchorSet() {
 	d.n.send(call{author: "root", kind: op.KindAnchorSet, sign: sign, body: func(b *op.Body) {
 		b.AnchorSet = op.AnchorSet{Remove: vs, Add: as}
 	}})
+}
+
+func (d *diff) withEndpoint(a op.Anchor, on bool, cur []state.Anchor) op.Anchor {
+	if !on {
+		return a
+	}
+	ports := [...]uint16{443, 26656, 26660}
+	i := d.pick(len(ports))
+	e := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, byte(1 + d.pick(6))}, Size: 4}, Port: ports[i], P2PPort: ports[(i+1+d.pick(2))%len(ports)],
+		NodeID: [20]byte{byte(1 + d.pick(8)), 19: 0x5a}}
+	switch d.pick(16) {
+	case 0:
+		e.Addr = op.Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: byte(1 + d.pick(2))}, Size: 16}
+	case 1:
+		e.Addr = op.Address{Addr: [16]byte{127, 0, 0, 1}, Size: 4}
+	case 2:
+		network := d.n.s.Params().NetworkPrefix
+		copy(e.Addr.Addr[:], network[:])
+		e.Addr.Size, e.Addr.Addr[15] = 16, 1
+	case 3:
+		e.NodeID = [20]byte{}
+	case 4, 5:
+		if j := d.pick(len(cur)); cur[j].Endpoint.Port != 0 {
+			e.Addr = cur[j].Endpoint.Addr
+		}
+	case 6:
+		if j := d.pick(len(cur)); cur[j].Endpoint.Port != 0 {
+			e.NodeID = cur[j].Endpoint.NodeID
+		}
+	}
+	a.HasEndpoint, a.Endpoint = true, e
+	return a
+}
+
+func (d *diff) upgrade() {
+	if !d.upgrades {
+		return
+	}
+	cur := d.n.s.Version(d.n.now)
+	version, at := cur+1, d.n.now+1+uint64(d.pick(int(day)))
+	if version > d.n.f.known || d.pick(8) == 0 {
+		version = cur + 2
+	}
+	switch d.pick(10) {
+	case 0:
+		at = d.n.now
+	case 1:
+		at = d.n.now + authz.UpgradeLead + 1
+	}
+	d.n.send(call{author: "root", kind: op.KindUpgrade, body: func(b *op.Body) {
+		b.Upgrade = op.Upgrade{Version: version, At: at}
+	}})
+}
+
+func (d *diff) mature() {
+	now := d.n.now
+	if c := d.n.s.Control(); c.Version(now) == 0 && !c.Pending(now) {
+		return
+	}
+	young := false
+	for _, a := range d.n.s.Control().Anchors {
+		young = young || a.Since != 0 && now-a.Since < authz.AnchorTenure
+	}
+	if !young && d.pick(4) != 0 {
+		return
+	}
+	pause := authz.AnchorTenure - 1 + uint64(d.pick(3))
+	d.n.now += pause
+	d.t += int(pause / day)
+	d.n.newBlock()
+}
+
+func (d *diff) block() {
+	d.n.newBlock()
 }
 
 func (d *diff) rootKeys() {
@@ -149,7 +228,7 @@ func (d *diff) rootKeys() {
 	}})
 }
 
-func invControl(s *state.State, start []state.Anchor) error {
+func invControl(s *state.State, start []state.Anchor, now uint64) error {
 	cur := s.Control().Anchors
 	if len(cur) == 0 {
 		return errors.New("control: no anchors")
@@ -195,18 +274,50 @@ func invControl(s *state.State, start []state.Anchor) error {
 			}
 		}
 	}
-	if moved > 0 && 3*moved >= len(start) {
+	switch v1 := s.Version(now) >= 1; {
+	case !v1 && moved > 0 && 3*moved >= len(start):
 		return fmt.Errorf("control: %d anchors changed in a block of %d", moved, len(start))
+	case v1 && len(start) >= 4 && 3*moved >= len(start):
+		return fmt.Errorf("control: %d anchors changed in a block of %d under rules 1", moved, len(start))
+	}
+	mature := false
+	for i, a := range cur {
+		addressed := a.Endpoint.Port != 0
+		if addressed != (a.Since != 0) || addressed && (s.Version(a.Since) == 0 || !authz.PublicAddress(&a.Endpoint.Addr, s.Params().NetworkPrefix)) {
+			return fmt.Errorf("control: anchor %d with endpoint %+v joined at %d", i, a.Endpoint, a.Since)
+		}
+		mature = mature || a.Since == 0 || a.Since+authz.AnchorTenure <= now
+		for _, b := range cur[i+1:] {
+			if a.Endpoint.Port != 0 && b.Endpoint.Port != 0 && (a.Endpoint.Addr == b.Endpoint.Addr || a.Endpoint.NodeID == b.Endpoint.NodeID) {
+				return fmt.Errorf("control: anchor %d shares an IP or a node ID with another", i)
+			}
+		}
+	}
+	if !mature {
+		return errors.New("control: no anchor of the set has been in it for the tenure")
 	}
 	return nil
+}
+
+func fuzzAnchorsOf(b byte) int {
+	if b&16 == 0 {
+		return fuzzAnchors
+	}
+	return [...]int{fuzzAnchors, 1, 2, 4}[b>>2&3]
+}
+
+func fuzzDiff(t *testing.T, data []byte) *diff {
+	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
+	d := &diff{n: newNetAnchors(t, fuzzAnchorsOf(data[0])), rng: rand.New(src), gateways: true, upgrades: data[0]&16 != 0}
+	d.n.f.known = 1
+	return d
 }
 
 func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 	if len(data) == 0 {
 		return [32]byte{}
 	}
-	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
-	d := &diff{n: newNetAnchors(t, fuzzAnchors), rng: rand.New(src), gateways: true}
+	d := fuzzDiff(t, data)
 	d.n.strict = check
 	d.prelude(int(data[0]))
 	d.fuzz = true
@@ -218,7 +329,7 @@ func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 			checkState(t, d.n, h, i%derivedEvery == 0 || i == fuzzSteps, narrow)
 			if i == cut {
 				d.n.mirror = New(restore(t, d.n.s, data[0]%4), d.n.f.verify)
-				d.n.mirror.anchors = d.n.f.anchors
+				d.n.mirror.anchors, d.n.mirror.known = d.n.f.anchors, d.n.f.known
 			}
 		}
 	}
@@ -262,7 +373,7 @@ func checkState(t *testing.T, n *net, h *history, derived, narrow bool) {
 	}
 	for _, err := range []error{
 		agreesWithModel(s, now), invIrreversible(s, now, h), invRevokedNoEras(s, now), invRevokedSigners(s, now), invPersonal(s, now),
-		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invControl(s, n.start),
+		invAuthority(s, now), invDepth(s), invLimits(s, now), invRetired(s), invControl(s, n.start, now),
 	} {
 		if err != nil {
 			t.Fatal(err)

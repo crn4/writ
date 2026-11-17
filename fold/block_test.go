@@ -194,26 +194,29 @@ func FuzzBlocks(f *testing.F) {
 		if len(data) == 0 {
 			return
 		}
-		src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
-		d := &diff{n: newNetAnchors(t, fuzzAnchors), rng: rand.New(src), gateways: true}
+		d := fuzzDiff(t, data)
 		d.n.record = true
 		d.prelude(int(data[0]))
 		d.fuzz = true
 		for range fuzzSteps {
 			d.step()
 		}
-		runBlocks(t, d.n.sent, rand.New(rand.NewPCG(uint64(data[0]), 3)))
+		runBlocks(t, d.n.sent, fuzzAnchorsOf(data[0]), rand.New(rand.NewPCG(uint64(data[0]), 3)))
 	})
 }
 
-func runBlocks(t *testing.T, sent []sentOp, rng *rand.Rand) {
+func runBlocks(t *testing.T, sent []sentOp, anchors int, rng *rand.Rand) {
 	cache := must(NewSigCache(Ed25519P256{}, 10))
-	ref, main, perm := newNetAnchors(t, fuzzAnchors), newNetAnchors(t, fuzzAnchors), newNetAnchors(t, fuzzAnchors)
+	ref, main, perm := newNetAnchors(t, anchors), newNetAnchors(t, anchors), newNetAnchors(t, anchors)
 	ref.f.verify, perm.f.verify = cache, cache
+	ref.f.known, perm.f.known = 1, 1
 	chain := NewChain(main.s, cache, start)
-	replay := NewChain(newNetAnchors(t, fuzzAnchors).s, must(NewSigCache(Ed25519P256{}, 10)), start)
-	sparseNet := newNetAnchors(t, fuzzAnchors)
+	replay := NewChain(newNetAnchors(t, anchors).s, must(NewSigCache(Ed25519P256{}, 10)), start)
+	sparseNet := newNetAnchors(t, anchors)
 	sparse := NewReplica(sparseNet.s, must(NewSigCache(Ed25519P256{}, 10)), start)
+	for _, c := range []*Chain{chain, replay, sparse} {
+		c.Implements(1)
+	}
 	lim := ref.s.Control().Params.Limits
 	var e op.Envelope
 	last, idle := uint64(start), false
