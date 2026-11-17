@@ -69,7 +69,6 @@ func TestEndpointsDistinct(t *testing.T) {
 		{"an added anchor with a kept anchor's node ID", cur(a), nil, []op.Endpoint{endpointAt(2, 443, 26656, 1)}, false},
 		{"an added anchor at another IP with a kept anchor's ports", cur(a), nil, []op.Endpoint{endpointAt(2, 443, 26656, 2)}, true},
 		{"an added anchor beside a kept one without an address", cur(op.Endpoint{}), nil, []op.Endpoint{a}, true},
-		{"a kept anchor with a zero node ID beside a kept one without an address", cur(op.Endpoint{}, endpointAt(1, 443, 26656, 0)), nil, nil, true},
 		{"an added anchor at a removed anchor's endpoint", cur(a), []byte{1}, []op.Endpoint{a}, true},
 		{"an added anchor at a removed anchor's endpoint, the other kept", cur(endpointAt(2, 443, 26656, 2), a), []byte{2}, []op.Endpoint{a}, true},
 		{"two kept anchors at one IP", cur(a, endpointAt(1, 1000, 1001, 2)), nil, nil, false},

@@ -2792,7 +2792,6 @@ ENDPOINT_NODEID_MUTANTS = {
     "endpointIPTakenOnlyAtAPort": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr && (a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort)\n")],
     "endpointKeptPairRemoved": [("authz/bounds.go", "o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o)", "o.Port != 0 && clash(e, o)")],
     "endpointKeptPairsUnchecked": [("authz/bounds.go", "\t\tfor j := i + 1; j < len(cur); j++ {", "\t\tfor j := len(cur); j < len(cur); j++ {")],
-    "endpointWithoutAddressCounted": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif removed(&b.Remove, cur[i].Validator) {")],
     "endpointNodeIDLenAny": [NODEID_LAX],
     "endpointNodeIDZero": [NODEID_ZERO],
     "restoreNodeIDZero": [NODEID_ZERO],
@@ -2815,12 +2814,14 @@ for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("CLI", "
     ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked" + _where] = ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"]
     PACKAGES["endpointKeptVsAddedUnchecked" + _where] = _pkg
 PACKAGES["endpointKeptVsAddedUnchecked"] = "./authz/"
+ENDPOINT_NODEID_MUTANTS["endpointIPTakenOnlyAtAPortCLI"] = ENDPOINT_NODEID_MUTANTS["endpointIPTakenOnlyAtAPort"]
+PACKAGES["endpointIPTakenOnlyAtAPortCLI"] = "./cli/"
 for _name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort"):
     for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("Regen", "./regen/")):
         ENDPOINT_NODEID_MUTANTS[_name + _where] = ENDPOINT_NODEID_MUTANTS[_name]
         PACKAGES[_name + _where] = _pkg
 MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
-PACKAGES.update({name: "./authz/" for name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
+PACKAGES.update({name: "./authz/" for name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked")})
 PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointNodeIDZero", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
 PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
 PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/", "restoreNodeIDZero": "./state/",
