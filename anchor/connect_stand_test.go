@@ -63,11 +63,10 @@ func newStand(t *testing.T, nets, homes int) *standCluster {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for network namespaces")
 	}
-	bin := os.Getenv("WRIT_ANCHOR_BIN")
-	if bin == "" {
-		bin = buildRules1(t)
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
 	}
-	c := &standCluster{t: t, bin: bin, tag: fmt.Sprintf("%05d", os.Getpid()%100000)}
+	c := &standCluster{t: t, bin: anchorBin, tag: fmt.Sprintf("%05d", os.Getpid()%100000)}
 	bridge := "wtb" + c.tag
 	standRun(t, "ip", "link", "add", bridge, "type", "bridge")
 	t.Cleanup(func() { exec.Command("ip", "link", "del", bridge).Run() })

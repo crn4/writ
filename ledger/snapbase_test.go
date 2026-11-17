@@ -165,7 +165,6 @@ func sameAnchors(t *testing.T, a, b *Ledger, after uint64) {
 
 func TestSnapshotBaseKeepsTheEndpointsOfTheSetBeforeIt(t *testing.T) {
 	h := newHistory(t)
-	h.d.l.Implements(1)
 	T := uint64(start + 100)
 	kc, ka, kb := gen(t), gen(t), gen(t)
 	at := func(last byte) op.Endpoint {
@@ -186,7 +185,7 @@ func TestSnapshotBaseKeepsTheEndpointsOfTheSetBeforeIt(t *testing.T) {
 	if err := InitSnapshot(dir, base); err != nil {
 		t.Fatal(err)
 	}
-	l, err := OpenTrackedFor(dir, fold.Ed25519P256{}, 1)
+	l, err := OpenTracked(dir, fold.Ed25519P256{})
 	if err != nil {
 		t.Fatal(err)
 	}

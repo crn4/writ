@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,8 +13,8 @@ import (
 
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/anchor/anchortest"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
-	"github.com/crn4/writ/op"
 )
 
 func TestUpgradeHoldsTheRelayOnUnknownRules(t *testing.T) {
@@ -48,10 +49,17 @@ func TestUpgradeHoldsTheRelayOnUnknownRules(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 	within(t, 60*time.Second, "relay up", r.Up)
-	T := uint64(time.Now().Unix()) + 12
-	o := op.Op{Counter: 1, Kind: op.KindUpgrade}
-	o.Body.Upgrade = op.Upgrade{Version: 1, At: T}
-	c.Submit(0, c.Sign(&o, true))
+	for v := uint64(1); v <= fold.Rules; v++ {
+		h := uint64(c.WaitTime(0, c.Upgrade(0, v, v)))
+		within(t, 60*time.Second, fmt.Sprintf("relaying past the switch to rules %d", v), func() bool {
+			st := r.d.Status()
+			if st.Code == "update" {
+				t.Fatalf("the relay stopped at rules %d it implements: %s", v, st.Err)
+			}
+			return st.Height >= h && r.Up()
+		})
+	}
+	c.Upgrade(0, fold.Rules+1, fold.Rules+1)
 	within(t, 90*time.Second, "code update", func() bool { return r.d.Status().Code == "update" })
 	select {
 	case err := <-done:

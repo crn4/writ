@@ -230,10 +230,7 @@ func TestIntroductionPanicReleasesTheLockAndKeepsTheState(t *testing.T) {
 	if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
 		t.Fatal(err)
 	}
-	w.app.chain.Implements(1)
-	w.mustBlock(w.upgrade(1, w.time+15, 1))
-	w.block()
-	w.block()
+	w.toRules(1)
 	a := w.app
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)

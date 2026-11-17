@@ -64,19 +64,12 @@ func waitExit(p interface{ Wait() error }) <-chan error {
 }
 
 func TestRemovedAnchorLeavesASmallSetRunning(t *testing.T) {
-	bin := buildRules1(t)
 	for _, run := range []struct{ n, times int }{{2, 3}, {3, 2}} {
 		for r := range run.times {
 			t.Run(fmt.Sprintf("%d anchors, run %d", run.n, r), func(t *testing.T) {
 				n := run.n
 				c := newCluster(t, n, 0, 0)
 				c.waitHeight(0, 2)
-				c.bin = bin
-				for i := range n {
-					c.kill(i)
-					c.start(i)
-				}
-				c.waitHeight(0, c.height(0)+1)
 				T := uint64(time.Now().Unix()) + 12
 				h := c.submit(0, c.w.upgrade(1, T, 1))
 				for i := range n {

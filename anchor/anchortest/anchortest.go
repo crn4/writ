@@ -271,6 +271,30 @@ func (c *Cluster) Submit(i int, tx []byte) int64 {
 	return res.Height
 }
 
+func (c *Cluster) Upgrade(i int, version, counter uint64) uint64 {
+	c.T.Helper()
+	at := uint64(time.Now().Unix()) + 12
+	o := op.Op{Counter: counter, Kind: op.KindUpgrade}
+	o.Body.Upgrade = op.Upgrade{Version: version, At: at}
+	c.Submit(i, c.Sign(&o, true))
+	return at
+}
+
+func (c *Cluster) WaitTime(i int, at uint64) int64 {
+	c.T.Helper()
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		st, err := c.Client(i).Status(context.Background())
+		if err == nil && st.SyncInfo.LatestBlockTime.Unix() >= int64(at) {
+			return st.SyncInfo.LatestBlockHeight
+		}
+		if time.Now().After(deadline) {
+			c.T.Fatalf("anchor %d: no block at or after %d, height %d", i, at, c.Height(i))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func (c *Cluster) Grant(subject *sig.PrivateKey, counter uint64) []byte {
 	c.T.Helper()
 	p, _ := op.NewPath("t1")

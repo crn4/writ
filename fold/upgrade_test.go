@@ -13,6 +13,16 @@ func upgrade(author, era string, version, at uint64) call {
 	}}
 }
 
+func (n *net) toRules(v uint64) {
+	n.t.Helper()
+	for cur := n.s.Version(n.now); cur < v; cur = n.s.Version(n.now) {
+		T := n.now + 10
+		n.ok2(upgrade("root", "", cur+1, T))
+		n.now = T
+		n.newBlock()
+	}
+}
+
 func TestUpgradeRule(t *testing.T) {
 	n := newNet(t)
 	n.admin("A", "a", "t1", 1, 6)
@@ -43,37 +53,39 @@ func TestUpgradeRule(t *testing.T) {
 func TestUpgradeHalts(t *testing.T) {
 	n := newNet(t)
 	n.admin("A", "a", "t1", 1, 6)
+	n.toRules(Rules)
 	T := n.now + 100
-	n.ok2(upgrade("root", "", 1, T))
+	n.ok2(upgrade("root", "", Rules+1, T))
 	errs := make([]error, 1)
 	if err := n.f.Block(nil, T-1, errs); err != nil {
 		t.Fatalf("a block before T: %v", err)
 	}
 	if err := n.f.Block(nil, T, errs); err != ErrUpgrade {
-		t.Fatalf("a block at T on a release that implements rules 0: %v", err)
+		t.Fatalf("a block at T on a release that implements rules %d: %v", Rules, err)
 	}
 	n.now = T
-	if err := n.send(upgrade("root", "", 2, T+10)); err != ErrUpgrade {
-		t.Fatalf("an operation at T on a release that implements rules 0: %v", err)
+	if err := n.send(upgrade("root", "", Rules+2, T+10)); err != ErrUpgrade {
+		t.Fatalf("an operation at T on a release that implements rules %d: %v", Rules, err)
 	}
-	n.f.known = 1
+	n.f.known = Rules + 1
 	if err := n.f.Block(nil, T, errs); err != nil {
-		t.Fatalf("a block at T on a release that implements rules 1: %v", err)
+		t.Fatalf("a block at T on a release that implements rules %d: %v", Rules+1, err)
 	}
-	n.ok2(upgrade("root", "", 2, T+50))
-	if c := n.s.Control(); c.AppVersion != 1 || c.Next != 2 || c.At != T+50 {
+	n.ok2(upgrade("root", "", Rules+2, T+50))
+	if c := n.s.Control(); c.AppVersion != Rules+1 || c.Next != Rules+2 || c.At != T+50 {
 		t.Fatalf("a second Upgrade after the first took effect: %+v", c)
 	}
 	if err := n.f.Block(nil, T+50, errs); err != ErrUpgrade {
-		t.Fatalf("a block at the second T on a release that implements rules 1: %v", err)
+		t.Fatalf("a block at the second T on a release that implements rules %d: %v", Rules+1, err)
 	}
 }
 
 func TestUpgradeCheckerAroundT(t *testing.T) {
 	n := newNet(t)
 	n.admin("A", "a", "t1", 1, 6)
+	n.toRules(Rules)
 	T := n.now + 100
-	n.ok2(upgrade("root", "", 1, T))
+	n.ok2(upgrade("root", "", Rules+1, T))
 	n.s.Commit()
 	n.hold = true
 	n.now = T - 20
@@ -126,7 +138,6 @@ func TestEmptyBlockAtTKeepsAppHash(t *testing.T) {
 	n := newNet(t)
 	T := n.now + 100
 	n.ok2(upgrade("root", "", 1, T))
-	n.f.known = 1
 	before := n.s.Commit()
 	errs := make([]error, 1)
 	if err := n.f.Block(nil, T, errs); err != nil {

@@ -1,5 +1,5 @@
-//go:build !rules1 && !testrules2
+//go:build !testrules2
 
 package fold
 
-const Rules uint64 = 0
+const Rules uint64 = 1

@@ -9,14 +9,26 @@ import (
 	"github.com/crn4/writ/op"
 )
 
+func (c *testChain) toRules(v uint64) {
+	c.t.Helper()
+	for cur := c.ref.State().Version(c.ref.Time()); cur < v; cur = c.ref.State().Version(c.ref.Time()) {
+		T := int64(c.ref.Time()) + 2*gap
+		up := op.Op{Kind: op.KindUpgrade}
+		up.Body.Upgrade = op.Upgrade{Version: cur + 1, At: uint64(T)}
+		c.next(c.rootOp(&up))
+		c.nextAt(T)
+	}
+}
+
 func TestUpgradeStopsTheFollower(t *testing.T) {
 	for _, afterT := range []string{"grant", "empty"} {
 		c := newTestChain(t, 4)
-		c.ref.Implements(1)
+		c.ref.Implements(fold.Rules + 1)
 		c.next(c.grant())
+		c.toRules(fold.Rules)
 		T := int64(c.ref.Time()) + 3*gap
 		up := op.Op{Kind: op.KindUpgrade}
-		up.Body.Upgrade = op.Upgrade{Version: 1, At: uint64(T)}
+		up.Body.Upgrade = op.Upgrade{Version: fold.Rules + 1, At: uint64(T)}
 		c.next(c.rootOp(&up))
 		c.next(c.grant())
 		before := c.top
@@ -40,9 +52,9 @@ func TestUpgradeStopsTheFollower(t *testing.T) {
 		if err != nil || int64(again.Height()) != before {
 			t.Fatalf("reopened: %v at %d", err, again.Height())
 		}
-		again.Implements(1)
+		again.Implements(fold.Rules + 1)
 		if err := climb(t, c.climber(t, again, &source{c: c}), c.top); err != nil {
-			t.Fatalf("with rules 1: %v", err)
+			t.Fatalf("with rules %d: %v", fold.Rules+1, err)
 		}
 		c.same(t, again)
 	}
@@ -50,11 +62,12 @@ func TestUpgradeStopsTheFollower(t *testing.T) {
 
 func TestBootStopsAtUnknownRules(t *testing.T) {
 	c := newTestChain(t, 4)
-	c.ref.Implements(1)
+	c.ref.Implements(fold.Rules + 1)
 	c.next(c.grant())
+	c.toRules(fold.Rules)
 	T := int64(c.ref.Time()) + 3*gap
 	up := op.Op{Kind: op.KindUpgrade}
-	up.Body.Upgrade = op.Upgrade{Version: 1, At: uint64(T)}
+	up.Body.Upgrade = op.Upgrade{Version: fold.Rules + 1, At: uint64(T)}
 	c.next(c.rootOp(&up))
 	c.nextAt(T)
 	c.next(c.grant())

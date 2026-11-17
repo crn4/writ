@@ -16,21 +16,43 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 )
 
+func (s *shell) devToRules(v uint64) *ledger.Ledger {
+	s.t.Helper()
+	l, err := ledger.OpenTracked(s.e.Config.Dev(), fold.Ed25519P256{})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for cur := l.State().Version(l.Time()); cur < v; cur = l.State().Version(l.Time()) {
+		up := op.Op{NotAfter: l.Time() + params.Day, Kind: op.KindUpgrade, Body: op.Body{Upgrade: op.Upgrade{Version: cur + 1, At: l.Time() + 20}}}
+		for _, txs := range [][][]byte{{rootEnvelope(s.t, s, l, &up)}, nil} {
+			errs, err := l.Block(txs, l.Time()+15)
+			if err != nil || len(errs) > 0 && errs[0] != nil {
+				s.t.Fatalf("Upgrade to rules %d: %v %v", cur+1, err, errs)
+			}
+		}
+	}
+	return l
+}
+
 func TestOpUpgradeRefuses(t *testing.T) {
 	s := newShell(t)
+	s.devToRules(fold.Rules)
+	next := fold.Rules + 1
 	for _, c := range []struct {
 		name string
 		cmd  string
 		want string
 	}{
-		{"T within a day", "op upgrade -as root -version 1 -at 23h", "1 to 29 days"},
-		{"T beyond 29 days", "op upgrade -as root -version 1 -at 30d", "1 to 29 days"},
-		{"a version skipped", "op upgrade -as root -version 2 -at 2d", "the next is 1"},
-		{"rules this writ does not implement", "op upgrade -as root -version 1 -at 2d", "implements rules up to 0"},
+		{"T within a day", fmt.Sprintf("op upgrade -as root -version %d -at 23h", next), "1 to 29 days"},
+		{"T beyond 29 days", fmt.Sprintf("op upgrade -as root -version %d -at 30d", next), "1 to 29 days"},
+		{"a version skipped", fmt.Sprintf("op upgrade -as root -version %d -at 2d", next+1), fmt.Sprintf("the next is %d", next)},
+		{"rules this writ does not implement", fmt.Sprintf("op upgrade -as root -version %d -at 2d", next), fmt.Sprintf("implements rules up to %d", fold.Rules)},
 	} {
 		out, err := s.exec(c.cmd)
 		if !errors.Is(err, ErrValue) || !strings.Contains(err.Error(), c.want) {
@@ -175,7 +197,6 @@ func TestUpgradeGateRefusesAForgedBinding(t *testing.T) {
 
 func TestOpUpgradeQueuesTheSwitchAndSubmitChecksAgain(t *testing.T) {
 	s, p := twoAnchorShell(t)
-	s.e.Implements = 1
 	version := []string{"writ-anchor/1 rules 1", "writ-anchor/1 rules 1"}
 	var mu sync.Mutex
 	serve := func(i int) http.Handler {
@@ -213,7 +234,6 @@ func TestOpUpgradeQueuesTheSwitchAndSubmitChecksAgain(t *testing.T) {
 
 func TestSubmitHoldsAnUpgradeDueWithinADay(t *testing.T) {
 	s, p := twoAnchorShell(t)
-	s.e.Implements = 1
 	s.rpcChain(t, p.start(0, abciInfo("writ-anchor/1 rules 1")), p.start(1, abciInfo("writ-anchor/1 rules 1")))
 	out := s.run("op upgrade -as root -version 1 -at 25h")
 	m := queued.FindStringSubmatch(out)

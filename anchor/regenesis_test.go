@@ -8,17 +8,18 @@ import (
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regen"
 	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/snapshot"
+	"github.com/crn4/writ/state"
 )
 
-func TestInitChainFromRegenesis(t *testing.T) {
-	w := newNet(t, 4)
-	w.blocks(3)
+func regenesisOf(t *testing.T, w *testNet) (*regen.Record, snapshot.File, func() *abci.RequestInitChain) {
+	t.Helper()
 	var tk snapshot.Taker
 	f := tk.File(w.app.s, uint64(w.app.height), w.app.time, 2, 1<<20)
 	var anchors []op.Anchor
@@ -30,8 +31,8 @@ func TestInitChainFromRegenesis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), Anchors: as, Height: f.Height, HeaderHash: [32]byte{1},
-		AppHash: f.AppHash, GenesisTime: f.Time + 100}
+	r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), AppVersion: w.app.s.Version(w.app.time), Anchors: as, Height: f.Height,
+		HeaderHash: [32]byte{1}, AppHash: f.AppHash, GenesisTime: f.Time + 100}
 	if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 		t.Fatal(err)
 	}
@@ -39,14 +40,57 @@ func TestInitChainFromRegenesis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := func() *abci.RequestInitChain {
+	return r, f, func() *abci.RequestInitChain {
 		req := &abci.RequestInitChain{ChainId: string(r.ChainID), Time: time.Unix(int64(r.GenesisTime), 0), AppStateBytes: appState,
-			InitialHeight: int64(r.Height) + 1}
+			InitialHeight: int64(r.Height) + 1, ConsensusParams: &cmtproto.ConsensusParams{Version: &cmtproto.VersionParams{App: r.AppVersion}}}
 		for _, a := range anchors {
 			req.Validators = append(req.Validators, abci.Ed25519ValidatorUpdate(a.Validator[:], 1))
 		}
 		return req
 	}
+}
+
+func TestInitChainFromRegenesisKeepsTheRulesVersion(t *testing.T) {
+	w := newNet(t, 4)
+	w.toRules(fold.Rules)
+	r, _, request := regenesisOf(t, w)
+	if r.AppVersion != fold.Rules {
+		t.Fatalf("a Regenesis at rules %d carries app version %d", fold.Rules, r.AppVersion)
+	}
+	for _, c := range []struct {
+		name string
+		app  uint64
+		want error
+	}{
+		{"the rules version", fold.Rules, nil},
+		{"version 0", 0, ErrAppVersion},
+	} {
+		q := request()
+		q.ConsensusParams.Version.App = c.app
+		a := newApp(t, t.TempDir(), fold.Ed25519P256{})
+		res, err := a.InitChain(ctx, q)
+		if !errors.Is(err, c.want) {
+			t.Fatalf("%s: got %v, want %v", c.name, err, c.want)
+		}
+		if err != nil {
+			continue
+		}
+		if res.ConsensusParams.GetVersion().GetApp() != fold.Rules {
+			t.Fatalf("%s: app version in the consensus params: %v", c.name, res.ConsensusParams)
+		}
+		if info, err := a.Info(ctx, &abci.RequestInfo{}); err != nil || info.AppVersion != fold.Rules {
+			t.Fatalf("%s: Info %+v %v", c.name, info, err)
+		}
+		w.chain, w.time, w.app = string(r.ChainID), r.GenesisTime, a
+		k := key(t, "after regenesis")
+		w.mustBlock(w.grant(&k, a.s.LastCounter(state.NoKey)+1))
+	}
+}
+
+func TestInitChainFromRegenesis(t *testing.T) {
+	w := newNet(t, 4)
+	w.blocks(3)
+	r, f, request := regenesisOf(t, w)
 	for _, c := range []struct {
 		name string
 		edit func(*abci.RequestInitChain)

@@ -31,11 +31,7 @@ func (n *net) newAnchor(v byte, ep op.Endpoint) op.Anchor {
 
 func rules1Net(t *testing.T, anchors int) *net {
 	n := newNetAnchors(t, anchors)
-	n.f.known = 1
-	T := n.now + 10
-	n.ok2(upgrade("root", "", 1, T))
-	n.now = T
-	n.newBlock()
+	n.toRules(1)
 	return n
 }
 

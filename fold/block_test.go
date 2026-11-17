@@ -208,14 +208,10 @@ func runBlocks(t *testing.T, sent []sentOp, anchors int, rng *rand.Rand) {
 	cache := must(NewSigCache(Ed25519P256{}, 10))
 	ref, main, perm := newNetAnchors(t, anchors), newNetAnchors(t, anchors), newNetAnchors(t, anchors)
 	ref.f.verify, perm.f.verify = cache, cache
-	ref.f.known, perm.f.known = 1, 1
 	chain := NewChain(main.s, cache, start)
 	replay := NewChain(newNetAnchors(t, anchors).s, must(NewSigCache(Ed25519P256{}, 10)), start)
 	sparseNet := newNetAnchors(t, anchors)
 	sparse := NewReplica(sparseNet.s, must(NewSigCache(Ed25519P256{}, 10)), start)
-	for _, c := range []*Chain{chain, replay, sparse} {
-		c.Implements(1)
-	}
 	lim := ref.s.Control().Params.Limits
 	var e op.Envelope
 	last, idle := uint64(start), false

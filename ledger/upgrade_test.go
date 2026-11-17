@@ -9,11 +9,12 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/state"
 )
 
 func (d *dev) upgrade(version, at uint64) []byte {
 	d.t.Helper()
-	o := op.Op{ChainID: []byte("writ-dev"), Counter: 1, NotAfter: d.l.Time() + params.Day, Kind: op.KindUpgrade}
+	o := op.Op{ChainID: []byte("writ-dev"), Counter: d.l.State().LastCounter(state.NoKey) + 1, NotAfter: d.l.Time() + params.Day, Kind: op.KindUpgrade}
 	o.Body.Upgrade = op.Upgrade{Version: version, At: at}
 	lim := d.l.State().Params().Limits
 	dr, err := draft.New(&o, op.KeyID{}, &lim)
@@ -30,10 +31,20 @@ func (d *dev) upgrade(version, at uint64) []byte {
 	return enc
 }
 
+func (d *dev) toRules(v uint64) {
+	d.t.Helper()
+	for cur := d.l.State().Version(d.l.Time()); cur < v; cur = d.l.State().Version(d.l.Time()) {
+		T := d.l.Time() + 20
+		d.block(d.l.Time()+10, d.upgrade(cur+1, T))
+		d.block(T)
+	}
+}
+
 func TestUnknownRulesLeaveTheLedgerWritable(t *testing.T) {
 	d := newDev(t)
-	T := uint64(start + 100)
-	d.block(start+10, d.upgrade(1, T))
+	d.toRules(fold.Rules)
+	T := d.l.Time() + 100
+	d.block(d.l.Time()+10, d.upgrade(fold.Rules+1, T))
 	h := d.l.Height()
 	for _, c := range []struct {
 		name string

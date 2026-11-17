@@ -24,16 +24,7 @@ func testEndpoint(last byte, port uint16) op.Endpoint {
 func rules1Net(t *testing.T, n int) *testNet {
 	t.Helper()
 	w := newNet(t, n)
-	w.app.chain.Implements(1)
-	T := w.time + 15
-	if res := w.block(w.upgrade(1, T, 1)); res.TxResults[0].Code != 0 {
-		t.Fatalf("Upgrade refused: %s", res.TxResults[0].Log)
-	}
-	w.block()
-	w.block()
-	if w.app.s.Version(w.app.time) != 1 {
-		t.Fatalf("rules %d at the head", w.app.s.Version(w.app.time))
-	}
+	w.toRules(1)
 	return w
 }
 

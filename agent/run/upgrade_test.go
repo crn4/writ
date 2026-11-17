@@ -1,11 +1,12 @@
 package run
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/anchor/anchortest"
-	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/fold"
 )
 
 func TestUpgradeHoldsTheAgentOnUnknownRules(t *testing.T) {
@@ -24,10 +25,17 @@ func TestUpgradeHoldsTheAgentOnUnknownRules(t *testing.T) {
 	for n.agent.d.Status().Height < 2 && time.Now().Before(deadline) {
 		time.Sleep(200 * time.Millisecond)
 	}
-	T := uint64(time.Now().Unix()) + 12
-	o := op.Op{Counter: 1, Kind: op.KindUpgrade}
-	o.Body.Upgrade = op.Upgrade{Version: 1, At: T}
-	c.Submit(0, c.Sign(&o, true))
+	for v := uint64(1); v <= fold.Rules; v++ {
+		h := uint64(c.WaitTime(0, c.Upgrade(0, v, v)))
+		within(t, 60*time.Second, fmt.Sprintf("fresh past the switch to rules %d", v), func() bool {
+			st := n.agent.d.Status()
+			if st.Code == "update" {
+				t.Fatalf("the agent stopped at rules %d it implements: %s", v, st.Err)
+			}
+			return st.Height >= h && st.Fresh
+		})
+	}
+	c.Upgrade(0, fold.Rules+1, fold.Rules+1)
 	deadline = time.Now().Add(90 * time.Second)
 	for n.agent.d.Status().Code != "update" && time.Now().Before(deadline) {
 		select {

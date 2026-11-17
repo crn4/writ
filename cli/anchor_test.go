@@ -160,8 +160,7 @@ func (r *joinRig) apply(at uint64, txs ...[]byte) {
 func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	t.Helper()
 	s := newShell(t, "nc", "nc-validator", "other", "a1", "a2", "a3")
-	s.e.Implements = 1
-	r := &joinRig{t: t, s: s, dials: map[string]string{}, impl: 1, intro: map[int]int{}, down: map[int]bool{}, set: []int{0}}
+	r := &joinRig{t: t, s: s, dials: map[string]string{}, impl: fold.Rules, intro: map[int]int{}, down: map[int]bool{}, set: []int{0}}
 	r.p = newPulser(t, s, []string{"anchor", "nc", "other", "a1", "a2", "a3"})
 	r.f = s.asChain(t, chainJSON(nowhere))
 	if rules > 0 {
@@ -649,18 +648,7 @@ func TestAnchorRemove(t *testing.T) {
 
 func TestOpAnchorSetAddUnderRules1OnADevChain(t *testing.T) {
 	s := newShell(t, "nc")
-	s.e.Implements = 1
-	l, err := ledger.OpenTrackedFor(s.e.Config.Dev(), fold.Ed25519P256{}, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	up := op.Op{NotAfter: genesisTime + params.Day, Kind: op.KindUpgrade, Body: op.Body{Upgrade: op.Upgrade{Version: 1, At: genesisTime + 20}}}
-	for _, txs := range [][][]byte{{rootEnvelope(t, s, l, &up)}, nil} {
-		errs, err := l.Block(txs, l.Time()+15)
-		if err != nil || len(errs) > 0 && errs[0] != nil {
-			t.Fatalf("%v %v", err, errs)
-		}
-	}
+	l := s.devToRules(1)
 	v := l.State().Control().Anchors[0].Validator
 	if _, err := s.exec(fmt.Sprintf("op anchor-set -as root -add nc@%x", v[:])); err == nil || !strings.Contains(err.Error(), "carries its address") {
 		t.Fatalf("op anchor-set -add under rules 1: %v", err)

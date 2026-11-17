@@ -10,7 +10,6 @@ import (
 func TestAnchorSet1CheckerPoolOneAnchorSetV1(t *testing.T) {
 	n := rules1Net(t, 1)
 	c := NewChain(n.s, n.f.verify, n.now)
-	c.Implements(1)
 	n.hold = true
 	n.okErr(n.anchorSet(nil, n.newAnchor(9, endpoint(203, 0, 113, 7, 26662))))
 	n.okErr(n.anchorSet(nil, n.newAnchor(10, endpoint(203, 0, 113, 8, 26662))))
@@ -53,7 +52,6 @@ func TestAnchorSet1OnePerBlockRollsBackWithAFailedOp(t *testing.T) {
 		t.Fatalf("a valid AnchorSet after a refused one in the same block: %v", err)
 	}
 	c := NewChain(n.s, n.f.verify, n.now)
-	c.Implements(1)
 	n.newBlock()
 	n.hold = true
 	n.pub("not-the-anchor-2")
@@ -109,7 +107,6 @@ func TestAnchorSet1RevokesFirstWithAnchorSet(t *testing.T) {
 	n := rules1Net(t, 1)
 	n.admin("A", "a", "t1", 2, 60)
 	c := NewChain(n.s, n.f.verify, n.now)
-	c.Implements(1)
 	n.hold = true
 	n.okErr(n.anchorSet(nil, n.newAnchor(9, endpoint(203, 0, 113, 7, 26662))))
 	n.okErr(n.revokeEra("A", "", "a"))

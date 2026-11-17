@@ -14,6 +14,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/state"
 )
 
 func (w *testNet) upgrade(version, at, counter uint64) []byte {
@@ -23,12 +24,23 @@ func (w *testNet) upgrade(version, at, counter uint64) []byte {
 	return w.sign(&o)
 }
 
+func (w *testNet) toRules(v uint64) uint64 {
+	w.t.Helper()
+	for cur := w.app.s.Version(w.app.time); cur < v; cur = w.app.s.Version(w.app.time) {
+		w.mustBlock(w.upgrade(cur+1, w.time+15, w.app.s.LastCounter(state.NoKey)+1))
+		w.block()
+		w.block()
+	}
+	return w.app.s.LastCounter(state.NoKey)
+}
+
 func TestUpgradeHaltsTheAnchor(t *testing.T) {
 	w := newNet(t, 4)
 	a := w.app
 	a.cfg.RenewalSeconds = 100 * params.Day
+	counter := w.toRules(fold.Rules)
 	T := w.time + 40
-	if res := w.block(w.upgrade(1, T, 1)); res.TxResults[0].Code != 0 {
+	if res := w.block(w.upgrade(fold.Rules+1, T, counter+1)); res.TxResults[0].Code != 0 {
 		t.Fatalf("Upgrade refused: %s", res.TxResults[0].Log)
 	}
 	if a.deadline() != T {
@@ -41,13 +53,13 @@ func TestUpgradeHaltsTheAnchor(t *testing.T) {
 	w.block()
 	late := key(t, "late")
 	a.clock = func() time.Time { return time.Unix(int64(T)+1, 0) }
-	if res, err := a.CheckTx(ctx, &abci.RequestCheckTx{Tx: w.grant(&late, 2), Type: abci.CheckTxType_New}); err != nil || res.Code == 0 {
+	if res, err := a.CheckTx(ctx, &abci.RequestCheckTx{Tx: w.grant(&late, counter+2), Type: abci.CheckTxType_New}); err != nil || res.Code == 0 {
 		t.Fatalf("CheckTx at T + 1 s, a low probe before T: %v %v", res, err)
 	}
 	a.clock = func() time.Time { return time.Unix(int64(a.time)+2, 0) }
 	at := time.Unix(int64(T), 0)
 	h := a.height + 1
-	prep, err := a.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{w.grant(&late, 2)}, MaxTxBytes: 1 << 20, Time: at, Height: h})
+	prep, err := a.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{w.grant(&late, counter+2)}, MaxTxBytes: 1 << 20, Time: at, Height: h})
 	if err != nil || len(prep.Txs) != 0 {
 		t.Fatalf("a proposal at T: %v %v", prep, err)
 	}
@@ -55,7 +67,7 @@ func TestUpgradeHaltsTheAnchor(t *testing.T) {
 		t.Helper()
 		select {
 		case err := <-a.Fatal():
-			if !errors.Is(err, ErrRules) || !strings.Contains(err.Error(), "rules 1 from") {
+			if !errors.Is(err, ErrRules) || !strings.Contains(err.Error(), fmt.Sprintf("rules %d from", fold.Rules+1)) {
 				t.Fatalf("the stop signal for %s: %v", what, err)
 			}
 		default:
@@ -80,7 +92,8 @@ func TestUpgradeHaltsTheAnchor(t *testing.T) {
 
 func TestCheckTxRefusesUnknownUpgrade(t *testing.T) {
 	w := newNet(t, 4)
-	if res, err := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: w.upgrade(fold.Rules+1, w.time+100, 1), Type: abci.CheckTxType_New}); err != nil || res.Code == 0 {
+	counter := w.toRules(fold.Rules)
+	if res, err := w.app.CheckTx(ctx, &abci.RequestCheckTx{Tx: w.upgrade(fold.Rules+1, w.time+100, counter+1), Type: abci.CheckTxType_New}); err != nil || res.Code == 0 {
 		t.Fatalf("an Upgrade to rules this release does not implement: %v %v", res, err)
 	}
 }
@@ -140,15 +153,17 @@ func TestUpgradeKeepsSnapshotsGoing(t *testing.T) {
 
 func TestUpgradeRefusesToStartPastUnknownRules(t *testing.T) {
 	w := newNet(t, 4)
-	w.app.chain.Implements(2)
+	w.app.chain.Implements(fold.Rules + 1)
+	counter := w.toRules(fold.Rules)
 	T := w.time + 15
-	w.block(w.upgrade(1, T, 1))
-	k := key(t, "after T")
+	w.mustBlock(w.upgrade(fold.Rules+1, T, counter+1))
 	w.block()
-	w.block(w.grant(&k, 2))
+	past := w.app.height
+	k, l := key(t, "after T"), key(t, "after T again")
+	w.mustBlock(w.grant(&k, counter+2), w.grant(&l, counter+3))
 	w.block()
-	if len(w.heights()) == 0 || w.app.s.Version(w.app.time) != 1 {
-		t.Fatalf("no snapshot past T: %v", w.heights())
+	if hs := w.heights(); len(hs) == 0 || hs[len(hs)-1] < past || w.app.s.Version(w.app.time) != fold.Rules+1 {
+		t.Fatalf("no snapshot past T: %v", hs)
 	}
 	cfg := DefaultConfig(w.dir)
 	if _, err := New(fold.Ed25519P256{}, cfg); !errors.Is(err, ErrRules) {

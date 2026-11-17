@@ -607,6 +607,11 @@ MUTANTS.update({
     "checkTxUnknownUpgrade": [("fold/check.go", "\tif e.Op.Kind == op.KindUpgrade && e.Op.Body.Upgrade.Version > c.f.known {", "\tif e.Op.Kind == op.KindUpgrade && false {")],
 })
 PACKAGES.update({name: "anchor:TestUpgrade.*|TestCheckTxRefusesUnknownUpgrade" for name in ("anchorCheckTxPastT", "anchorPrepareAtT", "anchorFinalizeAtT", "anchorNoFatal", "anchorProcessAtT", "anchorStartUnknownRules", "anchorInitAnyApp", "anchorNoWakeAtT", "anchorInfoFolded", "checkTxUnknownUpgrade")})
+MUTANTS.update({
+    "appVersionDropped": [("anchor/app.go", "Version: &cmtproto.VersionParams{App: c.AppVersion}", "Version: &cmtproto.VersionParams{App: 0}")],
+    "chainAppDropped": [("anchor/app.go", "\ta.chainApp = c.AppVersion\n", "\ta.chainApp = 0\n")],
+})
+PACKAGES.update({name: "anchor:TestInitChainFromRegenesisKeepsTheRulesVersion" for name in ("appVersionDropped", "chainAppDropped")})
 PACKAGES.update({name: "./snapshot/" for name in ("snapUpgradeNotControl", "snapUpgradeNoRule", "snapUpgradeEndUnchecked", "snapRegenAnyVersion", "snapRegenKeepsSwitch", "snapUpgradeEndAnyT", "snapRegenVersionNoLastTime", "snapUpgradeAtLastTime")})
 MUTANTS.update({
     "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
@@ -2850,7 +2855,7 @@ CONNECT_MUTANTS = {
 }
 MUTANTS.update(CONNECT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(PeersAreIPLiteralsAndInboundIsCapped|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|RedialWaitsUpToAThirdOfThePeriod|AnchorsOfTheStateAreDialedAndAskedForPulses|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
-PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand,rules1"
+PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand"
 
 INTRODUCE_MUTANTS = {
     "introduceNoRollback": [("fold/chain.go", "\tdefer f.s.Rollback(m)\n", "\t_ = m\n")],
@@ -2910,7 +2915,7 @@ PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|
 MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.heavy.wrap(n.serveAnchorSet)", "n.serveAnchorSet")]
 PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
 MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self)", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, \"\", c.P2P, nd.self)")]
-PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand,rules1"
+PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
 
 ANCHOR_CLI_MUTANTS = {
     "addSkipsPin": [("cli/anchor.go", "\ttc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)", "\t_ = pinned\n\ttc := &tls.Config{InsecureSkipVerify: true}")],
@@ -3028,7 +3033,7 @@ MUTANTS["clichainAgedAnyError"] = [("agent/clichain/clichain.go", "\tif !errors.
 PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" for name in ("clichainRPCOnly", "clichainNoAgedHint", "clichainAgedAnyError")})
 
 MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")]
-PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand,rules1"
+PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand"
 
 REVIEW_ROSTER_MUTANTS = {
     "chainEntryAnchorDropped": [("agent/chain/chain.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, c.fresh)}")],

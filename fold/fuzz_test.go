@@ -330,7 +330,6 @@ func (d *diff) fuzzPrelude(b byte) {
 func fuzzDiff(t *testing.T, data []byte) *diff {
 	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
 	d := &diff{n: newNetAnchors(t, fuzzAnchorsOf(data[0])), rng: rand.New(src), gateways: true, upgrades: data[0]&16 != 0}
-	d.n.f.known = 1
 	return d
 }
 

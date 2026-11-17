@@ -69,7 +69,6 @@ func (c *Chain) Ledger(t testing.TB, dir string) *ledger.Ledger {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Implements(1)
 	return l
 }
 

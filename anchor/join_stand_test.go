@@ -30,8 +30,8 @@ func newRootCLI(t *testing.T, c *standCluster) *rootCLI {
 	t.Helper()
 	bin := os.Getenv("WRIT_BIN")
 	if bin == "" {
-		bin = filepath.Join(t.TempDir(), "writ-rules1")
-		build := exec.Command("go", "build", "-tags", "rules1", "-o", bin, "./cmd/writ")
+		bin = filepath.Join(t.TempDir(), "writ")
+		build := exec.Command("go", "build", "-o", bin, "./cmd/writ")
 		build.Dir = filepath.Join("..", "agent")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {

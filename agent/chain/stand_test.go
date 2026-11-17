@@ -1,4 +1,4 @@
-//go:build stand && rules1 && linux
+//go:build stand && linux
 
 package chain
 
@@ -78,7 +78,7 @@ func binary(t *testing.T, env, pkg, dir string) string {
 		return b
 	}
 	out := filepath.Join(t.TempDir(), filepath.Base(pkg))
-	cmd := exec.Command("go", "build", "-tags", "rules1", "-o", out, pkg)
+	cmd := exec.Command("go", "build", "-o", out, pkg)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = dir, os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		t.Fatal(err)
