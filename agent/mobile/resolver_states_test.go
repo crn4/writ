@@ -52,7 +52,7 @@ func (s *sink) answers() map[uint16]dnsmessage.RCode {
 func TestResolverStates(t *testing.T) {
 	network := params.ULA{0xfd, 1, 2, 3, 4, 5}
 	s := DefaultSettings()
-	s.DNSInflight, s.DNSWait = 3, config.Duration(300*time.Millisecond)
+	s.DNSInflight, s.DNSWait = 3, config.Duration(slow*300*time.Millisecond)
 	r := newResolver(context.Background(), network, []byte("writ"), &s)
 	dev := &sink{}
 	tp := &tap{Device: dev, hooks: r, frames: make(chan *frame, 8), free: make(chan *frame, 8), closed: make(chan struct{})}
@@ -90,17 +90,17 @@ func TestResolverStates(t *testing.T) {
 	}
 
 	ask(1, "example.com.")
-	answered(1, dnsmessage.RCodeServerFailure, 200*time.Millisecond)
+	answered(1, dnsmessage.RCodeServerFailure, slow*200*time.Millisecond)
 	ask(2, "printer.home.arpa.")
-	answered(2, dnsmessage.RCodeServerFailure, 200*time.Millisecond)
+	answered(2, dnsmessage.RCodeServerFailure, slow*200*time.Millisecond)
 	ask(3, "srv.t1.writ.internal.")
-	answered(3, dnsmessage.RCodeServerFailure, 200*time.Millisecond)
+	answered(3, dnsmessage.RCodeServerFailure, slow*200*time.Millisecond)
 	if len(tp.frames) != 0 {
 		t.Fatal("a query was sent into the tunnel without a gateway")
 	}
 	free := func() {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
+		deadline := time.Now().Add(slow * 2 * time.Second)
 		for len(r.slots) != 0 {
 			if time.Now().After(deadline) {
 				t.Fatalf("%d slots still taken", len(r.slots))
@@ -118,18 +118,18 @@ func TestResolverStates(t *testing.T) {
 	ask(12, "third.corp.example.")
 	ask(13, "fourth.corp.example.")
 	ask(20, "srv.t1.writ.internal.")
-	answered(20, dnsmessage.RCodeServerFailure, 100*time.Millisecond)
+	answered(20, dnsmessage.RCodeServerFailure, slow*100*time.Millisecond)
 	unanswered(10)
-	answered(10, dnsmessage.RCodeServerFailure, time.Second)
-	answered(11, dnsmessage.RCodeServerFailure, time.Second)
-	answered(12, dnsmessage.RCodeServerFailure, time.Second)
-	if d := time.Since(start); d < 250*time.Millisecond {
+	answered(10, dnsmessage.RCodeServerFailure, slow*time.Second)
+	answered(11, dnsmessage.RCodeServerFailure, slow*time.Second)
+	answered(12, dnsmessage.RCodeServerFailure, slow*time.Second)
+	if d := time.Since(start); d < slow*250*time.Millisecond {
 		t.Fatalf("a silent gateway answered after %v, before its wait", d)
 	}
 	if len(tp.frames) != 3 {
 		t.Fatalf("%d queries sent to the gateway, want 3: a repeat and a query over the limit are dropped", len(tp.frames))
 	}
-	time.Sleep(50 * time.Millisecond)
+	time.Sleep(slow * 50 * time.Millisecond)
 	unanswered(13)
 	if g := r.gatewayStats(); g == nil || g.Asked != 3 || g.Late != 3 || g.Answered != 0 {
 		t.Fatalf("counters %+v", g)
@@ -142,7 +142,7 @@ func TestResolverStates(t *testing.T) {
 		t.Fatalf("%d queries still marked as asked", left)
 	}
 	ask(10, "jira.corp.example.")
-	deadline := time.Now().Add(time.Second)
+	deadline := time.Now().Add(slow * time.Second)
 	for len(tp.frames) != 4 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}

@@ -152,14 +152,14 @@ func serve(t *testing.T, n *node, port uint16) {
 }
 
 func dial(from, to *node, port uint16, wait time.Duration) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	ctx, cancel := context.WithTimeout(context.Background(), slow*wait)
 	defer cancel()
 	return from.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(ip(to.id), port))
 }
 
 func echoes(c net.Conn) bool {
 	msg := []byte("writ")
-	c.SetDeadline(time.Now().Add(2 * time.Second))
+	c.SetDeadline(time.Now().Add(slow * 2 * time.Second))
 	if _, err := c.Write(msg); err != nil {
 		return false
 	}
@@ -552,6 +552,9 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 }
 
 func TestFirstEndpointSendsStagedPackets(t *testing.T) {
+	if race {
+		t.Skip("measures that a staged packet leaves at once, which the race detector slows several times")
+	}
 	e1, e2 := ends{}, ends{}
 	me, n2 := newNode(t, 1, newFilter(t), e1), newNode(t, 2, newFilter(t), e2)
 	pol := policy{{1, 2, tcp, 22}: true}

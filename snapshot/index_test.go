@@ -650,6 +650,9 @@ func TestIndexRevokesFirst(t *testing.T) {
 }
 
 func TestIndexRegenesisAllocs(t *testing.T) {
+	if race {
+		t.Skip("the race detector allocates on its own")
+	}
 	n := regenNet(t)
 	in := netInput(t, n)
 	p := DefaultParams()

@@ -210,7 +210,7 @@ func startGatewayNet(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Ke
 }
 
 func (p *phone) reach(to netip.Addr, wait time.Duration) bool {
-	client := &http.Client{Timeout: wait, Transport: &http.Transport{DialContext: p.net.DialContext, DisableKeepAlives: true}}
+	client := &http.Client{Timeout: slow * wait, Transport: &http.Transport{DialContext: p.net.DialContext, DisableKeepAlives: true}}
 	res, err := client.Get("http://" + netip.AddrPortFrom(to, 3000).String() + "/")
 	if err != nil {
 		return false

@@ -122,6 +122,9 @@ func BenchmarkReceiveStd(b *testing.B) {
 }
 
 func TestEndpointsSharingASetDoNotAllocate(t *testing.T) {
+	if race {
+		t.Skip("the race detector allocates on its own")
+	}
 	var ifc Interfaces
 	b := NewBind(&ifc, 1<<20, ways)
 	fns, port, err := b.Open(0)

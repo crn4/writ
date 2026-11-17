@@ -89,7 +89,7 @@ func (p *phone) lookup(to netip.Addr, name string, typ dnsmessage.Type, wait tim
 	b.StartQuestions()
 	b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name + "."), Type: typ, Class: dnsmessage.ClassINET})
 	q, _ := b.Finish()
-	c.SetDeadline(time.Now().Add(wait))
+	c.SetDeadline(time.Now().Add(slow * wait))
 	if _, err := c.Write(q); err != nil {
 		return answer{}, false
 	}
@@ -173,7 +173,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), freePort(t)), "server.t1.writ.internal")
 	b = withRelay(t, b, at)
 	dir := t.TempDir()
-	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "700ms"}`
+	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "` + (slow * 700 * time.Millisecond).String() + `"}`
 	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -241,9 +241,9 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 
 	before := core.WaitChange(^uint64(0), 0)
 	woke := make(chan uint64, 1)
-	go func() { woke <- core.WaitChange(before, 15*time.Second) }()
+	go func() { woke <- core.WaitChange(before, slow*15*time.Second) }()
 	p.choose(t, dir, macHex)
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(slow * 15 * time.Second)
 	for g := <-woke; ; g = core.WaitChange(g, time.Until(deadline)) {
 		if g == before || time.Now().After(deadline) {
 			t.Fatal("choosing a gateway did not wake a waiter for a change that shows the gateway's DNS")
@@ -260,7 +260,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		t.Fatalf("the gateway online after a name through it: %+v", st.Devices)
 	}
 	t.Logf("a name resolved through the gateway's DNS %v after its servers were chosen", took)
-	if g := core.Status().DNSGateway; g == nil || g.Answered == 0 || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > 1000 || g.OKAt == 0 || g.LateAt != 0 {
+	if g := core.Status().DNSGateway; g == nil || g.Answered == 0 || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > slow*1000 || g.OKAt == 0 || g.LateAt != 0 {
 		t.Fatalf("the gateway's DNS counted: %+v", g)
 	}
 	if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError {

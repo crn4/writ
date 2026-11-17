@@ -336,6 +336,7 @@ func (n *network) startServer() {
 
 func within(t *testing.T, limit time.Duration, what string, ok func() bool) time.Duration {
 	t.Helper()
+	limit *= slow
 	start := time.Now()
 	for !ok() {
 		if time.Since(start) > limit {
@@ -368,7 +369,7 @@ func (n *network) startPhone(dir string, b []byte, clk Clock) *phone {
 }
 
 func (p *phone) get(to netip.Addr, wait time.Duration) bool {
-	client := &http.Client{Timeout: wait, Transport: &http.Transport{DialContext: p.net.DialContext, DisableKeepAlives: true}}
+	client := &http.Client{Timeout: slow * wait, Transport: &http.Transport{DialContext: p.net.DialContext, DisableKeepAlives: true}}
 	res, err := client.Get("http://" + netip.AddrPortFrom(to, 3000).String() + "/")
 	if err != nil {
 		return false
@@ -401,7 +402,7 @@ func TestPhone(t *testing.T) {
 	p := n.startPhone(dir, b, clk)
 	took := within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
 	t.Logf("the server reached %v after Start", took)
-	if took > 2*time.Second {
+	if took > 2*time.Second && !race {
 		t.Fatalf("the server reached %v after Start, want at most 2s", took)
 	}
 	st := p.core.Status()
@@ -462,7 +463,7 @@ func TestPhone(t *testing.T) {
 	p = n.startPhone(dir, b, clk)
 	took = within(t, 10*time.Second, "the server after a restart", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
 	t.Logf("the server reached %v after a restart", took)
-	if took > 2*time.Second {
+	if took > 2*time.Second && !race {
 		t.Fatalf("the server reached %v after a restart, want at most 2s", took)
 	}
 	for _, line := range thisRun(p.core.Status().Log) {
@@ -742,7 +743,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 		return p
 	}
 	reach := func(p *phone, limit time.Duration) bool {
-		for end := time.Now().Add(limit); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		for end := time.Now().Add(slow * limit); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
 			if p.get(n.srvAddr, 300*time.Millisecond) {
 				return true
 			}
@@ -764,7 +765,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 	}
 	time.Sleep(30 * time.Second)
 	p = run(old)
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && p.core.Status().Standing != "refused"; time.Sleep(200 * time.Millisecond) {
+	for end := time.Now().Add(slow * 10 * time.Second); time.Now().Before(end) && p.core.Status().Standing != "refused"; time.Sleep(200 * time.Millisecond) {
 	}
 	if st := p.core.Status(); st.Standing != "refused" || !strings.Contains(st.Refusal, "trusting period") {
 		t.Fatalf("the old package after the trusting period: %s %q", st.Standing, st.Refusal)
@@ -884,7 +885,7 @@ func TestPhoneWithFourAnchors(t *testing.T) {
 	one := makeBundle(t, &n.c.G, n.c.URL(0), keys, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(), at, "server.t1.writ.internal")
 	p := n.startPhone(t.TempDir(), one, &sleepClock{})
 	within(t, 20*time.Second, "a round with the one anchor of the package", func() bool { return p.core.Status().LastRound != 0 })
-	time.Sleep(3 * time.Second)
+	time.Sleep(slow * 3 * time.Second)
 	if st := p.core.Status(); st.Fresh || st.RoundOK || st.Height <= 2 {
 		t.Fatalf("fresh with the answer of one anchor of four: %+v", st)
 	}

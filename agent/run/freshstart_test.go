@@ -107,6 +107,9 @@ func TestFreshAtStart(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
+	if race {
+		t.Skip("measures how soon an agent is fresh and reaches its peer, which the race detector slows several times")
+	}
 	c := anchortest.New(t, anchorBin, 4)
 	c.WaitHeight(0, 3)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}

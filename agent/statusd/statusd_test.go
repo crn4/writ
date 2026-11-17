@@ -279,9 +279,9 @@ func TestSlowReader(t *testing.T) {
 		peers          int
 		timeout, write time.Duration
 	}{
-		{"an answer that fits the send buffer", 1000, 20 * time.Second, 10 * time.Second},
-		{"an answer beyond any send buffer", 200000, 20 * time.Second, 100 * time.Millisecond},
-		{"the connection ends first", 200000, 100 * time.Millisecond, 10 * time.Second},
+		{"an answer that fits the send buffer", 1000, slow * 20 * time.Second, slow * 10 * time.Second},
+		{"an answer beyond any send buffer", 200000 / slow, slow * 20 * time.Second, slow * 100 * time.Millisecond},
+		{"the connection ends first", 200000 / slow, slow * 100 * time.Millisecond, slow * 10 * time.Second},
 	} {
 		src := &source{st: bigStatus(c.peers)}
 		path := startWith(t, src, Config{Timeout: c.timeout, Write: c.write, Clients: 1, Reader: me})
@@ -290,15 +290,15 @@ func TestSlowReader(t *testing.T) {
 			t.Fatal(err)
 		}
 		at := time.Now()
-		for src.calls.Load() == 0 && time.Since(at) < 2*time.Second {
+		for src.calls.Load() == 0 && time.Since(at) < slow*2*time.Second {
 			time.Sleep(time.Millisecond)
 		}
 		var b []byte
-		for len(b) == 0 && time.Since(at) < 3*time.Second {
+		for len(b) == 0 && time.Since(at) < slow*3*time.Second {
 			b = ask(t, path, nil)
 		}
 		idle.Close()
-		if len(b) == 0 || time.Since(at) > 3*time.Second {
+		if len(b) == 0 || time.Since(at) > slow*3*time.Second {
 			t.Fatalf("%s: the slot of a caller that does not read was held %v", c.name, time.Since(at))
 		}
 	}
