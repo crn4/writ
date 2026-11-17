@@ -660,6 +660,9 @@ func TestEndpointOnALiveSessionKeepsIt(t *testing.T) {
 }
 
 func TestHandshakeRetriedForAPeerThatLearnsLate(t *testing.T) {
+	if race {
+		t.Skip("measures how soon a handshake is retried, which the race detector slows several times")
+	}
 	e1, e2 := ends{}, ends{}
 	cfg := Config{Retry: 150 * time.Millisecond}
 	me, n2 := newNodeWith(t, cfg, 1, newFilter(t), e1), newNodeWith(t, cfg, 2, newFilter(t), e2)

@@ -110,7 +110,7 @@ func (m *poolMember) ask(to netip.AddrPort, msg []byte, kind intro.Type) []byte 
 	buf := make([]byte, 1024)
 	for range 10 {
 		m.udp.WriteToUDPAddrPort(msg, to)
-		m.udp.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+		m.udp.SetReadDeadline(time.Now().Add(slow * 500 * time.Millisecond))
 		n, _, err := m.udp.ReadFromUDPAddrPort(buf)
 		if err == nil && intro.Kind(buf[:n]) == kind {
 			return append([]byte(nil), buf[:n]...)
@@ -222,11 +222,11 @@ func TestPoolMemberJoins(t *testing.T) {
 	}, &pool)
 	ad.allow("ci", "srv", 22)
 
-	m := newPoolMember(t, c, &pool, 25*time.Second)
+	m := newPoolMember(t, c, &pool, slow*25*time.Second)
 	var ack []byte
 	var cookie intro.MAC
 	var nonce intro.Nonce
-	within(t, 60*time.Second, "an ack from the linked node", func() bool { ack, cookie, nonce = m.introduce(srv); return ack != nil })
+	within(t, slow*60*time.Second, "an ack from the linked node", func() bool { ack, cookie, nonce = m.introduce(srv); return ack != nil })
 	np, _ := sig.ParsePublicKey(anchortest.Pub(&srv.node).Alg, anchortest.Pub(&srv.node).Bytes)
 	if a, ok := intro.ParseAck(ack); !ok || !intro.VerifyAck(ack, []byte(anchortest.ChainID), &np) || a.NotAfter != m.d.NotAfter || a.Cookie != cookie || a.Nonce != nonce {
 		t.Fatalf("ack %x", ack)
@@ -241,7 +241,7 @@ func TestPoolMemberJoins(t *testing.T) {
 	}
 	m.up(srv)
 	m.serve(22)
-	within(t, 20*time.Second, "the member's permitted flow", func() bool { return m.reaches(srv, 22) })
+	within(t, slow*20*time.Second, "the member's permitted flow", func() bool { return m.reaches(srv, 22) })
 	if m.reaches(srv, 80) {
 		t.Fatal("the member reached a port its pool is not allowed")
 	}
@@ -257,7 +257,7 @@ func TestPoolMemberJoins(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer held.Close()
-	within(t, 40*time.Second, "removal at the delegation's end", func() bool { return broken(held) })
+	within(t, slow*40*time.Second, "removal at the delegation's end", func() bool { return broken(held) })
 	t.Logf("member's flow broken %v after its NotAfter", time.Since(time.Unix(int64(m.d.NotAfter), 0)))
 	if m.reaches(srv, 22) {
 		t.Fatal("an expired member reached the node")
