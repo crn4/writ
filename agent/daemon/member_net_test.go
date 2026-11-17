@@ -158,7 +158,7 @@ func (m *poolMember) up(to *agent) {
 }
 
 func (m *poolMember) reaches(to *agent, port uint16) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), slow*2*time.Second)
 	defer cancel()
 	c, err := m.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(to.addr, port))
 	if err != nil {
@@ -245,7 +245,7 @@ func TestPoolMemberJoins(t *testing.T) {
 	if m.reaches(srv, 80) {
 		t.Fatal("the member reached a port its pool is not allowed")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), slow*2*time.Second)
 	if c, err := srv.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(m.addr, 22)); err == nil {
 		c.Close()
 		cancel()

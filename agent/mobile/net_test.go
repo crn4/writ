@@ -740,6 +740,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(c.Stop)
 		p.core = c
 		return p
 	}

@@ -277,7 +277,7 @@ func (a *agent) dial(to *agent, port uint16, wait time.Duration) (net.Conn, erro
 
 func echoes(c net.Conn) bool {
 	msg := []byte("writ")
-	c.SetDeadline(time.Now().Add(2 * time.Second))
+	c.SetDeadline(time.Now().Add(slow * 2 * time.Second))
 	if _, err := c.Write(msg); err != nil {
 		return false
 	}

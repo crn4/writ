@@ -107,9 +107,6 @@ func TestFreshAtStart(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	if race {
-		t.Skip("measures how soon an agent is fresh and reaches its peer, which the race detector slows several times")
-	}
 	c := anchortest.New(t, anchorBin, 4)
 	c.WaitHeight(0, 3)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
@@ -226,10 +223,10 @@ func TestFreshAtStart(t *testing.T) {
 	srv.serve(22)
 	access("access to a rebooted server, server side", srv, cli, start, 10*time.Second)
 
-	if limit := 3 * time.Second; first > limit || freshReboot > limit || freshRestart > limit {
+	if limit := 3 * time.Second; !race && (first > limit || freshReboot > limit || freshRestart > limit) {
 		t.Fatalf("fresh %v after the first start, %v after a reboot and %v after a restart right after it, not within %v", first, freshReboot, freshRestart, limit)
 	}
-	if limit := 2 * time.Second; firstAccess > limit || rebootAccess > limit {
+	if limit := 2 * time.Second; !race && (firstAccess > limit || rebootAccess > limit) {
 		t.Fatalf("access %v after the first start and %v after a reboot, not within %v", firstAccess, rebootAccess, limit)
 	}
 }

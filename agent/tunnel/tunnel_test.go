@@ -552,9 +552,6 @@ func handshakesAtOnce(t *testing.T, keepalive uint16) {
 }
 
 func TestFirstEndpointSendsStagedPackets(t *testing.T) {
-	if race {
-		t.Skip("measures that a staged packet leaves at once, which the race detector slows several times")
-	}
 	e1, e2 := ends{}, ends{}
 	me, n2 := newNode(t, 1, newFilter(t), e1), newNode(t, 2, newFilter(t), e2)
 	pol := policy{{1, 2, tcp, 22}: true}
@@ -578,7 +575,7 @@ func TestFirstEndpointSendsStagedPackets(t *testing.T) {
 	if !<-got {
 		t.Fatal("the staged connection never went through")
 	}
-	if d := time.Since(set); d > 700*time.Millisecond {
+	if d := time.Since(set); d > 700*time.Millisecond && !race {
 		t.Fatalf("the staged packet left %v after the endpoint, not at once", d)
 	}
 }
@@ -660,9 +657,6 @@ func TestEndpointOnALiveSessionKeepsIt(t *testing.T) {
 }
 
 func TestHandshakeRetriedForAPeerThatLearnsLate(t *testing.T) {
-	if race {
-		t.Skip("measures how soon a handshake is retried, which the race detector slows several times")
-	}
 	e1, e2 := ends{}, ends{}
 	cfg := Config{Retry: 150 * time.Millisecond}
 	me, n2 := newNodeWith(t, cfg, 1, newFilter(t), e1), newNodeWith(t, cfg, 2, newFilter(t), e2)
@@ -687,7 +681,7 @@ func TestHandshakeRetriedForAPeerThatLearnsLate(t *testing.T) {
 	if !<-got {
 		t.Fatal("never connected")
 	}
-	if d := time.Since(learned); d > 1500*time.Millisecond {
+	if d := time.Since(learned); d > 1500*time.Millisecond && !race {
 		t.Fatalf("connected %v after the peer learned of this node, not within 1.5s", d)
 	}
 }

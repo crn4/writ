@@ -173,7 +173,8 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), freePort(t)), "server.t1.writ.internal")
 	b = withRelay(t, b, at)
 	dir := t.TempDir()
-	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "` + (slow * 700 * time.Millisecond).String() + `"}`
+	wait := slow * 700 * time.Millisecond
+	settings := strings.TrimSuffix(gatewaySettings, "}") + `, "dns_gateway_wait": "` + wait.String() + `"}`
 	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +217,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		if a, ok := p.lookup(virtual, name, dnsmessage.TypeA, 5*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure || a.addr.IsValid() {
 			t.Fatalf("%s %s: %+v %v", name, when, a, ok)
 		}
-		if d := time.Since(start); quick && d > 500*time.Millisecond || !quick && (d < 600*time.Millisecond || d > 4*time.Second) {
+		if d := time.Since(start); quick && d > 500*time.Millisecond || !quick && (d < wait-100*time.Millisecond || d > wait+3300*time.Millisecond) {
 			t.Fatalf("%s %s failed after %v", name, when, d)
 		}
 	}

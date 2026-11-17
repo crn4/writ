@@ -372,6 +372,7 @@ func TestStartStopWithRoutes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(c.Stop)
 		time.Sleep(200 * time.Millisecond)
 		st := c.Status()
 		if !st.Running || st.Relay != at.String() || st.Registered || st.IPv4 != "" || len(st.Routes) != 0 || len(st.Gateways) != 1 || !st.Gateways[0].On || st.RoutesError != "" {
