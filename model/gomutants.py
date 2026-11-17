@@ -826,6 +826,22 @@ def difftest(work, generate=True):
     return shards, failed, out
 
 
+BASE = {}
+
+
+def base_green(cmd, rel, limit):
+    key = (rel, tuple(cmd))
+    if key not in BASE:
+        work = tempfile.mkdtemp(prefix="writ-mut-")
+        try:
+            copy_tree(work)
+            code, out = run(cmd, os.path.join(work, rel), limit)
+            BASE[key] = (code == 0 and not re.search(r"no tests to run", out), out[-300:])
+        finally:
+            shutil.rmtree(work)
+    return BASE[key]
+
+
 def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
     work = tempfile.mkdtemp(prefix="writ-mut-")
     try:
@@ -863,14 +879,18 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             if "stand" in tags.split(",") and not (sys.platform.startswith("linux") and os.geteuid() == 0):
                 return "not run: a stand test, Linux as root only"
             if only:
-                code, out = run(["go", "test", "-count=1", "-tags", tags, "-run", f"^{only}$", "."], module, 900 if tags else 400)
-                if code == 0 and re.search(r"no tests to run", out):
-                    return "not run: no test matched " + only
+                cmd, rel, limit = ["go", "test", "-count=1", "-tags", tags, "-run", f"^{only}$", "."], pkg, 900 if tags else 400
             elif os.path.exists(os.path.join(module, "go.mod")):
-                code, out = run(["go", "test", "-short", "-count=1", "./..."], module, 200)
+                cmd, rel, limit = ["go", "test", "-short", "-count=1", "./..."], pkg, 200
             else:
-                code, out = run(["go", "test", "-count=1", pkg], work, 200)
+                cmd, rel, limit = ["go", "test", "-count=1", pkg], "", 200
+            code, out = run(cmd, os.path.join(work, rel), limit)
+            if code == 0 and only and re.search(r"no tests to run", out):
+                return "not run: no test matched " + only
             if code != 0:
+                green, tail = base_green(cmd, rel, limit)
+                if not green:
+                    return "not run: the command fails on the unmutated tree too: " + tail
                 return "caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "Go tests did not finish: " + out[-300:]
             if not quint:
                 return "NOT caught by Go tests"
