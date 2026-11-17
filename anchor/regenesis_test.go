@@ -72,17 +72,16 @@ func TestInitChainFromRegenesisKeepsTheRulesVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := func() *abci.RequestInitChain { return cometInitChain(doc) }
 	for _, c := range []struct {
 		name string
-		app  uint64
+		edit func(*abci.RequestInitChain)
 		want error
 	}{
-		{"the rules version", fold.Rules, nil},
-		{"version 0", 0, ErrAppVersion},
+		{"as CometBFT builds it from the doc", func(*abci.RequestInitChain) {}, nil},
+		{"version 0", func(q *abci.RequestInitChain) { q.ConsensusParams.Version.App = 0 }, ErrAppVersion},
 	} {
-		q := request()
-		q.ConsensusParams.Version.App = c.app
+		q := cometInitChain(doc)
+		c.edit(q)
 		a := newApp(t, t.TempDir(), fold.Ed25519P256{})
 		res, err := a.InitChain(ctx, q)
 		if !errors.Is(err, c.want) {
