@@ -191,6 +191,8 @@ MUTANTS = {
     "gateNowFromAnswer": [('agent/gate/gate.go', '\tg.provisional = t0\n', '\tg.provisional = a.Clock\n')],
     "gateSetsAtHead": [('agent/gate/gate.go', '\tset, ok := g.sets(a.Pulse.Height - 1)\n', '\tset, ok := g.sets(a.Pulse.Height)\n')],
     "gateKnownSetAtHead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n', '\tknown, ok := g.sets(a.Pulse.Height)\n')],
+    "gateNoLateDrop": [('agent/gate/gate.go', '\tif g.late(clock, back) {', '\tif g.late(clock, back) && false {')],
+    "gateLateAfterCheck": [('agent/gate/gate.go', '\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n', ''), ('agent/gate/gate.go', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n')],
     "gateSavesOnlyGrants": [('agent/gate/gate.go', '\tif b := after.Append(nil); !bytes.Equal(b, before) {', '\tif b := after.Append(nil); passed && !bytes.Equal(b, before) {')],
     "ruleSameHeadAnyBoot": [('fresh/rule.go', 'h.Time == g.Time && g.Base.Boot == r.s.Boot)', 'h.Time == g.Time)')],
     "pinnedAgedFromLedger": [('agent/follow/pinned.go', '\tif p.base != nil {\n\t\tbase = max(base, p.base())\n\t}\n', '\t_ = p.base\n')],
@@ -712,7 +714,7 @@ PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
 PACKAGES["gateHidesTrustExpiry"] = "agent/gate:Test.*"
 PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
-PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails")})
+PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails", "gateNoLateDrop", "gateLateAfterCheck")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"

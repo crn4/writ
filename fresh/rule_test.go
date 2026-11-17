@@ -214,3 +214,34 @@ func TestRuleSameHeadOtherBoot(t *testing.T) {
 		t.Fatal("the same head and time counted on another boot")
 	}
 }
+
+func TestRuleLateAnswerRaisesTheReference(t *testing.T) {
+	cases := []struct {
+		name   string
+		late   uint64
+		honest bool
+	}{
+		{"on time", 0, true},
+		{"late within eps", ruleParams.Eps, true},
+		{"late past eps", ruleParams.Eps + 1, false},
+		{"late by an hour of sleep", 3600, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			x := newRuleRun(t, 1)
+			if !x.round(100, heard(1, 5, 1000, 100)) {
+				t.Fatal("the first round failed")
+			}
+			late := heard(1, 5, 1100+c.late, 200)
+			if !x.r.Answer(late, x.boot, late.Time) {
+				t.Fatal("the rule refused an answer whose clock was read before the request")
+			}
+			for _, at := range []uint64{300, 3900} {
+				h := heard(1, 5, 900+at, at)
+				if got := x.r.Answer(h, x.boot, h.Time); got != c.honest {
+					t.Fatalf("an honest answer at clock %d counted %v after one late by %d s", at, got, c.late)
+				}
+			}
+		})
+	}
+}

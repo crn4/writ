@@ -19,6 +19,7 @@ var (
 	errHead        = errors.New("the pulse's block does not verify")
 	errBehind      = errors.New("this node does not know the anchors at the pulse's height")
 	errAhead       = errors.New("the pulse is above the blocks this node applied")
+	errLate        = errors.New("the answer came later than the request timeout by this node's continuous clock")
 	errNotCounted  = errors.New("the pulse is not counted: late by the anchor's clock or not newer than the last grant")
 )
 
@@ -32,11 +33,12 @@ const (
 	classNotCounted
 	classBehind
 	classAhead
+	classLate
 	classOther
 	classes
 )
 
-var classNames = [classes]string{"no_answer", "tls", "http", "invalid", "not_counted", "behind", "ahead", "other"}
+var classNames = [classes]string{"no_answer", "tls", "http", "invalid", "not_counted", "behind", "ahead", "late", "other"}
 
 func (c class) answered() bool { return c != classNoAnswer && c != classTLS && c != classOther }
 

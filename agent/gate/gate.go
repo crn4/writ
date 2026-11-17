@@ -48,9 +48,10 @@ const (
 	CodeAhead
 	CodeStale
 	CodeTLS
+	CodeLate
 )
 
-var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale", "tls"}
+var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale", "tls", "late"}
 
 func (c Code) String() string {
 	if int(c) < len(codeNames) {
@@ -261,6 +262,11 @@ func (g *Gate) record(name string, code Code, status uint16) {
 
 func failing(code Code) bool { return code != CodeOK && code != CodeNone }
 
+func (g *Gate) late(asked, back uint64) bool {
+	limit := uint64((g.cfg.Timeout+time.Second-1)/time.Second) + 1
+	return back < asked || back-asked > limit
+}
+
 func (g *Gate) Due(applied uint64) bool {
 	clock, err := g.clock.Seconds()
 	g.mu.Lock()
@@ -421,6 +427,13 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 			return nil, nil, miss{code: CodeTLS, class: classTLS, err: err}
 		}
 		return nil, nil, miss{code: CodeUnreachable, class: classNoAnswer, err: err}
+	}
+	back, err := g.clock.Seconds()
+	if err != nil {
+		return nil, nil, miss{class: classOther, err: err}
+	}
+	if g.late(clock, back) {
+		return nil, nil, miss{code: CodeLate, class: classLate, err: errLate}
 	}
 	a, err := fresh.DecodeAnswer(b)
 	if err != nil {

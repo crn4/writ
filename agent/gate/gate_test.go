@@ -39,9 +39,13 @@ type anchor struct {
 	status int
 	lead   uint64
 	stale  *fresh.Pulse
+	during func()
 }
 
 func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
+	if a.during != nil {
+		a.during()
+	}
 	if a.silent {
 		return nil, errors.New("down")
 	}
@@ -608,5 +612,59 @@ func TestTimedPerBoot(t *testing.T) {
 	round(t, reopened, w)
 	if !reopened.Timed() {
 		t.Fatal("not timed after the boot's first grant")
+	}
+}
+
+func TestLateAnswer(t *testing.T) {
+	cases := []struct {
+		name       string
+		ask, check uint64
+		counted    bool
+	}{
+		{"on time", 0, 0, true},
+		{"within the timeout", 2, 0, true},
+		{"past the timeout", 3, 0, false},
+		{"an hour of sleep during the request", 3600, 0, false},
+		{"an hour inside the header check", 0, 3600, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			g := w.gate(t)
+			if !round(t, g, w) {
+				t.Fatal("the first round failed")
+			}
+			w.advance(params.TTL / 2)
+			saved, err := load(w.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range w.anchors[1:] {
+				a.silent = true
+			}
+			w.anchors[0].during = func() { w.advance(c.ask) }
+			if c.check > 0 {
+				w.inCheck = func() { w.advance(c.check) }
+			}
+			g.Round(ctx, w.set, func() uint64 { return w.head.Height })
+			tr := g.Tries(nil)[0]
+			if (tr.Code == CodeOK) != c.counted || !c.counted && tr.Code != CodeLate {
+				t.Fatalf("anchor 0 %+v, want counted %v", tr, c.counted)
+			}
+			if !c.counted {
+				after, err := load(w.path)
+				if err != nil || after.Ref != saved.Ref || g.rule.State().Ref != saved.Ref {
+					t.Fatalf("a late answer moved the reference: %+v, saved %+v, was %+v (%v)", g.rule.State().Ref, after.Ref, saved.Ref, err)
+				}
+			}
+			for _, a := range w.anchors {
+				a.silent, a.during = false, nil
+			}
+			w.inCheck = nil
+			w.advance(5)
+			if !round(t, g, w) {
+				t.Fatal("an honest round after it failed")
+			}
+		})
 	}
 }

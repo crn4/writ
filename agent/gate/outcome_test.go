@@ -87,6 +87,11 @@ func TestFailedRoundLog(t *testing.T) {
 				a.stale = resign(w, p)
 			}
 		}, false, `asked=4 answered=4 counted=0 behind=4 first="https://192.0.2.1:26660: this node does not know the anchors at the pulse's height"`},
+		{"late answers", func(w *world) {
+			for _, a := range w.anchors {
+				a.during = func() { w.advance(3600) }
+			}
+		}, false, `asked=4 answered=4 counted=0 late=4 first="https://192.0.2.1:26660: the answer came later than the request timeout by this node's continuous clock"`},
 		{"all ahead", func(*world) {}, true, `asked=4 answered=4 counted=0 ahead=4 first="https://192.0.2.1:26660: the pulse is above the blocks this node applied"`},
 	}
 	for _, c := range cases {

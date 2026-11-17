@@ -247,6 +247,7 @@ final class WritBarTests: XCTestCase {
             XCTAssertEqual(got, want, query)
         }
         XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "tls"), now: now), "Anchor 192.0.2.5 fails the TLS check · last answer 2 min ago")
+        XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "late"), now: now), "Anchor 192.0.2.5 answered after the time limit, as after this Mac slept · last answer 2 min ago")
     }
 
     func testWindowFilter() {

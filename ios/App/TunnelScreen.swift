@@ -435,6 +435,7 @@ struct AnchorList: Equatable {
         case "ahead": return "Ahead of this iPhone · checked \(Words.ago(now - a.lastTry))"
         case "unreachable": return "Not answering" + since
         case "tls": return "Fails the TLS check" + since
+        case "late": return "Answered after the time limit, as after this iPhone slept" + since
         case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Its answer fails verification" + since
         case "stale": return "Lags behind the network" + since
