@@ -13,6 +13,7 @@ import (
 	"github.com/cometbft/cometbft/privval"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/regen"
@@ -60,6 +61,7 @@ func TestExportAtSnapshot(t *testing.T) {
 func TestRegenesisHomes(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(2)
+	w.toRules(fold.Rules)
 	var tk snapshot.Taker
 	e := &regenfile.Export{HeaderHash: [32]byte{3}, File: tk.File(w.app.s, uint64(w.app.height), w.app.time, 2, 1<<20)}
 	tn := Testnet{Dir: t.TempDir(), Anchors: 2, Host: "127.0.0.1", BasePort: 40000}
@@ -83,8 +85,8 @@ func TestRegenesisHomes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), Anchors: as, Height: e.File.Height, HeaderHash: e.HeaderHash,
-			AppHash: e.File.AppHash, GenesisTime: e.File.Time}
+		r := &regen.Record{Number: 1, ChainID: []byte(chainID + "-2"), AppVersion: w.app.s.Version(w.app.time), Anchors: as, Height: e.File.Height,
+			HeaderHash: e.HeaderHash, AppHash: e.File.AppHash, GenesisTime: e.File.Time}
 		if err := r.Sign(&w.root, 0, rand.Reader); err != nil {
 			t.Fatal(err)
 		}
@@ -111,12 +113,14 @@ func TestRegenesisHomes(t *testing.T) {
 	}
 	pv.LastSignState.Height = 0
 	pv.Save()
-	if err := tn.Regenesis(record(keys), e); err != nil {
+	r := record(keys)
+	if err := tn.Regenesis(r, e); err != nil {
 		t.Fatal(err)
 	}
 	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
-	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" || doc.ConsensusParams.Version.App != 0 {
-		t.Fatalf("genesis: %v", err)
+	if err != nil || doc.InitialHeight != int64(e.File.Height)+1 || doc.ChainID != chainID+"-2" || r.AppVersion != fold.Rules ||
+		doc.ConsensusParams.Version.App != r.AppVersion {
+		t.Fatalf("genesis: app version %d of a record of %d: %v", doc.ConsensusParams.Version.App, r.AppVersion, err)
 	}
 	empty := &App{}
 	if !isAnchor(empty, pv, cfg) {

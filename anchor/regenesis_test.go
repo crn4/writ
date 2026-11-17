@@ -9,6 +9,7 @@ import (
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
@@ -50,13 +51,28 @@ func regenesisOf(t *testing.T, w *testNet) (*regen.Record, snapshot.File, func()
 	}
 }
 
+func cometInitChain(doc *types.GenesisDoc) *abci.RequestInitChain {
+	vals := make([]*types.Validator, len(doc.Validators))
+	for i, v := range doc.Validators {
+		vals[i] = types.NewValidator(v.PubKey, v.Power)
+	}
+	params := doc.ConsensusParams.ToProto()
+	return &abci.RequestInitChain{Time: doc.GenesisTime, ChainId: doc.ChainID, InitialHeight: doc.InitialHeight, ConsensusParams: &params,
+		Validators: types.TM2PB.ValidatorUpdates(types.NewValidatorSet(vals)), AppStateBytes: doc.AppState}
+}
+
 func TestInitChainFromRegenesisKeepsTheRulesVersion(t *testing.T) {
 	w := newNet(t, 4)
 	w.toRules(fold.Rules)
-	r, _, request := regenesisOf(t, w)
+	r, f, _ := regenesisOf(t, w)
 	if r.AppVersion != fold.Rules {
 		t.Fatalf("a Regenesis at rules %d carries app version %d", fold.Rules, r.AppVersion)
 	}
+	doc, err := RegenesisDoc(r, &regenfile.Export{HeaderHash: r.HeaderHash, File: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := func() *abci.RequestInitChain { return cometInitChain(doc) }
 	for _, c := range []struct {
 		name string
 		app  uint64

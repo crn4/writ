@@ -1,7 +1,6 @@
 package anchor
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -24,32 +23,20 @@ func buildRules(t *testing.T, tag string) string {
 	return bin
 }
 
-func (c *cluster) waitTime(i int, at uint64) int64 {
-	c.t.Helper()
-	deadline := time.Now().Add(90 * time.Second)
-	for {
-		st, err := c.client(i).Status(context.Background())
-		if err == nil && st.SyncInfo.LatestBlockTime.Unix() >= int64(at) {
-			return st.SyncInfo.LatestBlockHeight
-		}
-		if time.Now().After(deadline) {
-			c.t.Fatalf("anchor %d: no block at or after %d, height %d", i, at, c.height(i))
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
 func TestUpgradeStopsAnOldAnchorAndItCatchesUpAfterUpdate(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 2)
 	for v := uint64(1); v <= fold.Rules; v++ {
 		T := uint64(time.Now().Unix()) + 12
 		c.submit(0, c.w.upgrade(v, T, v))
-		h := c.waitTime(0, T)
-		for i := range 4 {
-			c.waitHeight(i, h+1)
+		for time.Now().Unix() <= int64(T)+1 {
+			time.Sleep(200 * time.Millisecond)
 		}
-		c.sameHashes(h+1, 0, 1, 2, 3)
+		h := c.height(0) + 2
+		for i := range 4 {
+			c.waitHeight(i, h)
+		}
+		c.sameHashes(h, 0, 1, 2, 3)
 	}
 	c.bin = buildRules(t, "testrules2")
 	for i := range 3 {
