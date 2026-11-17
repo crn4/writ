@@ -1,4 +1,4 @@
-//go:build !rules1
+//go:build !rules1 && !rules2
 
 package fold
 

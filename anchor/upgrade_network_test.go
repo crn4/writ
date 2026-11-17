@@ -10,9 +10,13 @@ import (
 )
 
 func buildRules1(t *testing.T) string {
+	return buildRules(t, "rules1")
+}
+
+func buildRules(t *testing.T, tag string) string {
 	t.Helper()
-	bin := filepath.Join(t.TempDir(), "writ-anchor-rules1")
-	build := exec.Command("go", "build", "-tags", "rules1", "-o", bin, "./cmd/writ-anchor")
+	bin := filepath.Join(t.TempDir(), "writ-anchor-"+tag)
+	build := exec.Command("go", "build", "-tags", tag, "-o", bin, "./cmd/writ-anchor")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		t.Fatal(err)
@@ -23,7 +27,7 @@ func buildRules1(t *testing.T) string {
 func TestUpgradeStopsAnOldAnchorAndItCatchesUpAfterUpdate(t *testing.T) {
 	c := newCluster(t, 4, 0, 0)
 	c.waitHeight(0, 2)
-	c.bin = buildRules1(t)
+	c.bin = buildRules(t, "rules2")
 	for i := range 3 {
 		c.kill(i)
 		c.start(i)
