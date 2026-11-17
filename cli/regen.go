@@ -65,7 +65,7 @@ func (e *Env) describeRecord(r *regen.Record) {
 		r.Number, r.ChainID, r.Height, r.HeaderHash[:8], r.AppHash[:8], optext.Stamp(r.GenesisTime), r.AppVersion)
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
-		fmt.Fprintf(e.Out, "  anchor %x freshness %x%s\n", a.Validator[:], a.Freshness.Bytes, optext.Endpoint(a))
+		fmt.Fprintf(e.Out, "  anchor %x:%x%s\n", a.Validator[:], a.Freshness.Bytes, endpointSpecOf(&a.Endpoint))
 	}
 	for _, s := range r.RootSigs {
 		fmt.Fprintf(e.Out, "  signed by root key %d\n", s.Index)

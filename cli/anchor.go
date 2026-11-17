@@ -73,12 +73,14 @@ func serviceURL(e *op.Endpoint) string {
 }
 
 func specLine(s *state.State, a *state.Anchor) string {
-	k := s.Key(a.Freshness)
-	out := fmt.Sprintf("%x:%x", a.Validator[:], k.Raw())
-	if e := &a.Endpoint; e.Port != 0 {
-		out += "@" + strings.TrimPrefix(serviceURL(e), "https://") + fmt.Sprintf("/%d/%x", e.P2PPort, e.NodeID[:])
+	return fmt.Sprintf("%x:%x", a.Validator[:], s.Key(a.Freshness).Raw()) + endpointSpecOf(&a.Endpoint)
+}
+
+func endpointSpecOf(e *op.Endpoint) string {
+	if e.Port == 0 {
+		return ""
 	}
-	return out
+	return "@" + strings.TrimPrefix(serviceURL(e), "https://") + fmt.Sprintf("/%d/%x", e.P2PPort, e.NodeID[:])
 }
 
 func (e *Env) anchorCmd(args []string) error {

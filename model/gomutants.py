@@ -2752,13 +2752,15 @@ BEFORE_RULES1_MUTANTS = {
     "anchorSpecPortZero": [("cli/regen.go", "if err != nil || ap.Port() == 0 ||", "if err != nil ||")],
     "anchorSpecMapped": [("cli/regen.go", " || ap.Addr().Is4In6() {", " {")],
     "opTextHidesAddress": [("optext/optext.go", "name(a.Freshness.ID()), Endpoint(a))", "name(a.Freshness.ID()), \"\")")],
-    "regenShowHidesAddress": [("cli/regen.go", "a.Freshness.Bytes, optext.Endpoint(a))", "a.Freshness.Bytes, \"\")")],
+    "regenShowHidesAddress": [("cli/regen.go", "a.Freshness.Bytes, endpointSpecOf(&a.Endpoint))", "a.Freshness.Bytes, \"\")")],
+    "chainShowHidesAddress": [("cli/dev.go", "specLine(s, &a), e.nameOf", "specLine(s, &state.Anchor{Validator: a.Validator, Freshness: a.Freshness}), e.nameOf")],
+    "endpointSpecShortNodeID": [("cli/anchor.go", "fmt.Sprintf(\"/%d/%x\", e.P2PPort, e.NodeID[:])", "fmt.Sprintf(\"/%d/%x\", e.P2PPort, e.NodeID[:4])")],
     "anchorSpecZone": [("cli/regen.go", " || ap.Addr().Zone() != \"\"", "")],
     "genesisTakesAddress": [("cli/chain.go", "\t\t\tif a.HasEndpoint {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address", "\t\t\tif a.HasEndpoint && false {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address")],
     "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + \" p2p \" + strconv.Itoa(int(e.P2PPort)) + \" node \" + hex.EncodeToString(e.NodeID[:])", "\t_ = e\n\treturn \"\"")],
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
-PACKAGES.update({"anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
+PACKAGES.update({"anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "chainShowHidesAddress": "./cli/", "endpointSpecShortNodeID": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
 
 REMOVAL_MUTANTS = {
     "removalWithoutSigning": [("anchor/node.go", "last == 0 || last >= n.App.height || n.App.validatorIn(v)", "last >= n.App.height || n.App.validatorIn(v)")],

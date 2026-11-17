@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -253,7 +254,15 @@ func TestRegenShowPrintsAnchorAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := s.run("regen show " + path)
-	if !strings.Contains(out, fmt.Sprintf(" at 203.0.113.7:26662 p2p 26656 node %040x\n", 1)) || !strings.Contains(out, fmt.Sprintf(" at [2001:db8::7]:443 p2p 26656 node %040x\n", 2)) {
-		t.Fatalf("regen show:\n%s", out)
+	var specs []string
+	for _, line := range strings.Split(out, "\n") {
+		if spec, ok := strings.CutPrefix(line, "  anchor "); ok {
+			specs = append(specs, spec)
+		}
+	}
+	again, err := parseAnchors(strings.Join(specs, ","))
+	if err != nil || !bytes.Equal(again.Append(nil), as.Append(nil)) ||
+		!strings.Contains(out, fmt.Sprintf("@203.0.113.7:26662/26656/%040x\n", 1)) || !strings.Contains(out, fmt.Sprintf("@[2001:db8::7]:443/26656/%040x\n", 2)) {
+		t.Fatalf("regen show: %v\n%s", err, out)
 	}
 }

@@ -343,7 +343,7 @@ func TestShowListsAnchors(t *testing.T) {
 		t.Fatalf("dev show:\n%s", out)
 	}
 	_, rest, _ := strings.Cut(out, "\nanchor ")
-	old, _, _ := strings.Cut(rest, " ")
+	old, _, _ := strings.Cut(rest, ":")
 	s.op("anchor-set -as root -remove "+old, "root-key")
 	s.block("dev block")
 	if out := s.run("dev show"); strings.Contains(out, old) || strings.Count(out, "\nanchor ") != 3 {

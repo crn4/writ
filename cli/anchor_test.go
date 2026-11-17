@@ -547,6 +547,23 @@ func TestAnchorRemoveNeedsALiveQuorumAfter(t *testing.T) {
 	}
 }
 
+func TestChainShowPrintsAnchorsAsSpecs(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.addDirect(r.nc, "nc", rigStart+1)
+	out := r.s.run("chain show")
+	s := r.ledger().State()
+	first := s.Control().Anchors[0]
+	genesisLine := fmt.Sprintf("\nanchor %x:%x freshness ", first.Validator[:], s.Key(first.Freshness).Raw())
+	line := fmt.Sprintf("\nanchor %x:%x@%s/%d/%x freshness nc\n", r.nc.Validator[:], r.nc.Freshness.Bytes, ncAddr, ncP2P, r.nc.Endpoint.NodeID[:])
+	if !strings.Contains("\n"+out, genesisLine) || !strings.Contains("\n"+out, line) {
+		t.Fatalf("chain show:\n%s", out)
+	}
+	spec, _, _ := strings.Cut(strings.TrimPrefix(line, "\nanchor "), " ")
+	if as, err := anchorList(spec); err != nil || len(as) != 1 || as[0].Validator != r.nc.Validator || as[0].Freshness.ID() != r.nc.Freshness.ID() || as[0].Endpoint != r.nc.Endpoint {
+		t.Fatalf("the printed anchor %q does not read back: %v %+v", spec, err, as)
+	}
+}
+
 func TestAnchorRemove(t *testing.T) {
 	r := newJoinRig(t, 1)
 	r.addDirect(r.nc, "nc", rigStart+1)
