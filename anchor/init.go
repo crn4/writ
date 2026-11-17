@@ -163,6 +163,9 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		if loopback(nc.P2P) {
 			return out, fmt.Errorf("%w: the p2p address %q is a loopback address; the other anchors reach it at the endpoint's IP", ErrJoinAddress, nc.P2P)
 		}
+		if p, ok := peerAt(s.Peers, addrOf(ep.Addr)); ok {
+			return out, fmt.Errorf("%w: the peer %q is at the endpoint's IP; CometBFT takes one peer per IP, so an anchor on this IP is removed before another joins", ErrJoinAddress, p)
+		}
 		nc.PublicEndpoint, out.Endpoint = s.Endpoint, ep
 	}
 	if !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {
@@ -220,6 +223,15 @@ func loopback(addr string) bool {
 	}
 	ap, err := netip.ParseAddrPort(u.Host)
 	return err == nil && ap.Addr().IsLoopback()
+}
+
+func peerAt(peers []string, ip netip.Addr) (string, bool) {
+	for _, p := range peers {
+		if c, err := parsePeer(p); err == nil && c.addr.Addr() == ip {
+			return p, true
+		}
+	}
+	return "", false
 }
 
 func (s *Setup) peers(own p2p.ID) error {

@@ -388,6 +388,14 @@ func TestAnchorAddRefuses(t *testing.T) {
 			r.grow(1)
 			r.spec = strings.Replace(r.spec, ncAddr, "203.0.113.11:444", 1)
 		}, want: "already has the IP address or the node ID"},
+		{name: "an rpc anchor at the IP while an anchor has no address", rules: 1, setup: func(r *joinRig) {
+			c, err := r.s.e.chainConfig()
+			if err != nil {
+				r.t.Fatal(err)
+			}
+			r.dials["203.0.113.9:27000"] = strings.TrimPrefix(nowhere, "https://")
+			writeChain(r.t, r.s, chainJSON(append(c.RPC, "https://203.0.113.9:27000")...))
+		}, want: "one anchor per IP"},
 		{name: "the node ID of an anchor of the set", rules: 1, setup: func(r *joinRig) {
 			r.grow(1)
 			r.spec = strings.Replace(r.spec, fmt.Sprintf("%x", r.nc.Endpoint.NodeID[:]), fmt.Sprintf("%x", [20]byte{0xa0, 1}), 1)
@@ -544,6 +552,30 @@ func TestAnchorRemoveNeedsALiveQuorumAfter(t *testing.T) {
 	r.down[3] = false
 	if out, err := r.s.exec(cmd); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestRPCAtTheNewAnchorsIP(t *testing.T) {
+	v4 := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, 9}, Size: 4}, Port: 443, P2PPort: 26656, NodeID: [20]byte{1}}
+	v6 := op.Endpoint{Addr: op.Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 9}, Size: 16}, Port: 443, P2PPort: 26656, NodeID: [20]byte{2}}
+	for _, c := range []struct {
+		name        string
+		rpc         []string
+		addressless bool
+		e           *op.Endpoint
+		refused     bool
+	}{
+		{"an rpc anchor at the IP", []string{"https://198.51.100.1:26658", "https://203.0.113.9:26658"}, true, &v4, true},
+		{"an rpc anchor at the IP written IPv4-mapped", []string{"https://[::ffff:203.0.113.9]:26658"}, true, &v4, true},
+		{"an rpc anchor at the IPv6 address", []string{"https://[2001:db8::9]:26658"}, true, &v6, true},
+		{"rpc at other IPs", []string{"https://203.0.113.10:443", "https://[2001:db8::9]:443"}, true, &v4, false},
+		{"a host name", []string{"https://anchor.example:443"}, true, &v4, false},
+		{"every anchor of the set with an address", []string{"https://203.0.113.9:26658"}, false, &v4, false},
+		{"no rpc", nil, true, &v4, false},
+	} {
+		if err := rpcAtIP(c.rpc, c.addressless, c.e); (err != nil) != c.refused {
+			t.Errorf("%s: %v", c.name, err)
+		}
 	}
 }
 

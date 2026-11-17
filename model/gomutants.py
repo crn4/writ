@@ -3060,6 +3060,17 @@ LEDGER_BEFORE_MUTANTS = {
 MUTANTS.update(LEDGER_BEFORE_MUTANTS)
 PACKAGES.update({name: "./ledger/" for name in LEDGER_BEFORE_MUTANTS})
 
+ONE_IP_GUARD_MUTANTS = {
+    "joinPeerAtEndpointIP": [("anchor/init.go", "\t\tif p, ok := peerAt(s.Peers, addrOf(ep.Addr)); ok {", "\t\tif p, ok := peerAt(s.Peers, addrOf(ep.Addr)); false && ok {")],
+    "joinPeerAtEndpointFirstOnly": [("anchor/init.go", "\tfor _, p := range peers {\n\t\tif c, err := parsePeer(p); err == nil && c.addr.Addr() == ip {", "\tfor _, p := range peers[:min(len(peers), 1)] {\n\t\tif c, err := parsePeer(p); err == nil && c.addr.Addr() == ip {")],
+    "addRPCAtIPUnchecked": [("cli/anchor.go", "\tif err := rpcAtIP(c.RPC, addressless(s), &sp.anchor.Endpoint); err != nil {", "\tif err := error(nil); err != nil {")],
+    "rpcAtIPWithEveryAnchorAddressed": [("cli/anchor.go", "\tif !addressless {\n\t\treturn nil\n\t}\n\tip := ipOf(&e.Addr)", "\tip := ipOf(&e.Addr)")],
+    "rpcAtIPMapped": [("cli/anchor.go", "err == nil && a.Unmap() == ip {", "err == nil && a == ip {")],
+}
+MUTANTS.update(ONE_IP_GUARD_MUTANTS)
+PACKAGES.update({"joinPeerAtEndpointIP": "anchor:TestInitJoin", "joinPeerAtEndpointFirstOnly": "anchor:TestInitJoin",
+    "addRPCAtIPUnchecked": "./cli/", "rpcAtIPWithEveryAnchorAddressed": "./cli/", "rpcAtIPMapped": "./cli/"})
+
 MUTANTS["syncKeysNotGiven"] = [("cli/chain.go", "TLS: tc, Keys: keys.take}", "TLS: tc, Keys: func(*state.State) error { _ = keys; return nil }}")]
 PACKAGES["syncKeysNotGiven"] = "./cli/"
 MUTANTS["movedKeysOnlyOnNewList"] = [("agent/clichain/clichain.go", "\tkeys(f.l, f.k)\n\tnext := rosterOf(f.l, f.k.RPC)\n\tif slices.Equal(next, f.urls) {\n\t\treturn\n\t}\n", "\tnext := rosterOf(f.l, f.k.RPC)\n\tif slices.Equal(next, f.urls) {\n\t\treturn\n\t}\n\tkeys(f.l, f.k)\n")]

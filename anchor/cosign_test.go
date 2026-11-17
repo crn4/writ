@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -293,6 +294,22 @@ func TestInitJoin(t *testing.T) {
 		{"the p2p port as the service port", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.Endpoint = "203.0.113.9:26666"; return g }, ErrJoinAddress},
 		{"a host name", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.Endpoint = "anchor.example:26660"; return g }, ErrJoinAddress},
 		{"p2p on loopback", func(s *Setup, _ genesis.Anchor) genesis.Genesis { s.P2P = "tcp://127.0.0.1:26666"; return g }, ErrJoinAddress},
+		{"a peer at the endpoint's IP", func(s *Setup, _ genesis.Anchor) genesis.Genesis {
+			s.Peers = append(slices.Clone(peers), ids[1]+"@203.0.113.9:26656")
+			return g
+		}, ErrJoinAddress},
+		{"the only peer at the endpoint's IP on other ports", func(s *Setup, _ genesis.Anchor) genesis.Genesis {
+			s.Peers = []string{ids[0] + "@203.0.113.9:27000"}
+			return g
+		}, ErrJoinAddress},
+		{"a peer at the endpoint's IPv6 address", func(s *Setup, _ genesis.Anchor) genesis.Genesis {
+			s.Endpoint, s.Peers = "[2001:db8::9]:26660", append(slices.Clone(peers), ids[1]+"@[2001:db8::9]:26656")
+			return g
+		}, ErrJoinAddress},
+		{"a peer at a neighbouring IP", func(s *Setup, _ genesis.Anchor) genesis.Genesis {
+			s.Peers = append(slices.Clone(peers), ids[1]+"@203.0.113.10:26656")
+			return g
+		}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			home, own, id := keyedHome(t)

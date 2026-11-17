@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -63,13 +64,32 @@ func parseAnchorSpec(s string) (anchorSpec, error) {
 }
 
 func serviceURL(e *op.Endpoint) string {
-	var a netip.Addr
-	if e.Addr.Size == 4 {
-		a = netip.AddrFrom4([4]byte(e.Addr.Addr[:4]))
-	} else {
-		a = netip.AddrFrom16(e.Addr.Addr)
+	return "https://" + netip.AddrPortFrom(ipOf(&e.Addr), e.Port).String()
+}
+
+func ipOf(a *op.Address) netip.Addr {
+	if a.Size == 4 {
+		return netip.AddrFrom4([4]byte(a.Addr[:4]))
 	}
-	return "https://" + netip.AddrPortFrom(a, e.Port).String()
+	return netip.AddrFrom16(a.Addr)
+}
+
+func rpcAtIP(rpc []string, addressless bool, e *op.Endpoint) error {
+	if !addressless {
+		return nil
+	}
+	ip := ipOf(&e.Addr)
+	for _, u := range rpc {
+		p, err := url.Parse(u)
+		if err != nil {
+			continue
+		}
+		if a, err := netip.ParseAddr(p.Hostname()); err == nil && a.Unmap() == ip {
+			return fmt.Errorf("rpc of chain.json lists %s at the IP of %s while an anchor of the set has no address in the state: one anchor per IP (if the anchor at %s was removed, take it out of rpc): %w",
+				u, serviceURL(e), u, ErrValue)
+		}
+	}
+	return nil
 }
 
 func specLine(s *state.State, a *state.Anchor) string {
@@ -516,6 +536,9 @@ func (e *Env) anchorAdd(args []string) error {
 	}
 	s, now := l.State(), e.chainTime(l)
 	if err := e.addProblem(s, now, &sp); err != nil {
+		return err
+	}
+	if err := rpcAtIP(c.RPC, addressless(s), &sp.anchor.Endpoint); err != nil {
 		return err
 	}
 	if ctl := s.Control(); ctl.Pending(now) {
