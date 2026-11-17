@@ -624,7 +624,7 @@ MUTANTS.update({
 })
 PACKAGES.update({name: "anchor:TestInitChainFromRegenesisKeepsTheRulesVersion" for name in ("appVersionDropped", "chainAppDropped")})
 MUTANTS["regenDocAppDropped"] = [("anchor/regenesis.go", "\tdoc.ConsensusParams.Version.App = r.AppVersion\n", "")]
-PACKAGES["regenDocAppDropped"] = "anchor:TestRegenesisHomes|TestInitChainFromRegenesisKeepsTheRulesVersion"
+PACKAGES["regenDocAppDropped"] = "anchor:Test(RegenesisHomes|InitChainFromRegenesisKeepsTheRulesVersion)"
 PACKAGES.update({name: "./snapshot/" for name in ("snapUpgradeNotControl", "snapUpgradeNoRule", "snapUpgradeEndUnchecked", "snapRegenAnyVersion", "snapRegenKeepsSwitch", "snapUpgradeEndAnyT", "snapRegenVersionNoLastTime", "snapUpgradeAtLastTime")})
 MUTANTS.update({
     "regenRootCountsTwice": [("regen/regen.go", "if int(rs.Index) >= n || seen(counted[:valid], rs.Index, key) {", "if int(rs.Index) >= n {")],
