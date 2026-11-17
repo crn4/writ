@@ -829,6 +829,11 @@ def difftest(work, generate=True):
 BASE = {}
 
 
+def failures(out):
+    lines = [l.strip() for l in out.splitlines() if re.match(r"\s*--- FAIL", l) or re.search(r"_test\.go:\d+:", l)]
+    return " | ".join(lines)[:1200] if lines else out[-300:]
+
+
 def base_green(cmd, rel, limit):
     key = (rel, tuple(cmd))
     if key not in BASE:
@@ -836,7 +841,7 @@ def base_green(cmd, rel, limit):
         try:
             copy_tree(work)
             code, out = run(cmd, os.path.join(work, rel), limit)
-            BASE[key] = (code == 0 and not re.search(r"no tests to run", out), out[-300:])
+            BASE[key] = (code == 0 and not re.search(r"no tests to run", out), failures(out))
         finally:
             shutil.rmtree(work)
     return BASE[key]
