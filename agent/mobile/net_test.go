@@ -364,6 +364,7 @@ func (n *network) startPhone(dir string, b []byte, clk Clock) *phone {
 	if err != nil {
 		n.t.Fatal(err)
 	}
+	n.t.Cleanup(c.Stop)
 	p.core = c
 	return p
 }
