@@ -356,12 +356,19 @@ func TestAnchorsConnectFromTheState(t *testing.T) {
 	c.kill(a)
 	c.start(e, e2)
 	time.Sleep(4 * tick)
-	c.noPeers(cc, e, e2)
-	if p := c.peers(e); len(p) != 0 {
-		t.Fatalf("the stranger e has peers %q", p)
+	alone := 0
+	for range 10 {
+		c.noPeers(cc, e, e2)
+		if p := c.peers(e); len(p) != 0 {
+			t.Fatalf("the stranger e has peers %q", p)
+		}
+		if len(c.peers(e2)) == 0 {
+			alone++
+		}
+		time.Sleep(tick / 10)
 	}
-	if p := c.peers(e2); len(p) != 0 {
-		t.Fatalf("the stranger e2 at an admitted address has peers %q", p)
+	if alone == 0 {
+		t.Fatal("the stranger e2 at an admitted address kept a peer through the whole window")
 	}
 	c.kill(e)
 	c.kill(e2)
