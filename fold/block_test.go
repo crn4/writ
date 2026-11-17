@@ -196,8 +196,7 @@ func FuzzBlocks(f *testing.F) {
 		}
 		d := fuzzDiff(t, data)
 		d.n.record = true
-		d.prelude(int(data[0]))
-		d.fuzz = true
+		d.fuzzPrelude(data[0])
 		for range fuzzSteps {
 			d.step()
 		}

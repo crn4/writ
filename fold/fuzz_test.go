@@ -63,11 +63,11 @@ var fuzzOnlySteps = append(slices.Clone(diffSteps), []struct {
 	run    func(*diff)
 	narrow bool
 }{
-	{2, (*diff).anchorSet, false},
+	{4, (*diff).anchorSet, false},
 	{1, (*diff).rootKeys, false},
 	{2, (*diff).upgrade, false},
 	{1, (*diff).mature, true},
-	{2, (*diff).block, false},
+	{3, (*diff).block, false},
 }...)
 
 func (d *diff) freshName() string {
@@ -88,10 +88,18 @@ func (d *diff) stranger() string {
 }
 
 func (d *diff) anchorSet() {
+	v1 := d.n.s.Version(d.n.now) >= 1
+	spread, adds := 1, d.pick(3)
+	if v1 {
+		spread, adds = 3, 1+d.pick(2)
+		if d.pick(2) == 0 {
+			d.n.newBlock()
+		}
+	}
 	cur := d.n.s.Control().Anchors
 	var remove []op.ValidatorKey
 	for _, a := range cur {
-		if d.pick(len(cur)) == 0 {
+		if d.pick(spread*len(cur)) == 0 {
 			remove = append(remove, a.Validator)
 		}
 	}
@@ -100,8 +108,8 @@ func (d *diff) anchorSet() {
 	}
 	var add []op.Anchor
 	var sign []string
-	addressed := d.n.s.Version(d.n.now) >= 1 != (d.pick(12) == 0)
-	for range d.pick(3) {
+	addressed := v1 != (d.pick(12) == 0)
+	for range adds {
 		name := d.freshName()
 		if d.pick(8) == 0 && len(cur) > 0 {
 			k := d.n.s.Key(cur[d.pick(len(cur))].Freshness)
@@ -135,27 +143,29 @@ func (d *diff) withEndpoint(a op.Anchor, on bool, cur []state.Anchor) op.Anchor 
 	}
 	ports := [...]uint16{443, 26656, 26660}
 	i := d.pick(len(ports))
-	e := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, byte(1 + d.pick(6))}, Size: 4}, Port: ports[i], P2PPort: ports[(i+1+d.pick(2))%len(ports)],
-		NodeID: [20]byte{byte(1 + d.pick(8)), 19: 0x5a}}
-	switch d.pick(16) {
-	case 0:
+	e := op.Endpoint{Addr: op.Address{Addr: [16]byte{203, 0, 113, byte(1 + d.pick(24))}, Size: 4}, Port: ports[i], P2PPort: ports[(i+1+d.pick(2))%len(ports)],
+		NodeID: [20]byte{byte(1 + d.pick(32)), 19: 0x5a}}
+	var taken []op.Endpoint
+	for _, c := range cur {
+		if c.Endpoint.Port != 0 {
+			taken = append(taken, c.Endpoint)
+		}
+	}
+	switch k := d.pick(32); {
+	case k == 0:
 		e.Addr = op.Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: byte(1 + d.pick(2))}, Size: 16}
-	case 1:
+	case k == 1:
 		e.Addr = op.Address{Addr: [16]byte{127, 0, 0, 1}, Size: 4}
-	case 2:
+	case k == 2:
 		network := d.n.s.Params().NetworkPrefix
 		copy(e.Addr.Addr[:], network[:])
 		e.Addr.Size, e.Addr.Addr[15] = 16, 1
-	case 3:
+	case k == 3:
 		e.NodeID = [20]byte{}
-	case 4, 5:
-		if j := d.pick(len(cur)); cur[j].Endpoint.Port != 0 {
-			e.Addr = cur[j].Endpoint.Addr
-		}
-	case 6:
-		if j := d.pick(len(cur)); cur[j].Endpoint.Port != 0 {
-			e.NodeID = cur[j].Endpoint.NodeID
-		}
+	case k < 8 && len(taken) > 0:
+		e.Addr = taken[d.pick(len(taken))].Addr
+	case k < 10 && len(taken) > 0:
+		e.NodeID = taken[d.pick(len(taken))].NodeID
 	}
 	a.HasEndpoint, a.Endpoint = true, e
 	return a
@@ -306,6 +316,17 @@ func fuzzAnchorsOf(b byte) int {
 	return [...]int{fuzzAnchors, 1, 2, 4}[b>>2&3]
 }
 
+func (d *diff) fuzzPrelude(b byte) {
+	d.prelude(int(b))
+	if b&48 == 48 {
+		at := d.n.now + 1
+		d.n.send(call{author: "root", kind: op.KindUpgrade, body: func(o *op.Body) { o.Upgrade = op.Upgrade{Version: 1, At: at} }})
+		d.n.now = at
+		d.n.newBlock()
+	}
+	d.fuzz = true
+}
+
 func fuzzDiff(t *testing.T, data []byte) *diff {
 	src := &fuzzSource{data: data[1:], rest: rand.NewPCG(uint64(data[0]), 0)}
 	d := &diff{n: newNetAnchors(t, fuzzAnchorsOf(data[0])), rng: rand.New(src), gateways: true, upgrades: data[0]&16 != 0}
@@ -319,8 +340,7 @@ func runSequence(t *testing.T, data []byte, check bool) [32]byte {
 	}
 	d := fuzzDiff(t, data)
 	d.n.strict = check
-	d.prelude(int(data[0]))
-	d.fuzz = true
+	d.fuzzPrelude(data[0])
 	h := &history{access: access.NewBuilder()}
 	cut := int(data[0]) * 7 % fuzzSteps
 	for i := range fuzzSteps + 1 {
