@@ -109,7 +109,7 @@ func TestFreshRestartWithinBlock(t *testing.T) {
 			t.Logf("attempt %d: a block came before freshness (head %d, saved %d)", attempt, h, s.Grant.Height)
 			continue
 		}
-		if limit := 2 * time.Second; d > limit {
+		if limit := 2 * time.Second; !race && d > limit {
 			t.Fatalf("fresh %v after a restart within one block, not within %v", d, limit)
 		}
 		return

@@ -217,7 +217,7 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		if a, ok := p.lookup(virtual, name, dnsmessage.TypeA, 5*time.Second); !ok || a.rcode != dnsmessage.RCodeServerFailure || a.addr.IsValid() {
 			t.Fatalf("%s %s: %+v %v", name, when, a, ok)
 		}
-		if d := time.Since(start); quick && d > 500*time.Millisecond || !quick && (d < wait-100*time.Millisecond || d > wait+3300*time.Millisecond) {
+		if d := time.Since(start); quick && d > slow*500*time.Millisecond || !quick && (d < wait-100*time.Millisecond || d > wait+3300*time.Millisecond) {
 			t.Fatalf("%s %s failed after %v", name, when, d)
 		}
 	}

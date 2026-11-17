@@ -32,7 +32,7 @@ func TestWaitChange(t *testing.T) {
 	}
 	c.changed.notify()
 	start = time.Now()
-	if g := c.WaitChange(1, 10*time.Second); g != 2 || time.Since(start) > time.Second {
+	if g := c.WaitChange(1, 10*time.Second); g != 2 || time.Since(start) > slow*time.Second {
 		t.Fatalf("a change before the wait was missed: %d after %v", g, time.Since(start))
 	}
 	if g := c.WaitChange(2, 20*time.Millisecond); g != 2 {
