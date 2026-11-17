@@ -63,12 +63,13 @@ type Light struct {
 }
 
 type Freshness struct {
-	TTL     Duration `json:"ttl"`
-	Slack   Duration `json:"slack"`
-	Timeout Duration `json:"timeout"`
-	Lag     Duration `json:"lag"`
-	Window  Duration `json:"window"`
-	PPM     uint64   `json:"drift_ppm"`
+	TTL      Duration `json:"ttl"`
+	Slack    Duration `json:"slack"`
+	Timeout  Duration `json:"timeout"`
+	Lag      Duration `json:"lag"`
+	Window   Duration `json:"window"`
+	PPM      uint64   `json:"drift_ppm"`
+	LogEvery Duration `json:"log_every"`
 }
 
 func (f *Freshness) DriftFloor() Duration {
@@ -243,7 +244,7 @@ func Default() Config {
 		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(60 * time.Second), Timeout: Duration(5 * time.Second),
 			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(40 * time.Second), Timeout: Duration(5 * time.Second),
-			Lag: Duration(20 * time.Second), Window: Duration(24 * time.Hour), PPM: 100},
+			Lag: Duration(20 * time.Second), Window: Duration(24 * time.Hour), PPM: 100, LogEvery: Duration(time.Minute)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
@@ -324,7 +325,7 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	_, err := l.Hash()
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
-		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout),
+		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout, f.LogEvery),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Timeout,
 		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
 		!pos(lp.Tick, lp.Sweep, lp.Step):

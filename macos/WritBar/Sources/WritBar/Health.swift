@@ -91,6 +91,7 @@ struct Summary: Equatable {
         case "": return a.lastTry > 0 ? "Anchor \(host) answers · checked \(Format.ago(now - a.lastTry))" : "Anchor \(host) not asked yet"
         case "ahead": return "Anchor \(host) is ahead of this Mac · checked \(Format.ago(now - a.lastTry))"
         case "unreachable": return "Anchor \(host) is not answering" + since
+        case "tls": return "Anchor \(host) fails the TLS check" + since
         case "http 503": return "Anchor \(host) is not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Anchor \(host): its answer fails verification" + since
         case "stale": return "Anchor \(host) lags behind the network" + since

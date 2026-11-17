@@ -141,7 +141,8 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if saved.Root == root {
 		c.Pinned.Resume(saved.Head)
 	}
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: p.Freshness.Rule(p.Light.TrustPeriod), Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile), Trusted: uint64(max(p.Light.TrustHeight, 0))},
+	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: p.Freshness.Rule(p.Light.TrustPeriod), Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile), Trusted: uint64(max(p.Light.TrustHeight, 0)),
+		Log: log, LogEvery: time.Duration(p.Freshness.LogEvery)},
 		endpoints, c.headerCheck, c.sets, system{}, time.Now); err != nil {
 		return nil, err
 	}

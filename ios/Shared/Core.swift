@@ -65,6 +65,14 @@ struct DeviceEntry: Decodable, Hashable {
     let state: String
 }
 
+struct AnchorEntry: Decodable, Hashable {
+    let url: String
+    let lastTry: Int64
+    let lastOk: Int64
+    let error: String
+    let fails: UInt32
+}
+
 struct CoreStatus: Decodable {
     let running: Bool
     let error: String?
@@ -72,6 +80,7 @@ struct CoreStatus: Decodable {
     let up: Bool
     let peers: Int
     let devices: [DeviceEntry]?
+    let anchors: [AnchorEntry]?
     let freshLeft: Int64?
     let lastRound: Int64?
     let roundOk: Bool?

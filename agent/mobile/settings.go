@@ -92,7 +92,7 @@ func (s *Settings) Validate() error {
 	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
 		return ErrSettings
 	}
-	positive := []config.Duration{s.DNSWait, s.Freshness.Timeout, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait, s.Witness,
+	positive := []config.Duration{s.DNSWait, s.Freshness.Timeout, s.Freshness.LogEvery, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait, s.Witness,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {

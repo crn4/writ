@@ -191,6 +191,64 @@ final class WritBarTests: XCTestCase {
         XCTAssertTrue(none.needsWindow)
     }
 
+    func anchors(_ n: Int, failing: Int) -> [AgentStatus.Anchor] {
+        (0..<n).map { i in
+            let host = "10.0.\(i / 256).\(i % 256)"
+            return i < failing
+                ? anchor(host, lastOk: Self.now - 100 * Int64(i + 1), error: "unreachable", fails: UInt32(i + 1))
+                : anchor(host, lastOk: Self.now - 10, error: "", fails: 0)
+        }
+    }
+
+    func testAnchorList() {
+        let cases: [(String, Int, Int, String, [String], String?)] = [
+            ("no anchors", 0, 0, "Anchors: 0 of 0 answering", [], nil),
+            ("one, answering", 1, 0, "Anchors: 1 of 1 answering", [], nil),
+            ("one, not answering", 1, 1, "Anchors: 0 of 1 answering", ["10.0.0.0"], nil),
+            ("four, all answering", 4, 0, "Anchors: 4 of 4 answering", [], nil),
+            ("four, two not answering", 4, 2, "Anchors: 2 of 4 answering", ["10.0.0.1", "10.0.0.0"], nil),
+            ("four, none answering", 4, 4, "Anchors: 0 of 4 answering", ["10.0.0.3", "10.0.0.2", "10.0.0.1"], "+1 more not answering"),
+            ("a hundred, all answering", 100, 0, "Anchors: 100 of 100 answering", [], nil),
+            ("a hundred, ten not answering", 100, 10, "Anchors: 90 of 100 answering", ["10.0.0.9", "10.0.0.8", "10.0.0.7"], "+7 more not answering"),
+            ("a hundred, none answering", 100, 100, "Anchors: 0 of 100 answering", ["10.0.0.99", "10.0.0.98", "10.0.0.97"], "+97 more not answering"),
+        ]
+        for (name, n, failing, heading, menu, more) in cases {
+            let list = AnchorList(anchors(n, failing: failing).shuffled())
+            XCTAssertEqual(list.heading, heading, name)
+            XCTAssertEqual(list.menu.map { Summary.host($0.url) }, menu, name)
+            XCTAssertEqual(list.moreLine, more, name)
+            XCTAssertEqual(list.all.count, n, name)
+            XCTAssertEqual(list.sections(query: "").first?.state, failing > 0 ? .failing : n > 0 ? .answering : nil, name)
+        }
+    }
+
+    func testAnchorOrderAndSearch() {
+        let now = Self.now
+        let list = AnchorList([
+            anchor("192.0.2.1", lastOk: now - 10, error: "", fails: 0),
+            anchor("192.0.2.2", lastOk: now - 50, error: "http 503", fails: 2),
+            anchor("192.0.2.3", lastTry: 0, lastOk: 0, error: "", fails: 0),
+            anchor("192.0.2.4", lastOk: now - 900, error: "unreachable", fails: 2),
+            anchor("192.0.2.5", lastOk: 0, error: "tls", fails: 1),
+            anchor("192.0.2.6", lastOk: now - 3000, error: "ahead", fails: 0),
+            anchor("192.0.2.7", lastOk: now - 900, error: "invalid", fails: 5),
+        ])
+        XCTAssertEqual(list.all.map { Summary.host($0.url) }, ["192.0.2.5", "192.0.2.7", "192.0.2.4", "192.0.2.2", "192.0.2.3", "192.0.2.1", "192.0.2.6"])
+        XCTAssertEqual(list.heading, "Anchors: 2 of 7 answering")
+        XCTAssertEqual(list.moreLine, "+1 more not answering")
+        let cases: [(String, [String: [String]])] = [
+            ("", ["failing": ["192.0.2.5", "192.0.2.7", "192.0.2.4", "192.0.2.2"], "notAsked": ["192.0.2.3"], "answering": ["192.0.2.1", "192.0.2.6"]]),
+            ("2.7", ["failing": ["192.0.2.7"]]),
+            ("  HTTPS://192.0.2.1 ", ["answering": ["192.0.2.1"]]),
+            ("198.51", [:]),
+        ]
+        for (query, want) in cases {
+            let got = Dictionary(uniqueKeysWithValues: list.sections(query: query).map { ($0.state.rawValue, $0.anchors.map { Summary.host($0.url) }) })
+            XCTAssertEqual(got, want, query)
+        }
+        XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "tls"), now: now), "Anchor 192.0.2.5 fails the TLS check · last answer 2 min ago")
+    }
+
     func testWindowFilter() {
         let now = Self.now
         let list = DeviceList([

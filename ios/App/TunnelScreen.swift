@@ -144,7 +144,7 @@ final class TunnelControl: ObservableObject {
 }
 
 enum Route: Hashable {
-    case devices, gateways, details, advanced, package, join
+    case devices, gateways, details, advanced, package, join, anchors
     case gateway(String)
 
     @ViewBuilder var screen: some View {
@@ -152,6 +152,7 @@ enum Route: Hashable {
         case .devices: DevicesScreen()
         case .gateways: AllGatewaysScreen()
         case .details: DetailsScreen()
+        case .anchors: AnchorsScreen()
         case .advanced: AdvancedScreen()
         case .package: PackageScreen()
         case .join: JoinScreen()
@@ -351,6 +352,149 @@ extension DeviceEntry {
     func matches(_ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty || [name, ipv6, ipv4].contains { $0.lowercased().contains(q) }
+    }
+}
+
+enum AnchorState: String, CaseIterable {
+    case failing, notAsked, answering
+
+    static func of(_ a: AnchorEntry) -> AnchorState {
+        if a.lastTry == 0 { return .notAsked }
+        return a.error.isEmpty || a.error == "ahead" ? .answering : .failing
+    }
+
+    var section: String {
+        switch self {
+        case .failing: return "Not answering"
+        case .notAsked: return "Not asked yet"
+        case .answering: return "Answering"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .failing: return "exclamationmark.circle"
+        case .notAsked: return "circle.dotted"
+        case .answering: return "circle.fill"
+        }
+    }
+}
+
+struct AnchorList: Equatable {
+    static let shortList = 3
+
+    let all: [AnchorEntry]
+
+    init(_ anchors: [AnchorEntry]) {
+        let rank: [AnchorState: Int] = [.failing: 0, .notAsked: 1, .answering: 2]
+        all = anchors.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            let (sx, sy) = (AnchorState.of(x), AnchorState.of(y))
+            if sx != sy { return rank[sx]! < rank[sy]! }
+            if sx == .failing {
+                if (x.lastOk == 0) != (y.lastOk == 0) { return x.lastOk == 0 }
+                if x.fails != y.fails { return x.fails > y.fails }
+                if x.lastOk != y.lastOk { return x.lastOk < y.lastOk }
+            }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    var answering: Int { all.filter { AnchorState.of($0) == .answering }.count }
+    var failing: [AnchorEntry] { all.filter { AnchorState.of($0) == .failing } }
+    var summary: String { "\(answering) of \(all.count) answering" }
+    var menu: [AnchorEntry] { Array(failing.prefix(Self.shortList)) }
+    var more: Int { failing.count - menu.count }
+    var moreLine: String? { more > 0 ? "+\(more) more not answering" : nil }
+
+    static func matches(_ a: AnchorEntry, _ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty || a.url.lowercased().contains(q)
+    }
+
+    func sections(query: String) -> [(AnchorState, [AnchorEntry])] {
+        let kept = all.filter { Self.matches($0, query) }
+        return AnchorState.allCases.compactMap { s in
+            let a = kept.filter { AnchorState.of($0) == s }
+            return a.isEmpty ? nil : (s, a)
+        }
+    }
+
+    static func host(_ url: String) -> String {
+        var h = url
+        if let r = h.range(of: "://") { h = String(h[r.upperBound...]) }
+        if h.hasPrefix("["), let close = h.firstIndex(of: "]") { return String(h[h.index(after: h.startIndex)..<close]) }
+        if let colon = h.lastIndex(of: ":") { h = String(h[..<colon]) }
+        return h
+    }
+
+    static func line(_ a: AnchorEntry, now: Int64) -> String {
+        let since = a.lastOk > 0 ? " · last answer \(Words.ago(now - a.lastOk))" : ""
+        switch a.error {
+        case "": return a.lastTry > 0 ? "Answers · checked \(Words.ago(now - a.lastTry))" : "Not asked yet"
+        case "ahead": return "Ahead of this iPhone · checked \(Words.ago(now - a.lastTry))"
+        case "unreachable": return "Not answering" + since
+        case "tls": return "Fails the TLS check" + since
+        case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
+        case "invalid": return "Its answer fails verification" + since
+        case "stale": return "Lags behind the network" + since
+        default: return "Answers \(a.error)" + since
+        }
+    }
+}
+
+struct AnchorRow: View {
+    let anchor: AnchorEntry
+    let now: Int64
+
+    var body: some View {
+        let s = AnchorState.of(anchor)
+        HStack(spacing: 10) {
+            Image(systemName: s.symbol).foregroundStyle(s == .answering ? Color.green : s == .failing ? Color.orange : Color.secondary).font(.caption).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AnchorList.host(anchor.url))
+                Text(AnchorList.line(anchor, now: now)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            Button("Copy \(anchor.url)") { UIPasteboard.general.string = anchor.url }
+        }
+    }
+}
+
+struct AnchorsScreen: View {
+    @EnvironmentObject private var control: TunnelControl
+    @State private var query = ""
+    @State private var folded: [AnchorState: Bool] = [:]
+
+    private func expanded(_ s: AnchorState, count: Int) -> Binding<Bool> {
+        Binding(
+            get: { !query.isEmpty || !(folded[s] ?? (s == .answering && count > 5)) },
+            set: { on in
+                guard query.isEmpty else { return }
+                folded[s] = !on
+            })
+    }
+
+    var body: some View {
+        let now = Int64(Date().timeIntervalSince1970)
+        let list = AnchorList(control.status?.anchors ?? [])
+        List {
+            if list.all.isEmpty {
+                Text("Shown while the VPN is on.").foregroundStyle(.secondary)
+            }
+            ForEach(list.sections(query: query), id: \.0) { s, group in
+                Section(isExpanded: expanded(s, count: group.count)) {
+                    ForEach(group, id: \.url) { a in AnchorRow(anchor: a, now: now) }
+                } header: {
+                    Text("\(s.section) · \(group.count)")
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $query, prompt: "Search address")
+        .navigationTitle("Anchors")
     }
 }
 
@@ -788,6 +932,16 @@ struct DetailsScreen: View {
                         if let g = s.dnsGateway { Field(title: "Gateway DNS", value: StatusWords.gatewayDNS(g, now: now)) }
                     } else if s.dns == "server" {
                         Field(title: "DNS", value: "the network's names only")
+                    }
+                    if let anchors = s.anchors, !anchors.isEmpty {
+                        let list = AnchorList(anchors)
+                        NavigationLink(value: Route.anchors) {
+                            Field(title: "Anchors", value: list.summary)
+                        }
+                        ForEach(list.menu, id: \.url) { a in AnchorRow(anchor: a, now: now) }
+                        if let more = list.moreLine {
+                            Text(more).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
                     if s.conflicts > 0 { Field(title: "Conflicting roots", value: "\(s.conflicts)") }
                     Field(title: "Memory", value: StatusWords.memory(s))

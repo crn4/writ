@@ -303,7 +303,8 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	c.pinned.SetLog(c.log)
 	c.pinned.SetWitness(time.Duration(s.Witness))
 	c.server = reach.New(c.serverConfig(&r))
-	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0))},
+	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)),
+		Log: c.log, LogEvery: time.Duration(s.Freshness.LogEvery)},
 		asked, c.check, c.sets, clk, time.Now); err != nil {
 		return err
 	}

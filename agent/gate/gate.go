@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"os"
@@ -45,9 +47,10 @@ const (
 	CodeInvalid
 	CodeAhead
 	CodeStale
+	CodeTLS
 )
 
-var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale"}
+var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale", "tls"}
 
 func (c Code) String() string {
 	if int(c) < len(codeNames) {
@@ -93,6 +96,8 @@ type Config struct {
 	Timeout  time.Duration
 	SavePath string
 	Trusted  uint64
+	Log      *slog.Logger
+	LogEvery time.Duration
 }
 
 type Sets func(height uint64) ([]fresh.Signer, bool)
@@ -114,6 +119,9 @@ type Gate struct {
 	lastPass    bool
 	provisional uint64
 	tries       []Try
+	told        bool
+	toldAt      uint64
+	last        outcome
 }
 
 func New(cfg Config, endpoints []Entry, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
@@ -297,14 +305,17 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	failed := make([]bool, len(eps))
 	var newest *fresh.Heard
 	online := false
+	sum := outcome{firstAt: len(eps)}
 	for _, i := range order {
-		h, a, code := g.ask(ctx, &eps[i], anchors)
-		failed[i] = failing(code)
-		if code != CodeOK {
+		h, a, m := g.ask(ctx, &eps[i], anchors)
+		failed[i] = failing(m.code)
+		if m.code != CodeOK {
+			sum.add(i, eps[i].Name, m)
 			continue
 		}
 		if height() < h.Height {
 			g.record(eps[i].Name, CodeAhead, 0)
+			sum.add(i, eps[i].Name, miss{code: CodeAhead, class: classAhead, err: errAhead})
 			continue
 		}
 		g.mu.Lock()
@@ -313,9 +324,11 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		g.mu.Unlock()
 		if counted {
 			online = true
+			sum.asked, sum.answered, sum.counted = sum.asked+1, sum.answered+1, sum.counted+1
 			g.record(eps[i].Name, CodeOK, 0)
 		} else {
 			failed[i] = true
+			sum.add(i, eps[i].Name, miss{code: CodeStale, class: classNotCounted, err: errNotCounted})
 			g.record(eps[i].Name, CodeStale, 0)
 		}
 		if counted && newer(h, newest) {
@@ -325,30 +338,36 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 			break
 		}
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if online {
-		for i, f := range failed {
-			if j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == eps[i].Name }); f && j >= 0 {
-				g.tries[j].Fails++
+	passed, err := func() (bool, error) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if online {
+			for i, f := range failed {
+				if j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == eps[i].Name }); f && j >= 0 {
+					g.tries[j].Fails++
+				}
 			}
 		}
-	}
-	passed := g.rule.Round(start, boot, weights, newest)
-	g.lastRound, g.lastPass = g.wall(), passed
-	if g.rule.Failed() {
-		g.failedAt, g.failedClock = height(), start
-	}
-	after := g.rule.State()
-	if b := after.Append(nil); !bytes.Equal(b, before) {
-		if err := save(g.cfg.SavePath, b); err != nil {
-			return passed, err
+		passed := g.rule.Round(start, boot, weights, newest)
+		g.lastRound, g.lastPass = g.wall(), passed
+		if g.rule.Failed() {
+			g.failedAt, g.failedClock = height(), start
 		}
+		after := g.rule.State()
+		if b := after.Append(nil); !bytes.Equal(b, before) {
+			if err := save(g.cfg.SavePath, b); err != nil {
+				return passed, err
+			}
+		}
+		if !passed && g.rule.Human() {
+			return passed, fresh.ErrTrust
+		}
+		return passed, nil
+	}()
+	if ctx.Err() == nil {
+		g.report(start, passed, &sum)
 	}
-	if !passed && g.rule.Human() {
-		return passed, fresh.ErrTrust
-	}
-	return passed, nil
+	return passed, err
 }
 
 func shuffled(n int) ([]int, error) {
@@ -367,26 +386,28 @@ func shuffled(n int) ([]int, error) {
 	return order, nil
 }
 
-func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, Code) {
-	h, a, code, status := g.try(ctx, e, anchors)
-	if code == CodeOK {
-		return h, a, code
+func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, miss) {
+	h, a, m := g.try(ctx, e, anchors)
+	if m.code == CodeOK {
+		return h, a, m
 	}
-	if code == CodeNone || ctx.Err() != nil {
-		return nil, nil, CodeNone
+	if ctx.Err() != nil {
+		return nil, nil, miss{}
 	}
-	g.record(e.Name, code, status)
-	return nil, nil, code
+	if m.code != CodeNone {
+		g.record(e.Name, m.code, m.status)
+	}
+	return nil, nil, m
 }
 
-func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, Code, uint16) {
+func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, miss) {
 	var nonce fresh.Nonce
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, nil, CodeNone, 0
+		return nil, nil, miss{class: classOther, err: err}
 	}
 	clock, err := g.clock.Seconds()
 	if err != nil {
-		return nil, nil, CodeNone, 0
+		return nil, nil, miss{class: classOther, err: err}
 	}
 	actx, cancel := context.WithTimeout(ctx, g.cfg.Timeout)
 	b, err := e.Endpoint.Ask(actx, fresh.AppendPulseRequest(nil, &nonce))
@@ -394,28 +415,31 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	if err != nil {
 		var st HTTPStatus
 		if errors.As(err, &st) {
-			return nil, nil, CodeHTTP, uint16(min(max(int(st), 0), 999))
+			return nil, nil, miss{code: CodeHTTP, status: uint16(min(max(int(st), 0), 999)), class: classHTTP, err: err}
 		}
-		return nil, nil, CodeUnreachable, 0
+		if handshake(err) {
+			return nil, nil, miss{code: CodeTLS, class: classTLS, err: err}
+		}
+		return nil, nil, miss{code: CodeUnreachable, class: classNoAnswer, err: err}
 	}
 	a, err := fresh.DecodeAnswer(b)
 	if err != nil {
-		return nil, nil, CodeInvalid, 0
+		return nil, nil, invalid(errDecode)
 	}
 	if e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {
-		return nil, nil, CodeInvalid, 0
+		return nil, nil, invalid(errOtherAnchor)
 	}
 	j := slices.IndexFunc(anchors, func(x fresh.Anchor) bool { return x.ID == a.Anchor })
 	if j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {
-		return nil, nil, CodeInvalid, 0
+		return nil, nil, invalid(errSignature)
 	}
 	known, ok := g.sets(a.Pulse.Height - 1)
 	if !ok {
-		return nil, nil, CodeStale, 0
+		return nil, nil, miss{code: CodeStale, class: classBehind, err: errBehind}
 	}
 	t0, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, known)
 	if !ok || t0 > maxTime {
-		return nil, nil, CodeInvalid, 0
+		return nil, nil, invalid(errPulse)
 	}
 	g.mu.Lock()
 	g.provisional = t0
@@ -424,18 +448,21 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	g.mu.Lock()
 	g.provisional = 0
 	g.mu.Unlock()
-	if err != nil || head.Height != a.Pulse.Height {
-		return nil, nil, CodeInvalid, 0
+	if err != nil {
+		return nil, nil, miss{code: CodeInvalid, class: classInvalid, err: fmt.Errorf("%w: %w", errHead, err)}
+	}
+	if head.Height != a.Pulse.Height {
+		return nil, nil, invalid(errHead)
 	}
 	set, ok := g.sets(a.Pulse.Height - 1)
 	if !ok {
-		return nil, nil, CodeStale, 0
+		return nil, nil, miss{code: CodeStale, class: classBehind, err: errBehind}
 	}
 	t, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, set)
 	if !ok {
-		return nil, nil, CodeInvalid, 0
+		return nil, nil, invalid(errPulse)
 	}
-	return &fresh.Heard{Anchor: a.Anchor, Height: head.Height, HeadTime: head.Time, Time: t, Clock: clock}, &a, CodeOK, 0
+	return &fresh.Heard{Anchor: a.Anchor, Height: head.Height, HeadTime: head.Time, Time: t, Clock: clock}, &a, miss{code: CodeOK}
 }
 
 type HTTP struct {

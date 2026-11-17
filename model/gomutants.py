@@ -180,7 +180,7 @@ MUTANTS = {
     "gateTimedAnyBootRelay": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
     "chainSnapshotAtOne": [('agent/chain/chain.go', '\tif p.Light.Snapshot && root.Height >= 2 {', '\tif p.Light.Snapshot {')],
     "gateFailsOffline": [('agent/gate/gate.go', '\tif online {', '\tif online || len(failed) > 0 {')],
-    "gateSetsAhead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeStale, 0', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, CodeAhead, 0')],
+    "gateSetsAhead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeStale,', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeAhead,')],
     "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
     "gateHidesTrustExpiry": [('agent/gate/gate.go', '\tif !passed && g.rule.Human() {', '\tif false && g.rule.Human() {')],
     "gateNeverSaves": [('agent/gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
@@ -3010,7 +3010,7 @@ SWAP_MUTANTS = {
 MUTANTS.update(SWAP_MUTANTS)
 PACKAGES.update({name: "agent/follow:Test(SourcesSwap|Until)" for name in SWAP_MUTANTS})
 GATE_SWAP_MUTANTS = {
-    "gateRoundLiveSlice": [("agent/gate/gate.go", "\t\th, a, code := g.ask(ctx, &eps[i], anchors)", "\t\th, a, code := g.ask(ctx, &g.endpoints[i], anchors)")],
+    "gateRoundLiveSlice": [("agent/gate/gate.go", "\t\th, a, m := g.ask(ctx, &eps[i], anchors)", "\t\th, a, m := g.ask(ctx, &g.endpoints[i], anchors)")],
     "triesLostOnSwap": [("agent/gate/gate.go", "return t.Name == endpoints[i].Name }); j >= 0 {", "return t.Name == endpoints[i].Name }); j >= 0 && false {")],
     "statusByIndex": [("agent/gate/gate.go", "\t\tif j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == endpoints[i].Name }); j >= 0 {\n\t\t\tnext[i] = g.tries[j]\n\t\t}", "\t\tif i < len(g.tries) {\n\t\t\tnext[i] = g.tries[i]\n\t\t\tnext[i].Name = endpoints[i].Name\n\t\t}")],
     "answerSignerNotEntry": [("agent/gate/gate.go", "\tif e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {", "\tif false && e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {")],

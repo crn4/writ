@@ -17,6 +17,11 @@ struct WritBarApp: App {
         }
         .defaultSize(width: 680, height: 520)
         .defaultLaunchBehavior(.suppressed)
+        Window("Anchors", id: AnchorsWindow.id) {
+            AnchorsWindow(agent: agent)
+        }
+        .defaultSize(width: 680, height: 520)
+        .defaultLaunchBehavior(.suppressed)
         Window("Invite a device", id: InviteWindow.id) {
             InviteWindow()
         }
@@ -80,7 +85,10 @@ struct StatusMenu: View {
             }
             Divider()
             Menu("Details") {
-                DetailItems(status: s, now: now, about: agent.about)
+                DetailItems(status: s, now: now, about: agent.about) {
+                    NSApp.activate()
+                    openWindow(id: AnchorsWindow.id)
+                }
             }
         } else {
             Menu("Details") {
@@ -143,6 +151,7 @@ struct DetailItems: View {
     let status: AgentStatus
     let now: Int64
     let about: About
+    let openAnchors: () -> Void
 
     var body: some View {
         Text("Block \(String(status.height))")
@@ -152,9 +161,14 @@ struct DetailItems: View {
         }
         Text("DNS \(status.dns)")
         if let anchors = status.anchors, !anchors.isEmpty {
+            let list = AnchorList(anchors)
             Divider()
-            Text("Anchors")
-            ForEach(Array(anchors.enumerated()), id: \.offset) { Text(Summary.anchorLine($0.element, now: now)) }
+            Text(list.heading)
+            ForEach(Array(list.menu.enumerated()), id: \.offset) { Text(Summary.anchorLine($0.element, now: now)) }
+            if let more = list.moreLine {
+                Text(more)
+            }
+            Button("All anchors…", action: openAnchors)
         }
         if !status.error.isEmpty {
             Button("Copy error text") { Agent.copy(status.error) }
