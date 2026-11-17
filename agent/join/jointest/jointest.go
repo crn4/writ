@@ -83,8 +83,14 @@ func (b *Box) Put(_ context.Context, p *invite.Put) error {
 }
 
 func (b *Box) Get(ctx context.Context, s *invite.Slot) ([]byte, error) {
+	slot := b.slot(s.Side, s.Index)
 	select {
-	case m := <-b.slot(s.Side, s.Index):
+	case m := <-slot:
+		return m, nil
+	default:
+	}
+	select {
+	case m := <-slot:
 		return m, nil
 	case <-b.gone:
 		return nil, mailbox.ErrGone

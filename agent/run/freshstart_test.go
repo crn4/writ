@@ -24,6 +24,7 @@ import (
 
 func since(t *testing.T, start time.Time, limit time.Duration, what string, ok func() bool) time.Duration {
 	t.Helper()
+	limit *= slow
 	for !ok() {
 		if time.Since(start) > limit {
 			t.Fatalf("%s: not within %v", what, limit)

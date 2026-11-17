@@ -572,6 +572,7 @@ func TestStartStopOffline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(c.Stop)
 		time.Sleep(300 * time.Millisecond)
 		st := c.Status()
 		if !st.Running || st.Fresh || st.Up || st.Standing != "pending" || st.Height != 0 || st.Address != addr.String() || st.Heap == 0 || st.Goroutines == 0 {
