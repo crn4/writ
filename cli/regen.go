@@ -135,7 +135,7 @@ func endpointSpec(spec string) (op.Endpoint, error) {
 	if len(node) != 2*len(e.NodeID) {
 		return op.Endpoint{}, bad
 	}
-	if _, err := hex.Decode(e.NodeID[:], []byte(node)); err != nil {
+	if _, err := hex.Decode(e.NodeID[:], []byte(node)); err != nil || e.NodeID == [20]byte{} {
 		return op.Endpoint{}, bad
 	}
 	return e, nil

@@ -391,7 +391,13 @@ func (e *Endpoint) Decode(d *codec.Decoder) error {
 		return ErrValue
 	}
 	e.Port, e.P2PPort = uint16(p), uint16(q)
-	return d.FixedBytes(e.NodeID[:])
+	if err := d.FixedBytes(e.NodeID[:]); err != nil {
+		return err
+	}
+	if e.NodeID == [20]byte{} {
+		return ErrValue
+	}
+	return nil
 }
 
 func (e Endpoint) Append(dst []byte) []byte {

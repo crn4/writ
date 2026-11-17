@@ -2782,7 +2782,8 @@ MUTANTS.update(REMOVAL_MUTANTS)
 PACKAGES.update({name: "anchor:TestRemovedAnchor(StopsAfter|Rule|MarkerAndErase).*" for name in REMOVAL_MUTANTS})
 PACKAGES.update({name: "anchor:TestRemovedAnchor(ErasesItsKeysAndExits|StopsAtStartWithoutNewBlocks)" for name in ("startCheckGone", "commitHookGone", "nodeKeysNoValidatorKey")})
 
-NODEID_LAX = ("op/bodies.go", "\treturn d.FixedBytes(e.NodeID[:])\n", "\tb, err := d.Bytes()\n\tcopy(e.NodeID[:], b)\n\treturn err\n")
+NODEID_LAX = ("op/bodies.go", "\tif err := d.FixedBytes(e.NodeID[:]); err != nil {\n\t\treturn err\n\t}\n", "\tb, err := d.Bytes()\n\tif err != nil {\n\t\treturn err\n\t}\n\tcopy(e.NodeID[:], b)\n")
+NODEID_ZERO = ("op/bodies.go", "\tif e.NodeID == [20]byte{} {\n\t\treturn ErrValue\n\t}\n", "")
 ENDPOINT_NODEID_MUTANTS = {
     "endpointIPTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID\n")],
     "endpointNodeIDTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.Addr == b.Addr\n")],
@@ -2791,6 +2792,8 @@ ENDPOINT_NODEID_MUTANTS = {
     "endpointKeptPairsUnchecked": [("authz/bounds.go", "\t\tfor j := i + 1; j < len(cur); j++ {", "\t\tfor j := len(cur); j < len(cur); j++ {")],
     "endpointWithoutAddressCounted": [("authz/bounds.go", "\t\tif e.Port == 0 || removed(&b.Remove, cur[i].Validator) {", "\t\tif removed(&b.Remove, cur[i].Validator) {")],
     "endpointNodeIDLenAny": [NODEID_LAX],
+    "endpointNodeIDZero": [NODEID_ZERO],
+    "restoreNodeIDZero": [NODEID_ZERO],
     "endpointP2PPortZero": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q > 65535 || q == p {")],
     "endpointP2PEqualsService": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q == 0 || q > 65535 {")],
     "endpointNoP2PPort": [("op/bodies.go", "\te.Port, e.P2PPort = uint16(p), uint16(q)", "\te.Port, e.P2PPort = uint16(p), uint16(p)")],
@@ -2803,6 +2806,7 @@ ENDPOINT_NODEID_MUTANTS = {
     "endpointShowsNoNodeID": [("optext/optext.go", " + \" node \" + hex.EncodeToString(e.NodeID[:])", " + \" node \" + hex.EncodeToString(e.NodeID[:4])")],
     "anchorSpecP2PEqualsPort": [("cli/regen.go", "if err != nil || port == 0 || port == uint64(ap.Port()) {", "if err != nil || port == 0 {")],
     "anchorSpecNodeIDShort": [("cli/regen.go", "\tif len(node) != 2*len(e.NodeID) {", "\tif len(node) > 2*len(e.NodeID) {")],
+    "anchorSpecNodeIDZero": [("cli/regen.go", "[]byte(node)); err != nil || e.NodeID == [20]byte{} {", "[]byte(node)); err != nil {")],
 }
 ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"] = [("authz/bounds.go", "\t\t\tif a := c.Anchor(); a.HasEndpoint && clash(e, &a.Endpoint) {", "\t\t\tif a := c.Anchor(); a.HasEndpoint && false && clash(e, &a.Endpoint) {")]
 for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("CLI", "./cli/")):
@@ -2815,10 +2819,10 @@ for _name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAP
         PACKAGES[_name + _where] = _pkg
 MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
 PACKAGES.update({name: "./authz/" for name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked", "endpointWithoutAddressCounted")})
-PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
+PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointNodeIDZero", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
 PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
-PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/",
-    "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/"})
+PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/", "restoreNodeIDZero": "./state/",
+    "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/", "anchorSpecNodeIDZero": "./cli/:TestAnchorSpecsWithAddresses"})
 
 CONNECT_MUTANTS = {
     "filterAllowsAll": [("anchor/peers.go", "\t\tif a.admits(req.Path) {", "\t\tif a.admits(req.Path) || true {")],

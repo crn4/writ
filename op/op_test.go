@@ -759,6 +759,8 @@ func TestAnchorEndpoint(t *testing.T) {
 		{"a 19-byte node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, node[:19])), false},
 		{"a 21-byte node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, append(node[:20:20], 1))), false},
 		{"an empty node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, nil)), false},
+		{"a zero node ID", enc(validator, fresh, endpoint(v4(), 26662, 26656, make([]byte, 20))), false},
+		{"a node ID with only its last byte set", enc(validator, fresh, endpoint(v4(), 26662, 26656, append(make([]byte, 19), 1))), true},
 		{"five endpoint items", enc(validator, fresh, five), false},
 		{"only an address and a port", enc(validator, fresh, short(v4(), 26662)), false},
 		{"a 5-byte address", enc(validator, fresh, endpoint(append(v4(), 1), 443, 26656, node)), false},

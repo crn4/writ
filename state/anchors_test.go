@@ -63,6 +63,7 @@ func TestAnchorRecords(t *testing.T) {
 		{"p2p port equal to the service port", endpointAs(ep.Addr.Addr[:4], 26662, 26662, ep.NodeID[:])},
 		{"a 19-byte node ID", endpointAs(ep.Addr.Addr[:4], 26662, 26656, ep.NodeID[:19])},
 		{"a 21-byte node ID", endpointAs(ep.Addr.Addr[:4], 26662, 26656, append(ep.NodeID[:], 0))},
+		{"a zero node ID", endpointAs(ep.Addr.Addr[:4], 26662, 26656, make([]byte, 20))},
 		{"an address and a port only", func(b []byte) []byte {
 			return replaced(b, ep.Append(nil), codec.AppendUint(codec.AppendBytes(codec.AppendArray(nil, 2), ep.Addr.Addr[:4]), 26662))
 		}},
