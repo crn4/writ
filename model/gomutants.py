@@ -2795,6 +2795,9 @@ ENDPOINT_NODEID_MUTANTS = {
     "endpointNodeIDLenAny": [NODEID_LAX],
     "endpointNodeIDZero": [NODEID_ZERO],
     "restoreNodeIDZero": [NODEID_ZERO],
+    "regenNodeIDZero": [NODEID_ZERO],
+    "manifestNodeIDZero": [NODEID_ZERO],
+    "addressDecodeKeepsBytes": [("op/values.go", "\ta.Size, a.Addr = uint8(len(b)), [16]byte{}\n", "\ta.Size = uint8(len(b))\n")],
     "endpointP2PPortZero": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q > 65535 || q == p {")],
     "endpointP2PEqualsService": [("op/bodies.go", "\tif q == 0 || q > 65535 || q == p {", "\tif q == 0 || q > 65535 {")],
     "endpointNoP2PPort": [("op/bodies.go", "\te.Port, e.P2PPort = uint16(p), uint16(q)", "\te.Port, e.P2PPort = uint16(p), uint16(p)")],
@@ -2822,9 +2825,9 @@ for _name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAP
         PACKAGES[_name + _where] = _pkg
 MUTANTS.update(ENDPOINT_NODEID_MUTANTS)
 PACKAGES.update({name: "./authz/" for name in ("endpointIPTaken", "endpointNodeIDTaken", "endpointIPTakenOnlyAtAPort", "endpointKeptPairRemoved", "endpointKeptPairsUnchecked")})
-PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointNodeIDZero", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
+PACKAGES.update({name: "./op/" for name in ("endpointNodeIDLenAny", "endpointNodeIDZero", "addressDecodeKeepsBytes", "endpointP2PPortZero", "endpointP2PEqualsService", "endpointNoP2PPort")})
 PACKAGES.update({name: "./snapshot/" for name in ("timelineEndpointRuleDiverges", "anchorsPrevEndpointUnchecked", "anchorsOfDropsEndpoint")})
-PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/", "restoreNodeIDZero": "./state/",
+PACKAGES.update({"regenEndpointPartial": "./regen/", "restoreNodeIDNonCanonical": "./state/", "restoreNodeIDZero": "./state/", "regenNodeIDZero": "./regen/", "manifestNodeIDZero": "./snapshot/",
     "endpointShowsNoP2P": "./optext/", "endpointShowsNoNodeID": "./optext/", "anchorSpecP2PEqualsPort": "./cli/", "anchorSpecNodeIDShort": "./cli/", "anchorSpecNodeIDZero": "./cli/:TestAnchorSpecsWithAddresses"})
 
 CONNECT_MUTANTS = {

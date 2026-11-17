@@ -683,6 +683,23 @@ func TestAddressIn(t *testing.T) {
 	}
 }
 
+func TestAddressDecodeLeavesNothingOfTheValueBefore(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		in   []byte
+		want Address
+	}{
+		{"IPv4 over an IPv6 address", []byte{203, 0, 113, 7}, Address{Addr: [16]byte{203, 0, 113, 7}, Size: 4}},
+		{"IPv6 over an IPv6 address", []byte{0x20, 0x01, 0x0d, 0xb8, 15: 9}, Address{Addr: [16]byte{0x20, 0x01, 0x0d, 0xb8, 15: 9}, Size: 16}},
+	} {
+		a := Address{Addr: [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, Size: 16}
+		d := codec.NewDecoder(codec.AppendBytes(nil, c.in))
+		if err := a.decode(&d, nil); err != nil || a != c.want {
+			t.Errorf("%s: %v %+v", c.name, err, a)
+		}
+	}
+}
+
 func TestUpgradeBody(t *testing.T) {
 	enc := func(items ...uint64) []byte {
 		b := codec.AppendArray(nil, uint64(len(items)))

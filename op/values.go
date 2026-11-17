@@ -268,7 +268,7 @@ func (a *Address) decode(d *codec.Decoder, _ *Limits) error {
 	if len(b) != 4 && len(b) != 16 || len(b) == 16 && [12]byte(b[:12]) == v4InV6 {
 		return ErrValue
 	}
-	a.Size = uint8(len(b))
+	a.Size, a.Addr = uint8(len(b)), [16]byte{}
 	copy(a.Addr[:], b)
 	return nil
 }

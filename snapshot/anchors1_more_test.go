@@ -1,6 +1,7 @@
 package snapshot
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -302,6 +303,25 @@ func TestAnchorSet1TimelineDupValidatorV0(t *testing.T) {
 	}
 	if errs[0] != fold.ErrTaken || !errors.Is(verr, ErrTimeline) {
 		t.Fatalf("two added anchors with one validator under rules 0: fold %v, timeline %v", errs[0], verr)
+	}
+}
+
+func TestManifestRefusesAZeroNodeID(t *testing.T) {
+	p := DefaultParams()
+	m := loadFixture(t, 40).file(t, &p).Manifest
+	e := withNodeID(op2(203, 0, 113, 7), [20]byte{0xab, 19: 0xcd})
+	k := opgen.NewEd25519("manifest/addressed")
+	m.AnchorsPrev = mustA(op.NewAnchors(op.Anchor{Validator: op.ValidatorKey{9}, Freshness: k.Pub, HasEndpoint: true, Endpoint: e}))
+	b := m.Append(nil)
+	if _, err := DecodeManifest(b, &p); err != nil {
+		t.Fatalf("a manifest with an addressed anchor: %v", err)
+	}
+	zero := bytes.Replace(b, e.NodeID[:], make([]byte, len(e.NodeID)), 1)
+	if bytes.Equal(zero, b) {
+		t.Fatal("the node ID is not in the manifest")
+	}
+	if _, err := DecodeManifest(zero, &p); !errors.Is(err, ErrManifest) {
+		t.Fatalf("a manifest with a zero node ID: %v", err)
 	}
 }
 

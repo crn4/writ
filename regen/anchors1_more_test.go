@@ -1,11 +1,13 @@
 package regen
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"testing"
 
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 )
 
 func TestAnchorSet1RecordKeptAddressedAnchor(t *testing.T) {
@@ -59,6 +61,24 @@ func TestAnchorSet1RecordNetworkAddress(t *testing.T) {
 	}
 	if err := r.Verify(n.s, n.timeH); !errors.Is(err, ErrAnchors) {
 		t.Fatalf("an address in the network's /48: %v", err)
+	}
+}
+
+func TestAnchorSet1RecordRefusesAZeroNodeID(t *testing.T) {
+	n := newNet(t, 3, 2)
+	nk := key(t, "zero node ID")
+	e := ep(7)
+	b := n.record(t, n.anchors[0], op.Anchor{Validator: op.ValidatorKey{9}, Freshness: pub(&nk), HasEndpoint: true, Endpoint: e}).Append(nil)
+	lim := params.Default().Limits
+	if _, err := Decode(b, &lim); err != nil {
+		t.Fatalf("a record with an addressed anchor: %v", err)
+	}
+	zero := bytes.Replace(b, e.NodeID[:], make([]byte, len(e.NodeID)), 1)
+	if bytes.Equal(zero, b) {
+		t.Fatal("the node ID is not in the record")
+	}
+	if _, err := Decode(zero, &lim); err == nil {
+		t.Fatal("a record with a zero node ID decoded")
 	}
 }
 
