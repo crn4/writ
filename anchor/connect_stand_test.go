@@ -220,16 +220,43 @@ func (c *standCluster) waitHeight(i int, h int64, within time.Duration) {
 	}
 }
 
-func (c *standCluster) peers(i int) []string {
+func (c *standCluster) netInfo(i int) ([]string, error) {
 	ni, err := c.client(i).NetInfo(context.Background())
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []string
 	for _, p := range ni.Peers {
 		out = append(out, string(p.NodeInfo.DefaultNodeID))
 	}
+	return out, nil
+}
+
+func (c *standCluster) peers(i int) []string {
+	out, _ := c.netInfo(i)
 	return out
+}
+
+func (c *standCluster) peersNow(i int) []string {
+	c.t.Helper()
+	out, err := c.netInfo(i)
+	if err != nil {
+		c.t.Fatalf("node %d does not answer: %v", i, err)
+	}
+	return out
+}
+
+func (c *standCluster) waitAnswers(within time.Duration, is ...int) {
+	c.t.Helper()
+	deadline := time.Now().Add(within)
+	for _, i := range is {
+		for _, err := c.netInfo(i); err != nil; _, err = c.netInfo(i) {
+			if time.Now().After(deadline) {
+				c.t.Fatalf("node %d does not answer after %v: %v", i, within, err)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
 }
 
 func (c *standCluster) waitLinked(i, j int, within time.Duration) {
@@ -303,7 +330,7 @@ func (c *standCluster) introduce(to int, tx []byte) {
 
 func (c *standCluster) noPeers(i int, others ...int) {
 	c.t.Helper()
-	got := c.peers(i)
+	got := c.peersNow(i)
 	for _, j := range others {
 		if slices.Contains(got, c.nodes[j].id) {
 			c.t.Fatalf("node %d connected to %d: %q", i, j, got)
@@ -345,7 +372,7 @@ func TestAnchorsConnectFromTheState(t *testing.T) {
 	c.introduce(a, addD)
 	c.introduce(b, addD)
 	c.waitHeight(d, c.height(a), 60*time.Second)
-	if slices.Contains(c.peers(d), c.nodes[cc].id) {
+	if slices.Contains(c.peersNow(d), c.nodes[cc].id) {
 		t.Fatal("c and d connected before d was in the state")
 	}
 	hd := c.submit(a, addD)
@@ -355,20 +382,38 @@ func TestAnchorsConnectFromTheState(t *testing.T) {
 	t.Logf("c and d connected %v after the operation adding d was committed", time.Since(began))
 	c.kill(a)
 	c.start(e, e2)
+	c.waitAnswers(30*time.Second, e, e2)
 	time.Sleep(4 * tick)
 	alone := 0
 	for range 10 {
 		c.noPeers(cc, e, e2)
-		if p := c.peers(e); len(p) != 0 {
+		if p := c.peersNow(e); len(p) != 0 {
 			t.Fatalf("the stranger e has peers %q", p)
 		}
-		if len(c.peers(e2)) == 0 {
+		if len(c.peersNow(e2)) == 0 {
 			alone++
 		}
 		time.Sleep(tick / 10)
 	}
 	if alone == 0 {
 		t.Fatal("the stranger e2 at an admitted address kept a peer through the whole window")
+	}
+	logc, err := os.ReadFile(filepath.Join(c.nodes[cc].home, "anchor.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"e2 past the address filter and refused by its ID", "filtered ID<" + c.nodes[e2].id + ">", true},
+		{"e refused by its address", "filtered CONN<" + c.nodes[e].ip.String() + ":", true},
+		{"e at the ID filter", "filtered ID<" + c.nodes[e].id + ">", false},
+	} {
+		if strings.Contains(string(logc), s.text) != s.want {
+			t.Fatalf("c's log: %s: %q present %v, want %v", s.name, s.text, !s.want, s.want)
+		}
 	}
 	c.kill(e)
 	c.kill(e2)
