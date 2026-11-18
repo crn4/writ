@@ -12,6 +12,11 @@ const (
 )
 
 func (r *Rule) Refusal(h *Heard, boot BootID, anchorClock uint64) Refusal {
+	if r.s.Boot != boot {
+		c := *r
+		c.onBoot(boot)
+		return c.Refusal(h, boot, anchorClock)
+	}
 	g := &r.s.Grant
 	switch {
 	case h.Time+r.p.Lag < anchorClock:

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -49,9 +48,10 @@ const (
 	CodeStale
 	CodeTLS
 	CodeLate
+	CodeReference
 )
 
-var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale", "tls", "late"}
+var codeNames = [...]string{"", "", "unreachable", "http", "invalid", "ahead", "stale", "tls", "late", "reference"}
 
 func (c Code) String() string {
 	if int(c) < len(codeNames) {
@@ -125,7 +125,7 @@ type Gate struct {
 }
 
 func New(cfg Config, endpoints []Entry, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
-	if len(cfg.ChainID) == 0 || cfg.Timeout <= 0 || cfg.SavePath == "" || len(endpoints) == 0 || sets == nil {
+	if len(cfg.ChainID) == 0 || cfg.Timeout <= 0 || cfg.SavePath == "" || len(endpoints) == 0 || sets == nil || cfg.Log != nil && cfg.LogEvery < time.Second {
 		return nil, ErrConfig
 	}
 	saved, err := load(cfg.SavePath)
@@ -261,9 +261,12 @@ func (g *Gate) record(name string, code Code, status uint16) {
 
 func failing(code Code) bool { return code != CodeOK && code != CodeNone && code != CodeLate }
 
+func Answered(timeout time.Duration) time.Duration {
+	return (timeout+time.Second-1)/time.Second*time.Second + 2*time.Second
+}
+
 func (g *Gate) late(asked, back uint64) bool {
-	limit := uint64((g.cfg.Timeout+time.Second-1)/time.Second) + 1
-	return back-asked > limit
+	return back-asked >= uint64(Answered(g.cfg.Timeout)/time.Second)
 }
 
 func (g *Gate) Due(applied uint64) bool {
@@ -336,9 +339,10 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 			sum.asked, sum.answered, sum.counted = sum.asked+1, sum.answered+1, sum.counted+1
 			g.record(eps[i].Name, CodeOK, 0)
 		} else {
-			failed[i] = true
-			sum.add(i, eps[i].Name, refused(why))
-			g.record(eps[i].Name, CodeStale, 0)
+			m := refused(why)
+			failed[i] = m.code != CodeReference
+			sum.add(i, eps[i].Name, m)
+			g.record(eps[i].Name, m.code, 0)
 		}
 		if counted && newer(h, newest) {
 			newest = h
@@ -465,7 +469,7 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	g.provisional = 0
 	g.mu.Unlock()
 	if err != nil {
-		return nil, nil, miss{code: CodeInvalid, class: classInvalid, err: fmt.Errorf("%w: %s", errHead, describe(err))}
+		return nil, nil, miss{code: CodeInvalid, class: classInvalid, err: headFailed(err)}
 	}
 	if head.Height != a.Pulse.Height {
 		return nil, nil, invalid(errHead)

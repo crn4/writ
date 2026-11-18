@@ -42,7 +42,11 @@ func TestStatusAnchors(t *testing.T) {
 			}
 			t.Cleanup(core.Stop)
 			st := core.Status()
-			for deadline := time.Now().Add(10 * time.Second); st.LastRound == 0 && time.Now().Before(deadline); st = core.Status() {
+			want := `level=WARN msg="freshness round failed" ` + c.log
+			logged := func(st Status) bool {
+				return slices.ContainsFunc(st.Log, func(l string) bool { msg, _ := untimed(l); return strings.HasPrefix(msg, want) })
+			}
+			for deadline := time.Now().Add(10 * time.Second); (st.LastRound == 0 || !logged(st)) && time.Now().Before(deadline); st = core.Status() {
 				time.Sleep(50 * time.Millisecond)
 			}
 			urls := strings.Split(c.urls, ",")
@@ -71,8 +75,7 @@ func TestStatusAnchors(t *testing.T) {
 					}
 				}
 			}
-			want := `level=WARN msg="freshness round failed" ` + c.log
-			if !slices.ContainsFunc(st.Log, func(l string) bool { msg, _ := untimed(l); return strings.HasPrefix(msg, want) }) {
+			if !logged(st) {
 				t.Fatalf("no %q in the log:\n%s", want, strings.Join(st.Log, "\n"))
 			}
 		})

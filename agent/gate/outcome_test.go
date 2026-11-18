@@ -238,6 +238,46 @@ func TestBelowTheReferenceLog(t *testing.T) {
 	if got := strings.Join(l.lines(), "\n"); got != want {
 		t.Fatalf("logged\n%s\nwant\n%s", got, want)
 	}
+	for i, tr := range g.Tries(nil) {
+		if tr.Code != CodeReference || tr.Reason() != "reference" {
+			t.Fatalf("anchor %d %+v", i, tr)
+		}
+	}
+	w.anchors[0].stale = nil
+	w.advance(5)
+	round(t, g, w)
+	for i, tr := range g.Tries(nil) {
+		if tr.Fails != 0 {
+			t.Fatalf("anchor %d blamed for this node's reference: %+v", i, tr)
+		}
+	}
+}
+
+func TestLogNeedsAnInterval(t *testing.T) {
+	w := newWorld(t)
+	log := slog.New(slog.DiscardHandler)
+	for _, c := range []struct {
+		every time.Duration
+		ok    bool
+	}{{0, false}, {999 * time.Millisecond, false}, {time.Second, true}} {
+		_, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path, Log: log, LogEvery: c.every}, w.entries(), w.check, w.sets, w.clock, time.Now)
+		if (err == nil) != c.ok || err != nil && !errors.Is(err, ErrConfig) {
+			t.Fatalf("log every %v: %v", c.every, err)
+		}
+	}
+	if _, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path}, w.entries(), w.check, w.sets, w.clock, time.Now); err != nil {
+		t.Fatalf("no log: %v", err)
+	}
+}
+
+func TestAnsweredBound(t *testing.T) {
+	for _, c := range []struct{ timeout, want time.Duration }{
+		{time.Second, 3 * time.Second}, {1500 * time.Millisecond, 4 * time.Second}, {5 * time.Second, 7 * time.Second}, {time.Millisecond, 3 * time.Second},
+	} {
+		if got := Answered(c.timeout); got != c.want {
+			t.Fatalf("timeout %v: %v, want %v", c.timeout, got, c.want)
+		}
+	}
 }
 
 func TestSecondClockReadingFails(t *testing.T) {
@@ -308,8 +348,15 @@ func TestDescribe(t *testing.T) {
 		{"lookup timeout", &url.Error{Op: "Post", URL: "https://anchor.example:26660/fresh", Err: &net.OpError{Op: "dial", Net: "tcp", Err: dns}}, "https://anchor.example:26660: dial tcp: lookup anchor.example: timeout"},
 		{"no such host", &net.DNSError{Err: "no such host", Name: "x.example", IsNotFound: true}, "lookup x.example: no such host"},
 		{"temporary", &net.DNSError{Err: "server misbehaving", Name: "x.example", IsTemporary: true}, "lookup x.example: temporary failure"},
-		{"head check keeps its prefix and source", fmt.Errorf("%w: %s", errHead, describe(&url.Error{Op: "Get", URL: "https://192.0.2.7:26657/block?height=5", Err: read})),
+		{"head check keeps its prefix and source", headFailed(&url.Error{Op: "Get", URL: "https://192.0.2.7:26657/block?height=5", Err: read}),
 			"the pulse's block does not verify: https://192.0.2.7:26657: read tcp 192.0.2.9:26660: connection reset by peer"},
+		{"head check wrapped twice", headFailed(fmt.Errorf("%w: %w", errors.New("follow: no anchor gave the block"), errors.Join(
+			&url.Error{Op: "Get", URL: "https://192.0.2.7:26657/block?height=5", Err: read},
+			&url.Error{Op: "Get", URL: "https://anchor.example:26657/block?height=5", Err: &net.OpError{Op: "dial", Net: "tcp", Err: dns}}))),
+			"the pulse's block does not verify: follow: no anchor gave the block: https://192.0.2.7:26657: read tcp 192.0.2.9:26660: connection reset by peer\nhttps://anchor.example:26657: dial tcp: lookup anchor.example: timeout"},
+		{"head check wrapped as text", headFailed(fmt.Errorf("follow: the witness withheld the block: %v", &url.Error{Op: "Get", URL: "https://[2001:db8::7]:26657/block", Err: &net.OpError{Op: "read", Net: "tcp",
+			Source: &net.TCPAddr{IP: net.ParseIP("2001:db8::2"), Port: 51000}, Addr: &net.TCPAddr{IP: net.ParseIP("2001:db8::7"), Port: 26657}, Err: errors.New("i/o timeout")}})),
+			"the pulse's block does not verify: follow: the witness withheld the block: Get \"https://[2001:db8::7]:26657/block\": read tcp [2001:db8::7]:26657: i/o timeout"},
 	}
 	for _, c := range cases {
 		if got := describe(c.err); got != c.want {

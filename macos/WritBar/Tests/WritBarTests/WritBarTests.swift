@@ -90,6 +90,8 @@ final class WritBarTests: XCTestCase {
             ("lags behind", with([ok, anchor("192.0.2.5", lastOk: now - 700, error: "stale")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.5: its pulse is not counted: behind the network or this Mac's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this Mac's last check · last answer 11 min ago"),
             ("other HTTP status", with([ok, anchor("192.0.2.6", lastOk: now - 700, error: "http 404")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.6 answers http 404 · last answer 11 min ago"),
             ("one failure, however long ago the last answer", with([ok, anchor("192.0.2.2", lastOk: now - 3000, error: "unreachable", fails: 1)]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("late after a sleep is no fault", with([ok, anchor("192.0.2.7", lastOk: now - 3000, error: "late")]), .connected, "Connected", "Up to date · checked 38 s ago"),
+            ("this Mac's reference is no fault of the anchor", with([ok, anchor("192.0.2.7", lastOk: now - 3000, error: "reference")]), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("ahead of this Mac is no fault", with([ok, anchor("192.0.2.7", lastOk: now - 3000, error: "ahead")]), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("never answered, one failure", with([ok, anchor("192.0.2.8", lastOk: 0, error: "unreachable", fails: 1)]), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("never answered, two failures", with([ok, anchor("192.0.2.8", lastOk: 0, error: "unreachable", fails: 2)]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.8 is not answering"),
@@ -252,6 +254,14 @@ final class WritBarTests: XCTestCase {
             XCTAssertEqual(got, want, query)
         }
         XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "tls"), now: now), "Anchor 192.0.2.5 fails the TLS check · last answer 2 min ago")
+        XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "reference"), now: now), "Anchor 192.0.2.5 answers, but this Mac's saved time reference is ahead of the network, so no answer counts; restarting the Mac clears it · last answer 2 min ago")
+        XCTAssertEqual(AnchorState.of(anchor("192.0.2.5", lastOk: now - 120, error: "late")), .answering)
+        XCTAssertEqual(AnchorState.of(anchor("192.0.2.5", lastOk: now - 120, error: "ahead")), .answering)
+        XCTAssertEqual(AnchorState.of(anchor("192.0.2.5", lastOk: now - 120, error: "reference")), .failing)
+        XCTAssertEqual(AnchorState.of(anchor("192.0.2.5", lastTry: 0, lastOk: 0, error: "")), .notAsked)
+        let stuck = with([anchor("192.0.2.1", lastOk: now - 900, error: "reference"), anchor("192.0.2.2", lastOk: now - 900, error: "reference")], fresh: false, up: false)
+        XCTAssertEqual(Summary(.status(stuck), loaded: true, now: now).explain, "This Mac's saved time reference is ahead of the network, so no anchor's answer counts. Restart the Mac to clear it.")
+        XCTAssertEqual(Summary(.status(with([anchor("192.0.2.1", lastOk: now - 900, error: "unreachable")], fresh: false, up: false)), loaded: true, now: now).explain, "Traffic waits until this Mac confirms who is in the network.")
         XCTAssertEqual(Summary.anchorLine(anchor("192.0.2.5", lastOk: now - 120, error: "late"), now: now), "Anchor 192.0.2.5 answered after the time limit, as after this Mac slept · last answer 2 min ago")
     }
 

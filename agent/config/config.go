@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/fresh"
@@ -73,7 +74,7 @@ type Freshness struct {
 }
 
 func (f *Freshness) Answered() Duration {
-	return (f.Timeout+Duration(time.Second)-1)/Duration(time.Second)*Duration(time.Second) + Duration(2*time.Second)
+	return Duration(gate.Answered(time.Duration(f.Timeout)))
 }
 
 func (f *Freshness) DriftFloor() Duration {

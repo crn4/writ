@@ -471,7 +471,7 @@ func TestClientWithOnlyTheGenesisAnchorFollowsTheSet(t *testing.T) {
 	light.TrustHeight, light.TrustHash, light.Snapshot = 1, s.blockHash(a, 1), false
 	w, done := watch(t, ctx, Params{Genesis: s.gfile, Dir: t.TempDir(), Anchors: []config.Anchor{{URL: a.url(), Reflect: a.at(a.sv), Relay: a.at(relayPort)}},
 		RelayPort: relayPort, Light: light, Freshness: config.Freshness{TTL: config.Duration(8 * time.Second), Slack: config.Duration(12 * time.Second),
-			Timeout: config.Duration(2 * time.Second), Lag: config.Duration(8 * time.Second), Window: config.Duration(time.Minute), PPM: 100}})
+			Timeout: config.Duration(2 * time.Second), Lag: config.Duration(8 * time.Second), Window: config.Duration(time.Minute), PPM: 100, LogEvery: config.Duration(time.Minute)}})
 	defer func() {
 		cancel()
 		<-done

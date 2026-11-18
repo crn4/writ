@@ -56,7 +56,9 @@ struct Summary: Equatable {
             (health, title, detail, explain) = (.connecting, "Connecting", "First check of the network", "")
         case .status(let s):
             (health, title, detail) = (.connecting, "Paused: out of date", Self.checked(s, now: now))
-            explain = "Traffic waits until this Mac confirms who is in the network."
+            explain = (s.anchors ?? []).contains { $0.error == "reference" }
+                ? "This Mac's saved time reference is ahead of the network, so no anchor's answer counts. Restart the Mac to clear it."
+                : "Traffic waits until this Mac confirms who is in the network."
         case .noSocket where loaded:
             (health, title, detail, explain) = (.connecting, "Starting", "The agent is starting", "")
         case .noSocket:
@@ -69,7 +71,7 @@ struct Summary: Equatable {
     }
 
     static func troubled(_ a: AgentStatus.Anchor, now: Int64, after: Int64) -> Bool {
-        guard a.lastTry > 0, !a.error.isEmpty, a.error != "ahead", a.fails >= 2 else { return false }
+        guard a.lastTry > 0, !["", "ahead", "late", "reference"].contains(a.error), a.fails >= 2 else { return false }
         return a.lastOk == 0 || now - a.lastOk >= after
     }
 
@@ -92,6 +94,7 @@ struct Summary: Equatable {
         case "ahead": return "Anchor \(host) is ahead of this Mac · checked \(Format.ago(now - a.lastTry))"
         case "unreachable": return "Anchor \(host) is not answering" + since
         case "tls": return "Anchor \(host) fails the TLS check" + since
+        case "reference": return "Anchor \(host) answers, but this Mac's saved time reference is ahead of the network, so no answer counts; restarting the Mac clears it" + since
         case "late": return "Anchor \(host) answered after the time limit, as after this Mac slept" + since
         case "http 503": return "Anchor \(host) is not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Anchor \(host): its answer fails verification" + since

@@ -3,9 +3,11 @@ package gate
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,15 +36,14 @@ var refusals = [...]error{
 }
 
 func refused(r fresh.Refusal) miss {
-	c := classNotCounted
-	if r == fresh.RefusedReference {
-		c = classBelowReference
-	}
 	err := refusals[fresh.RefusedNone]
 	if int(r) < len(refusals) {
 		err = refusals[r]
 	}
-	return miss{code: CodeStale, class: c, err: err}
+	if r == fresh.RefusedReference {
+		return miss{code: CodeReference, class: classBelowReference, err: err}
+	}
+	return miss{code: CodeStale, class: classNotCounted, err: err}
 }
 
 type class uint8
@@ -134,10 +135,20 @@ func handshake(err error) bool {
 		errors.Is(err, anchortls.ErrAnchor) || errors.Is(err, anchortls.ErrExpired)
 }
 
+var localSource = regexp.MustCompile(`(\[[0-9A-Fa-f:.%a-z]+\]|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):[0-9]+->`)
+
 func describe(err error) string {
+	return localSource.ReplaceAllString(plain(err), "")
+}
+
+func headFailed(err error) error {
+	return fmt.Errorf("%w: %s", errHead, describe(err))
+}
+
+func plain(err error) string {
 	switch e := err.(type) {
 	case *url.Error:
-		return origin(e.URL) + ": " + describe(e.Err)
+		return origin(e.URL) + ": " + plain(e.Err)
 	case *net.OpError:
 		s := e.Op
 		if e.Net != "" {
@@ -147,13 +158,31 @@ func describe(err error) string {
 			s += " " + e.Addr.String()
 		}
 		if e.Err != nil {
-			s += ": " + describe(e.Err)
+			s += ": " + plain(e.Err)
 		}
 		return s
 	case *net.DNSError:
 		return "lookup " + e.Name + ": " + lookupFailure(e)
 	}
-	return err.Error()
+	s := err.Error()
+	for _, inner := range unwrapped(err) {
+		if raw := inner.Error(); raw != "" {
+			s = strings.Replace(s, raw, plain(inner), 1)
+		}
+	}
+	return s
+}
+
+func unwrapped(err error) []error {
+	switch e := err.(type) {
+	case interface{ Unwrap() error }:
+		if inner := e.Unwrap(); inner != nil {
+			return []error{inner}
+		}
+	case interface{ Unwrap() []error }:
+		return e.Unwrap()
+	}
+	return nil
 }
 
 func origin(raw string) string {

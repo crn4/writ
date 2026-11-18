@@ -7,7 +7,7 @@ enum AnchorState: String, CaseIterable {
 
     static func of(_ a: AgentStatus.Anchor) -> AnchorState {
         if a.lastTry == 0 { return .notAsked }
-        return a.error.isEmpty || a.error == "ahead" ? .answering : .failing
+        return ["", "ahead", "late"].contains(a.error) ? .answering : .failing
     }
 
     var section: String {

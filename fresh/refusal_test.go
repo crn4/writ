@@ -1,6 +1,73 @@
 package fresh
 
-import "testing"
+import (
+	"math/rand/v2"
+	"slices"
+	"testing"
+)
+
+func cloneRule(r *Rule) *Rule {
+	c := *r
+	c.s.Counted = slices.Clone(r.s.Counted)
+	return &c
+}
+
+func TestRuleRefusalMatchesAnswer(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	trust := ruleParams.Trust
+	seen := map[Refusal]int{}
+	heardAt := func(clock uint64) (*Heard, BootID, uint64) {
+		h := &Heard{Anchor: anchorID(byte(1 + rng.IntN(3))), Height: uint64(1 + rng.IntN(6)), Clock: clock}
+		h.Time = uint64(int64(1000+clock) + int64(rng.IntN(121)) - 60)
+		if rng.IntN(8) == 0 {
+			h.Time += trust
+		}
+		h.HeadTime = h.Time
+		if rng.IntN(10) == 0 {
+			h.HeadTime = h.Time - trust - 1
+		}
+		return h, BootID{byte(1 + rng.IntN(2))}, h.Time + uint64(rng.IntN(31))
+	}
+	for range 3000 {
+		r, err := NewRule(ruleParams, RuleState{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		clock := uint64(100)
+		for range rng.IntN(12) {
+			clock += uint64(rng.IntN(400))
+			h, boot, ac := heardAt(clock)
+			var newest *Heard
+			if r.Answer(h, boot, ac) {
+				newest = h
+			}
+			if rng.IntN(2) == 0 {
+				r.Round(clock, boot, weights(3), newest)
+			}
+		}
+		for range 8 {
+			h, boot, ac := heardAt(clock + uint64(rng.IntN(600)))
+			if g := r.State().Grant; g.OK && rng.IntN(3) == 0 {
+				h.Height, h.Time, h.HeadTime, ac = g.Height, g.Time, g.Time, g.Time
+			}
+			before := cloneRule(r).Refusal(h, boot, ac)
+			after := cloneRule(r)
+			counted := after.Answer(h, boot, ac)
+			if counted != (before == RefusedNone) {
+				t.Fatalf("Answer counted %v, Refusal %d: state %+v, heard %+v, boot %v, anchor clock %d", counted, before, r.State(), h, boot, ac)
+			}
+			if !counted && after.Refusal(h, boot, ac) != before {
+				t.Fatalf("Refusal %d before the answer, %d after it", before, after.Refusal(h, boot, ac))
+			}
+			seen[before]++
+		}
+	}
+	for k := RefusedNone; k <= RefusedTrust; k++ {
+		if seen[k] == 0 {
+			t.Fatalf("no case of refusal %d among %v", k, seen)
+		}
+	}
+}
 
 func TestRuleRefusal(t *testing.T) {
 	trust := ruleParams.Trust

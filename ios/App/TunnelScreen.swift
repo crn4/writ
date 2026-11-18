@@ -255,7 +255,9 @@ struct PhoneSummary: Equatable {
         }
         if !s.fresh {
             (tone, title, detail) = (.warn, "Paused: out of date", Self.checked(s, now: now))
-            problem = Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now. If it stays paused for long, Start over is in Details.", fix: nil)
+            problem = (s.anchors ?? []).contains { $0.error == "reference" }
+                ? Problem(tone: .warn, title: "Traffic paused", body: "This iPhone's saved time reference is ahead of the network, so no anchor's answer counts. Restart the iPhone, or use Start over, to clear it.", fix: ProblemBanner.startOver)
+                : Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now. If it stays paused for long, Start over is in Details.", fix: nil)
             return
         }
         if !s.up {
@@ -360,7 +362,7 @@ enum AnchorState: String, CaseIterable {
 
     static func of(_ a: AnchorEntry) -> AnchorState {
         if a.lastTry == 0 { return .notAsked }
-        return a.error.isEmpty || a.error == "ahead" ? .answering : .failing
+        return ["", "ahead", "late"].contains(a.error) ? .answering : .failing
     }
 
     var section: String {
@@ -440,6 +442,7 @@ struct AnchorList: Equatable {
         case "ahead": return "Ahead of this iPhone · checked \(Words.ago(now - a.lastTry))"
         case "unreachable": return "Not answering" + since
         case "tls": return "Fails the TLS check" + since
+        case "reference": return "Answers, but this iPhone's saved time reference is ahead of the network, so no answer counts; restarting the iPhone or Start over clears it" + since
         case "late": return "Answered after the time limit, as after this iPhone slept" + since
         case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Its answer fails verification" + since
