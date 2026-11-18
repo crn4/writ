@@ -122,7 +122,6 @@ type Gate struct {
 	tries       []Try
 	told        bool
 	toldAt      uint64
-	last        outcome
 }
 
 func New(cfg Config, endpoints []Entry, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
@@ -260,11 +259,11 @@ func (g *Gate) record(name string, code Code, status uint16) {
 	}
 }
 
-func failing(code Code) bool { return code != CodeOK && code != CodeNone }
+func failing(code Code) bool { return code != CodeOK && code != CodeNone && code != CodeLate }
 
 func (g *Gate) late(asked, back uint64) bool {
 	limit := uint64((g.cfg.Timeout+time.Second-1)/time.Second) + 1
-	return back < asked || back-asked > limit
+	return back-asked > limit
 }
 
 func (g *Gate) Due(applied uint64) bool {
@@ -327,6 +326,10 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		g.mu.Lock()
 		counted := g.rule.Answer(h, boot, a.Clock)
 		covered := g.rule.Covered(h.Clock, weights)
+		why := fresh.RefusedNone
+		if !counted {
+			why = g.rule.Refusal(h, boot, a.Clock)
+		}
 		g.mu.Unlock()
 		if counted {
 			online = true
@@ -334,7 +337,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 			g.record(eps[i].Name, CodeOK, 0)
 		} else {
 			failed[i] = true
-			sum.add(i, eps[i].Name, miss{code: CodeStale, class: classNotCounted, err: errNotCounted})
+			sum.add(i, eps[i].Name, refused(why))
 			g.record(eps[i].Name, CodeStale, 0)
 		}
 		if counted && newer(h, newest) {
@@ -462,7 +465,7 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	g.provisional = 0
 	g.mu.Unlock()
 	if err != nil {
-		return nil, nil, miss{code: CodeInvalid, class: classInvalid, err: fmt.Errorf("%w: %w", errHead, err)}
+		return nil, nil, miss{code: CodeInvalid, class: classInvalid, err: fmt.Errorf("%w: %s", errHead, describe(err))}
 	}
 	if head.Height != a.Pulse.Height {
 		return nil, nil, invalid(errHead)

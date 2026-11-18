@@ -72,8 +72,12 @@ type Freshness struct {
 	LogEvery Duration `json:"log_every"`
 }
 
+func (f *Freshness) Answered() Duration {
+	return (f.Timeout+Duration(time.Second)-1)/Duration(time.Second)*Duration(time.Second) + Duration(2*time.Second)
+}
+
 func (f *Freshness) DriftFloor() Duration {
-	return f.Lag + f.Timeout + Duration(2*time.Duration(f.PPM)*time.Duration(f.Window)/1_000_000)
+	return f.Lag + f.Answered() + Duration(2*time.Duration(f.PPM)*time.Duration(f.Window)/1_000_000)
 }
 
 func (f *Freshness) Rule(trust Duration) fresh.RuleParams {
@@ -326,8 +330,8 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	switch {
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout, f.LogEvery),
-		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Timeout,
-		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
+		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Answered(),
+		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, f.LogEvery%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
 		!pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid
 	}

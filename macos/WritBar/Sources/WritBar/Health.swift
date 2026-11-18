@@ -95,7 +95,7 @@ struct Summary: Equatable {
         case "late": return "Anchor \(host) answered after the time limit, as after this Mac slept" + since
         case "http 503": return "Anchor \(host) is not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Anchor \(host): its answer fails verification" + since
-        case "stale": return "Anchor \(host) lags behind the network" + since
+        case "stale": return "Anchor \(host): its pulse is not counted: behind the network or this Mac's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this Mac's last check" + since
         default: return "Anchor \(host) answers \(a.error)" + since
         }
     }

@@ -108,7 +108,7 @@ func TestRebootClimbsOnlyAfterTheBootsFirstRound(t *testing.T) {
 		t.Skip("runs CometBFT nodes")
 	}
 	c, cfg := firstStart(t)
-	cfg.Light.ClockDrift = config.Duration(12 * time.Second)
+	cfg.Light.ClockDrift = config.Duration(13 * time.Second)
 	cfg.Freshness.Lag, cfg.Freshness.Timeout, cfg.Freshness.Slack = config.Duration(8*time.Second), config.Duration(2*time.Second), config.Duration(12*time.Second)
 	cfg.Freshness.Window = config.Duration(time.Hour)
 	if err := cfg.Validate(); err != nil {

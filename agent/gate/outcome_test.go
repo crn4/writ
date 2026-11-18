@@ -3,12 +3,16 @@ package gate
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +75,11 @@ func TestFailedRoundLog(t *testing.T) {
 			w.anchors[2].silent = true
 			w.anchors[3].lead = params.Lag + 5
 		}, false, `asked=4 answered=3 counted=0 no_answer=1 http=1 invalid=1 not_counted=1 first="https://192.0.2.1:26660: gate: the anchor answered 503"`},
+		{"pulses older than LAG by the anchors' clocks", func(w *world) {
+			for _, a := range w.anchors {
+				a.lead = params.Lag + 5
+			}
+		}, false, `asked=4 answered=4 counted=0 not_counted=4 first="https://192.0.2.1:26660: the pulse is not counted: it is older than LAG by the anchor's own clock"`},
 		{"head does not verify", func(w *world) {
 			p := w.pulse()
 			p.Hash[0] ^= 1
@@ -137,8 +146,10 @@ func TestFailedRoundLogRepeats(t *testing.T) {
 		{"the same within a minute", 30, func() {}, nil},
 		{"the same again within a minute", 29, func() {}, nil},
 		{"the same after a minute", 1, func() {}, []string{silentLine}},
-		{"another summary at once", 1, func() { w.anchors[0].silent, w.anchors[0].status = false, 503 }, []string{failedLine + `asked=4 answered=1 counted=0 no_answer=3 http=1 first="https://192.0.2.1:26660: gate: the anchor answered 503"`}},
-		{"back to the first summary at once", 1, func() { w.anchors[0].silent, w.anchors[0].status = true, 0 }, []string{silentLine}},
+		{"another summary within the minute", 1, func() { w.anchors[0].silent, w.anchors[0].status = false, 503 }, nil},
+		{"the other summary once the minute is over", 59, func() {}, []string{failedLine + `asked=4 answered=1 counted=0 no_answer=3 http=1 first="https://192.0.2.1:26660: gate: the anchor answered 503"`}},
+		{"back to the first summary within the minute", 1, func() { w.anchors[0].silent, w.anchors[0].status = true, 0 }, nil},
+		{"the first summary once the minute is over", 59, func() {}, []string{silentLine}},
 		{"a passed round", 1, func() { setSilent(false) }, nil},
 		{"failing again right after it", 1, func() { setSilent(true) }, []string{silentLine}},
 	}
@@ -187,9 +198,9 @@ func TestTransportFailures(t *testing.T) {
 		code Code
 		text string
 	}{
-		{"not an anchor's certificate", foreign.URL, CodeTLS, "anchortls: not an anchor certificate"},
-		{"plain HTTP", "https://" + strings.TrimPrefix(plain.URL, "http://"), CodeUnreachable, "http: server gave HTTP response to HTTPS client"},
-		{"nobody listens", "https://" + gone, CodeUnreachable, "dial tcp " + gone + ": connect: connection refused"},
+		{"not an anchor's certificate", foreign.URL, CodeTLS, foreign.URL + ": anchortls: not an anchor certificate"},
+		{"plain HTTP", "https://" + strings.TrimPrefix(plain.URL, "http://"), CodeUnreachable, "https://" + strings.TrimPrefix(plain.URL, "http://") + ": http: server gave HTTP response to HTTPS client"},
+		{"nobody listens", "https://" + gone, CodeUnreachable, "https://" + gone + ": dial tcp " + gone + ": connect: connection refused"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -205,5 +216,134 @@ func TestTransportFailures(t *testing.T) {
 				t.Fatalf("%v %q from %v", code, describe(err), err)
 			}
 		})
+	}
+}
+
+func TestBelowTheReferenceLog(t *testing.T) {
+	w := newWorld(t)
+	g, l := w.logged(t, time.Minute)
+	if !round(t, g, w) {
+		t.Fatal("the first round failed")
+	}
+	old := w.pulse()
+	for _, a := range w.anchors {
+		a.stale = &old
+	}
+	w.advance(2 * params.TTL)
+	w.real -= 2 * params.TTL
+	if round(t, g, w) {
+		t.Fatal("an old pulse past eps granted")
+	}
+	want := failedLine + `asked=4 answered=4 counted=0 below_reference=4 first="https://192.0.2.1:26660: the pulse is not counted: its offset is below this node's reference by more than eps"`
+	if got := strings.Join(l.lines(), "\n"); got != want {
+		t.Fatalf("logged\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestSecondClockReadingFails(t *testing.T) {
+	w := newWorld(t)
+	g, l := w.logged(t, time.Minute)
+	for _, a := range w.anchors[1:] {
+		a.silent = true
+	}
+	w.anchors[0].during = func() { w.clock.failNext = true }
+	if round(t, g, w) {
+		t.Fatal("a round passed without a second reading")
+	}
+	if tr := g.Tries(nil)[0]; tr.Code != CodeNone || tr.OK != 0 {
+		t.Fatalf("anchor 0 %+v", tr)
+	}
+	want := failedLine + `asked=4 answered=0 counted=0 no_answer=3 other=1 first="https://192.0.2.1:26660: clock broken"`
+	if got := strings.Join(l.lines(), "\n"); got != want {
+		t.Fatalf("logged\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestHandshakeAndAnswered(t *testing.T) {
+	wrap := func(err error) error { return &url.Error{Op: "Post", URL: "https://192.0.2.1:26660/fresh", Err: err} }
+	cases := []struct {
+		name string
+		err  error
+		tls  bool
+	}{
+		{"record header", wrap(tls.RecordHeaderError{Msg: "bad"}), true},
+		{"certificate verification", wrap(&tls.CertificateVerificationError{Err: errors.New("bad")}), true},
+		{"remote alert", wrap(&net.OpError{Op: "remote error", Err: errors.New("tls: bad certificate")}), true},
+		{"local alert", wrap(&net.OpError{Op: "local error", Err: errors.New("tls: internal error")}), true},
+		{"not an anchor certificate", wrap(anchortls.ErrCert), true},
+		{"malformed binding", wrap(anchortls.ErrBinding), true},
+		{"binding of another chain", wrap(anchortls.ErrChain), true},
+		{"not an anchor of the set", wrap(anchortls.ErrAnchor), true},
+		{"binding expired", wrap(anchortls.ErrExpired), true},
+		{"refused", wrap(&net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connect: connection refused")}), false},
+		{"timeout", wrap(context.DeadlineExceeded), false},
+	}
+	for _, c := range cases {
+		if handshake(c.err) != c.tls {
+			t.Fatalf("%s: tls %v", c.name, !c.tls)
+		}
+	}
+	for c := range classes {
+		var o outcome
+		o.firstAt = 1
+		o.add(0, "a", miss{class: c, err: errors.New("x")})
+		want := c != classNoAnswer && c != classTLS && c != classOther
+		if o.asked != 1 || (o.answered == 1) != want || o.by[c] != 1 {
+			t.Fatalf("%s: %+v", classNames[c], o)
+		}
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	src := &net.TCPAddr{IP: net.IPv4(10, 0, 0, 2), Port: 51234}
+	dst := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 9), Port: 26660}
+	read := &net.OpError{Op: "read", Net: "tcp", Source: src, Addr: dst, Err: errors.New("connection reset by peer")}
+	dns := &net.DNSError{Err: "read udp 10.0.0.2:40000->10.0.0.1:53: i/o timeout", Name: "anchor.example", Server: "10.0.0.1:53", IsTimeout: true}
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"source port dropped", &url.Error{Op: "Post", URL: "https://192.0.2.9:26660/fresh", Err: read}, "https://192.0.2.9:26660: read tcp 192.0.2.9:26660: connection reset by peer"},
+		{"lookup timeout", &url.Error{Op: "Post", URL: "https://anchor.example:26660/fresh", Err: &net.OpError{Op: "dial", Net: "tcp", Err: dns}}, "https://anchor.example:26660: dial tcp: lookup anchor.example: timeout"},
+		{"no such host", &net.DNSError{Err: "no such host", Name: "x.example", IsNotFound: true}, "lookup x.example: no such host"},
+		{"temporary", &net.DNSError{Err: "server misbehaving", Name: "x.example", IsTemporary: true}, "lookup x.example: temporary failure"},
+		{"head check keeps its prefix and source", fmt.Errorf("%w: %s", errHead, describe(&url.Error{Op: "Get", URL: "https://192.0.2.7:26657/block?height=5", Err: read})),
+			"the pulse's block does not verify: https://192.0.2.7:26657: read tcp 192.0.2.9:26660: connection reset by peer"},
+	}
+	for _, c := range cases {
+		if got := describe(c.err); got != c.want {
+			t.Fatalf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLateAnswerIsNoFaultOfTheAnchor(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	w.anchors[0].during = func() { w.advance(3600) }
+	for _, a := range w.anchors[2:] {
+		a.silent = true
+	}
+	for range 3 {
+		w.advance(5)
+		g.Round(ctx, w.set, func() uint64 { return w.head.Height })
+	}
+	tries := g.Tries(nil)
+	if tries[0].Code != CodeLate || tries[0].Fails != 0 || tries[1].Code != CodeOK || tries[2].Fails == 0 {
+		t.Fatalf("tries %+v", tries)
+	}
+}
+
+func TestClockBackDuringTheRequestIsLate(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	w.anchors[0].during = func() { w.clock.now -= 5 }
+	for _, a := range w.anchors[1:] {
+		a.silent = true
+	}
+	g.Round(ctx, w.set, func() uint64 { return w.head.Height })
+	if tr := g.Tries(nil)[0]; tr.Code != CodeLate {
+		t.Fatalf("anchor 0 %+v", tr)
 	}
 }

@@ -87,7 +87,7 @@ final class WritBarTests: XCTestCase {
             ("silent for 10 min", with([ok, anchor("192.0.2.2", lastOk: now - 600, error: "unreachable")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.2 is not answering · last answer 10 min ago"),
             ("clock not synchronized", with([ok, anchor("192.0.2.3", lastOk: now - 900, error: "http 503")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.3 is not ready: clock not synchronized, no pulse yet, or its pulse is stale · last answer 15 min ago"),
             ("fails verification", with([ok, anchor("192.0.2.4", lastOk: now - 700, error: "invalid")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.4: its answer fails verification · last answer 11 min ago"),
-            ("lags behind", with([ok, anchor("192.0.2.5", lastOk: now - 700, error: "stale")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.5 lags behind the network · last answer 11 min ago"),
+            ("lags behind", with([ok, anchor("192.0.2.5", lastOk: now - 700, error: "stale")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.5: its pulse is not counted: behind the network or this Mac's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this Mac's last check · last answer 11 min ago"),
             ("other HTTP status", with([ok, anchor("192.0.2.6", lastOk: now - 700, error: "http 404")]), .attention, "Connected · anchor trouble", "Anchor 192.0.2.6 answers http 404 · last answer 11 min ago"),
             ("one failure, however long ago the last answer", with([ok, anchor("192.0.2.2", lastOk: now - 3000, error: "unreachable", fails: 1)]), .connected, "Connected", "Up to date · checked 38 s ago"),
             ("ahead of this Mac is no fault", with([ok, anchor("192.0.2.7", lastOk: now - 3000, error: "ahead")]), .connected, "Connected", "Up to date · checked 38 s ago"),
@@ -191,9 +191,10 @@ final class WritBarTests: XCTestCase {
         XCTAssertTrue(none.needsWindow)
     }
 
-    func anchors(_ n: Int, failing: Int) -> [AgentStatus.Anchor] {
+    func anchors(_ n: Int, failing: Int, notAsked: Int = 0) -> [AgentStatus.Anchor] {
         (0..<n).map { i in
             let host = "10.0.\(i / 256).\(i % 256)"
+            if i >= n - notAsked { return anchor(host, lastTry: 0, lastOk: 0, error: "", fails: 0) }
             return i < failing
                 ? anchor(host, lastOk: Self.now - 100 * Int64(i + 1), error: "unreachable", fails: UInt32(i + 1))
                 : anchor(host, lastOk: Self.now - 10, error: "", fails: 0)
@@ -201,24 +202,28 @@ final class WritBarTests: XCTestCase {
     }
 
     func testAnchorList() {
-        let cases: [(String, Int, Int, String, [String], String?)] = [
-            ("no anchors", 0, 0, "Anchors: 0 of 0 answering", [], nil),
-            ("one, answering", 1, 0, "Anchors: 1 of 1 answering", [], nil),
-            ("one, not answering", 1, 1, "Anchors: 0 of 1 answering", ["10.0.0.0"], nil),
-            ("four, all answering", 4, 0, "Anchors: 4 of 4 answering", [], nil),
-            ("four, two not answering", 4, 2, "Anchors: 2 of 4 answering", ["10.0.0.1", "10.0.0.0"], nil),
-            ("four, none answering", 4, 4, "Anchors: 0 of 4 answering", ["10.0.0.3", "10.0.0.2", "10.0.0.1"], "+1 more not answering"),
-            ("a hundred, all answering", 100, 0, "Anchors: 100 of 100 answering", [], nil),
-            ("a hundred, ten not answering", 100, 10, "Anchors: 90 of 100 answering", ["10.0.0.9", "10.0.0.8", "10.0.0.7"], "+7 more not answering"),
-            ("a hundred, none answering", 100, 100, "Anchors: 0 of 100 answering", ["10.0.0.99", "10.0.0.98", "10.0.0.97"], "+97 more not answering"),
+        let cases: [(String, Int, Int, Int, String, [String], String?)] = [
+            ("no anchors", 0, 0, 0, "Anchors: 0 of 0 answering", [], nil),
+            ("one, answering", 1, 0, 0, "Anchors: 1 of 1 answering", [], nil),
+            ("one, not answering", 1, 1, 0, "Anchors: 0 of 1 answering", ["10.0.0.0"], nil),
+            ("four, all answering", 4, 0, 0, "Anchors: 4 of 4 answering", [], nil),
+            ("four, two not answering", 4, 2, 0, "Anchors: 2 of 4 answering", ["10.0.0.1", "10.0.0.0"], nil),
+            ("four, none answering", 4, 4, 0, "Anchors: 0 of 4 answering", ["10.0.0.3", "10.0.0.2", "10.0.0.1"], "+1 more not answering"),
+            ("a hundred, all answering", 100, 0, 0, "Anchors: 100 of 100 answering", [], nil),
+            ("a hundred, ten not answering", 100, 10, 0, "Anchors: 90 of 100 answering", ["10.0.0.9", "10.0.0.8", "10.0.0.7"], "+7 more not answering"),
+            ("a hundred, none answering", 100, 100, 0, "Anchors: 0 of 100 answering", ["10.0.0.99", "10.0.0.98", "10.0.0.97"], "+97 more not answering"),
+            ("four after a restart, one asked", 4, 0, 3, "Anchors: 1 of 1 answering · 3 not asked yet", [], nil),
+            ("four, one asked and not answering", 4, 1, 3, "Anchors: 0 of 1 answering · 3 not asked yet", ["10.0.0.0"], nil),
+            ("a hundred after a restart, two asked", 100, 0, 98, "Anchors: 2 of 2 answering · 98 not asked yet", [], nil),
+            ("a hundred, none asked yet", 100, 0, 100, "Anchors: not asked yet", [], nil),
         ]
-        for (name, n, failing, heading, menu, more) in cases {
-            let list = AnchorList(anchors(n, failing: failing).shuffled())
+        for (name, n, failing, notAsked, heading, menu, more) in cases {
+            let list = AnchorList(anchors(n, failing: failing, notAsked: notAsked).shuffled())
             XCTAssertEqual(list.heading, heading, name)
             XCTAssertEqual(list.menu.map { Summary.host($0.url) }, menu, name)
             XCTAssertEqual(list.moreLine, more, name)
             XCTAssertEqual(list.all.count, n, name)
-            XCTAssertEqual(list.sections(query: "").first?.state, failing > 0 ? .failing : n > 0 ? .answering : nil, name)
+            XCTAssertEqual(list.sections(query: "").first?.state, failing > 0 ? .failing : notAsked > 0 ? .notAsked : n > 0 ? .answering : nil, name)
         }
     }
 
@@ -234,7 +239,7 @@ final class WritBarTests: XCTestCase {
             anchor("192.0.2.7", lastOk: now - 900, error: "invalid", fails: 5),
         ])
         XCTAssertEqual(list.all.map { Summary.host($0.url) }, ["192.0.2.5", "192.0.2.7", "192.0.2.4", "192.0.2.2", "192.0.2.3", "192.0.2.1", "192.0.2.6"])
-        XCTAssertEqual(list.heading, "Anchors: 2 of 7 answering")
+        XCTAssertEqual(list.heading, "Anchors: 2 of 6 answering · 1 not asked yet")
         XCTAssertEqual(list.moreLine, "+1 more not answering")
         let cases: [(String, [String: [String]])] = [
             ("", ["failing": ["192.0.2.5", "192.0.2.7", "192.0.2.4", "192.0.2.2"], "notAsked": ["192.0.2.3"], "answering": ["192.0.2.1", "192.0.2.6"]]),

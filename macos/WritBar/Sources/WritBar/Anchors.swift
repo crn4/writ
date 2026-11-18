@@ -55,7 +55,13 @@ struct AnchorList: Equatable {
 
     var answering: Int { all.filter { AnchorState.of($0) == .answering }.count }
     var failing: [AgentStatus.Anchor] { all.filter { AnchorState.of($0) == .failing } }
-    var heading: String { "Anchors: \(answering) of \(all.count) answering" }
+    var notAsked: Int { all.filter { AnchorState.of($0) == .notAsked }.count }
+    var heading: String { "Anchors: " + AnchorList.counts(answering: answering, asked: all.count - notAsked, notAsked: notAsked) }
+
+    static func counts(answering: Int, asked: Int, notAsked: Int) -> String {
+        if asked == 0 && notAsked > 0 { return "not asked yet" }
+        return "\(answering) of \(asked) answering" + (notAsked > 0 ? " · \(notAsked) not asked yet" : "")
+    }
     var menu: [AgentStatus.Anchor] { Array(failing.prefix(Self.shortList)) }
     var more: Int { failing.count - menu.count }
     var moreLine: String? { more > 0 ? "+\(more) more not answering" : nil }

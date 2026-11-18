@@ -402,7 +402,12 @@ struct AnchorList: Equatable {
 
     var answering: Int { all.filter { AnchorState.of($0) == .answering }.count }
     var failing: [AnchorEntry] { all.filter { AnchorState.of($0) == .failing } }
-    var summary: String { "\(answering) of \(all.count) answering" }
+    var notAsked: Int { all.filter { AnchorState.of($0) == .notAsked }.count }
+    var summary: String {
+        let asked = all.count - notAsked
+        if asked == 0 && notAsked > 0 { return "not asked yet" }
+        return "\(answering) of \(asked) answering" + (notAsked > 0 ? " · \(notAsked) not asked yet" : "")
+    }
     var menu: [AnchorEntry] { Array(failing.prefix(Self.shortList)) }
     var more: Int { failing.count - menu.count }
     var moreLine: String? { more > 0 ? "+\(more) more not answering" : nil }
@@ -438,7 +443,7 @@ struct AnchorList: Equatable {
         case "late": return "Answered after the time limit, as after this iPhone slept" + since
         case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Its answer fails verification" + since
-        case "stale": return "Lags behind the network" + since
+        case "stale": return "Its pulse is not counted: behind the network or this iPhone's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this iPhone's last check" + since
         default: return "Answers \(a.error)" + since
         }
     }

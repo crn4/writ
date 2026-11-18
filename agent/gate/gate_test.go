@@ -23,11 +23,19 @@ var (
 )
 
 type clock struct {
-	now  uint64
-	boot fresh.BootID
+	now      uint64
+	boot     fresh.BootID
+	failNext bool
 }
 
-func (c *clock) Seconds() (uint64, error)    { return c.now, nil }
+func (c *clock) Seconds() (uint64, error) {
+	if c.failNext {
+		c.failNext = false
+		return 0, errors.New("clock broken")
+	}
+	return c.now, nil
+}
+
 func (c *clock) Boot() (fresh.BootID, error) { return c.boot, nil }
 
 type anchor struct {
@@ -87,6 +95,7 @@ type world struct {
 	floor   uint64
 	beyond  uint64
 	inCheck func()
+	timeout time.Duration
 }
 
 func newWorld(t *testing.T) *world {
@@ -163,7 +172,11 @@ func (w *world) entries() []Entry {
 func (w *world) gate(t *testing.T) *Gate {
 	t.Helper()
 	es := w.entries()
-	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path}, es, w.check, w.sets, w.clock,
+	timeout := time.Second
+	if w.timeout > 0 {
+		timeout = w.timeout
+	}
+	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: timeout, SavePath: w.path}, es, w.check, w.sets, w.clock,
 		func() time.Time { return time.Unix(int64(w.real), 0) })
 	if err != nil {
 		t.Fatal(err)
@@ -618,18 +631,22 @@ func TestTimedPerBoot(t *testing.T) {
 func TestLateAnswer(t *testing.T) {
 	cases := []struct {
 		name       string
+		timeout    time.Duration
 		ask, check uint64
 		counted    bool
 	}{
-		{"on time", 0, 0, true},
-		{"within the timeout", 2, 0, true},
-		{"past the timeout", 3, 0, false},
-		{"an hour of sleep during the request", 3600, 0, false},
-		{"an hour inside the header check", 0, 3600, true},
+		{"on time", time.Second, 0, 0, true},
+		{"within the timeout", time.Second, 2, 0, true},
+		{"past the timeout", time.Second, 3, 0, false},
+		{"within a timeout of 1.5 s, rounded up", 1500 * time.Millisecond, 3, 0, true},
+		{"past a timeout of 1.5 s, rounded up", 1500 * time.Millisecond, 4, 0, false},
+		{"an hour of sleep during the request", time.Second, 3600, 0, false},
+		{"an hour inside the header check", time.Second, 0, 3600, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t)
+			w.timeout = c.timeout
 			g := w.gate(t)
 			if !round(t, g, w) {
 				t.Fatal("the first round failed")

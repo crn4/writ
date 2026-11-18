@@ -121,7 +121,7 @@ func TestFreshAtStart(t *testing.T) {
 	gen := writeGenesis(t, &c.G)
 	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
 	for _, n := range []*node{srv, cli} {
-		n.cfg.Freshness.TTL, n.cfg.Freshness.Slack = config.Duration(30*time.Second), config.Duration(10*time.Second)
+		n.cfg.Freshness.TTL, n.cfg.Freshness.Slack = config.Duration(30*time.Second), config.Duration(12*time.Second)
 		n.cfg.Endpoints.Interval = config.Default().Endpoints.Interval
 		if err := n.cfg.Validate(); err != nil {
 			t.Fatal(err)
