@@ -66,6 +66,10 @@ struct AnchorList: Equatable {
     var more: Int { failing.count - menu.count }
     var moreLine: String? { more > 0 ? "+\(more) more not answering" : nil }
 
+    static func ownReference(_ anchors: [AgentStatus.Anchor]) -> Bool {
+        3 * anchors.filter { $0.error == "reference" }.count > anchors.count
+    }
+
     static func matches(_ a: AgentStatus.Anchor, _ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty || a.url.lowercased().contains(q)

@@ -255,8 +255,8 @@ struct PhoneSummary: Equatable {
         }
         if !s.fresh {
             (tone, title, detail) = (.warn, "Paused: out of date", Self.checked(s, now: now))
-            problem = (s.anchors ?? []).contains { $0.error == "reference" }
-                ? Problem(tone: .warn, title: "Traffic paused", body: "This iPhone's saved time reference is ahead of the network, so no anchor's answer counts. Restart the iPhone, or use Start over, to clear it.", fix: ProblemBanner.startOver)
+            problem = AnchorList.ownReference(s.anchors ?? [])
+                ? Problem(tone: .warn, title: "Restart the iPhone", body: "Its saved time reference is ahead of the network, so no anchor's answer counts and traffic is paused. Restarting the iPhone clears it; if it does not, Start over is in Details.", fix: nil)
                 : Problem(tone: .warn, title: "Traffic paused", body: "writ only passes traffic while this iPhone has recently confirmed who is in the network. Retrying now. If it stays paused for long, Start over is in Details.", fix: nil)
             return
         }
@@ -414,6 +414,10 @@ struct AnchorList: Equatable {
     var more: Int { failing.count - menu.count }
     var moreLine: String? { more > 0 ? "+\(more) more not answering" : nil }
 
+    static func ownReference(_ anchors: [AnchorEntry]) -> Bool {
+        3 * anchors.filter { $0.error == "reference" }.count > anchors.count
+    }
+
     static func matches(_ a: AnchorEntry, _ query: String) -> Bool {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty || a.url.lowercased().contains(q)
@@ -442,7 +446,7 @@ struct AnchorList: Equatable {
         case "ahead": return "Ahead of this iPhone · checked \(Words.ago(now - a.lastTry))"
         case "unreachable": return "Not answering" + since
         case "tls": return "Fails the TLS check" + since
-        case "reference": return "Answers, but this iPhone's saved time reference is ahead of the network, so no answer counts; restarting the iPhone or Start over clears it" + since
+        case "reference": return "Its pulse is not counted: older than this iPhone's saved time reference allows" + since
         case "late": return "Answered after the time limit, as after this iPhone slept" + since
         case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Its answer fails verification" + since

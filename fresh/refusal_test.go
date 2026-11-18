@@ -2,6 +2,7 @@ package fresh
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -50,7 +51,11 @@ func TestRuleRefusalMatchesAnswer(t *testing.T) {
 			if g := r.State().Grant; g.OK && rng.IntN(3) == 0 {
 				h.Height, h.Time, h.HeadTime, ac = g.Height, g.Time, g.Time, g.Time
 			}
-			before := cloneRule(r).Refusal(h, boot, ac)
+			probe := cloneRule(r)
+			before := r.Refusal(h, boot, ac)
+			if !reflect.DeepEqual(r, probe) {
+				t.Fatalf("Refusal changed the rule: %+v, was %+v", r.State(), probe.State())
+			}
 			after := cloneRule(r)
 			counted := after.Answer(h, boot, ac)
 			if counted != (before == RefusedNone) {
@@ -82,6 +87,7 @@ func TestRuleRefusal(t *testing.T) {
 		{"block older than the trusting period", &Heard{Anchor: anchorID(1), Height: 6, HeadTime: 1000, Time: 1001 + trust, Clock: 250}, 1001 + trust, RefusedHeadAge},
 		{"not newer than the grant", heard(1, 4, 1300, 400), 1300, RefusedHeight},
 		{"below the reference by more than eps", heard(1, 5, 1150, 291), 1150, RefusedReference},
+		{"below the grant and below the reference", heard(1, 4, 1150, 291), 1150, RefusedHeight},
 		{"past the trusting period of the grant", heard(1, 6, 1000+trust, 100+trust), 1000 + trust, RefusedTrust},
 	}
 	for _, c := range cases {

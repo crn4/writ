@@ -243,12 +243,24 @@ func TestBelowTheReferenceLog(t *testing.T) {
 			t.Fatalf("anchor %d %+v", i, tr)
 		}
 	}
-	w.anchors[0].stale = nil
-	w.advance(5)
-	round(t, g, w)
 	for i, tr := range g.Tries(nil) {
 		if tr.Fails != 0 {
-			t.Fatalf("anchor %d blamed for this node's reference: %+v", i, tr)
+			t.Fatalf("anchor %d failed in a round where nothing counted: %+v", i, tr)
+		}
+	}
+	w.anchors[0].stale = nil
+	w.advance(params.Window + 1)
+	w.real -= params.Window + 1
+	if round(t, g, w) {
+		t.Fatal("one anchor of four covered the set")
+	}
+	for i, tr := range g.Tries(nil) {
+		want, code := uint32(1), CodeReference
+		if i == 0 {
+			want, code = 0, CodeOK
+		}
+		if tr.Fails != want || tr.Code != code {
+			t.Fatalf("anchor %d after a round where anchor 0 counted: %+v", i, tr)
 		}
 	}
 }
@@ -354,6 +366,7 @@ func TestDescribe(t *testing.T) {
 			&url.Error{Op: "Get", URL: "https://192.0.2.7:26657/block?height=5", Err: read},
 			&url.Error{Op: "Get", URL: "https://anchor.example:26657/block?height=5", Err: &net.OpError{Op: "dial", Net: "tcp", Err: dns}}))),
 			"the pulse's block does not verify: follow: no anchor gave the block: https://192.0.2.7:26657: read tcp 192.0.2.9:26660: connection reset by peer\nhttps://anchor.example:26657: dial tcp: lookup anchor.example: timeout"},
+		{"a zoned source", errors.New("read tcp [fe80::1%Wi-Fi_2]:51000->[fe80::7%Wi-Fi_2]:26657: i/o timeout"), "read tcp [fe80::7%Wi-Fi_2]:26657: i/o timeout"},
 		{"head check wrapped as text", headFailed(fmt.Errorf("follow: the witness withheld the block: %v", &url.Error{Op: "Get", URL: "https://[2001:db8::7]:26657/block", Err: &net.OpError{Op: "read", Net: "tcp",
 			Source: &net.TCPAddr{IP: net.ParseIP("2001:db8::2"), Port: 51000}, Addr: &net.TCPAddr{IP: net.ParseIP("2001:db8::7"), Port: 26657}, Err: errors.New("i/o timeout")}})),
 			"the pulse's block does not verify: follow: the witness withheld the block: Get \"https://[2001:db8::7]:26657/block\": read tcp [2001:db8::7]:26657: i/o timeout"},

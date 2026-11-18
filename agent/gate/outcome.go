@@ -135,7 +135,7 @@ func handshake(err error) bool {
 		errors.Is(err, anchortls.ErrAnchor) || errors.Is(err, anchortls.ErrExpired)
 }
 
-var localSource = regexp.MustCompile(`(\[[0-9A-Fa-f:.%a-z]+\]|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):[0-9]+->`)
+var localSource = regexp.MustCompile(`(\[[0-9A-Za-z:.%_-]+\]|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):[0-9]+->`)
 
 func describe(err error) string {
 	return localSource.ReplaceAllString(plain(err), "")

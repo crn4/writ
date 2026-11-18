@@ -340,7 +340,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 			g.record(eps[i].Name, CodeOK, 0)
 		} else {
 			m := refused(why)
-			failed[i] = m.code != CodeReference
+			failed[i] = true
 			sum.add(i, eps[i].Name, m)
 			g.record(eps[i].Name, m.code, 0)
 		}
