@@ -267,6 +267,7 @@ final class WritBarTests: XCTestCase {
             ("one anchor, its pulse below the reference", [ref("192.0.2.1")], restart),
             ("four of four", [ref("192.0.2.1"), ref("192.0.2.2"), ref("192.0.2.3"), ref("192.0.2.4")], restart),
             ("two of four", [ref("192.0.2.1"), ref("192.0.2.2"), down("192.0.2.3"), down("192.0.2.4")], restart),
+            ("one of four, three not asked yet", [ref("192.0.2.1"), self.anchor("192.0.2.2", lastTry: 0, lastOk: 0, error: "", fails: 0), self.anchor("192.0.2.3", lastTry: 0, lastOk: 0, error: "", fails: 0), self.anchor("192.0.2.4", lastTry: 0, lastOk: 0, error: "", fails: 0)], waits),
             ("one of four, a faulty anchor alone", [ref("192.0.2.1"), down("192.0.2.2"), down("192.0.2.3"), down("192.0.2.4")], waits),
             ("one of three", [ref("192.0.2.1"), down("192.0.2.2"), down("192.0.2.3")], waits),
             ("none", [down("192.0.2.1")], waits),
