@@ -34,6 +34,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -97,7 +98,7 @@ func TestMain(m *testing.M) {
 	if testing.Short() {
 		os.Exit(m.Run())
 	}
-	dir, err := os.MkdirTemp("", "writ-anchor-bin")
+	dir, err := tmpbin.Dir()
 	if err != nil {
 		panic(err)
 	}

@@ -775,6 +775,26 @@ def run(cmd, cwd, timeout, env=None):
     except BaseException:
         kill_child()
         raise
+    finally:
+        clear_gotmp()
+
+
+def clear_gotmp():
+    d = os.environ.get("GOTMPDIR", "")
+    if not os.path.basename(d).startswith("writ-gotmp-"):
+        return
+    try:
+        entries = list(os.scandir(d))
+    except FileNotFoundError:
+        return
+    for e in entries:
+        if e.is_dir(follow_symlinks=False):
+            shutil.rmtree(e.path, ignore_errors=True)
+        else:
+            try:
+                os.unlink(e.path)
+            except OSError:
+                pass
 
 
 def generate(work):
@@ -3152,11 +3172,22 @@ if __name__ == "__main__":
             sys.exit("--fuzz and --quint-only judge fold mutants only")
         names = names or [n for n in MUTANTS if n not in PACKAGES]
     names = names or list(MUTANTS)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    cache = snapshot = None
+    stops = (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP, signal.SIGINT)
+
+    def stop(code):
+        for s in stops:
+            signal.signal(s, signal.SIG_IGN)
+        sys.exit(code)
+
+    for sig, code in ((signal.SIGTERM, 143), (signal.SIGALRM, 142), (signal.SIGHUP, 129), (signal.SIGINT, 130)):
+        if signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, lambda *_, c=code: stop(c))
+    cache = snapshot = gotmp = None
     try:
         cache = tempfile.mkdtemp(prefix="writ-gocache-")
         os.environ["GOCACHE"] = cache
+        gotmp = tempfile.mkdtemp(prefix="writ-gotmp-")
+        os.environ["GOTMPDIR"] = gotmp
         os.environ["GOFLAGS"] = (os.environ.get("GOFLAGS", "") + " -trimpath").strip()
         snapshot = tempfile.mkdtemp(prefix="writ-src-")
         copy_tree(snapshot, ROOT)
@@ -3170,10 +3201,10 @@ if __name__ == "__main__":
             print(f"{name}: {verdict}", flush=True)
         print(f"{len(names) - missed} of {len(names)} caught, {skipped} not run", flush=True)
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        for sig in stops:
+            signal.signal(sig, signal.SIG_IGN)
         kill_child()
-        for d in (snapshot, cache):
+        for d in (snapshot, cache, gotmp):
             if d:
                 shutil.rmtree(d, ignore_errors=True)
     sys.exit(1 if missed else 0)

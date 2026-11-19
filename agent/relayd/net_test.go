@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -37,7 +38,7 @@ func TestMain(m *testing.M) {
 	if testing.Short() {
 		os.Exit(m.Run())
 	}
-	dir, err := os.MkdirTemp("", "writ-anchor-bin")
+	dir, err := tmpbin.Dir()
 	if err != nil {
 		panic(err)
 	}
