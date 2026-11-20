@@ -81,21 +81,9 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	if err := unused(home, cfg); err != nil {
 		return out, err
 	}
-	kb, err := os.ReadFile(cfg.PrivValidatorKeyFile())
+	validator, err := validatorKey(cfg)
 	if err != nil {
 		return out, err
-	}
-	var f struct {
-		PubKey json.RawMessage `json:"pub_key"`
-	}
-	err = json.Unmarshal(kb, &f)
-	clear(kb)
-	var validator crypto.PubKey
-	if err == nil && len(f.PubKey) > 0 {
-		err = cmtjson.Unmarshal(f.PubKey, &validator)
-	}
-	if err != nil || validator == nil {
-		return out, ErrNoKeys
 	}
 	nk, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
 	if err != nil {
@@ -111,7 +99,7 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(validator.Bytes()), Freshness: genesis.KeyOf(fp)}
+	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(validator), Freshness: genesis.KeyOf(fp)}
 	out.Node = nk.ID()
 	out.ChainID = g.ChainID
 	member := slices.Contains(g.Anchors, out.Anchor)
@@ -190,6 +178,26 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	}
 	out.Genesis = sha256.Sum256(b)
 	return out, nil
+}
+
+func validatorKey(cfg *cmtcfg.Config) ([]byte, error) {
+	kb, err := os.ReadFile(cfg.PrivValidatorKeyFile())
+	if err != nil {
+		return nil, err
+	}
+	var f struct {
+		PubKey json.RawMessage `json:"pub_key"`
+	}
+	err = json.Unmarshal(kb, &f)
+	clear(kb)
+	var validator crypto.PubKey
+	if err == nil && len(f.PubKey) > 0 {
+		err = cmtjson.Unmarshal(f.PubKey, &validator)
+	}
+	if err != nil || validator == nil {
+		return nil, ErrNoKeys
+	}
+	return validator.Bytes(), nil
 }
 
 func unused(home string, cfg *cmtcfg.Config) error {

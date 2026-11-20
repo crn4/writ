@@ -439,24 +439,24 @@ MUTANTS = {
     "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
     "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
     "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
-    "bootAtOrAboveRoot": [("agent/follow/boot.go", "\tif first.Height >= uint64(b.Root.Height) || first.Size > b.Max {", "\tif first.Height > uint64(b.Root.Height) || first.Size > b.Max {")],
-    "bootNoSizeCap": [("agent/follow/boot.go", " || first.Size > b.Max {", " {")],
+    "bootAtOrAboveRoot": [("snapstart/snapstart.go", "\tif first.Height >= below || first.Size > max {", "\tif first.Height > below || first.Size > max {")],
+    "bootNoSizeCap": [("snapstart/snapstart.go", " || first.Size > max {", " {")],
     "bootNoMarker": [("agent/follow/boot.go", "\tif err := os.WriteFile(b.marker(), nil, 0o600); err != nil {\n\t\treturn 0, err\n\t}\n", "")],
     "bootMarkerDeferred": [("agent/follow/boot.go", "\tsources := make([]Through, len(b.Sources))\n", "\tdefer os.Remove(b.marker())\n\tsources := make([]Through, len(b.Sources))\n")],
-    "bootAnyAppHashLength": [("agent/follow/boot.go", "\tif len(next.Header.AppHash) != sha256.Size {", "\tif len(next.Header.AppHash) != sha256.Size && false {")],
-    "bootPieceHeight": [("agent/follow/boot.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
-    "bootPieceSize": [("agent/follow/boot.go", " || p.Size != first.Size || ", " || ")],
-    "bootPieceOverrun": [("agent/follow/boot.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
+    "bootAnyAppHashLength": [("snapstart/snapstart.go", "\tif len(next.Header.AppHash) != sha256.Size {", "\tif len(next.Header.AppHash) != sha256.Size && false {")],
+    "bootPieceHeight": [("snapstart/snapstart.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
+    "bootPieceSize": [("snapstart/snapstart.go", " || p.Size != first.Size || ", " || ")],
+    "bootPieceOverrun": [("snapstart/snapstart.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
     "bootFirstSourceOnly": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
-    "bootAnyNextSet": [("agent/follow/boot.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
+    "bootAnyNextSet": [("snapstart/snapstart.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
     "phoneBootNoTrust": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tif err := saveRoot(c.dir, r); err != nil {")],
     "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)\n\t}\n", "")],
     "phoneBootNoSave": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tr.trust = trust\n\tif err := error(nil); err != nil {")],
     "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)", "\tif true || set.Snapshot {\n\t\tc.boot(&r)")],
     "bootIgnoresMarker": [("agent/follow/boot.go", "\tif _, err := os.Lstat(b.marker()); err == nil {", "\tif _, err := os.Lstat(b.marker()); err == nil && false {")],
-    "bootNoLastBlock": [("agent/follow/boot.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
-    "bootUnsigned": [("agent/follow/boot.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
+    "bootNoLastBlock": [("snapstart/snapstart.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
+    "bootUnsigned": [("snapstart/snapstart.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
     "bootInstallBeforeRoot": [("agent/follow/boot.go", "\tif err := pin.trusted(ctx); err != nil {\n\t\treturn 0, err\n\t}\n\tif int64(l.Height()) < b.Root.Height {\n\t\treturn 0, ErrPending\n\t}\n", "\t_ = pin\n")],
     "bootKeepsStaging": [("agent/follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {", "\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
@@ -699,7 +699,7 @@ FOLLOW_MUTANTS = {
     'rootAppHashFirst': [('agent/follow/root.go', '\tvals, ok := validators(l, k-2)\n', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {\n\t\treturn ErrDiverged\n\t}\n\tvals, ok := validators(l, k-2)\n')],
     'followBlockBelowLedger': [('agent/follow/follow.go', '\tif k <= int64(l.Height()) || k > last {', '\tif k > last {')],
     'followBlockAbovePage': [('agent/follow/follow.go', '\tif k <= int64(l.Height()) || k > last {', '\tif k <= int64(l.Height()) {')],
-    'blocksPreallocates': [('agent/follow/blocks.go', '\tp := Page{Last: int64(last)}\n', '\tp := Page{Last: int64(last), Blocks: make([]Delivered, 0, n)}\n')],
+    'blocksPreallocates': [('snapstart/blocks.go', '\tp := Page{Last: int64(last)}\n', '\tp := Page{Last: int64(last), Blocks: make([]Delivered, 0, n)}\n')],
 }
 MUTANTS.update(FOLLOW_MUTANTS)
 PACKAGES.update({name: "agent" for name in FOLLOW_MUTANTS})
@@ -807,7 +807,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr")
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "docs", "assets")
 
 
@@ -2074,7 +2074,7 @@ VERIFIER_MUTANTS = {
     "blocksWithToAlways": [("anchor/blocks.go", "\tif withTo && len(picked) < x.cfg.MaxBlocks", "\tif len(picked) < x.cfg.MaxBlocks")],
     "blocksWithToTwice": [("anchor/blocks.go", " && (len(picked) == 0 || picked[len(picked)-1] != to) {", " {")],
     "blocksWithToPastCount": [("anchor/blocks.go", " && len(picked) < x.cfg.MaxBlocks && (len(picked) == 0 ||", " && (len(picked) == 0 ||")],
-    "throughNoTail": [("agent/follow/blocks.go", "\tif p.Last == to && (len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != to) {", "\tif false {")],
+    "throughNoTail": [("snapstart/blocks.go", "\tif p.Last == to && (len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != to) {", "\tif false {")],
 }
 MUTANTS.update(VERIFIER_MUTANTS)
 PACKAGES.update({name: DIFF for name, e in VERIFIER_MUTANTS.items() if e[0][0].startswith("block/")})
@@ -2200,7 +2200,7 @@ PACKAGES.update({name: "agent/chain:Test.*" for name in ("chainKeysStale", "chai
 PACKAGES.update({"cliNoBound": "agent/clichain:TestFollowRefusesAnUncheckableTrustedBlock", "cliTrustBelow": "./cli/"})
 PACKAGES.update({"agentImportsComet": "agent/follow:TestBinariesWithoutComet", "classifyFatalUnreachable": "agent/clichain:TestClassify",
                  "classifyNoHint": "agent/clichain:TestClassify", "configNoHeadTimeout": "agent/config:Test.*", "configNoStatusLimit": "agent/config:Test.*"})
-PACKAGES.update({name: "agent/follow:Test(Climbs(SparseBlocks|InPages)|Climb(TimeoutIsNotAMissingBlock|AsksASecondSource|FromBelowTheRoot)|QuietChainClimbsInOneRequest|NonEmptyHead|LaggingHeadIsIgnored|RefusesBadBlocks|HeadWithinTheDrift|TimeRisesWithinAPage|UnsignedStateIsNotWithholding|AppliedBlocksAreRefused|BlocksWithinOneSecond|WithheldBlocks|KeepsBlocksBeforeABadOne|UnreachableSourcesRotate|Resume|FirstSourceIsRandom|Target|DecodeStatus|HTTPTip|Until|Saved|Bound|DisputedHeads|PinnedSaved|HTTPBlocks|DecodePage.*|Fatal|Root|Pinned(Root|RefusalSticks|UnsignedTrustedBlock|LedgerPastTheTrustedBlock|Ages|Heads|HeadMustBeSigned|Withheld|Config|RootConflictFromOneSource|ReopenAtABlockWithTransactions|HeadsWithinTheDrift))" for name in FOLLOW_MUTANTS if name in MUTANTS and MUTANTS[name][0][0].startswith("agent/follow/")})
+PACKAGES.update({name: "agent/follow:Test(Climbs(SparseBlocks|InPages)|Climb(TimeoutIsNotAMissingBlock|AsksASecondSource|FromBelowTheRoot)|QuietChainClimbsInOneRequest|NonEmptyHead|LaggingHeadIsIgnored|RefusesBadBlocks|HeadWithinTheDrift|TimeRisesWithinAPage|UnsignedStateIsNotWithholding|AppliedBlocksAreRefused|BlocksWithinOneSecond|WithheldBlocks|KeepsBlocksBeforeABadOne|UnreachableSourcesRotate|Resume|FirstSourceIsRandom|Target|DecodeStatus|HTTPTip|Until|Saved|Bound|DisputedHeads|PinnedSaved|HTTPBlocks|DecodePage.*|Fatal|Root|Pinned(Root|RefusalSticks|UnsignedTrustedBlock|LedgerPastTheTrustedBlock|Ages|Heads|HeadMustBeSigned|Withheld|Config|RootConflictFromOneSource|ReopenAtABlockWithTransactions|HeadsWithinTheDrift))" for name in FOLLOW_MUTANTS if name in MUTANTS and MUTANTS[name][0][0].startswith(("agent/follow/", "snapstart/"))})
 PACKAGES.update({name: "agent/follow:Test(Climbs(SparseBlocks|InPages)|Climb(TimeoutIsNotAMissingBlock|AsksASecondSource|FromBelowTheRoot)|QuietChainClimbsInOneRequest|NonEmptyHead|LaggingHeadIsIgnored|RefusesBadBlocks|HeadWithinTheDrift|TimeRisesWithinAPage|UnsignedStateIsNotWithholding|AppliedBlocksAreRefused|BlocksWithinOneSecond|WithheldBlocks|KeepsBlocksBeforeABadOne|UnreachableSourcesRotate|Resume|FirstSourceIsRandom|Target|DecodeStatus|HTTPTip|Until|Saved|Bound|DisputedHeads|PinnedSaved|HTTPBlocks|DecodePage.*|Fatal|Root|Pinned(Root|RefusalSticks|UnsignedTrustedBlock|LedgerPastTheTrustedBlock|Ages|Heads|HeadMustBeSigned|Withheld|Config|RootConflictFromOneSource|ReopenAtABlockWithTransactions|HeadsWithinTheDrift))" for name in PINNED_MUTANTS if name.startswith("pinned")})
 PACKAGES["followFirstSourceFixed"] = "agent/follow:TestFirstSourceIsRandom"
 
@@ -2924,6 +2924,45 @@ CONNECT_MUTANTS = {
 MUTANTS.update(CONNECT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(PeersAreIPLiteralsAndInboundIsCapped|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|RedialWaitsUpToAThirdOfThePeriod|AnchorsOfTheStateAreDialedAndAskedForPulses|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
 PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand"
+
+JOIN_MUTANTS = {
+    "joinCommitUnbound": [("anchor/joinsnap.go", "\t\t!bytes.Equal(blocks[1].LastCommit.Hash(), next.LastCommitHash):", "\t\tfalse:")],
+    "joinCommitUnverified": [("anchor/joinsnap.go", "\tif err := sets[0].VerifyCommitLight(doc.ChainID, blocks[1].LastBlockID, h, blocks[1].LastCommit); err != nil {", "\tif err := sets[0].VerifyCommitLight(doc.ChainID, blocks[1].LastBlockID, h, blocks[1].LastCommit); false && err != nil {")],
+    "joinForkNotFatal": [("anchor/app.go", "\t\tcase a.fatal <- ErrTrustFork:", "\t\tcase <-a.fatal:")],
+    "joinOwnKeyAtTUnchecked": [("anchor/app.go", " && (anchorIn(before, a.own) || anchorIn(a.s.Control().Anchors, a.own)) {", " && false {")],
+    "joinOwnKeyAtTPrevOnly": [("anchor/app.go", "(anchorIn(before, a.own) || anchorIn(a.s.Control().Anchors, a.own))", "anchorIn(before, a.own)")],
+    "joinTrustAnyHash": [("anchor/joinsnap.go", "!ok || hash != t.Hash {", "!ok || hash != hash {")],
+    "joinTrustAhead": [("anchor/joinsnap.go", "\tif p.Last != t.Height || len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != t.Height {", "\tif len(p.Blocks) == 0 {")],
+    "joinLateTrustsAll": [("anchor/joinsnap.go", "\t\tif err := anchortls.Verify(c, l.chainID, keys, time.Now()); err != nil {", "\t\tif err := anchortls.Verify(c, l.chainID, keys, time.Now()); false && err != nil {")],
+    "joinLateAfterAnyone": [("anchor/joinsnap.go", "\t\t\treturn anchortls.Verify(cert, l.chainID, l.keys, time.Now())", "\t\t\treturn nil")],
+    "joinLateNoAnchors": [("anchor/joinsnap.go", "\tif len(keys) == 0 {\n\t\treturn anchortls.ErrAnchor", "\tif false {\n\t\treturn anchortls.ErrAnchor")],
+    "joinNoRearm": [("anchor/joinsnap.go", "\treturn ss.SetOfflineStateSyncHeight(st.LastBlockHeight)\n", "\treturn nil\n")],
+    "joinSameSetAnyPriority": [("anchor/joinsnap.go", " || v.VotingPower != w.VotingPower || v.ProposerPriority != w.ProposerPriority {", " || v.VotingPower != w.VotingPower {")],
+    "joinNoRearmCall": [("anchor/node.go", "\tif err := rearmOfflineSync(cfg); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
+    "joinNoCrossCheck": [("anchor/joinsnap.go", "\t\tif !ok {\n\t\t\treturn n, fmt.Errorf(\"%w: %s and %s disagree\", ErrJoinPriorities, urls[from], url)", "\t\tif !ok && false {\n\t\t\treturn n, fmt.Errorf(\"%w: %s and %s disagree\", ErrJoinPriorities, urls[from], url)")],
+    "joinCrossAsksSource": [("anchor/joinsnap.go", "\t\tif i == from {\n\t\t\tcontinue\n\t\t}\n\t\tok, err := same(url)", "\t\t_ = i\n\t\tok, err := same(url)")],
+    "joinStartsUnfinished": [("anchor/app.go", "\tif a.pin != nil && a.s == nil {\n\t\treturn nil, ErrJoinUnfinished", "\tif false && a.pin != nil {\n\t\treturn nil, ErrJoinUnfinished")],
+    "joinAnyBlockHash": [("anchor/joinsnap.go", " || !bytes.Equal(b.Hash(), signed[i][:]) {", " {")],
+    "joinAnyHeight": [("anchor/joinsnap.go", "if b == nil || b.Height != h+int64(i) ||", "if b == nil ||")],
+    "joinAnyLastSet": [("anchor/joinsnap.go", "\tcase !bytes.Equal(sets[0].Hash(), blocks[0].ValidatorsHash),\n", "\tcase false,\n")],
+    "joinAnySet": [("anchor/joinsnap.go", "\t\t!bytes.Equal(sets[1].Hash(), next.ValidatorsHash),\n", "")],
+    "joinAnyNextSet": [("anchor/joinsnap.go", "\t\t!bytes.Equal(sets[2].Hash(), next.NextValidatorsHash),\n", "")],
+    "joinAnyParams": [("anchor/joinsnap.go", "\t\t!bytes.Equal(doc.ConsensusParams.Hash(), next.ConsensusHash),\n", "")],
+    "joinAnyAppVersion": [("anchor/joinsnap.go", "\t\tnext.Version.App != doc.ConsensusParams.Version.App,\n", "")],
+    "joinNoPin": [("anchor/app.go", "\tif a.pin != nil && req.Height == a.pin.Height && !bytes.Equal(req.Hash, a.pin.Hash[:]) {", "\tif false && a.pin != nil {")],
+    "joinPinAnyHeight": [("anchor/app.go", " && req.Height == a.pin.Height && !bytes.Equal(", " && !bytes.Equal(")],
+    "joinTrustHeightOne": [("anchor/joinsnap.go", " || h < 2 || len(hash)", " || h < 1 || len(hash)")],
+    "joinStateTimeOfNext": [("anchor/joinsnap.go", "\t\tLastBlockTime:                    blocks[0].Time,", "\t\tLastBlockTime:                    blocks[1].Time,")],
+    "joinStateSetsShifted": [("anchor/joinsnap.go", "\t\tLastValidators:                   sets[0],", "\t\tLastValidators:                   sets[1],")],
+    "joinOwnKeyAccepted": [("anchor/joinsnap.go", "\t\tif v := cur.Anchor().Validator; bytes.Equal(v[:], own) {", "\t\tif v := cur.Anchor().Validator; false && bytes.Equal(v[:], own) {"),
+                           ("anchor/joinsnap.go", "\t\tif bytes.Equal(a.Validator[:], own) {", "\t\tif false && bytes.Equal(a.Validator[:], own) {")],
+    "joinKeepsFailedHome": [("anchor/joinsnap.go", "\terrs = append(errs, os.RemoveAll(nc.App.Dir), os.Remove(cfg.GenesisFile()), os.Remove(filepath.Join(home, NodeFile)))\n", "")],
+}
+MUTANTS.update(JOIN_MUTANTS)
+PACKAGES.update({name: "anchor:Test(CheckJoin|JoinState|ParseJoinTrust|TrustedBlockPinned|TrustPinFile|RearmOfflineSync|OwnKey.*|TrustedBlockAtInit|LateKeys|SameSet|CrossCheck|UnfinishedJoinDoesNotStart)" for name in JOIN_MUTANTS})
+PACKAGES["joinOwnKeyAccepted"] = "anchor:TestJoinFromSnapshotRefusals@stand"
+PACKAGES["joinKeepsFailedHome"] = "anchor:TestJoinFromSnapshotRefusals@stand"
+PACKAGES["joinNoRearmCall"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
 
 INTRODUCE_MUTANTS = {
     "roundSkipsIntroduced": [("anchor/node.go", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n\t\t\tn.redialIntroduced(d)\n", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n")],

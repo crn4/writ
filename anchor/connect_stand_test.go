@@ -155,6 +155,7 @@ func (c *standCluster) configure(i int, peers, pulse []int) {
 	nc.P2P, nc.RPC = "tcp://"+n.at(n.ports[0]), "tcp://"+n.at(n.ports[1])
 	nc.Service, nc.Reflect = "tcp://"+n.at(n.ports[2]), "udp://"+n.at(n.ports[2])
 	nc.CommitTimeoutMS, nc.App.RenewalSeconds, nc.RedialSeconds = 300, 1, standRedial
+	nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = 1, 1, 0
 	for _, j := range peers {
 		nc.Peers = append(nc.Peers, c.nodes[j].peer())
 	}

@@ -3,6 +3,7 @@
 package anchor
 
 import (
+	"context"
 	"crypto/rand"
 	"fmt"
 	"net"
@@ -68,7 +69,16 @@ func (r *rootCLI) run(args ...string) string {
 	return string(out)
 }
 
-func (c *standCluster) join(i int, gfile string, peers []int) string {
+func (c *standCluster) trust(i int) (string, int64) {
+	c.t.Helper()
+	res, err := c.client(i).Block(context.Background(), nil)
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	return fmt.Sprintf("%d:%x", res.Block.Height, res.BlockID.Hash), res.Block.Height
+}
+
+func (c *standCluster) initJoin(i int, gfile string, peers []int, trust string) (string, error) {
 	c.t.Helper()
 	n := c.nodes[i]
 	cfg := cmtcfg.DefaultConfig()
@@ -78,12 +88,27 @@ func (c *standCluster) join(i int, gfile string, peers []int) string {
 	for _, j := range peers {
 		ps, pulse = append(ps, c.nodes[j].peer()), append(pulse, c.nodes[j].url())
 	}
-	out, err := exec.Command(c.bin, "init", n.home, "-join", "-endpoint", n.at(n.ports[2]), "-genesis", gfile,
+	out, err := exec.Command(c.bin, "init", n.home, "-join", "-trust", trust, "-endpoint", n.at(n.ports[2]), "-genesis", gfile,
 		"-peers", strings.Join(ps, ","), "-pulse-peers", strings.Join(pulse, ","),
 		"-p2p", "tcp://"+n.at(n.ports[0]), "-rpc", fmt.Sprintf("tcp://127.0.0.1:%d", n.ports[1]),
 		"-service", "tcp://"+n.at(n.ports[2]), "-reflect", "udp://"+n.at(n.ports[2])).CombinedOutput()
+	return string(out), err
+}
+
+func (c *standCluster) join(i int, gfile string, peers []int, trust string) string {
+	c.t.Helper()
+	n := c.nodes[i]
+	out, err := c.initJoin(i, gfile, peers, trust)
 	if err != nil {
 		c.t.Fatalf("init -join: %v\n%s", err, out)
+	}
+	var from int64
+	if _, err := fmt.Sscanf(out[strings.Index(out, "started from a snapshot at height "):], "started from a snapshot at height %d", &from); err != nil || from < 2 {
+		c.t.Fatalf("init -join did not start from a snapshot: %v\n%s", err, out)
+	}
+	c.t.Logf("node %d starts from the snapshot at height %d", i, from)
+	if want := fmt.Sprintf("compared with %d other anchors", len(peers)-1); !strings.Contains(out, want) {
+		c.t.Fatalf("init -join did not compare the validator sets with every other anchor (%s):\n%s", want, out)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	spec, ok := strings.CutPrefix(lines[len(lines)-1], "writ anchor add ")
@@ -157,17 +182,24 @@ func TestAnchorAddAndRemoveByTheCLI(t *testing.T) {
 	cfg := cmtcfg.DefaultConfig()
 	cfg.SetRoot(c.nodes[a].home)
 	cli.run("chain", "init", "-genesis", cfg.GenesisFile(), "-rpc", c.nodes[a].url())
-	specB := c.join(b, gfile, []int{a})
+	tb, at := c.trust(a)
+	start := time.Now()
+	specB := c.join(b, gfile, []int{a}, tb)
 	c.start(b)
 	c.listening(b, 30*time.Second)
-	if h := c.height(b); h > 0 {
-		t.Fatalf("the newcomer synced to %d before its introduction", h)
+	c.kill(b)
+	c.start(b)
+	c.listening(b, 30*time.Second)
+	if h := c.height(b); h >= at {
+		t.Fatalf("the newcomer synced to %d, the trusted height %d, before its introduction", h, at)
 	}
 	cli.run("anchor", "add", specB, "-key", "owner", "-wait", "2m")
 	top := c.height(a)
 	c.waitHeight(a, top+5, 30*time.Second)
 	c.waitHeight(b, top+5, 30*time.Second)
-	specD := c.join(d, gfile, []int{a, b})
+	t.Logf("the newcomer from its init to 5 blocks past the head: %v", time.Since(start))
+	td, _ := c.trust(a)
+	specD := c.join(d, gfile, []int{a, b}, td)
 	c.start(d)
 	c.listening(d, 30*time.Second)
 	out := cli.run("anchor", "add", specD, "-key", "owner", "-wait", "2m")
@@ -196,4 +228,68 @@ func TestAnchorAddAndRemoveByTheCLI(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "no mature anchor") {
 		t.Fatalf("removing the only mature anchor: %v\n%s", err, out)
 	}
+}
+
+func TestJoinFromSnapshotRefusals(t *testing.T) {
+	const a, b, d = 0, 1, 2
+	c := newStand(t, 3, 3)
+	for i := range 3 {
+		c.place(i, i, 26656)
+	}
+	g := c.genesis(a)
+	gb, err := genesis.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gfile := filepath.Join(t.TempDir(), "writ-genesis.json")
+	if err := os.WriteFile(gfile, gb, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.configure(a, nil, nil)
+	c.start(a)
+	c.waitHeight(a, 2, 60*time.Second)
+	c.upgrade(a)
+	cfgA, cfgD := cmtcfg.DefaultConfig(), cmtcfg.DefaultConfig()
+	cfgA.SetRoot(c.nodes[a].home)
+	cfgD.SetRoot(c.nodes[d].home)
+	key, err := os.ReadFile(cfgA.PrivValidatorKeyFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfgD.PrivValidatorKeyFile(), key, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trust, _ := c.trust(a)
+	out, err := c.initJoin(d, gfile, []int{a}, trust)
+	if err == nil || !strings.Contains(out, "never restored from its keys") {
+		t.Fatalf("init -join with the keys of an anchor of the set: %v\n%s", err, out)
+	}
+	for _, f := range []string{filepath.Join(c.nodes[d].home, NodeFile), cfgD.GenesisFile(), filepath.Join(c.nodes[d].home, "writ")} {
+		if _, err := os.Lstat(f); err == nil {
+			t.Fatalf("a refused init -join left %s", f)
+		}
+	}
+	data, err := os.ReadDir(filepath.Dir(cfgD.PrivValidatorStateFile()))
+	if err != nil || len(data) != 1 {
+		t.Fatalf("a refused init -join left data: %v %v", data, err)
+	}
+	good, top := c.trust(a)
+	last := strings.IndexByte("0123456789abcdef", good[len(good)-1])
+	forged := good[:len(good)-1] + string("0123456789abcdef"[(last+1)%16])
+	hash := good[strings.IndexByte(good, ':')+1:]
+	for _, r := range []struct {
+		name, trust, says string
+	}{
+		{"another hash at the trusted height", forged, "another hash"},
+		{"a trusted height above the head", fmt.Sprintf("%d:%s", top+1000, hash), "above the head"},
+	} {
+		out, err := c.initJoin(b, gfile, []int{a}, r.trust)
+		if err == nil || !strings.Contains(out, r.says) {
+			t.Fatalf("init -join, %s: %v\n%s", r.name, err, out)
+		}
+		if _, err := os.Lstat(filepath.Join(c.nodes[b].home, NodeFile)); err == nil {
+			t.Fatalf("init -join, %s, left node.json", r.name)
+		}
+	}
+	c.join(b, gfile, []int{a}, good)
 }

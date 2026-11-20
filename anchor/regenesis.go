@@ -82,7 +82,7 @@ func ExportState(home string) (*regenfile.Export, error) {
 		if b == nil || !bytes.Equal(b.Header.AppHash, app.hash[:]) {
 			return nil, regenfile.ErrExport
 		}
-		if _, err := app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: b.Txs.ToSliceOfBytes(), Time: b.Header.Time, Height: h}); err != nil {
+		if _, err := app.FinalizeBlock(ctx, &abci.RequestFinalizeBlock{Txs: b.Txs.ToSliceOfBytes(), Time: b.Header.Time, Height: h, Hash: b.Hash()}); err != nil {
 			return nil, err
 		}
 	}

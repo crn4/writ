@@ -10,6 +10,7 @@ import (
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/snapstart"
 	"github.com/crn4/writ/state"
 )
 
@@ -17,18 +18,15 @@ var (
 	ErrBlock    = errors.New("follow: no source gave the blocks up to the verified head")
 	ErrDiverged = errors.New("follow: the state differs from the verified chain")
 	ErrUpgrade  = errors.New("follow: the chain runs rules this release does not implement; update writ")
-	ErrSource   = errors.New("follow: the source's blocks do not verify")
+	ErrSource   = snapstart.ErrSource
 	ErrWithheld = errors.New("follow: the source's blocks skip a block that changes the state")
 	ErrConflict = errors.New("follow: the anchors signed conflicting headers")
 	ErrExpired  = errors.New("follow: the trusted header is older than the trusting period")
 )
 
-type Delivered = block.Record
+type Delivered = snapstart.Delivered
 
-type Page struct {
-	Last   int64
-	Blocks []Delivered
-}
+type Page = snapstart.Page
 
 type replay struct {
 	l       *ledger.Ledger
@@ -183,10 +181,5 @@ func sameKeys(keys [][block.KeySize]byte, anchors []state.Anchor) bool {
 }
 
 func validatorSet(anchors []state.Anchor) (*block.Validators, [][block.KeySize]byte, bool) {
-	keys := make([][block.KeySize]byte, len(anchors))
-	for i := range anchors {
-		keys[i] = anchors[i].Validator
-	}
-	set, err := block.NewValidators(keys)
-	return set, keys, err == nil
+	return snapstart.ValidatorSet(anchors)
 }

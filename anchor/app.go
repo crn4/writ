@@ -47,6 +47,8 @@ type App struct {
 	abci.BaseApplication
 	cfg       Config
 	store     *Store
+	pin       *JoinTrust
+	own       []byte
 	verify    fold.Verifier
 	s         *state.State
 	chain     *fold.Chain
@@ -87,10 +89,17 @@ func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, store: store, verify: v, clock: time.Now, guard: newGuard(), fatal: make(chan error, 1)}
+	pin, err := loadTrust(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{cfg: cfg, store: store, pin: pin, verify: v, clock: time.Now, guard: newGuard(), fatal: make(chan error, 1)}
 	a.snaps.p = cfg.snapshotParams()
 	if err := a.loadSnapshot(); err != nil {
 		return nil, err
+	}
+	if a.pin != nil && a.s == nil {
+		return nil, ErrJoinUnfinished
 	}
 	if a.s != nil && a.s.Version(a.time) > fold.Rules {
 		return nil, rulesError(a.s.Control(), a.time)
@@ -284,6 +293,13 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 	if req.Height != a.height+1 {
 		return nil, ErrHeight
 	}
+	if a.pin != nil && req.Height == a.pin.Height && !bytes.Equal(req.Hash, a.pin.Hash[:]) {
+		select {
+		case a.fatal <- ErrTrustFork:
+		default:
+		}
+		return nil, ErrTrustFork
+	}
 	if a.halted(req.Height) {
 		return nil, ErrHalted
 	}
@@ -301,6 +317,13 @@ func (a *App) FinalizeBlock(_ context.Context, req *abci.RequestFinalizeBlock) (
 		return nil, err
 	}
 	a.height, a.time, a.hash, a.recheck = req.Height, t, h, true
+	if a.pin != nil && req.Height == a.pin.Height && (anchorIn(before, a.own) || anchorIn(a.s.Control().Anchors, a.own)) {
+		select {
+		case a.fatal <- ErrJoinOwnKey:
+		default:
+		}
+		return nil, ErrJoinOwnKey
+	}
 	for _, tx := range req.Txs {
 		a.guard.drop(tx)
 	}
@@ -586,4 +609,8 @@ func rulesError(c state.Control, t uint64) error {
 		return fmt.Errorf("%w: rules %d from %s", ErrRules, c.Next, time.Unix(int64(c.At), 0).UTC().Format(time.RFC3339))
 	}
 	return fmt.Errorf("%w: rules %d", ErrRules, c.Version(t))
+}
+
+func anchorIn(set []state.Anchor, key []byte) bool {
+	return len(key) != 0 && slices.ContainsFunc(set, func(a state.Anchor) bool { return bytes.Equal(a.Validator[:], key) })
 }

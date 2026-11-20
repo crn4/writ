@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/cometbft/cometbft/libs/log"
 
@@ -23,7 +26,7 @@ writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
 writ-anchor init HOME -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
-writ-anchor init HOME -join -endpoint IP:PORT -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
+writ-anchor init HOME -join -trust HEIGHT:HASH -endpoint IP:PORT -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-snapshot-max BYTES] [-timeout DUR] [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]`
 
 func main() {
@@ -261,7 +264,10 @@ func initHome(args []string) error {
 	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
 	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; with -join, every current anchor")
 	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; with -join, every current anchor")
-	join := fs.Bool("join", false, "an anchor added to a running chain by writ anchor add; it catches up by block sync")
+	join := fs.Bool("join", false, "an anchor added to a running chain by writ anchor add; it starts from a snapshot of the current anchors")
+	trust := fs.String("trust", "", "with -join: HEIGHT:HASH of a block of the chain, as writ chain sync prints it; the snapshot is taken below it and the chain is checked at it")
+	snapMax := fs.Uint64("snapshot-max", 1<<30, "with -join: the largest snapshot to download, in bytes")
+	timeout := fs.Duration("timeout", 30*time.Second, "with -join: the limit for each request to an anchor")
 	endpoint := fs.String("endpoint", "", "with -join: the public IP:PORT of this anchor's TLS service; p2p is on the same IP at the -p2p port")
 	def := anchor.DefaultNodeConfig("")
 	p2pAddr := fs.String("p2p", def.P2P, "p2p listen address")
@@ -286,6 +292,18 @@ func initHome(args []string) error {
 	if err != nil {
 		return err
 	}
+	var jt anchor.JoinTrust
+	if *join {
+		if jt, err = anchor.ParseJoinTrust(*trust); err != nil {
+			return err
+		}
+	} else {
+		set := false
+		fs.Visit(func(f *flag.Flag) { set = set || f.Name == "trust" || f.Name == "snapshot-max" || f.Name == "timeout" })
+		if set {
+			return fmt.Errorf("%s", usage)
+		}
+	}
 	done, err := anchor.Init(home, &g, &anchor.Setup{Join: *join, Endpoint: *endpoint, P2P: *p2pAddr, RPC: *rpc, Service: *service, Reflect: *reflect, Peers: list(*peers), PulsePeers: list(*pulse)})
 	if err != nil {
 		return err
@@ -296,6 +314,16 @@ func initHome(args []string) error {
 	}
 	fmt.Printf("%s: anchor %s, node %s, chain %s with %d anchors, genesis.json sha256 %x\n", home, spec, done.Node, g.ChainID, len(g.Anchors), done.Genesis)
 	if *join {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer stop()
+		h, err := anchor.JoinFromSnapshot(ctx, home, &g, &anchor.JoinFrom{Trust: jt, Timeout: *timeout, MaxSnapshot: *snapMax, Threads: runtime.NumCPU()})
+		if err != nil {
+			return fmt.Errorf("%w; the home is left as before writ-anchor init", err)
+		}
+		fmt.Printf("started from a snapshot at height %d; the chain is checked at height %d; validator sets compared with %d other anchors\n", h.Height, jt.Height, h.Compared)
+		if h.Compared == 0 {
+			fmt.Println("warning: no other anchor of -pulse-peers answered, so the proposer priorities come from one anchor only")
+		}
 		line, err := done.Spec()
 		if err != nil {
 			return err

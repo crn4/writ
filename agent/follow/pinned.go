@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/snapstart"
 )
 
 var (
@@ -25,9 +26,7 @@ type Trust struct {
 	Hash   [block.HashSize]byte
 }
 
-type Through interface {
-	Through(ctx context.Context, from, to int64) (Page, error)
-}
+type Through = snapstart.Through
 
 type Standing uint8
 

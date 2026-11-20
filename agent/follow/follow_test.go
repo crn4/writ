@@ -776,26 +776,18 @@ func TestHTTPBlocks(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, answer = http.StatusOK, body
-	got, err := hb.fetch(ctx, 0, c.top, false)
-	if err != nil || got.Last != p.Last || len(got.Blocks) != busy {
-		t.Fatalf("a page: %v", err)
-	}
-	want := codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), uint64(c.top)), false)
-	if string(asked) != string(want) {
-		t.Fatalf("the query %x, want %x", asked, want)
-	}
 	if len(c.txs[c.top]) != 0 {
 		t.Fatal("the chain ends with a block with transactions")
 	}
 	if _, err := hb.Through(ctx, 0, c.top); !errors.Is(err, ErrAnswer) {
 		t.Fatalf("a page through the head without the head: %v", err)
 	}
-	want = codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), uint64(c.top)), true)
+	want := codec.AppendBool(codec.AppendUint(codec.AppendUint(codec.AppendArray(nil, 3), 0), uint64(c.top)), true)
 	if string(asked) != string(want) {
 		t.Fatalf("the query %x, want %x", asked, want)
 	}
 	answer = through
-	if got, err := hb.Through(ctx, 0, c.top); err != nil || got.Blocks[len(got.Blocks)-1].Header.Height != c.top {
+	if got, err := hb.Through(ctx, 0, c.top); err != nil || got.Last != p.Last || len(got.Blocks) != busy+1 || got.Blocks[len(got.Blocks)-1].Header.Height != c.top {
 		t.Fatalf("a page through the head: %v", err)
 	}
 	for _, tc := range []struct {
@@ -810,11 +802,11 @@ func TestHTTPBlocks(t *testing.T) {
 		{"garbage", http.StatusOK, []byte{0xff}},
 	} {
 		status, answer = tc.status, tc.answer
-		if _, err := hb.fetch(ctx, 0, c.top, false); err == nil || Fatal(err) {
+		if _, err := hb.Through(ctx, 0, c.top); err == nil || Fatal(err) {
 			t.Errorf("%s: %v", tc.name, err)
 		}
 	}
-	if _, err := hb.fetch(ctx, 5, 5, false); err == nil {
+	if _, err := hb.Through(ctx, 5, 5); err == nil {
 		t.Fatal("an empty range was asked")
 	}
 	if _, err := NewHTTPBlocks(srv.URL, nil, time.Second, 1); err == nil {
