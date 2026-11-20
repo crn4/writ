@@ -551,3 +551,89 @@ func TestSnapshotBaseChecks(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotBaseKnowsCarriedOperations(t *testing.T) {
+	h := newHistory(t)
+	admin, node := gen(t), gen(t)
+	h.add(start+10, h.d.grant(&admin, 1))
+	h.add(start+20, h.d.enroll(&admin, &node, 1))
+	h.add(start+25, h.d.revoke())
+	h.add(start+30, h.anchorSet(2))
+	base := h.snapshot()
+	at := h.d.l.Height()
+	full := filepath.Join(t.TempDir(), "full")
+	fg := h.d.l.Genesis()
+	if err := Init(full, &fg); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := OpenTracked(full, fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range h.blocks {
+		if err := ref.ApplyAt(b.height, b.txs, b.time); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "ledger")
+	if err := InitSnapshot(dir, base); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		tracked bool
+	}{
+		{"tracked", true},
+		{"untracked", false},
+	} {
+		open := Open
+		if c.tracked {
+			open = OpenTracked
+		}
+		l, err := open(dir, fold.Ed25519P256{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, revokes := 0, 0
+		for _, b := range h.blocks {
+			if b.height > at {
+				continue
+			}
+			for _, tx := range b.txs {
+				var e op.Envelope
+				lim := l.State().Params().Limits
+				if e.Decode(tx, &lim) != nil {
+					continue
+				}
+				if e.Op.Kind.IsRevoke() {
+					if _, ok := l.Included(e.Op.Author, e.Op.Counter); ok {
+						t.Fatalf("%s: a revocation of block %d is listed as included", c.name, b.height)
+					}
+					revokes++
+					continue
+				}
+				want, ok := ref.Included(e.Op.Author, e.Op.Counter)
+				got, gok := l.Included(e.Op.Author, e.Op.Counter)
+				if !ok {
+					t.Fatalf("the full history does not know an operation of block %d", b.height)
+				}
+				if gok != c.tracked || c.tracked && (got.ID != want.ID || !got.Carried || got.Height != 0 || got.Time != 0) {
+					t.Fatalf("%s: operation of block %d: %+v %v, want %+v", c.name, b.height, got, gok, want)
+				}
+				n++
+			}
+		}
+		if n < 3 || revokes < 1 {
+			t.Fatalf("%s: only %d operations and %d revocations checked", c.name, n, revokes)
+		}
+		ours, theirs := l.Orphans(), ref.Orphans()
+		if len(ours) == 0 || len(ours) != len(theirs) {
+			t.Fatalf("%s: %d orphans, the full history %d", c.name, len(ours), len(theirs))
+		}
+		for i := range ours {
+			if ours[i].Known || !theirs[i].Known {
+				t.Fatalf("%s: orphan %d known %v, in the full history %v: a snapshot carries no signed time", c.name, i, ours[i].Known, theirs[i].Known)
+			}
+		}
+	}
+}

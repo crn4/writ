@@ -558,8 +558,7 @@ func (b *builder) showOrphans(eras op.EraRefs, facts op.FactRefs) error {
 		}
 		fmt.Fprintf(b.e.Out, "adopt %s by %s (%s): introduced %s, orphan since %s, removed at %s\n",
 			what, b.e.refString(o.Author, o.Counter), string(o.Subject), intro, optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt))
-		if b.e.recent(o) {
-			warning := fmt.Sprintf("issued less than %s before its author's subject was revoked", time.Duration(b.e.Config.RecentIssue)*time.Second)
+		if warning := b.e.adoptWarning(o); warning != "" {
 			fmt.Fprintf(b.e.Out, "  %s: check whom and when it was issued\n", b.e.Paint.Paint(tint.Bad, warning))
 		}
 		if !o.Era && o.Kind == state.FactNode {
@@ -713,4 +712,14 @@ func (b *builder) upgrade() (func() error, error) {
 		b.o.Kind, b.o.Body.Upgrade = op.KindUpgrade, op.Upgrade{Version: *version, At: t}
 		return nil
 	}, nil
+}
+
+func (e *Env) adoptWarning(o *ledger.Orphan) string {
+	switch {
+	case e.recent(o):
+		return fmt.Sprintf("issued less than %s before its author's subject was revoked", time.Duration(e.Config.RecentIssue)*time.Second)
+	case !o.Known && o.RevokedAt != 0:
+		return "this home does not know when it was issued"
+	}
+	return ""
 }

@@ -46,6 +46,8 @@ var (
 	errAnchorSetChain = errors.New("an AnchorSet on a chain goes through writ anchor add and writ anchor remove, which check the new anchor and the live anchors first; drop the draft")
 	ErrUnreachable    = errors.New("chain not reachable")
 	errNoFollower     = errors.New("this build of writ cannot follow a chain")
+	ErrBootRefused    = errors.New("chain init: the anchors' chain does not lead to the trusted block")
+	errBootSource     = errors.New("chain init: a server of -rpc that gave the snapshot or blocks is not an anchor of the chain at the trusted block")
 )
 
 type Head struct {
@@ -63,6 +65,8 @@ type Link struct {
 	Timeout     time.Duration
 	Poll        time.Duration
 	MaxAnswer   int64
+	MaxSnapshot uint64
+	SnapshotFor time.Duration
 	TLS         *tls.Config
 	Keys        func(*state.State) error
 }
@@ -70,6 +74,7 @@ type Link struct {
 type Follower interface {
 	Root(ctx context.Context, l *ledger.Ledger, k *Link) (Head, error)
 	Follow(ctx context.Context, l *ledger.Ledger, k *Link, need uint64) (Head, error)
+	Boot(ctx context.Context, dir string, g *genesis.Genesis, k *Link) (uint64, error)
 }
 
 type chainConfig struct {
@@ -442,7 +447,9 @@ func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
 	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors without an address in the state (the genesis anchors), at least more than a third of the set, or the current anchors when setting up an aged home")
-	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH (default: the next block, checked against the genesis)")
+	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH, as writ chain sync of another home prints it; above 1 the home starts from a snapshot below it (default: the next block, checked against the genesis)")
+	snapMax := fs.Uint64("snapshot-max", 64<<20, "with -trust: the largest snapshot to download, in bytes")
+	snapFor := fs.Duration("snapshot-timeout", 10*time.Minute, "with -trust: the limit for taking the snapshot and the blocks up to the trusted block")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -497,15 +504,68 @@ func (e *Env) chainInit(args []string) error {
 	if g.ChainID != chainID {
 		return genesis.ErrInvalid
 	}
-	if err := ledger.Init(e.Config.Chain(), &g); err != nil {
+	if *snapMax == 0 || *snapFor <= 0 {
+		return fmt.Errorf("chain init: -snapshot-max and -snapshot-timeout must be positive: %w", ErrValue)
+	}
+	from, err := e.bootChain(&g, &cfg, *snapMax, *snapFor)
+	if err != nil {
 		return err
+	}
+	if from == 0 {
+		if err := ledger.Init(e.Config.Chain(), &g); err != nil {
+			return err
+		}
 	}
 	if err := writeChainConfig(filepath.Join(e.Config.Chain(), chainFile), &cfg); err != nil {
 		os.RemoveAll(e.Config.Chain())
 		return err
 	}
+	if from > 0 {
+		fmt.Fprintf(e.Out, "chain %s via %s, from the snapshot at block %d\n", chainID, strings.Join(rpc, ", "), from)
+		return nil
+	}
 	fmt.Fprintf(e.Out, "chain %s via %s\n", chainID, strings.Join(rpc, ", "))
 	return nil
+}
+
+func (e *Env) bootChain(g *genesis.Genesis, c *chainConfig, snapMax uint64, snapFor time.Duration) (uint64, error) {
+	if e.Chain == nil || c.TrustHeight < 2 {
+		return 0, nil
+	}
+	late := anchortls.NewLate([]byte(g.ChainID), time.Now)
+	k := &Link{RPC: c.RPC, TrustPeriod: time.Duration(c.TrustPeriodSeconds) * time.Second, Timeout: time.Duration(c.TimeoutSeconds) * time.Second,
+		MaxAnswer: c.MaxAnswerBytes, MaxSnapshot: snapMax, SnapshotFor: snapFor, TLS: late.Config()}
+	var err error
+	if k.TrustHeight, k.TrustHash, err = c.trust(); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(e.Out, "taking a snapshot below block %d from the anchors\n", c.TrustHeight)
+	h, err := e.Chain.Boot(context.Background(), e.Config.Chain(), g, k)
+	switch {
+	case errors.Is(err, ErrBootRefused):
+		return 0, err
+	case err != nil:
+		fmt.Fprintf(e.Out, "%s: %v; replaying from the genesis\n", e.Paint.Paint(tint.Warn, "no snapshot taken"), err)
+		return 0, nil
+	}
+	v, err := e.verifier()
+	var l *ledger.Ledger
+	if err == nil {
+		l, err = ledger.Open(e.Config.Chain(), v)
+	}
+	if err == nil {
+		var keys []fresh.Anchor
+		at := l.State()
+		if keys, err = anchortls.Anchors(at); err == nil {
+			if err = late.Settle(keys); err != nil {
+				err = fmt.Errorf("%w: %w", errBootSource, err)
+			}
+		}
+	}
+	if err != nil {
+		return 0, errors.Join(err, os.RemoveAll(e.Config.Chain()))
+	}
+	return h, nil
 }
 
 func (e *Env) chainTrust(args []string) error {

@@ -69,6 +69,7 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 		o.OrphanAt = s.Death(e)
 		o.RemovedAt = o.OrphanAt + window
 		o.Introduced, o.Known = l.Included(o.Author, o.Counter)
+		o.Known = o.Known && !o.Introduced.Carried
 		out = append(out, o)
 	}
 	for f := range state.FID(s.Facts()) {
@@ -91,6 +92,7 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 			o.RemovedAt = min(o.RemovedAt, s.NodeRemoval(s.Attached(f).Node))
 		}
 		o.Introduced, o.Known = l.Included(o.Author, o.Counter)
+		o.Known = o.Known && !o.Introduced.Carried
 		out = append(out, o)
 	}
 	return out

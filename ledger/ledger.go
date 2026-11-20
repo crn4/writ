@@ -41,9 +41,10 @@ type opKey struct {
 }
 
 type Included struct {
-	Height uint64
-	Time   uint64
-	ID     [32]byte
+	Height  uint64
+	Time    uint64
+	ID      [32]byte
+	Carried bool
 }
 
 type Ledger struct {
@@ -115,6 +116,11 @@ func open(dir string, v fold.Verifier, repair, track bool, rules uint64) (*Ledge
 		block: height, before: st.before}
 	if track {
 		l.included = map[opKey]Included{}
+		if st.file != nil {
+			if err := l.carry(st.file); err != nil {
+				return nil, err
+			}
+		}
 	}
 	l.chain = fold.NewReplica(s, v, t)
 	l.Implements(rules)
@@ -225,6 +231,7 @@ type opening struct {
 	height  uint64
 	time    uint64
 	before  []state.Anchor
+	file    *snapshot.FileV2
 }
 
 func startState(dir string) (opening, error) {
@@ -307,7 +314,7 @@ func snapshotStart(b []byte) (opening, error) {
 	if err != nil {
 		return opening{}, err
 	}
-	return opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil
+	return opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before, file: &f}, nil
 }
 
 func anchorsBefore(f *snapshot.FileV2, s *state.State) ([]state.Anchor, error) {
@@ -789,4 +796,35 @@ func (l *Ledger) Genesis() genesis.Genesis { return l.genesis }
 func (l *Ledger) Implements(v uint64) {
 	l.rules = v
 	l.chain.Implements(v)
+}
+
+func (l *Ledger) carry(f *snapshot.FileV2) error {
+	var e op.Envelope
+	var scratch []byte
+	add := func(c snapshot.Entry) {
+		if e.Decode(c.Tx, &l.lim) != nil || e.Op.Kind.IsRevoke() {
+			return
+		}
+		var id [32]byte
+		id, scratch = e.ID(scratch)
+		l.included[opKey{e.Op.Author, e.Op.Counter}] = Included{ID: id, Carried: true}
+	}
+	for _, c := range f.Control.Ops {
+		add(c)
+	}
+	p := snapshot.DefaultParams()
+	var r snapshot.PageReader
+	r.Reset(&p, f.Manifest.Bounds())
+	for _, page := range f.Pages() {
+		if err := r.Open(page); err != nil {
+			return err
+		}
+		for c, ok := r.Next(); ok; c, ok = r.Next() {
+			add(c)
+		}
+		if err := r.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

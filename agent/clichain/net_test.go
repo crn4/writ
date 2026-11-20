@@ -421,3 +421,42 @@ func TestRegenesis(t *testing.T) {
 		t.Fatalf("a home joined from the new genesis:\n%s", out)
 	}
 }
+
+func TestChainInitFromASnapshotOfTheAnchors(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.NewTuned(t, anchorBin, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep, tn.Renewal = 1, 64, 1 })
+	c.WaitHeight(0, 3)
+	for i := range 3 {
+		k := anchortest.Key(t, fmt.Sprintf("admin %d", i))
+		c.Submit(0, c.Grant(&k, uint64(i+1)))
+	}
+	c.WaitHeight(0, c.Height(0)+4)
+	top := c.Height(0) - 1
+	for _, s := range []struct {
+		name  string
+		trust string
+		says  string
+	}{
+		{"from a snapshot", fmt.Sprintf(" -trust %d:%x", top, c.BlockHash(0, top)), "from the snapshot at block"},
+		{"from the genesis", "", "chain "},
+	} {
+		o := newOperator(t)
+		out := o.run("chain init -genesis " + genesisFile(c.TN.Home(0)) + " -rpc " + urls(&c.TN, 0) + s.trust)
+		if !strings.Contains(out, s.says) || s.trust != "" && strings.Contains(out, "replaying from the genesis") {
+			t.Fatalf("%s: chain init:\n%s", s.name, out)
+		}
+		start := time.Now()
+		if out := o.run("chain sync"); !strings.Contains(out, "verified head") {
+			t.Fatalf("%s: chain sync:\n%s", s.name, out)
+		}
+		t.Logf("%s: chain sync %v", s.name, time.Since(start))
+	}
+	o := newOperator(t)
+	forged := c.BlockHash(0, top)
+	forged[0] ^= 1
+	if out, err := o.exec(fmt.Sprintf("chain init -genesis %s -rpc %s -trust %d:%x", genesisFile(c.TN.Home(0)), urls(&c.TN, 0), top, forged)); !errors.Is(err, cli.ErrBootRefused) {
+		t.Fatalf("another hash at the trusted block: %v\n%s", err, out)
+	}
+}

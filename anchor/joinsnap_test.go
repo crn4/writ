@@ -3,9 +3,6 @@ package anchor
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,7 +10,6 @@ import (
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
-
 	cmtcfg "github.com/cometbft/cometbft/config"
 	"github.com/cometbft/cometbft/crypto/ed25519"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
@@ -21,12 +17,9 @@ import (
 	"github.com/cometbft/cometbft/store"
 	"github.com/cometbft/cometbft/types"
 
-	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fold"
-	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapstart"
 )
 
@@ -396,69 +389,6 @@ func TestTrustedBlockAtInit(t *testing.T) {
 		err := trusted(ctx, c.src, JoinTrust{Height: 7, Hash: hash})
 		if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) {
 			t.Errorf("%s: %v", c.name, err)
-		}
-	}
-}
-
-func TestLateKeys(t *testing.T) {
-	chain := []byte("join")
-	certOf := func(seed string) *x509.Certificate {
-		k := key(t, seed)
-		c, err := anchortls.New(&k, pub(&k).ID(), chain, time.Now(), time.Now().Add(time.Hour), rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		x, err := x509.ParseCertificate(c.Certificate[0])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return x
-	}
-	anchorOf := func(seed string) fresh.Anchor {
-		k := key(t, seed)
-		p := pub(&k)
-		pk, err := sig.ParsePublicKey(p.Alg, p.Bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fresh.Anchor{ID: p.ID(), Key: pk}
-	}
-	verify := func(l *lateKeys, c *x509.Certificate) error {
-		return l.config().VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{c}})
-	}
-	for _, c := range []struct {
-		name    string
-		before  []string
-		keys    []string
-		after   string
-		settled bool
-		later   bool
-	}{
-		{"the source is an anchor of the snapshot", []string{"a"}, []string{"a", "b"}, "a", true, true},
-		{"the source is not", []string{"x"}, []string{"a", "b"}, "a", false, true},
-		{"one of two connections is not", []string{"a", "x"}, []string{"a"}, "a", false, true},
-		{"a stranger after the snapshot", []string{"a"}, []string{"a"}, "x", true, false},
-		{"no anchors", []string{"a"}, nil, "a", false, false},
-		{"no anchors and no connection yet", nil, nil, "a", false, false},
-	} {
-		l := newLateKeys(chain)
-		for _, b := range c.before {
-			if err := verify(l, certOf(b)); err != nil {
-				t.Fatalf("%s: before the snapshot: %v", c.name, err)
-			}
-		}
-		var keys []fresh.Anchor
-		for _, k := range c.keys {
-			keys = append(keys, anchorOf(k))
-		}
-		if err := l.settle(keys); (err == nil) != c.settled {
-			t.Fatalf("%s: settle %v", c.name, err)
-		}
-		if !c.settled {
-			continue
-		}
-		if err := verify(l, certOf(c.after)); (err == nil) != c.later {
-			t.Fatalf("%s: after the snapshot: %v", c.name, err)
 		}
 	}
 }

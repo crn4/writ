@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,20 +24,29 @@ import (
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/sig"
 )
 
 type fakeChain struct {
-	mu      sync.Mutex
-	pending [][]byte
-	root    Head
-	rootErr error
-	err     error
-	roots   int
-	need    uint64
-	links   []Link
-	seen    [][]byte
-	other   []byte
-	blank   int
+	mu           sync.Mutex
+	pending      [][]byte
+	root         Head
+	rootErr      error
+	err          error
+	roots        int
+	need         uint64
+	links        []Link
+	boots        int
+	bootAt       uint64
+	bootLink     *Link
+	bootErr      error
+	bootStranger bool
+	bootSet      *sig.PrivateKey
+	bootGenesis  *sig.PrivateKey
+	seen         [][]byte
+	other        []byte
+	blank        int
 }
 
 func (f *fakeChain) Root(_ context.Context, l *ledger.Ledger, k *Link) (Head, error) {
@@ -65,6 +75,62 @@ func (f *fakeChain) Follow(_ context.Context, l *ledger.Ledger, k *Link, need ui
 		}
 	}
 	return Head{Height: l.Height() + 3, Hash: [32]byte{7}, Time: l.Time()}, nil
+}
+
+func (f *fakeChain) Boot(_ context.Context, dir string, g *genesis.Genesis, k *Link) (uint64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.boots++
+	f.bootLink = k
+	if f.bootErr != nil {
+		return 0, f.bootErr
+	}
+	if f.bootAt == 0 {
+		return 0, errors.New("no snapshot")
+	}
+	if f.bootSet != nil {
+		at := *g
+		at.Anchors = []genesis.Anchor{{Validator: strings.Repeat("ab", 32), Freshness: genesis.KeyOf(opPub(f.bootSet))}}
+		if err := ledger.Init(dir, &at); err != nil {
+			return 0, err
+		}
+		cert := f.bootSet
+		if f.bootStranger {
+			cert = f.bootGenesis
+		}
+		pk := genesis.KeyOf(opPub(cert))
+		opk, err := pk.PubKey()
+		if err != nil {
+			return 0, err
+		}
+		c, err := anchortls.New(cert, opk.ID(), []byte(g.ChainID), time.Now(), time.Now().Add(time.Hour), rand.Reader)
+		if err != nil {
+			return 0, err
+		}
+		x, err := x509.ParseCertificate(c.Certificate[0])
+		if err != nil {
+			return 0, err
+		}
+		return f.bootAt, k.TLS.VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{x}})
+	}
+	if f.bootStranger {
+		priv, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+		if err != nil {
+			return 0, err
+		}
+		c, err := anchortls.New(&priv, op.KeyID{9}, []byte(g.ChainID), time.Now(), time.Now().Add(time.Hour), rand.Reader)
+		if err != nil {
+			return 0, err
+		}
+		x, err := x509.ParseCertificate(c.Certificate[0])
+		if err != nil {
+			return 0, err
+		}
+		if err := k.TLS.VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{x}}); err != nil {
+			return 0, err
+		}
+	}
+	return f.bootAt, ledger.Init(dir, g)
 }
 
 func (f *fakeChain) add(tx []byte) {
@@ -606,4 +672,113 @@ func TestSubmitHoldsCountersAfterAnUnknownOutcome(t *testing.T) {
 	if out := s.run("chain submit"); strings.Count(out, " applied") != 2 {
 		t.Fatalf("after the anchor recovered:\n%s", out)
 	}
+}
+
+func TestChainInitFromASnapshot(t *testing.T) {
+	hash := strings.Repeat("cd", 32)
+	for _, c := range []struct {
+		name     string
+		trust    string
+		bootAt   uint64
+		bootErr  error
+		stranger bool
+		boots    int
+		says     string
+		refused  error
+	}{
+		{"no trusted block", "", 0, nil, false, 0, "chain ", nil},
+		{"the trusted block is the first", " -trust 1:" + hash, 0, nil, false, 0, "chain ", nil},
+		{"a snapshot below the trusted block", " -trust 9:" + hash, 7, nil, false, 1, "from the snapshot at block 7", nil},
+		{"no snapshot", " -trust 9:" + hash, 0, nil, false, 1, "replaying from the genesis", nil},
+		{"the chain does not lead to the trusted block", " -trust 9:" + hash, 0, fmt.Errorf("%w: another block", ErrBootRefused), false, 1, "", ErrBootRefused},
+		{"a source that is no anchor of the chain", " -trust 9:" + hash, 7, nil, true, 1, "", errBootSource},
+	} {
+		s := newShell(t)
+		genesisFile := filepath.Join(t.TempDir(), "genesis.json")
+		g := s.ledger().Genesis()
+		app, err := genesis.Marshal(&g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(genesisFile, []byte(fmt.Sprintf(`{"chain_id": %q, "app_state": %s}`, g.ChainID, app)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(s.e.Config.Dev()); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeChain{bootAt: c.bootAt, bootErr: c.bootErr, bootStranger: c.stranger}
+		s.e.Chain = f
+		if c.refused != nil {
+			if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + c.trust); !errors.Is(err, c.refused) {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			if _, err := os.Stat(s.e.Config.Chain()); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s: a refused init left a home: %v", c.name, err)
+			}
+			continue
+		}
+		out := s.run("chain init -genesis " + genesisFile + " -rpc " + nowhere + c.trust)
+		if f.boots != c.boots || !strings.Contains(out, c.says) {
+			t.Fatalf("%s: %d boots:\n%s", c.name, f.boots, out)
+		}
+		if f.boots > 0 && (f.bootLink.TrustHeight != 9 || f.bootLink.TLS == nil || len(f.bootLink.RPC) != 1) {
+			t.Fatalf("%s: link %+v", c.name, f.bootLink)
+		}
+		if _, err := s.e.chainConfig(); err != nil {
+			t.Fatalf("%s: chain.json: %v", c.name, err)
+		}
+		if _, err := os.Stat(filepath.Join(s.e.Config.Chain(), ledger.GenesisFile)); err != nil {
+			t.Fatalf("%s: no ledger: %v", c.name, err)
+		}
+	}
+}
+
+func TestChainInitTakesTheAnchorsAtTheTrustedBlock(t *testing.T) {
+	hash := strings.Repeat("cd", 32)
+	key := func() *sig.PrivateKey {
+		k, err := sig.GenerateKey(sig.Ed25519, rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &k
+	}
+	old, now := key(), key()
+	for _, c := range []struct {
+		name    string
+		genesis bool
+		refused bool
+	}{
+		{"an anchor of the set at the trusted block", false, false},
+		{"an anchor of the genesis only", true, true},
+	} {
+		s := newShell(t)
+		genesisFile := filepath.Join(t.TempDir(), "genesis.json")
+		g := s.ledger().Genesis()
+		g.Anchors = []genesis.Anchor{{Validator: strings.Repeat("cd", 32), Freshness: genesis.KeyOf(opPub(old))}}
+		app, err := genesis.Marshal(&g)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(genesisFile, []byte(fmt.Sprintf(`{"chain_id": %q, "app_state": %s}`, g.ChainID, app)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.RemoveAll(s.e.Config.Dev()); err != nil {
+			t.Fatal(err)
+		}
+		f := &fakeChain{bootAt: 7, bootSet: now, bootStranger: c.genesis, bootGenesis: old}
+		s.e.Chain = f
+		_, err = s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + " -trust 9:" + hash)
+		if c.refused != errors.Is(err, errBootSource) || !c.refused && err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func opPub(k *sig.PrivateKey) op.PubKey {
+	p := k.Public()
+	o, err := op.NewPubKey(p.Alg(), p.AppendBytes(nil))
+	if err != nil {
+		panic(err)
+	}
+	return o
 }

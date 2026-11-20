@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"runtime"
 	"slices"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/cli"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 )
 
@@ -69,7 +71,7 @@ func (c *Chain) aged(l *ledger.Ledger, err error) error {
 	if !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {
 		return err
 	}
-	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: move chain/ aside, run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with current anchors and put their freshness keys into anchor_keys of chain.json", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
+	return fmt.Errorf("%w; the home's state is from %s, older than an anchor's tenure, and its anchors may all be gone: move chain/ aside, run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with current anchors, which starts from their snapshot", err, time.Unix(int64(l.Time()), 0).UTC().Format(time.DateTime))
 }
 
 func links(hc *http.Client, k *cli.Link, urls []string, maxStatus int64) ([]follow.Through, []follow.Tip, error) {
@@ -122,6 +124,28 @@ func rosterOf(l *ledger.Ledger, rpc []string) []string {
 	}
 	r := roster.Build(l.State(), boot, 0)
 	return r.URLs()
+}
+
+func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli.Link) (uint64, error) {
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer hc.CloseIdleConnections()
+	sources := make([]follow.SnapshotSource, 0, len(k.RPC))
+	for _, u := range k.RPC {
+		b, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
+		if err != nil {
+			return 0, err
+		}
+		sources = append(sources, b)
+	}
+	ctx, cancel := context.WithTimeout(ctx, k.SnapshotFor)
+	defer cancel()
+	b := follow.Boot{Dir: dir, Genesis: g, Root: follow.Trust{Height: int64(k.TrustHeight), Hash: k.TrustHash}, Sources: sources, Now: c.Now,
+		Trust: k.TrustPeriod, Drift: time.Duration(c.Light.ClockDrift), Max: k.MaxSnapshot, Threads: min(4, runtime.GOMAXPROCS(0))}
+	h, err := b.Run(ctx)
+	if err != nil && follow.Fatal(err) {
+		return 0, fmt.Errorf("%w: %w", cli.ErrBootRefused, err)
+	}
+	return h, err
 }
 
 func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need uint64) (cli.Head, error) {

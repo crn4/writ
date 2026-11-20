@@ -198,13 +198,13 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly, drop bool) 
 				if d, err := q.Get(a, name, &lim); err == nil {
 					if in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {
 						if !drop {
-							note(a, name, "is already applied in block %d; the next submit drops it", in.Height)
+							note(a, name, "is already applied %s; the next submit drops it", appliedAt(in))
 							continue
 						}
 						if err := q.Done(a, name); err != nil {
 							return nil, err
 						}
-						note(a, name, "is already applied in block %d; dropped from the queue", in.Height)
+						note(a, name, "is already applied %s; dropped from the queue", appliedAt(in))
 						continue
 					}
 				}
@@ -578,4 +578,11 @@ func pathString(raw []byte) string {
 		return "?"
 	}
 	return optext.Path(p)
+}
+
+func appliedAt(in ledger.Included) string {
+	if in.Carried {
+		return "before the snapshot this home started from"
+	}
+	return fmt.Sprintf("in block %d", in.Height)
 }

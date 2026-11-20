@@ -51,7 +51,7 @@ const usage = `writ [--color=auto|always|never] COMMAND …
 writ key new NAME [-alg ed25519|p256] | key show NAME | key list
 writ dev init -root NAMES [-threshold N] -anchor NAMES [-chain ID] [-name LABEL] [-time UNIX]
 writ chain genesis -root NAMES -name LABEL [-threshold N] [-chain ID] [-time UNIX] [-anchors SPECS] -out FILE
-writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
+writ chain init -genesis FILE -rpc URLS [-trust HEIGHT:HASH [-snapshot-max BYTES] [-snapshot-timeout DUR]] | chain sync | chain trust HEIGHT:HASH | chain submit | chain show
 writ chain regenesis -record FILE -rpc URLS
 writ chain bundle -server REF -endpoint IP:PORT [-rpc URLS] [-relay RELAYS] [-out FILE]
 writ regen draft -export FILE -chain ID -anchors SPECS [-time UNIX] -out FILE | regen sign FILE -key NAME | regen show FILE

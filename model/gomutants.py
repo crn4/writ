@@ -421,7 +421,7 @@ MUTANTS = {
     "heavyNotOnSnapshot": [("anchor/node.go", "n.heavy.wrap(n.snaps.serve)", "n.snaps.serve")],
     "heavyPerAddress": [("anchor/limit.go", "\t\tsrc := sourceNet(ip)\n", "\t\tsrc := ip\n")],
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
-    "baseBeforeNow": [("ledger/ledger.go", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: before}, nil", "\treturn opening{genesis: g, s: s, height: m.Height, time: m.Time, before: slices.Clone(s.Control().Anchors)}, nil")],
+    "baseBeforeNow": [("ledger/ledger.go", "\tbefore, err := anchorsBefore(&f, s)\n", "\t_, err = anchorsBefore(&f, s)\n\tbefore := slices.Clone(s.Control().Anchors)\n")],
     "baseAnyGenesis": [("snapshot/control.go", "\tif sha256.Sum256(canon) != c.GenesisHash {", "\tif sha256.Sum256(canon) != c.GenesisHash && false {")],
     "factAsOpNoDNS": [("state/view.go", "Prefixes: p, DNS: s.RouteDNS(f)}", "Prefixes: p}")],
     "snapNoRouteDNS": [("snapshot/rights.go", " || !authz.RouteDNS(b.Prefixes, b.DNS, st.Params().NetworkPrefix)) {", ") {")],
@@ -470,7 +470,7 @@ MUTANTS = {
     "queueListDrops": [("cli/dev.go", "\te.collect(l, q, false, false)\n\treturn nil", "\te.collect(l, q, false, true)\n\treturn nil")],
     "collectResendsApplied": [("cli/dev.go", "\t\t\tcase revoked(s, &d.Op):", "\t\t\tcase false && revoked(s, &d.Op):")],
     "collectKeepsTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); false && ok && in.ID == opID(&d.Op) {")],
-    "queueListDropsCounter": [("cli/dev.go", "\t\t\t\t\t\tif !drop {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied in block %d", "\t\t\t\t\t\tif false {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied in block %d")],
+    "queueListDropsCounter": [("cli/dev.go", "\t\t\t\t\t\tif !drop {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied %s", "\t\t\t\t\t\tif false {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied %s")],
     "collectDropsAnyTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && (in.ID == opID(&d.Op) || true) {")],
     "rootSavedUnconfirmed": [("cli/chain.go", "\tif err != nil || !derived {", "\tif !derived {")],
     "submitFirstAnchorOnly": [("cli/chain.go", "\t\terrs = append(errs, err)\n\t}\n\treturn chain.Result{}, errors.Join(errs...)", "\t\treturn chain.Result{}, err\n\t}\n\treturn chain.Result{}, errors.Join(errs...)")],
@@ -2597,6 +2597,26 @@ QR_MUTANTS = {
 MUTANTS.update(QR_MUTANTS)
 PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
 
+
+CLI_BOOT_MUTANTS = {
+    "carriedKnown": [("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\tfor f", "\t\tout = append(out, o)\n\t}\n\tfor f"), ("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\treturn out", "\t\tout = append(out, o)\n\t}\n\treturn out")],
+    "carriedWithTime": [("ledger/ledger.go", "Included{ID: id, Carried: true}", "Included{Height: c.Height, Time: c.Time, ID: id, Carried: true}")],
+    "adoptUnknownSilent": [("cli/ops.go", "\tcase !o.Known && o.RevokedAt != 0:", "\tcase false:")],
+    "cliBootRefusalFallsBack": [("cli/chain.go", "\tcase errors.Is(err, ErrBootRefused):\n\t\treturn 0, err\n", "")],
+    "cliBootNoSettle": [("cli/chain.go", "\t\t\tif err = late.Settle(keys); err != nil {", "\t\t\tif err = late.Settle(keys); false && err != nil {")],
+    "cliBootKeepsRefusedHome": [("cli/chain.go", "\t\treturn 0, errors.Join(err, os.RemoveAll(e.Config.Chain()))", "\t\treturn 0, err")],
+    "clichainFatalFallsBack": [("agent/clichain/clichain.go", "\tif err != nil && follow.Fatal(err) {", "\tif false && err != nil {")],
+    "cliBootGenesisKeys": [("cli/chain.go", "\t\tat := l.State()\n", "\t\t_ = l\n\t\tat, _ := g.State()\n")],
+    "cliBootIgnoresTrust": [("cli/chain.go", "\tif e.Chain == nil || c.TrustHeight < 2 {", "\tif true {")],
+    "cliBootAtFirstBlock": [("cli/chain.go", "\tif e.Chain == nil || c.TrustHeight < 2 {", "\tif e.Chain == nil {")],
+    "cliBootFailureFatal": [("cli/chain.go", "\tcase err != nil:\n\t\tfmt.Fprintf(e.Out, \"%s: %v; replaying from the genesis\\n\", e.Paint.Paint(tint.Warn, \"no snapshot taken\"), err)\n\t\treturn 0, nil", "\tcase err != nil:\n\t\treturn 0, err")],
+    "includedNotFromBase": [("ledger/ledger.go", "\t\tif st.file != nil {", "\t\tif false && st.file != nil {")],
+    "includedSkipsPages": [("ledger/ledger.go", "\tfor _, page := range f.Pages() {", "\tfor _, page := range f.Pages()[:0] {")],
+    "includedKeepsRevokes": [("ledger/ledger.go", "\t\tif e.Decode(c.Tx, &l.lim) != nil || e.Op.Kind.IsRevoke() {", "\t\tif e.Decode(c.Tx, &l.lim) != nil {")],
+}
+MUTANTS.update(CLI_BOOT_MUTANTS)
+PACKAGES.update({"cliBootIgnoresTrust": "./cli/", "cliBootAtFirstBlock": "./cli/", "cliBootFailureFatal": "./cli/", "includedNotFromBase": "./ledger/", "includedSkipsPages": "./ledger/", "includedKeepsRevokes": "./ledger/", "carriedKnown": "./ledger/", "carriedWithTime": "./ledger/", "adoptUnknownSilent": "./cli/", "cliBootRefusalFallsBack": "./cli/", "cliBootNoSettle": "./cli/", "cliBootKeepsRefusedHome": "./cli/", "cliBootGenesisKeys": "./cli/", "clichainFatalFallsBack": "agent/clichain:TestChainInitFromASnapshotOfTheAnchors"})
+
 JOIN_MUTANTS = {
     "joinNoSave": [("agent/join/join.go", "\tif err := j.Save(&o); err != nil {", "\tif err := error(nil); err != nil {")],
     "joinSavesAfterSending": [("agent/join/join.go", "\tif err := j.Save(&o); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\tif err := ctx.Err(); err != nil {\n\t\treturn 0, stopped(err)\n\t}\n\ts, err := g.Sign(j.Key, j.Rand)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\tif err := j.Box.Put(ctx, &invite.Put{Slot: *j.at(invite.GuestSide, 1), Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)\n\t}\n", "\tif err := ctx.Err(); err != nil {\n\t\treturn 0, stopped(err)\n\t}\n\ts, err := g.Sign(j.Key, j.Rand)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n\tif err := j.Box.Put(ctx, &invite.Put{Slot: *j.at(invite.GuestSide, 1), Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)\n\t}\n\tif err := j.Save(&o); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)\n\t}\n")],
@@ -2933,9 +2953,9 @@ JOIN_MUTANTS = {
     "joinOwnKeyAtTPrevOnly": [("anchor/app.go", "(anchorIn(before, a.own) || anchorIn(a.s.Control().Anchors, a.own))", "anchorIn(before, a.own)")],
     "joinTrustAnyHash": [("anchor/joinsnap.go", "!ok || hash != t.Hash {", "!ok || hash != hash {")],
     "joinTrustAhead": [("anchor/joinsnap.go", "\tif p.Last != t.Height || len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != t.Height {", "\tif len(p.Blocks) == 0 {")],
-    "joinLateTrustsAll": [("anchor/joinsnap.go", "\t\tif err := anchortls.Verify(c, l.chainID, keys, time.Now()); err != nil {", "\t\tif err := anchortls.Verify(c, l.chainID, keys, time.Now()); false && err != nil {")],
-    "joinLateAfterAnyone": [("anchor/joinsnap.go", "\t\t\treturn anchortls.Verify(cert, l.chainID, l.keys, time.Now())", "\t\t\treturn nil")],
-    "joinLateNoAnchors": [("anchor/joinsnap.go", "\tif len(keys) == 0 {\n\t\treturn anchortls.ErrAnchor", "\tif false {\n\t\treturn anchortls.ErrAnchor")],
+    "joinLateTrustsAll": [("anchortls/late.go", "\t\tif err := Verify(c, l.chainID, keys, l.now()); err != nil {", "\t\tif err := Verify(c, l.chainID, keys, l.now()); false && err != nil {")],
+    "joinLateAfterAnyone": [("anchortls/late.go", "\t\t\treturn Verify(cert, l.chainID, l.keys, l.now())", "\t\t\treturn nil")],
+    "joinLateNoAnchors": [("anchortls/late.go", "\tif len(keys) == 0 {\n\t\treturn ErrAnchor", "\tif false {\n\t\treturn ErrAnchor")],
     "joinNoRearm": [("anchor/joinsnap.go", "\treturn ss.SetOfflineStateSyncHeight(st.LastBlockHeight)\n", "\treturn nil\n")],
     "joinSameSetAnyPriority": [("anchor/joinsnap.go", " || v.VotingPower != w.VotingPower || v.ProposerPriority != w.ProposerPriority {", " || v.VotingPower != w.VotingPower {")],
     "joinNoRearmCall": [("anchor/node.go", "\tif err := rearmOfflineSync(cfg); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
@@ -2963,6 +2983,7 @@ PACKAGES.update({name: "anchor:Test(CheckJoin|JoinState|ParseJoinTrust|TrustedBl
 PACKAGES["joinOwnKeyAccepted"] = "anchor:TestJoinFromSnapshotRefusals@stand"
 PACKAGES["joinKeepsFailedHome"] = "anchor:TestJoinFromSnapshotRefusals@stand"
 PACKAGES["joinNoRearmCall"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
+PACKAGES.update({n: "./anchortls/" for n in ("joinLateTrustsAll", "joinLateAfterAnyone", "joinLateNoAnchors")})
 
 INTRODUCE_MUTANTS = {
     "roundSkipsIntroduced": [("anchor/node.go", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n\t\t\tn.redialIntroduced(d)\n", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n")],

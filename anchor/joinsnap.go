@@ -3,8 +3,6 @@ package anchor
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
@@ -124,7 +121,7 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	var errs []error
 	from := -1
 	for i, url := range nc.PulsePeers {
-		jn, err = joinFrom(ctx, url, newLateKeys([]byte(g.ChainID)), g, doc, own, j)
+		jn, err = joinFrom(ctx, url, anchortls.NewLate([]byte(g.ChainID), time.Now), g, doc, own, j)
 		if err == nil {
 			from = i
 			break
@@ -155,8 +152,8 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared}, nil
 }
 
-func joinFrom(ctx context.Context, url string, late *lateKeys, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: late.config()},
+func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: late.Config()},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	src, err := snapstart.NewHTTPBlocks(url, client, j.Timeout, int64(j.MaxSnapshot))
@@ -174,7 +171,7 @@ func joinFrom(ctx context.Context, url string, late *lateKeys, g *genesis.Genesi
 	if err != nil {
 		return nil, err
 	}
-	if err := late.settle(keys); err != nil {
+	if err := late.Settle(keys); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrJoinSource, err)
 	}
 	for cur := c.Result.AnchorsPrev.Cursor(); cur.Next(); {
@@ -467,54 +464,6 @@ func trusted(ctx context.Context, src snapstart.Through, t JoinTrust) error {
 	if hash, ok := p.Blocks[len(p.Blocks)-1].Header.Hash(); !ok || hash != t.Hash {
 		return ErrTrustHash
 	}
-	return nil
-}
-
-type lateKeys struct {
-	chainID []byte
-	mu      sync.Mutex
-	keys    []fresh.Anchor
-	seen    []*x509.Certificate
-}
-
-func newLateKeys(chainID []byte) *lateKeys { return &lateKeys{chainID: chainID} }
-
-func (l *lateKeys) config() *tls.Config {
-	return &tls.Config{
-		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			if len(cs.PeerCertificates) == 0 {
-				return anchortls.ErrCert
-			}
-			cert := cs.PeerCertificates[0]
-			if _, err := anchortls.Bound(cert); err != nil {
-				return err
-			}
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			if l.keys == nil {
-				l.seen = append(l.seen, cert)
-				return nil
-			}
-			return anchortls.Verify(cert, l.chainID, l.keys, time.Now())
-		},
-	}
-}
-
-func (l *lateKeys) settle(keys []fresh.Anchor) error {
-	if len(keys) == 0 {
-		return anchortls.ErrAnchor
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.keys = keys
-	for _, c := range l.seen {
-		if err := anchortls.Verify(c, l.chainID, keys, time.Now()); err != nil {
-			return err
-		}
-	}
-	l.seen = nil
 	return nil
 }
 

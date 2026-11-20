@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/tint"
 )
@@ -389,6 +390,26 @@ func TestRouteWithDNS(t *testing.T) {
 	for _, bad := range []string{"10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5", "10.0.0.1/32", "::ffff:10.0.0.1", "fe80::1%en0", "x", "10.0.0.1,10.0.0.1"} {
 		if _, err := s.exec("op route -as a -era root:1 -node a:1.0 -prefixes 10.0.0.0/8 -dns " + bad); !errors.Is(err, ErrValue) {
 			t.Errorf("-dns %s: %v", bad, err)
+		}
+	}
+}
+
+func TestAdoptWarning(t *testing.T) {
+	s := newShell(t)
+	week := s.e.Config.RecentIssue
+	for _, c := range []struct {
+		name string
+		o    ledger.Orphan
+		says string
+	}{
+		{"issued just before the revocation", ledger.Orphan{Known: true, Introduced: ledger.Included{Time: 1000}, RevokedAt: 1000 + week - 1}, "issued less than"},
+		{"issued long before", ledger.Orphan{Known: true, Introduced: ledger.Included{Time: 1000}, RevokedAt: 1000 + week + 1}, ""},
+		{"unknown issue, author revoked", ledger.Orphan{RevokedAt: 5000}, "does not know when"},
+		{"unknown issue, author not revoked", ledger.Orphan{}, ""},
+	} {
+		got := s.e.adoptWarning(&c.o)
+		if c.says == "" && got != "" || c.says != "" && !strings.Contains(got, c.says) {
+			t.Errorf("%s: %q", c.name, got)
 		}
 	}
 }
