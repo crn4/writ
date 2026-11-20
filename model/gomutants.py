@@ -2919,13 +2919,20 @@ CONNECT_MUTANTS = {
     "queryTakesLock": [("anchor/peers.go", "\treturn q.app.Query(ctx, req)\n", "\treturn q.Client.Query(ctx, req)\n")],
     "prevEndpointsNotRestored": [("anchor/snap.go", "\ta.prevEnds = prevEnds\n", "")],
     "prevEndpointsNotKept": [("anchor/app.go", "\ta.prevEnds = endpointsOf(before)\n", "")],
-    "dialSkipsStateAnchors": [("anchor/node.go", "\t\tredial(n.Comet.Switch(), dialTargets(n.App.allow.Load(), n.self), n.log)\n", "")],
+    "dialSkipsStateAnchors": [("anchor/node.go", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n", "")],
 }
 MUTANTS.update(CONNECT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(PeersAreIPLiteralsAndInboundIsCapped|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|RedialWaitsUpToAThirdOfThePeriod|AnchorsOfTheStateAreDialedAndAskedForPulses|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
 PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand"
 
 INTRODUCE_MUTANTS = {
+    "roundSkipsIntroduced": [("anchor/node.go", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n\t\t\tn.redialIntroduced(d)\n", "\t\t\tredial(d, dialTargets(n.App.allow.Load(), n.self), n.log)\n")],
+    "introducedEndsTwice": [("anchor/introduce.go", "\t\t\tif !slices.Contains(out.ends, e) {", "\t\t\tif len(e.Addr.Addr) != 0 || !slices.Contains(out.ends, e) {")],
+    "introduceNoKick": [("anchor/introduce.go", "\t\tcase n.kick <- struct{}{}:", "\t\tcase <-n.stop:")],
+    "dialSkipsIntroduced": [("anchor/node.go", "\tredial(d, dialTargets(n.App.intros.ends(n.App.clock()), n.self), n.log)", "\tredial(d, nil, n.log)")],
+    "kickWaitsJitter": [("anchor/node.go", "\t\tcase <-n.kick:\n\t\t\tn.redialIntroduced(d)", "\t\tcase <-n.kick:\n\t\t\twait.Reset(jitter(period, r))")],
+    "introductionWithoutEnds": [("anchor/introduce.go", "\t\tn.peers.ends = append(n.peers.ends, an.Endpoint)\n", "")],
+    "introducedDialedAfterNotAfter": [("anchor/introduce.go", "\t\tif t > int64((*l)[i].until) {\n\t\t\tcontinue\n\t\t}\n\t\tfor _, e", "\t\tif t < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tfor _, e")],
     "introduceNoRollback": [("fold/chain.go", "\tdefer f.s.Rollback(m)\n", "\t_ = m\n")],
     "introduceUnchecked": [("anchor/introduce.go", "\tif err := a.chain.Try(tx, max(now, a.time)); err != nil {", "\tif err := a.chain.Try(tx, max(now, a.time)); false && err != nil {")],
     "introduceAfterNotAfter": [("anchor/introduce.go", "\t\tif t <= int64((*l)[i].until) && ok(&(*l)[i].peers) {", "\t\tif t != 0 && ok(&(*l)[i].peers) {")],

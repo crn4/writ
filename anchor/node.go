@@ -213,26 +213,34 @@ func redial(d dialer, peers []string, logger log.Logger) {
 }
 
 func (n *Node) redialing() {
+	n.redialLoop(n.Comet.Switch())
+}
+
+func (n *Node) redialLoop(d dialer) {
 	period := time.Duration(n.cfg.RedialSeconds) * time.Second
 	r := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	t := time.NewTicker(period)
 	defer t.Stop()
+	wait := time.NewTimer(jitter(period, r))
+	defer wait.Stop()
 	for {
-		wait := time.NewTimer(jitter(period, r))
 		select {
 		case <-n.stop:
-			wait.Stop()
 			return
+		case <-n.kick:
+			n.redialIntroduced(d)
 		case <-wait.C:
-		}
-		redial(n.Comet.Switch(), n.cfg.Peers, n.log)
-		redial(n.Comet.Switch(), dialTargets(n.App.allow.Load(), n.self), n.log)
-		select {
-		case <-n.stop:
-			return
+			redial(d, n.cfg.Peers, n.log)
+			redial(d, dialTargets(n.App.allow.Load(), n.self), n.log)
+			n.redialIntroduced(d)
 		case <-t.C:
+			wait.Reset(jitter(period, r))
 		}
 	}
+}
+
+func (n *Node) redialIntroduced(d dialer) {
+	redial(d, dialTargets(n.App.intros.ends(n.App.clock()), n.self), n.log)
 }
 
 func (n *Node) syncPulsePeers() {
@@ -269,6 +277,7 @@ type Node struct {
 	srv   *http.Server
 	cert  atomic.Pointer[tls.Certificate]
 	stop  chan struct{}
+	kick  chan struct{}
 	rpc   http.Handler
 	log   log.Logger
 	resp  *responder
@@ -329,6 +338,7 @@ func (n *Node) start() error {
 		return err
 	}
 	n.stop = make(chan struct{})
+	n.kick = make(chan struct{}, 1)
 	go n.rotate()
 	go n.redialing()
 	n.ends.moved(n.Comet.ConsensusReactor().WaitSync())

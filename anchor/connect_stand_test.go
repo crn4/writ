@@ -455,3 +455,33 @@ func TestIntroducedAnchorSyncsBeforeItsOperation(t *testing.T) {
 	c.waitHeight(a, h+5, 30*time.Second)
 	c.waitHeight(n, h+5, 30*time.Second)
 }
+
+func TestIntroducedAnchorDialedByTheSet(t *testing.T) {
+	const a, n = 0, 1
+	c := newStand(t, 2, 2)
+	c.place(a, 0, 26656)
+	c.place(n, 1, 26656)
+	c.genesis(a)
+	c.configure(a, nil, nil)
+	c.configure(n, []int{a}, []int{a})
+	for i, peers := range map[int][]string{a: nil, n: {c.nodes[a].id + "@" + c.nodes[a].at(c.nodes[a].ports[0]+7)}} {
+		nc, err := LoadNodeConfig(c.nodes[i].home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nc.RedialSeconds, nc.Peers = 3600, peers
+		if err := SaveNodeConfig(c.nodes[i].home, &nc); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.start(a)
+	c.waitHeight(a, 2, 60*time.Second)
+	c.upgrade(a)
+	c.start(n)
+	time.Sleep(3 * tick)
+	c.noPeers(a, n)
+	add := c.addition(n, 2)
+	c.introduce(a, add)
+	c.waitLinked(a, n, 2*time.Second)
+	c.waitHeight(n, c.height(a), 60*time.Second)
+}

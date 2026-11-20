@@ -42,6 +42,26 @@ func (in *introductions) admits(now time.Time, ok func(*allowlist) bool) bool {
 	return false
 }
 
+func (in *introductions) ends(now time.Time) *allowlist {
+	l := in.list.Load()
+	if l == nil {
+		return nil
+	}
+	t := now.Unix()
+	out := &allowlist{}
+	for i := range *l {
+		if t > int64((*l)[i].until) {
+			continue
+		}
+		for _, e := range (*l)[i].peers.ends {
+			if !slices.Contains(out.ends, e) {
+				out.ends = append(out.ends, e)
+			}
+		}
+	}
+	return out
+}
+
 func (in *introductions) add(n introduction, now time.Time, limit int) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -89,6 +109,7 @@ func (a *App) introduction(tx []byte) (introduction, error) {
 			n.peers.ips = append(n.peers.ips, ip)
 		}
 		n.peers.ids = append(n.peers.ids, an.Endpoint.NodeID)
+		n.peers.ends = append(n.peers.ends, an.Endpoint)
 	}
 	n.id, _ = e.ID(nil)
 	n.until = o.NotAfter
@@ -125,6 +146,10 @@ func (n *Node) serveIntroduce(w http.ResponseWriter, req *http.Request) {
 	switch err := n.App.introduce(body, n.abci, n.cfg.MaxIntroductions); {
 	case err == nil:
 		w.WriteHeader(http.StatusOK)
+		select {
+		case n.kick <- struct{}{}:
+		default:
+		}
 	case errors.Is(err, ErrIntroduce):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrIntroductions):

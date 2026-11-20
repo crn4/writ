@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	"github.com/cometbft/cometbft/libs/log"
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
@@ -275,4 +277,133 @@ func TestIntroductionRightAfterABlockThatChangedTheSet(t *testing.T) {
 		t.Fatal("not admitted")
 	}
 	w.mustBlock(tx)
+}
+
+func TestIntroducedAnchorDialedAtOnce(t *testing.T) {
+	w := rules1Net(t, 1)
+	a := w.app
+	b := addressed(t, "b", testEndpoint(2, 26660))
+	notAfter := w.time + 100
+	tx := w.anchorSetUntil(notAfter, nil, []op.Anchor{b.op()}, 2, &b.freshness)
+	bID := fmt.Sprintf("%x", b.endpoint.NodeID)
+	var mu sync.Mutex
+	n := &Node{App: a, cfg: NodeConfig{RedialSeconds: 3600, MaxRPCBody: 1 << 20, MaxIntroductions: 2}, stop: make(chan struct{}), kick: make(chan struct{}, 1), log: log.NewNopLogger(), abci: &mu}
+	f := &fakeDialer{have: map[string]bool{}, done: make(chan struct{}, 8)}
+	go n.redialLoop(f)
+	defer close(n.stop)
+	for _, c := range []struct {
+		name   string
+		body   []byte
+		status int
+		dial   bool
+	}{
+		{"the introduction", tx, http.StatusOK, true},
+	} {
+		rec := httptest.NewRecorder()
+		n.serveIntroduce(rec, httptest.NewRequest(http.MethodPost, "/introduce", bytes.NewReader(c.body)))
+		if rec.Code != c.status {
+			t.Fatalf("%s: status %d, want %d", c.name, rec.Code, c.status)
+		}
+		select {
+		case <-f.done:
+			if !c.dial {
+				t.Fatalf("%s: dialed", c.name)
+			}
+		case <-time.After(time.Second):
+			if c.dial {
+				t.Fatalf("%s: the introduced anchor not dialed within a second", c.name)
+			}
+		}
+	}
+	f.mu.Lock()
+	dialed := slices.Clone(f.dialed)
+	f.mu.Unlock()
+	if !slices.Equal(dialed, []string{bID}) {
+		t.Fatalf("dialed %q, want %q", dialed, bID)
+	}
+	for _, c := range []struct {
+		at   uint64
+		want []string
+	}{
+		{notAfter, []string{bID + "@" + netip.AddrPortFrom(addrOf(b.endpoint.Addr), b.endpoint.P2PPort).String()}},
+		{notAfter + 1, nil},
+	} {
+		got := dialTargets(a.intros.ends(time.Unix(int64(c.at), 0)), nodeID{})
+		if !slices.Equal(got, c.want) {
+			t.Fatalf("dial targets at %d: %q, want %q", c.at, got, c.want)
+		}
+	}
+	if got := dialTargets(a.intros.ends(time.Unix(int64(notAfter), 0)), b.endpoint.NodeID); len(got) != 0 {
+		t.Fatalf("an anchor dials itself: %q", got)
+	}
+}
+
+func TestIntroducedAnchorRedialedEveryRound(t *testing.T) {
+	w := rules1Net(t, 1)
+	a := w.app
+	b := addressed(t, "b", testEndpoint(2, 26660))
+	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
+	var mu sync.Mutex
+	if err := a.introduce(tx, &mu, 2); err != nil {
+		t.Fatal(err)
+	}
+	n := &Node{App: a, cfg: NodeConfig{RedialSeconds: 1}, stop: make(chan struct{}), kick: make(chan struct{}, 1), log: log.NewNopLogger(), abci: &mu}
+	f := &fakeDialer{have: map[string]bool{}, done: make(chan struct{}, 8)}
+	go n.redialLoop(f)
+	defer close(n.stop)
+	for i := range 2 {
+		select {
+		case <-f.done:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("round %d did not dial the introduced anchor", i+1)
+		}
+	}
+}
+
+func TestIntroduceKicksOnlyWhenAdmitted(t *testing.T) {
+	w := rules1Net(t, 1)
+	a := w.app
+	b := addressed(t, "b", testEndpoint(2, 26660))
+	c := addressed(t, "c", testEndpoint(3, 26660))
+	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
+	refused := w.anchorSetUntil(w.time+100, nil, []op.Anchor{c.op()}, 7, &c.freshness)
+	var mu sync.Mutex
+	n := &Node{App: a, cfg: NodeConfig{MaxRPCBody: 1 << 20, MaxIntroductions: 2}, kick: make(chan struct{}, 1), abci: &mu}
+	for _, s := range []struct {
+		name  string
+		body  []byte
+		kicks int
+	}{
+		{"not an operation", []byte("junk"), 0},
+		{"refused by the state", refused, 0},
+		{"admitted", tx, 1},
+		{"not an operation after an admission", []byte("junk"), 0},
+	} {
+		n.serveIntroduce(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/introduce", bytes.NewReader(s.body)))
+		if len(n.kick) != s.kicks {
+			t.Fatalf("%s: %d kicks pending, want %d", s.name, len(n.kick), s.kicks)
+		}
+		for len(n.kick) > 0 {
+			<-n.kick
+		}
+	}
+}
+
+func TestIntroducedEndsOncePerEndpoint(t *testing.T) {
+	w := rules1Net(t, 1)
+	a := w.app
+	b := addressed(t, "b", testEndpoint(2, 26660))
+	var mu sync.Mutex
+	for _, later := range []uint64{100, 101} {
+		tx := w.anchorSetUntil(w.time+later, nil, []op.Anchor{b.op()}, 2, &b.freshness)
+		if err := a.introduce(tx, &mu, 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l := a.intros.list.Load(); l == nil || len(*l) != 2 {
+		t.Fatal("two introductions of one anchor not both held")
+	}
+	if got := a.intros.ends(time.Unix(int64(w.time), 0)); got == nil || len(got.ends) != 1 {
+		t.Fatalf("ends %+v, want the one endpoint", got)
+	}
 }
