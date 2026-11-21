@@ -97,12 +97,12 @@ func (x *blockIndex) answer(from, to int64, withTo bool) ([]byte, error) {
 	if from < 0 || to <= from {
 		return nil, ErrRange
 	}
+	if from+1 < x.store.Base() {
+		return nil, ErrBelowBase
+	}
 	top := x.store.Height()
 	if to > top {
 		return nil, ErrAhead
-	}
-	if from+1 < x.store.Base() {
-		return nil, ErrBelowBase
 	}
 	x.extend(top)
 	x.mu.Lock()

@@ -140,6 +140,7 @@ func TestBlocksAnswer(t *testing.T) {
 		{"reversed", DefaultBlocksConfig(), 1, 5, 5, nil, 0, ErrRange, false},
 		{"ahead", DefaultBlocksConfig(), 1, 0, 11, nil, 0, ErrAhead, false},
 		{"below the base", DefaultBlocksConfig(), 4, 2, 10, nil, 0, ErrBelowBase, false},
+		{"below the base and ahead", DefaultBlocksConfig(), 4, 2, 11, nil, 0, ErrBelowBase, false},
 		{"just above the base", DefaultBlocksConfig(), 4, 3, 10, []int64{5, 6, 9, 10}, 10, nil, false},
 		{"with an empty to", DefaultBlocksConfig(), 1, 2, 8, []int64{5, 6, 8}, 8, nil, true},
 		{"with to in a range without transactions", DefaultBlocksConfig(), 1, 6, 7, []int64{7}, 7, nil, true},

@@ -36,6 +36,7 @@ func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.He
 	height := int64(l.Height()) + 1
 	hc := client(k)
 	var errs []error
+	below := 0
 	for _, u := range rosterOf(l, k.RPC) {
 		b, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
 		if err != nil {
@@ -62,7 +63,13 @@ func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.He
 		case errors.Is(err, follow.ErrDiverged):
 			return cli.Head{}, err
 		}
+		if errors.Is(err, follow.ErrBelowBase) {
+			below++
+		}
 		errs = append(errs, fmt.Errorf("%s: %w", u, err))
+	}
+	if below > 0 && below == len(errs) {
+		return cli.Head{}, classify(fmt.Errorf("block %d: %w", height, errors.Join(errs...)))
 	}
 	return cli.Head{}, c.aged(l, fmt.Errorf("%w: block %d: %w", cli.ErrUnreachable, height, errors.Join(errs...)))
 }

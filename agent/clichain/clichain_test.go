@@ -5,6 +5,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -151,5 +153,40 @@ func TestMovedTakesTheKeysAndTheAnchorsOfTheHome(t *testing.T) {
 	f.moved()
 	if taken != 2 || len(f.urls) != 2 {
 		t.Fatalf("after a block that keeps the anchor list: keys taken %d times, anchors %q", taken, f.urls)
+	}
+}
+
+func TestRootBelowTheBaseOnlyWhenEveryAnchorSaysSo(t *testing.T) {
+	gone := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGone) }))
+	defer gone.Close()
+	other := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusGone) }))
+	defer other.Close()
+	ahead := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	defer ahead.Close()
+	dead := "https://127.0.0.1:1"
+	for _, c := range []struct {
+		name  string
+		rpc   []string
+		below bool
+	}{
+		{"one anchor answers 410, another 404", []string{gone.URL, ahead.URL}, false},
+		{"every anchor answers 410", []string{gone.URL, other.URL}, true},
+		{"one anchor answers 410, another is down", []string{gone.URL, dead}, false},
+		{"one anchor is down, the last answers 410", []string{dead, gone.URL}, false},
+		{"the only anchor is down", []string{dead}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rc := rostertest.New(t, "a")
+			l := rc.Ledger(t, t.TempDir())
+			ch := &Chain{Light: New().Light, Now: time.Now}
+			k := &cli.Link{RPC: c.rpc, Timeout: 300 * time.Millisecond, MaxAnswer: 1 << 20, TLS: &tls.Config{InsecureSkipVerify: true}, TrustPeriod: time.Hour}
+			_, err := ch.Root(context.Background(), l, k)
+			if err == nil {
+				t.Fatal("no error")
+			}
+			if errors.Is(err, cli.ErrUnreachable) == c.below || c.below && !errors.Is(err, follow.ErrBelowBase) || strings.Contains(err.Error(), "-trust HEIGHT:HASH with a block") != c.below {
+				t.Fatalf("%v", err)
+			}
+		})
 	}
 }

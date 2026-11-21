@@ -2658,6 +2658,15 @@ BELOW_BASE_MUTANTS = {
 MUTANTS.update(BELOW_BASE_MUTANTS)
 PACKAGES.update({name: "agent/follow:Test(BelowBase|BelowBaseIsNotSticky|HTTPBlocksStatus)$" for name in BELOW_BASE_MUTANTS})
 PACKAGES["cliBelowBaseNoHint"] = "agent/clichain:TestClassify$"
+ROOT_BELOW_BASE_MUTANTS = {
+    "rootBelowBaseNever": [("agent/clichain/clichain.go", "\tif below > 0 && below == len(errs) {\n", "\tif false && below > 0 && below == len(errs) {\n")],
+    "rootBelowBaseAnySource": [("agent/clichain/clichain.go", "\tif below > 0 && below == len(errs) {\n", "\tif below > 0 && len(errs) > 0 {\n")],
+    "rootBelowBaseLastSource": [("agent/clichain/clichain.go", "\tif below > 0 && below == len(errs) {\n", "\tif len(errs) > 0 && below >= 0 && errors.Is(errs[len(errs)-1], follow.ErrBelowBase) {\n")],
+}
+MUTANTS.update(ROOT_BELOW_BASE_MUTANTS)
+MUTANTS["aheadBeforeBase"] = [("anchor/blocks.go", "\tif from+1 < x.store.Base() {\n\t\treturn nil, ErrBelowBase\n\t}\n\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, ErrAhead\n\t}\n", "\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, ErrAhead\n\t}\n\tif from+1 < x.store.Base() {\n\t\treturn nil, ErrBelowBase\n\t}\n")]
+PACKAGES["aheadBeforeBase"] = "anchor:TestBlocksAnswer$"
+PACKAGES.update({n: "agent/clichain:TestRootBelowTheBaseOnlyWhenEveryAnchorSaysSo$" for n in ROOT_BELOW_BASE_MUTANTS})
 PACKAGES.update({n: "agent/mobile:TestPhoneBelowTheBaseStartsAgainFromASnapshot$" for n in ("phoneStrandMarkerIgnored", "phoneStrandTwiceInOneStart")})
 PACKAGES["strandStaleOld"] = "agent/follow:TestStrand$"
 PACKAGES["unstrandNever"] = "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot$"
