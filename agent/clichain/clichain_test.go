@@ -36,9 +36,13 @@ func TestClassify(t *testing.T) {
 		{follow.ErrNoHeads, true, false},
 		{follow.ErrOld, false, true},
 		{follow.ErrExpired, false, true},
+		{follow.ErrBelowBase, false, false},
 	} {
 		err := classify(c.err)
 		if !errors.Is(err, c.err) || errors.Is(err, cli.ErrUnreachable) != c.unreachable || strings.Contains(err.Error(), "writ chain trust") != c.hint {
+			t.Fatalf("%v: %v", c.err, err)
+		}
+		if errors.Is(c.err, follow.ErrBelowBase) != strings.Contains(err.Error(), "writ chain init") {
 			t.Fatalf("%v: %v", c.err, err)
 		}
 	}

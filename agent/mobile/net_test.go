@@ -903,3 +903,84 @@ func TestPhoneWithFourAnchors(t *testing.T) {
 	}
 	t.Logf("the server reached %v after Start with one anchor of four down", took)
 }
+
+func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	short, err := anchortest.BuildTags(t.TempDir(), "../../anchor", "retainshort")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := newNetworkOn(t, anchortest.NewTuned(t, short, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 2 }))
+	n.c.WaitHeight(0, n.heights["allow"]+3)
+	dir := t.TempDir()
+	p := n.startPhone(dir, n.bundleAt(n.c.URL(0), n.c.Height(0)-1), &sleepClock{})
+	within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	ledgerAt := p.core.Status().Height
+	p.core.Stop()
+	n.c.Kill(0)
+	nc, err := anchor.LoadNodeConfig(n.c.TN.Home(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc.App.Retain, nc.App.RetainSeconds = true, 4
+	if err := anchor.SaveNodeConfig(n.c.TN.Home(0), &nc); err != nil {
+		t.Fatal(err)
+	}
+	n.c.Start(0)
+	n.c.WaitHeight(0, int64(ledgerAt)+1)
+	deadline := time.Now().Add(90 * time.Second)
+	for counter := uint64(2); ; counter++ {
+		st, err := n.c.Client(0).Status(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st.SyncInfo.EarliestBlockHeight > int64(ledgerAt)+1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the anchor kept the blocks above the phone's ledger at %d: base %d", ledgerAt, st.SyncInfo.EarliestBlockHeight)
+		}
+		k := anchortest.Key(t, fmt.Sprintf("member %d", counter))
+		n.c.Submit(0, n.c.Grant(&k, counter))
+		time.Sleep(time.Second)
+	}
+	n.c.WaitHeight(0, n.c.Height(0)+1)
+	newer := n.c.Height(0) - 1
+	stranded := func(c *Core) bool {
+		return slices.ContainsFunc(thisRun(c.logs.snapshot()), func(l string) bool { return strings.Contains(l, "no longer hold the blocks above the ledger") })
+	}
+	marker := filepath.Join(dir, strandedFile)
+	if err := os.WriteFile(marker, []byte(fmt.Sprintf("%d:%s\n", newer, hex.EncodeToString(n.c.BlockHash(0, newer)))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	died := n.startPhone(dir, n.bundleAt(n.c.URL(0), newer), &sleepClock{})
+	if stranded(died.core) {
+		t.Fatal("an attempt the phone died in is tried again for the same trusted block")
+	}
+	died.core.Stop()
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	fresh := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fresh, SettingsFile), []byte(strings.TrimSuffix(settings, "}")+`, "max_snapshot": 1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	q := &phone{t: t, addr: address(t, n.bundleAt(n.c.URL(0), newer), n.phone)}
+	failed, err := start(fresh, n.bundleAt(n.c.URL(0), newer), n.phone, netTUN(&q.addr, &q.net), conn.NewStdNetBind(), &sleepClock{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stranded(failed) || started(failed.logs.snapshot()) {
+		t.Fatalf("a new phone whose snapshot failed tried it again in the same start:\n%s", strings.Join(failed.logs.snapshot(), "\n"))
+	}
+	failed.Stop()
+	again := n.startPhone(dir, n.bundleAt(n.c.URL(0), newer), &sleepClock{})
+	defer again.core.Stop()
+	within(t, 10*time.Second, "the server after a start below the base", func() bool { return again.get(n.srvAddr, 300*time.Millisecond) })
+	logs := thisRun(again.core.logs.snapshot())
+	if !slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "no longer hold the blocks above the ledger") }) || !started(logs) {
+		t.Fatalf("the phone below the base did not start again from a snapshot:\n%s", strings.Join(logs, "\n"))
+	}
+}

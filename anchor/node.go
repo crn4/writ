@@ -484,6 +484,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		}
 		logger.Info("blocks below the oldest checked snapshot may be deleted", "oldest", old, "newest", newest, "took", took)
 	}
+	app.onBytes = func(old, held, budget int64) {
+		logger.Info("blocks and snapshots kept", "held", held, "retain_bytes", budget, "over", held > budget, "oldest", old)
+	}
 	if err := app.retainAtStart(); err != nil {
 		logger.Error("blocks not deleted", "err", err)
 	}

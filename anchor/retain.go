@@ -147,7 +147,21 @@ func (a *App) window() uint64 {
 	return a.cfg.RetainSeconds
 }
 
+func (a *App) budget() int64 {
+	if !a.cfg.Retain || a.blocks == nil {
+		return 0
+	}
+	return a.cfg.RetainBytes
+}
+
+func (a *App) count() {
+	if a.budget() > 0 && a.height > 0 {
+		a.store.Count(a.blocks, a.height)
+	}
+}
+
 func (a *App) retainAtStart() error {
-	_, old := retention(a.store.good, a.store.keep, a.window())
+	a.count()
+	_, old, _ := retention(a.store.good, a.store.keep, a.window(), a.budget(), a.store.cum)
 	return a.retainFrom(old)
 }

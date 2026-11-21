@@ -20,11 +20,12 @@ import (
 )
 
 const (
-	rootFile    = "root"
-	freshFile   = "fresh"
-	ledgerDir   = "ledger"
-	rootVersion = 2
-	identityTag = "writ/phone-ledger\x00"
+	rootFile     = "root"
+	freshFile    = "fresh"
+	ledgerDir    = "ledger"
+	strandedFile = "ledger.stranded"
+	rootVersion  = 2
+	identityTag  = "writ/phone-ledger\x00"
 )
 
 var errRoot = errors.New("mobile: malformed root file")
@@ -83,8 +84,8 @@ func saveRoot(dir string, r *root) error {
 }
 
 func wipe(dir string) error {
-	names := []string{rootFile, rootFile + ".tmp", freshFile, freshFile + ".tmp", ledgerDir, ledgerDir + ".new", ledgerDir + ".tried"}
-	for _, name := range []string{rootFile, freshFile} {
+	names := []string{rootFile, rootFile + ".tmp", freshFile, freshFile + ".tmp", ledgerDir, ledgerDir + ".new", ledgerDir + ".tried", ledgerDir + ".old", strandedFile}
+	for _, name := range []string{rootFile, freshFile, strandedFile} {
 		left, err := filepath.Glob(filepath.Join(dir, "."+name+".*"))
 		if err != nil {
 			return err

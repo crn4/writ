@@ -30,7 +30,7 @@ func TestRetainOnANetwork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc.App.Retain, nc.App.RetainSeconds, nc.App.SnapshotSeconds, nc.App.SnapshotOps = true, 4, 1, 1
+	nc.App.Retain, nc.App.RetainSeconds, nc.App.SnapshotSeconds, nc.App.SnapshotOps, nc.App.RetainBytes = true, 4, 1, 1, 1<<30
 	if err := SaveNodeConfig(c.tn.Home(0), &nc); err != nil {
 		t.Fatal(err)
 	}
@@ -75,6 +75,9 @@ func TestRetainOnANetwork(t *testing.T) {
 	c.submit(0, c.w.grant(&k, uint64(n+1)))
 	if h, b := c.status(0); h <= top || b < base {
 		t.Fatalf("after the restart: height %d base %d, before %d %d", h, b, top, base)
+	}
+	if log, err := os.ReadFile(filepath.Join(c.tn.Home(0), "anchor.log")); err != nil || !strings.Contains(string(log), "blocks and snapshots kept") {
+		t.Fatalf("the anchor does not report the bytes it keeps: %v", err)
 	}
 }
 

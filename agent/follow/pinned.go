@@ -319,8 +319,8 @@ func (p *Pinned) drop() {
 }
 
 func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (*block.Header, error) {
-	var last error
-	withheld := 0
+	var last, served error
+	withheld, below := 0, 0
 	for tries := 0; tries < len(p.sources); {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -339,22 +339,31 @@ func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (
 			return nil, err
 		}
 		if err == nil {
-			tries, withheld = 0, 0
+			tries, withheld, below = 0, 0, 0
 			continue
 		}
 		last = err
+		if !errors.Is(err, ErrBelowBase) {
+			served = err
+		}
 		p.next = (p.next + 1) % len(p.sources)
 		if n > 0 {
-			tries, withheld = 0, 0
+			tries, withheld, below = 0, 0, 0
 			continue
 		}
 		tries++
 		if errors.Is(err, ErrWithheld) {
 			withheld++
 		}
+		if errors.Is(err, ErrBelowBase) {
+			below++
+		}
 	}
 	if withheld == len(p.sources) && a != aimRoot {
 		return nil, fmt.Errorf("%w: %w", ErrDiverged, last)
+	}
+	if below < len(p.sources) && served != nil {
+		return nil, served
 	}
 	return nil, last
 }

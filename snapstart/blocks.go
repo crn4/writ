@@ -20,6 +20,7 @@ var (
 	ErrNoSnapshot   = errors.New("follow: no snapshot below the trusted block")
 	ErrSnapshotGone = errors.New("follow: the snapshot is no longer served")
 	ErrSnapshotHead = errors.New("follow: the snapshot does not match the signed headers")
+	ErrBelowBase    = errors.New("follow: the anchor no longer holds the blocks above this ledger's height; a newer trusted block is needed")
 )
 
 type Delivered = block.Record
@@ -141,6 +142,9 @@ func (b *HTTPBlocks) fetch(ctx context.Context, from, to int64, withTo bool) (Pa
 		return Page{}, err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusGone {
+		return Page{}, ErrBelowBase
+	}
 	if res.StatusCode != http.StatusOK {
 		return Page{}, errors.New("follow: blocks: " + res.Status)
 	}

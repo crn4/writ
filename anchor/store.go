@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/cometbft/cometbft/types"
+
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/snapshot"
 )
@@ -22,14 +24,24 @@ const snapshotExt = ".snap"
 type held struct {
 	height int64
 	time   uint64
+	size   int64
+	cum    int64
+}
+
+type blockSizes interface {
+	Base() int64
+	LoadBlockMeta(height int64) *types.BlockMeta
 }
 
 type Store struct {
-	dir    string
-	keep   int
-	p      *snapshot.Params
-	good   []held
-	served atomic.Pointer[[]int64]
+	dir     string
+	keep    int
+	p       *snapshot.Params
+	good    []held
+	served  atomic.Pointer[[]int64]
+	saved   held
+	cum     int64
+	counted int64
 }
 
 func OpenStore(dir string, keep int, p *snapshot.Params) (*Store, error) {
@@ -84,10 +96,10 @@ func (s *Store) Loaded(height int64, t uint64, below []int64) {
 	s.good = s.good[:0]
 	for _, h := range below {
 		if m, err := s.head(h); err == nil && m.Height == uint64(h) && m.Regenesis == 0 {
-			s.good = append(s.good, held{h, m.Time})
+			s.good = append(s.good, held{h, m.Time, s.fileSize(h), -1})
 		}
 	}
-	s.good = append(s.good, held{height, t})
+	s.good = append(s.good, held{height, t, s.fileSize(height), -1})
 	s.served.Store(&[]int64{height})
 }
 
@@ -113,13 +125,54 @@ func (s *Store) head(height int64) (snapshot.Manifest, error) {
 	return snapshot.DecodeHead(b[:n], s.p)
 }
 
+func (s *Store) fileSize(height int64) int64 {
+	st, err := os.Stat(s.path(height))
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
 func (s *Store) Save(height int64, b []byte) error {
+	s.saved = held{height: height, size: int64(len(b))}
 	return writeFile(s.path(height), b)
 }
 
-func (s *Store) Prune(height int64, t uint64, window uint64, base int64) (int64, error) {
-	s.good = append(slices.DeleteFunc(s.good, func(h held) bool { return h.height >= height }), held{height, t})
-	kept, old := retention(s.good, s.keep, window)
+func (s *Store) Count(blocks blockSizes, to int64) {
+	if s.counted == 0 {
+		base := blocks.Base()
+		if base == 0 {
+			return
+		}
+		s.counted = base - 1
+	}
+	for h := s.counted + 1; h <= to; h++ {
+		if m := blocks.LoadBlockMeta(h); m != nil {
+			s.cum += int64(m.BlockSize)
+		}
+		for i := range s.good {
+			if s.good[i].height == h {
+				s.good[i].cum = s.cum
+			}
+		}
+	}
+	s.counted = max(s.counted, to)
+}
+
+func (s *Store) cumAt(height int64) int64 {
+	if s.counted == height && height > 0 {
+		return s.cum
+	}
+	return -1
+}
+
+func (s *Store) Prune(height int64, t uint64, window uint64, base int64, budget int64) (int64, int64, error) {
+	size := int64(0)
+	if s.saved.height == height {
+		size = s.saved.size
+	}
+	s.good = append(slices.DeleteFunc(s.good, func(h held) bool { return h.height >= height }), held{height, t, size, s.cumAt(height)})
+	kept, old, bytes := retention(s.good, s.keep, window, budget, s.cum)
 	if base > 0 && !slices.ContainsFunc(kept, func(h held) bool { return h.height == base }) {
 		if i := slices.IndexFunc(s.good, func(h held) bool { return h.height == base }); i >= 0 {
 			kept = append(kept, s.good[i])
@@ -135,7 +188,7 @@ func (s *Store) Prune(height int64, t uint64, window uint64, base int64) (int64,
 	s.served.Store(&served)
 	heights, err := s.Heights()
 	if err != nil {
-		return old, err
+		return old, bytes, err
 	}
 	var errs []error
 	for _, h := range heights {
@@ -146,7 +199,7 @@ func (s *Store) Prune(height int64, t uint64, window uint64, base int64) (int64,
 		}
 	}
 	errs = append(errs, osfile.SyncDir(s.dir))
-	return old, errors.Join(errs...)
+	return old, bytes, errors.Join(errs...)
 }
 
 func (s *Store) Newest() int64 {
@@ -163,34 +216,62 @@ func (s *Store) Oldest() int64 {
 	return s.good[0].height
 }
 
-func retention(files []held, keep int, window uint64) ([]held, int64) {
+func retention(files []held, keep int, window uint64, budget int64, cumHead int64) ([]held, int64, int64) {
 	n := len(files)
 	if n == 0 {
-		return nil, 0
+		return nil, 0, 0
 	}
 	fresh := max(0, n-keep)
 	if window == 0 {
-		return slices.Clone(files[fresh:]), 0
+		return slices.Clone(files[fresh:]), 0, 0
 	}
 	newest := files[n-1].time
-	old, rung := -1, -1
+	old := -1
 	for i, f := range files {
 		if newest >= window && f.time <= newest-window {
 			old = i
-		} else if i < fresh && rung < 0 {
-			rung = i
 		}
+	}
+	if budget > 0 && newest >= retainFloor {
+		last := -1
+		for i, f := range files {
+			if f.time <= newest-retainFloor {
+				last = i
+			}
+		}
+		pick := last
+		for i := 0; i < last; i++ {
+			if b, ok := heldBytes(files, fresh, i, cumHead); ok && b <= budget {
+				pick = i
+				break
+			}
+		}
+		old = max(old, pick)
 	}
 	var kept []held
 	for i, f := range files {
-		if i >= fresh || i == old || i == rung {
+		if i >= fresh || i == old || i == old+1 {
 			kept = append(kept, f)
 		}
 	}
+	b, _ := heldBytes(files, fresh, old, cumHead)
 	if old < 0 {
-		return kept, 0
+		return kept, 0, b
 	}
-	return kept, files[old].height
+	return kept, files[old].height, b
+}
+
+func heldBytes(files []held, fresh, old int, cumHead int64) (int64, bool) {
+	blocks, ok := cumHead, true
+	if old >= 0 {
+		blocks, ok = cumHead-files[old].cum, files[old].cum >= 0
+	}
+	for i, f := range files {
+		if i >= fresh || i == old || i == old+1 {
+			blocks += f.size
+		}
+	}
+	return blocks, ok
 }
 
 func writeFile(path string, b []byte) error {

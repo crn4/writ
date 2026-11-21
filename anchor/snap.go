@@ -128,7 +128,10 @@ func (a *App) writeSnapshot() (err error) {
 	}
 	sn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]
 	sn.last, sn.lastAt = a.height, a.time
-	old, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())
+	old, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())
+	if a.onBytes != nil && a.budget() > 0 {
+		a.onBytes(old, bytes, a.budget())
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrSnapshotPrune, err)
 	}

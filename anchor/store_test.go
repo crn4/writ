@@ -483,6 +483,7 @@ func TestConfigValidate(t *testing.T) {
 	}
 	for _, c := range []Config{
 		func() Config { c := good; c.Retain, c.RetainSeconds = true, retainFloor; return c }(),
+		func() Config { c := good; c.Retain, c.RetainBytes = true, 1<<30; return c }(),
 		func() Config { c := good; c.RetainSeconds = 0; return c }(),
 		func() Config { c := good; c.SnapshotSeconds = 40 * 86400; return c }(),
 	} {
@@ -510,6 +511,8 @@ func TestConfigValidate(t *testing.T) {
 		func(c *Config) { c.Retain, c.RetainSeconds = true, retainFloor-1 },
 		func(c *Config) { c.Retain, c.RetainSeconds = true, retainCeiling+1 },
 		func(c *Config) { c.Retain, c.SnapshotSeconds, c.SnapshotMinSeconds = true, c.RetainSeconds+1, 0 },
+		func(c *Config) { c.RetainBytes = 1 << 30 },
+		func(c *Config) { c.Retain, c.RetainBytes = true, -1 },
 	} {
 		c := good
 		edit(&c)

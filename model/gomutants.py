@@ -406,7 +406,7 @@ MUTANTS = {
     "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt = 0, a.time\n", "")],
     "snapNoFloor": [("anchor/snap.go", "\treturn since >= cfg.SnapshotMinSeconds && (", "\treturn (")],
     "snapPanicEscapes": [("anchor/snap.go", "\t\tif r := recover(); r != nil {\n\t\t\tsn.b = snapshot.Builder{}", "\t\tif r := any(nil); r != nil {\n\t\t\tsn.b = snapshot.Builder{}")],
-    "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\told, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\told, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
+    "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
     "keepCountsOldFiles": [("anchor/store.go", "\t\tif m, err := s.head(h); err == nil && m.Height == uint64(h) && m.Regenesis == 0 {", "\t\tif m, _ := s.head(h); true {")],
     "snapRegenRecords": [("anchor/regenesis.go", "\ta.snaps.off = true\n", "")],
     "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\ts.served.Store(&s.good)\n")],
@@ -451,9 +451,9 @@ MUTANTS = {
     "bootAnyNextSet": [("snapstart/snapstart.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
     "phoneBootNoTrust": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tif err := saveRoot(c.dir, r); err != nil {")],
-    "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)\n\t}\n", "")],
+    "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n", "")],
     "phoneBootNoSave": [("agent/mobile/mobile.go", "\tr.trust = trust\n\tif err := saveRoot(c.dir, r); err != nil {", "\tr.trust = trust\n\tif err := error(nil); err != nil {")],
-    "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tc.boot(&r)", "\tif true || set.Snapshot {\n\t\tc.boot(&r)")],
+    "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tbooted = c.boot(&r)", "\tif true || set.Snapshot {\n\t\tbooted = c.boot(&r)")],
     "bootIgnoresMarker": [("agent/follow/boot.go", "\tif _, err := os.Lstat(b.marker()); err == nil {", "\tif _, err := os.Lstat(b.marker()); err == nil && false {")],
     "bootNoLastBlock": [("snapstart/snapstart.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
     "bootUnsigned": [("snapstart/snapstart.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
@@ -2599,7 +2599,7 @@ PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
 
 
 RETAIN_MUTANTS = {
-    "loadedHeadTimeZero": [("anchor/store.go", "\t\t\ts.good = append(s.good, held{h, m.Time})", "\t\t\ts.good = append(s.good, held{h, 0})")],
+    "loadedHeadTimeZero": [("anchor/store.go", "\t\t\ts.good = append(s.good, held{h, m.Time, s.fileSize(h), -1})", "\t\t\ts.good = append(s.good, held{h, 0, s.fileSize(h), -1})")],
     "loadedOwnTimeZero": [("anchor/snap.go", "a.store.Loaded(h, a.time, heights[:i])", "a.store.Loaded(h, 0, heights[:i])")],
     "rebuildAnchorsAfter": [("anchor/retain.go", "\t\tbefore = slices.Clone(s.Control().Anchors)\n\t\tif _, err := chain.Finalize(txs, t, errs); err != nil {\n\t\t\treturn err\n\t\t}\n", "\t\tif _, err := chain.Finalize(txs, t, errs); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tbefore = slices.Clone(s.Control().Anchors)\n")],
     "retainCheckedOnFailure": [("anchor/retain.go", "\t\tcase err == nil:\n\t\t\ta.checked.Store(old)", "\t\tcase true:\n\t\t\ta.checked.Store(old)")],
@@ -2608,16 +2608,65 @@ RETAIN_MUTANTS = {
     "retainCompareAlwaysTrue": [("anchor/retain.go", "\tif !bytes.Equal(g.Append(nil), newest) {", "\tif false && !bytes.Equal(g.Append(nil), newest) {")],
     "retainAboveOldest": [("anchor/retain.go", "\treturn min(c, a.store.Oldest())", "\treturn c")],
     "retainWindowWhenOff": [("anchor/retain.go", "\tif !a.cfg.Retain {\n\t\treturn 0\n\t}\n\treturn a.cfg.RetainSeconds", "\treturn a.cfg.RetainSeconds")],
-    "retentionNoRung": [("anchor/store.go", "\t\t} else if i < fresh && rung < 0 {", "\t\t} else if false && i < fresh && rung < 0 {")],
-    "retentionNoOld": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == rung {", "\t\tif i >= fresh || i == rung {")],
+    "retentionNoRung": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == old+1 {\n\t\t\tkept = append(kept, f)", "\t\tif i >= fresh || i == old {\n\t\t\tkept = append(kept, f)")],
+    "retentionNoOld": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == old+1 {\n\t\t\tkept = append(kept, f)", "\t\tif i >= fresh || i == old+1 {\n\t\t\tkept = append(kept, f)")],
     "retentionOldestOld": [("anchor/store.go", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = i", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = max(old, 0)")],
-    "retainNoStartCheck": [("anchor/retain.go", "\t_, old := retention(a.store.good, a.store.keep, a.window())\n\treturn a.retainFrom(old)", "\treturn nil")],
+    "retainNoStartCheck": [("anchor/retain.go", "\t_, old, _ := retention(a.store.good, a.store.keep, a.window(), a.budget(), a.store.cum)\n\treturn a.retainFrom(old)", "\treturn nil")],
     "retainFloorAny": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor || ", "c.Retain && (")],
     "retainBoundsWhenOff": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor", "(c.RetainSeconds < retainFloor")],
     "retainDropsBase": [("anchor/store.go", "\tif base > 0 && !slices.ContainsFunc(kept, func(h held) bool { return h.height == base }) {", "\tif false && base > 0 && !slices.ContainsFunc(kept, func(h held) bool { return h.height == base }) {")],
 }
 MUTANTS.update(RETAIN_MUTANTS)
 PACKAGES.update({name: "anchor:Test(Retain.*|Retention.*|ConfigValidate.*)" for name in RETAIN_MUTANTS})
+
+RETAIN_BYTES_MUTANTS = {
+    "bytesIgnoreFloor": [("anchor/store.go", "\t\tpick := last\n", "\t\tpick := n - 1\n")],
+    "bytesPicksNewest": [("anchor/store.go", "\t\t\t\tpick = i\n\t\t\t\tbreak\n", "\t\t\t\tpick = i\n")],
+    "heldExcludesSnapshots": [("anchor/store.go", "\t\t\tblocks += f.size\n", "\t\t\tblocks += f.size * 0\n")],
+    "bytesWhenRetainOff": [("anchor/config.go", " || c.RetainBytes > 0 && !c.Retain {", " {")],
+    "countSkipsHeld": [("anchor/store.go", "\t\t\t\ts.good[i].cum = s.cum\n", "")],
+    "cumAtAnyHeight": [("anchor/store.go", "\tif s.counted == height && height > 0 {", "\tif s.counted >= height && height > 0 {")],
+    "retainAtStartNoCount": [("anchor/retain.go", "\ta.count()\n\t_, old, _ := retention(", "\t_, old, _ := retention(")],
+    "countFromZeroBase": [("anchor/store.go", "\t\tif base == 0 {\n\t\t\treturn\n\t\t}\n", "")],
+    "bytesNeverCounted": [("anchor/retain.go", "\tif a.budget() > 0 && a.height > 0 {", "\tif false && a.budget() > 0 && a.height > 0 {")],
+}
+MUTANTS.update(RETAIN_BYTES_MUTANTS)
+PACKAGES.update({name: "anchor:Test(RetentionBytes|StoreCountsBlockBytes|ConfigValidate|RetentionTimeline)$" for name in RETAIN_BYTES_MUTANTS})
+PACKAGES["bytesNeverCounted"] = "anchor:TestRetainCountsBlocksAtCommit$"
+PACKAGES["retainAtStartNoCount"] = "anchor:TestRetainCountsBlocksAtCommit$"
+PACKAGES["countFromZeroBase"] = "anchor:TestStoreCountsNothingWithoutBlocks$"
+
+BELOW_BASE_MUTANTS = {
+    "blocksGoneUntyped": [("snapstart/blocks.go", "\tif res.StatusCode == http.StatusGone {\n\t\treturn Page{}, ErrBelowBase\n\t}\n", "")],
+    "belowBaseSticky": [("agent/follow/pinned.go", "\t\tif Fatal(err) {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err == nil {\n\t\t\ttries, withheld, below = 0, 0, 0", "\t\tif Fatal(err) || errors.Is(err, ErrBelowBase) {\n\t\t\treturn nil, p.refuse(err)\n\t\t}\n\t\tif err == nil {\n\t\t\ttries, withheld, below = 0, 0, 0")],
+    "rebootWithoutProbe": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {", "&& !follow.StrandTried(marker, root) {")],
+    "rebootNever": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {", "&& !follow.StrandTried(marker, root) && false {")],
+    "strandedOnAnyError": [("agent/follow/blocks.go", "\t\tbelow = below || errors.Is(err, ErrBelowBase)\n", "\t\tbelow = below || err != nil || errors.Is(err, ErrBelowBase)\n")],
+    "strandedIgnoresArchive": [("agent/follow/blocks.go", "\t\tif err == nil {\n\t\t\treturn false\n\t\t}\n", "")],
+    "mobileRebootNever": [("agent/mobile/mobile.go", "!follow.StrandTried(marker, want) && c.stranded(c.l.Height()) {", "!follow.StrandTried(marker, want) && false {")],
+    "belowBaseOneSource": [("agent/follow/pinned.go", "\t\tif errors.Is(err, ErrBelowBase) {\n\t\t\tbelow++\n\t\t}", "\t\tif errors.Is(err, ErrBelowBase) {\n\t\t\tbelow = len(p.sources)\n\t\t}")],
+    "strandMarkerIgnored": [("agent/chain/chain.go", " && !follow.StrandTried(marker, root) && ", " && ")],
+    "strandTwiceInOneStart": [("agent/chain/chain.go", "\tif !booted && p.Light.Snapshot", "\tif (!booted || true) && p.Light.Snapshot")],
+    "strandAnyRecord": [("agent/follow/strand.go", "\treturn err == nil && bytes.Equal(b, strandRecord(root))\n", "\treturn err == nil && len(b) > 0 && bytes.Equal(b[:0], strandRecord(root)[:0])\n")],
+    "strandKeepsLedger": [("agent/follow/strand.go", "\tif err := os.Rename(ledger, ledger+\".old\"); err != nil && !os.IsNotExist(err) {\n\t\treturn err\n\t}\n", "")],
+    "phoneStrandMarkerIgnored": [("agent/mobile/mobile.go", " && !follow.StrandTried(marker, want) && ", " && ")],
+    "phoneStrandTwiceInOneStart": [("agent/mobile/mobile.go", "\tif !booted && set.Snapshot", "\tif (!booted || true) && set.Snapshot")],
+    "strandStaleOld": [("agent/follow/strand.go", "\tif err := os.RemoveAll(ledger + \".old\"); err != nil {\n\t\treturn err\n\t}\n", "")],
+    "unstrandNever": [("agent/chain/chain.go", "\t\tif err := follow.Unstrand(marker); err != nil {", "\t\tif err := error(nil); err != nil {")],
+    "cliBelowBaseNoHint": [("agent/clichain/clichain.go", "\tcase errors.Is(err, follow.ErrBelowBase):\n", "\tcase false && errors.Is(err, follow.ErrBelowBase):\n")],
+}
+MUTANTS.update(BELOW_BASE_MUTANTS)
+PACKAGES.update({name: "agent/follow:Test(BelowBase|BelowBaseIsNotSticky|HTTPBlocksStatus)$" for name in BELOW_BASE_MUTANTS})
+PACKAGES["cliBelowBaseNoHint"] = "agent/clichain:TestClassify$"
+PACKAGES.update({n: "agent/mobile:TestPhoneBelowTheBaseStartsAgainFromASnapshot$" for n in ("phoneStrandMarkerIgnored", "phoneStrandTwiceInOneStart")})
+PACKAGES["strandStaleOld"] = "agent/follow:TestStrand$"
+PACKAGES["unstrandNever"] = "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot$"
+PACKAGES.update({n: "agent/follow:Test(Strand|BelowBaseOnlyWhenEveryAnchorSaysSo)$" for n in ("belowBaseOneSource", "strandAnyRecord", "strandKeepsLedger")})
+PACKAGES.update({n: "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot$" for n in ("strandMarkerIgnored", "strandTwiceInOneStart")})
+PACKAGES.update({n: "agent/follow:TestStranded$" for n in ("strandedOnAnyError", "strandedIgnoresArchive")})
+PACKAGES.update({n: "agent/relayd:Test(RelayBelowTheBaseStartsAgainFromASnapshot|RelayStartsFromASnapshot)$" for n in ("rebootWithoutProbe", "rebootNever")})
+PACKAGES["rebootWithoutProbe"] = "agent/relayd:TestRelayAboveItsLedgerClimbsWhileTheBlocksAreHeld$"
+PACKAGES["mobileRebootNever"] = "agent/mobile:TestPhoneBelowTheBaseStartsAgainFromASnapshot$"
 
 COMET_PARAMS_MUTANTS = {
     "evidenceDefaultParams": [("anchor/comet_params.go", "Evidence:  types.EvidenceParams{MaxAgeNumBlocks: evidenceMaxAgeBlocks, MaxAgeDuration: evidenceMaxAge, MaxBytes: 0},", "Evidence:  types.DefaultEvidenceParams(),")],

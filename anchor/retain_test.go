@@ -37,8 +37,8 @@ func TestRetentionTimeline(t *testing.T) {
 				h++
 				now := uint64(d*day + k*60)
 				before := slices.Clone(files)
-				files = append(files, held{h, now})
-				kept, old := retention(files, c.keep, c.window)
+				files = append(files, held{height: h, time: now, cum: -1})
+				kept, old, _ := retention(files, c.keep, c.window, 0, 0)
 				for _, f := range kept {
 					if f.height != h && !slices.Contains(before, f) {
 						t.Fatalf("%s: day %d: %d came back", c.name, d, f.height)
@@ -279,5 +279,127 @@ func TestRetainKeepsTheCheckedBaseOnMismatch(t *testing.T) {
 	w.retainBlocks(14)
 	if log.ok != checks || w.app.checked.Load() != base {
 		t.Fatalf("after a mismatch the anchor checked again (%d checks) and moved the base to %d", log.ok-checks, w.app.checked.Load())
+	}
+}
+
+func TestRetentionBytes(t *testing.T) {
+	const day = 86400
+	const perDay, snap = 1000, 100
+	for _, c := range []struct {
+		name    string
+		budget  int64
+		minAge  uint64
+		maxAge  uint64
+		within  bool
+		reaches uint64
+		keep    int
+	}{
+		{"no budget: the window", 0, 365 * day, 730 * day, true, 700 * day, 2},
+		{"sixty days fit", 60*perDay + 4*snap, 30 * day, 60 * day, true, 55 * day, 2},
+		{"two hundred days fit", 200*perDay + 4*snap, 30 * day, 200 * day, true, 150 * day, 2},
+		{"sixty days fit, many fresh snapshots", 60*perDay + 70*snap, 30 * day, 70 * day, true, 55 * day, 64},
+		{"forty-five days: over until the next rung", 45*perDay + 4*snap, 30 * day, 60 * day, false, 30 * day, 2},
+		{"forty-five days, many fresh snapshots", 45*perDay + 70*snap, 30 * day, 45 * day, true, 40 * day, 64},
+		{"less than the floor", 10 * perDay, 30 * day, 60 * day, false, 30 * day, 2},
+	} {
+		longest := uint64(0)
+		var files []held
+		cum := int64(0)
+		var old, bytes int64
+		for d := 1; d <= 800; d++ {
+			cum += perDay
+			files = append(files, held{height: int64(d), time: uint64(d * day), size: snap, cum: cum})
+			files, old, bytes = retention(files, c.keep, 365*day, c.budget, cum)
+			if d < 100 || c.budget == 0 && d <= 366 {
+				continue
+			}
+			age := uint64(d*day) - uint64(old*day)
+			longest = max(longest, age)
+			if old == 0 || age < c.minAge || age > c.maxAge {
+				t.Fatalf("%s: day %d: the base is %d days old", c.name, d, age/day)
+			}
+			if c.budget > 0 && c.within && bytes > c.budget {
+				t.Fatalf("%s: day %d: %d bytes kept for a budget of %d", c.name, d, bytes, c.budget)
+			}
+			base := files[slices.IndexFunc(files, func(h held) bool { return h.height == old })]
+			if want := cum - base.cum + int64(len(files))*snap; bytes != want {
+				t.Fatalf("%s: day %d: %d bytes reported, %d kept", c.name, d, bytes, want)
+			}
+		}
+		if longest < c.reaches {
+			t.Errorf("%s: the base never keeps more than %d days though the budget allows more", c.name, longest/day)
+		}
+	}
+}
+
+type sizedBlocks struct {
+	base int64
+	size int
+}
+
+func (b sizedBlocks) Base() int64 { return b.base }
+func (b sizedBlocks) LoadBlockMeta(h int64) *types.BlockMeta {
+	if h < b.base {
+		return nil
+	}
+	return &types.BlockMeta{BlockSize: b.size}
+}
+
+func TestStoreCountsNothingWithoutBlocks(t *testing.T) {
+	s := &Store{}
+	s.Count(sizedBlocks{base: 0, size: 10}, 1000)
+	if s.cum != 0 || s.counted != 0 {
+		t.Fatalf("an empty block store counted %d to %d", s.cum, s.counted)
+	}
+}
+
+func TestStoreCountsBlockBytes(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		steps []int64
+	}{
+		{"at start, all at once", []int64{40}},
+		{"block by block", []int64{11, 12, 20, 21, 30, 40}},
+	} {
+		s := &Store{good: []held{{height: 12, cum: -1}, {height: 30, cum: -1}}}
+		for _, to := range c.steps {
+			s.Count(sizedBlocks{base: 11, size: 10}, to)
+		}
+		if s.cum != 300 || s.good[0].cum != 20 || s.good[1].cum != 200 || s.cumAt(40) != 300 || s.cumAt(41) != -1 || s.cumAt(39) != -1 {
+			t.Errorf("%s: cum %d, held %+v", c.name, s.cum, s.good)
+		}
+	}
+}
+
+type sizedLog struct{ logBlocks }
+
+func (b sizedLog) LoadBlockMeta(h int64) *types.BlockMeta {
+	if h < 1 || h > b.Height() {
+		return nil
+	}
+	return &types.BlockMeta{BlockSize: 1000}
+}
+
+func TestRetainCountsBlocksAtCommit(t *testing.T) {
+	w, _ := retainNet(t, true, 0)
+	w.app.blocks = sizedLog{logBlocks{w: w}}
+	w.app.cfg.RetainBytes = 1 << 40
+	var reported []int64
+	w.app.onBytes = func(_, held, _ int64) { reported = append(reported, held) }
+	w.retainBlocks(20)
+	if w.app.store.cum < 1000*int64(len(w.log)-1) || len(reported) == 0 || reported[len(reported)-1] < 1000 {
+		t.Fatalf("counted %d bytes for %d blocks, reported %v", w.app.store.cum, len(w.log), reported)
+	}
+	a, err := New(w.app.verify, w.app.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.clock, a.blocks = w.app.clock, sizedLog{logBlocks{w: w}}
+	if err := a.retainAtStart(); err != nil {
+		t.Fatal(err)
+	}
+	a.rebuilds.Wait()
+	if a.store.cum != 1000*int64(len(w.log)) || slices.ContainsFunc(a.store.good, func(h held) bool { return h.cum < 0 }) {
+		t.Fatalf("after a restart: counted %d bytes for %d blocks, kept %+v", a.store.cum, len(w.log), a.store.good)
 	}
 }

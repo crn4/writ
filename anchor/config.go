@@ -25,6 +25,7 @@ type Config struct {
 	HaltHeight         int64  `json:"halt_height"`
 	Retain             bool   `json:"retain"`
 	RetainSeconds      uint64 `json:"retain_seconds"`
+	RetainBytes        int64  `json:"retain_bytes"`
 }
 
 var retainFloor = uint64(authz.AnchorTenure)
@@ -43,7 +44,8 @@ func (c *Config) Validate() error {
 	if !filepath.IsAbs(c.Dir) || c.SnapshotOps < 1 || c.SnapshotSeconds < 1 || c.SnapshotMinSeconds > c.SnapshotSeconds ||
 		c.SnapshotKeep < 2 || c.SnapshotKeep > maxSnapshotKeep || c.TimeTolerance < 1 || c.HaltHeight < 0 ||
 		c.WakeBound < 1 || c.RenewalSeconds < 1 || c.GuardSeconds < 1 || c.GuardSeconds > 86400 || c.ClockError < 1 || c.ClockError > 3600 ||
-		c.Retain && (c.RetainSeconds < retainFloor || c.RetainSeconds > retainCeiling || c.RetainSeconds < c.SnapshotSeconds) {
+		c.Retain && (c.RetainSeconds < retainFloor || c.RetainSeconds > retainCeiling || c.RetainSeconds < c.SnapshotSeconds) ||
+		c.RetainBytes < 0 || c.RetainBytes > 0 && !c.Retain {
 		return ErrConfig
 	}
 	p := c.snapshotParams()

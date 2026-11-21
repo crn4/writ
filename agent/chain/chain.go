@@ -33,8 +33,9 @@ var (
 )
 
 const (
-	headFile  = "head"
-	freshFile = "fresh"
+	strandedFile = "ledger.stranded"
+	headFile     = "head"
+	freshFile    = "fresh"
 )
 
 type Params struct {
@@ -99,13 +100,28 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	root := follow.Trust{Height: p.Light.TrustHeight, Hash: [32]byte(hash)}
+	booted := false
 	if p.Light.Snapshot && root.Height >= 2 {
-		boot(p, g, root, log)
+		booted = boot(p, g, root, log)
 	}
-	headPath := filepath.Join(p.Dir, headFile)
-	saved, l, err := bind(filepath.Join(p.Dir, "ledger"), headPath, filepath.Join(p.Dir, freshFile), g, root, log)
+	headPath, ledgerDir, freshPath := filepath.Join(p.Dir, headFile), filepath.Join(p.Dir, "ledger"), filepath.Join(p.Dir, freshFile)
+	saved, l, err := bind(ledgerDir, headPath, freshPath, g, root, log)
 	if err != nil {
 		return nil, err
+	}
+	marker := filepath.Join(p.Dir, strandedFile)
+	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {
+		log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", l.Height(), "trusted", root.Height)
+		if err := follow.Strand(marker, root, ledgerDir); err != nil {
+			return nil, errors.Join(err, follow.Unstrand(marker))
+		}
+		boot(p, g, root, log)
+		if err := follow.Unstrand(marker); err != nil {
+			log.Warn("removing the record of a snapshot attempt", "err", err)
+		}
+		if saved, l, err = bind(ledgerDir, headPath, freshPath, g, root, log); err != nil {
+			return nil, err
+		}
 	}
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
@@ -300,35 +316,19 @@ func pinnedKeys(anchors []config.Anchor) ([]fresh.Anchor, error) {
 	return anchortls.Pinned(pins)
 }
 
-func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) {
+func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) bool {
 	dir := filepath.Join(p.Dir, "ledger")
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return
+		return false
 	}
-	st, err := g.State()
+	blocks, done, err := snapshotSources(p, g)
 	if err != nil {
-		return
+		return false
 	}
-	keys, err := gate.Anchors(st)
-	if err != nil {
-		return
-	}
-	pinned, err := pinnedKeys(p.Anchors)
-	if err != nil {
-		return
-	}
-	keys = anchortls.With(keys, pinned)
-	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
-	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
-	var sources []follow.SnapshotSource
-	for _, an := range p.Anchors {
-		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
-		if err != nil {
-			return
-		}
-		sources = append(sources, s)
+	defer done()
+	sources := make([]follow.SnapshotSource, len(blocks))
+	for i, b := range blocks {
+		sources[i] = b
 	}
 	b := follow.Boot{Dir: dir, Genesis: g, Root: root, Sources: sources, Now: time.Now, Trust: time.Duration(p.Light.TrustPeriod),
 		Drift: time.Duration(p.Light.ClockDrift), Max: uint64(p.Light.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
@@ -338,12 +338,51 @@ func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) {
 	h, err := b.Run(ctx)
 	if err != nil {
 		log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
-		return
+		return true
 	}
 	log.Info("started from a snapshot", "height", h, "trusted", root.Height, "took", time.Since(start))
 	if err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Warn("removing a trusted head left without a ledger", "err", err)
 	}
+	return true
+}
+
+func snapshotSources(p Params, g *genesis.Genesis) ([]*follow.HTTPBlocks, func(), error) {
+	st, err := g.State()
+	if err != nil {
+		return nil, nil, err
+	}
+	keys, err := gate.Anchors(st)
+	if err != nil {
+		return nil, nil, err
+	}
+	pinned, err := pinnedKeys(p.Anchors)
+	if err != nil {
+		return nil, nil, err
+	}
+	keys = anchortls.With(keys, pinned)
+	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
+	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}
+	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
+	var sources []*follow.HTTPBlocks
+	for _, an := range p.Anchors {
+		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
+		if err != nil {
+			tr.CloseIdleConnections()
+			return nil, nil, err
+		}
+		sources = append(sources, s)
+	}
+	return sources, tr.CloseIdleConnections, nil
+}
+
+func strandedBelow(p Params, g *genesis.Genesis, from uint64) bool {
+	sources, done, err := snapshotSources(p, g)
+	if err != nil {
+		return false
+	}
+	defer done()
+	return follow.Stranded(sources, from)
 }
 
 func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust, log *slog.Logger) (follow.Saved, *ledger.Ledger, error) {

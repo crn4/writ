@@ -177,12 +177,28 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if fresh {
 		c.log.Info("a new ledger for this network package and these keys", "trusted", n.TrustHeight)
 	}
+	booted := false
 	if set.Snapshot {
-		c.boot(&r)
+		booted = c.boot(&r)
 	}
 	c.root = r
 	if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		return nil, err
+	}
+	want, marker := follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}, filepath.Join(dir, strandedFile)
+	if !booted && set.Snapshot && n.TrustHeight >= 2 && n.TrustHeight > c.l.Height() && !follow.StrandTried(marker, want) && c.stranded(c.l.Height()) {
+		c.log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", c.l.Height(), "trusted", n.TrustHeight)
+		if err = follow.Strand(marker, want, filepath.Join(dir, ledgerDir)); err != nil {
+			return nil, errors.Join(err, follow.Unstrand(marker))
+		}
+		c.boot(&r)
+		if err := follow.Unstrand(marker); err != nil {
+			c.log.Warn("removing the record of a snapshot attempt", "err", err)
+		}
+		c.root = r
+		if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+			return nil, err
+		}
 	}
 	if unverified(&r, c.l.Height()) {
 		c.log.Info("the ledger has no verified head yet; replaying it", "height", c.l.Height())
@@ -233,31 +249,54 @@ func (c *Core) sets(height uint64) ([]fresh.Signer, bool) {
 	return anchortls.Signers(c.l.State(), anchors)
 }
 
-func (c *Core) boot(r *root) {
-	dir := filepath.Join(c.dir, ledgerDir)
-	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-		return
-	}
+func (c *Core) snapshotSources() ([]*follow.HTTPBlocks, func(), error) {
 	n, s := c.net, &c.set
 	st, err := n.Genesis.State()
 	if err != nil {
-		return
+		return nil, nil, err
 	}
 	keys, err := anchortls.Anchors(st)
 	if err != nil {
-		return
+		return nil, nil, err
 	}
 	keys = anchortls.With(keys, c.pins)
 	tr := &http.Transport{TLSClientConfig: anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
-	defer tr.CloseIdleConnections()
-	var srcs []follow.SnapshotSource
+	var srcs []*follow.HTTPBlocks
 	for _, u := range n.URLs() {
 		src, err := follow.NewHTTPBlocks(u, &http.Client{Transport: tr, CheckRedirect: refuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
 		if err != nil {
-			return
+			tr.CloseIdleConnections()
+			return nil, nil, err
 		}
 		srcs = append(srcs, src)
+	}
+	return srcs, tr.CloseIdleConnections, nil
+}
+
+func (c *Core) stranded(from uint64) bool {
+	srcs, done, err := c.snapshotSources()
+	if err != nil {
+		return false
+	}
+	defer done()
+	return follow.Stranded(srcs, from)
+}
+
+func (c *Core) boot(r *root) bool {
+	dir := filepath.Join(c.dir, ledgerDir)
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	n, s := c.net, &c.set
+	blocks, done, err := c.snapshotSources()
+	if err != nil {
+		return false
+	}
+	defer done()
+	srcs := make([]follow.SnapshotSource, len(blocks))
+	for i, b := range blocks {
+		srcs[i] = b
 	}
 	rand.Shuffle(len(srcs), func(i, j int) { srcs[i], srcs[j] = srcs[j], srcs[i] })
 	trust := trustFor(n, r.trust, 0)
@@ -269,13 +308,14 @@ func (c *Core) boot(r *root) {
 	h, err := b.Run(ctx)
 	if err != nil {
 		c.log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
-		return
+		return true
 	}
 	r.trust = trust
 	if err := saveRoot(c.dir, r); err != nil {
 		c.log.Warn("saving the trusted block", "err", err)
 	}
 	c.log.Info("started from a snapshot", "height", h, "trusted", trust.Height, "took", time.Since(begin))
+	return true
 }
 
 func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

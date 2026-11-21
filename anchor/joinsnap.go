@@ -36,7 +36,7 @@ const trustFile = "trust.json"
 
 var (
 	ErrJoinTrust      = errors.New("anchor: -trust takes HEIGHT:HASH of a block above 1, as writ chain sync prints it")
-	ErrJoinSnapshot   = errors.New("anchor: no anchor of -pulse-peers gave a snapshot below the trusted block that checks out")
+	ErrJoinSnapshot   = errors.New("anchor: no anchor of -pulse-peers gave a snapshot below the trusted block that checks out; a trusted block older than every snapshot the anchors keep needs a recent one from writ chain sync")
 	ErrJoinOwnKey     = errors.New("anchor: this validator key is an anchor of the snapshot; an anchor is never restored from its keys")
 	ErrJoinSets       = errors.New("anchor: the blocks or validator sets an anchor gave do not match the signed headers")
 	ErrTrustFork      = errors.New("anchor: the chain's block at the trusted height is not the trusted block; set up a new home")

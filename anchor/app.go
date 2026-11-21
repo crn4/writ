@@ -55,6 +55,7 @@ type App struct {
 	mismatched atomic.Bool
 	rebuilds   sync.WaitGroup
 	onRetain   func(old, newest int64, took time.Duration, err error)
+	onBytes    func(old, held, budget int64)
 	own        []byte
 	verify     fold.Verifier
 	s          *state.State
@@ -365,6 +366,7 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 	if a.chain == nil {
 		return nil, ErrNotStarted
 	}
+	a.count()
 	if a.snaps.due(&a.cfg, a.time) {
 		a.snapshot()
 	}
