@@ -428,6 +428,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := ownCometParams(doc.ConsensusParams); err != nil {
+		return nil, err
+	}
 	app.chainApp = doc.ConsensusParams.Version.App
 	nodeKey, err := p2p.LoadNodeKey(cfg.NodeKeyFile())
 	if err != nil {
@@ -465,6 +468,9 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		node.DefaultGenesisDocProviderFunc(cfg), cmtcfg.DefaultDBProvider, node.DefaultMetricsProvider(cfg.Instrumentation), logger)
 	if err != nil {
 		return nil, err
+	}
+	if st := n.EvidencePool().State(); ownCometParams(&st.ConsensusParams) != nil {
+		return nil, ErrCometParams
 	}
 	app.blocks = n.BlockStore()
 	app.onRetain = func(old, newest int64, took time.Duration, err error) {

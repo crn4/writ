@@ -107,8 +107,7 @@ func RegenesisDoc(r *regen.Record, e *regenfile.Export) (*types.GenesisDoc, erro
 		return nil, err
 	}
 	doc := &types.GenesisDoc{GenesisTime: time.Unix(int64(r.GenesisTime), 0).UTC(), ChainID: string(r.ChainID),
-		InitialHeight: int64(r.Height) + 1, ConsensusParams: types.DefaultConsensusParams(), AppState: state}
-	doc.ConsensusParams.Version.App = r.AppVersion
+		InitialHeight: int64(r.Height) + 1, ConsensusParams: cometParams(r.AppVersion), AppState: state}
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
 		pk := ed25519.PubKey(append([]byte(nil), a.Validator[:]...))

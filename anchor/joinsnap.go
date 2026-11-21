@@ -113,6 +113,9 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	if err != nil {
 		return Joined{}, err
 	}
+	if err := ownCometParams(doc.ConsensusParams); err != nil {
+		return Joined{}, err
+	}
 	own, err := validatorKey(cfg)
 	if err != nil {
 		return Joined{}, err

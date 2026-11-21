@@ -122,6 +122,9 @@ func TestRegenesisHomes(t *testing.T) {
 		doc.ConsensusParams.Version.App != r.AppVersion {
 		t.Fatalf("genesis: app version %d of a record of %d: %v", doc.ConsensusParams.Version.App, r.AppVersion, err)
 	}
+	if err := ownCometParams(doc.ConsensusParams); err != nil {
+		t.Fatalf("the genesis after Regenesis: %v", err)
+	}
 	empty := &App{}
 	if !isAnchor(empty, pv, cfg) {
 		t.Fatal("an anchor of the record is not an anchor of the new chain")

@@ -3,10 +3,17 @@ package anchor
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	dbm "github.com/cometbft/cometbft-db"
+	cmtcfg "github.com/cometbft/cometbft/config"
+	"github.com/cometbft/cometbft/store"
+	"github.com/cometbft/cometbft/types"
 )
 
 func TestRetainOnANetwork(t *testing.T) {
@@ -48,6 +55,20 @@ func TestRetainOnANetwork(t *testing.T) {
 	}
 	top := c.height(0)
 	c.kill(0)
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(c.tn.Home(0))
+	db, err := dbm.NewDB("blockstore", dbm.BackendType(cfg.DBBackend), cfg.DBDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := store.NewBlockStore(db)
+	meta, commit := bs.LoadBlockMeta(1), bs.LoadBlockCommit(1)
+	if err := bs.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if meta != nil || commit != nil {
+		t.Fatalf("block 1 below the base %d keeps its header %t or commit %t", base, meta != nil, commit != nil)
+	}
 	c.start(0)
 	c.waitHeight(0, top)
 	k := key(t, "after the restart")
@@ -58,3 +79,38 @@ func TestRetainOnANetwork(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestAnchorRefusesOtherCometParams(t *testing.T) {
+	c := newCluster(t, 1, 0, 0)
+	c.waitHeight(0, 2)
+	c.kill(0)
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(c.tn.Home(0))
+	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.ConsensusParams.Evidence.MaxBytes = 1 << 20
+	if err := doc.SaveAs(cfg.GenesisFile()); err != nil {
+		t.Fatal(err)
+	}
+	c.start(0)
+	exited := make(chan error, 1)
+	go func() { exited <- c.procs[0].Wait() }()
+	select {
+	case err := <-exited:
+		if err == nil {
+			t.Fatal("the anchor started with other consensus parameters")
+		}
+	case <-time.After(20 * time.Second):
+		c.procs[0].Process.Kill()
+		<-exited
+		c.procs[0] = nil
+		t.Fatal("the anchor runs with other consensus parameters")
+	}
+	c.procs[0] = nil
+	b, err := os.ReadFile(filepath.Join(c.tn.Home(0), "anchor.log"))
+	if err != nil || !strings.Contains(string(b), "not this release's") {
+		t.Fatalf("the log does not say why: %v\n%s", err, b)
+	}
+}

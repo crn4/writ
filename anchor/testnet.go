@@ -169,7 +169,7 @@ func CometGenesis(g *genesis.Genesis) (*types.GenesisDoc, error) {
 		return nil, err
 	}
 	doc := &types.GenesisDoc{GenesisTime: time.Unix(int64(g.Time), 0).UTC(), ChainID: g.ChainID, InitialHeight: 1,
-		ConsensusParams: types.DefaultConsensusParams(), Validators: validators, AppState: appState}
+		ConsensusParams: cometParams(0), Validators: validators, AppState: appState}
 	if err := doc.ValidateAndComplete(); err != nil {
 		return nil, err
 	}

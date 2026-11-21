@@ -630,7 +630,7 @@ MUTANTS.update({
     "chainAppDropped": [("anchor/app.go", "\ta.chainApp = c.AppVersion\n", "\ta.chainApp = 0\n")],
 })
 PACKAGES.update({name: "anchor:TestInitChainFromRegenesisKeepsTheRulesVersion" for name in ("appVersionDropped", "chainAppDropped")})
-MUTANTS["regenDocAppDropped"] = [("anchor/regenesis.go", "\tdoc.ConsensusParams.Version.App = r.AppVersion\n", "")]
+MUTANTS["regenDocAppDropped"] = [("anchor/regenesis.go", "ConsensusParams: cometParams(r.AppVersion), AppState: state}", "ConsensusParams: cometParams(0), AppState: state}")]
 PACKAGES["regenDocAppDropped"] = "anchor:Test(RegenesisHomes|InitChainFromRegenesisKeepsTheRulesVersion)"
 PACKAGES.update({name: "./snapshot/" for name in ("snapUpgradeNotControl", "snapUpgradeNoRule", "snapUpgradeEndUnchecked", "snapRegenAnyVersion", "snapRegenKeepsSwitch", "snapUpgradeEndAnyT", "snapRegenVersionNoLastTime", "snapUpgradeAtLastTime")})
 MUTANTS.update({
@@ -2618,6 +2618,24 @@ RETAIN_MUTANTS = {
 }
 MUTANTS.update(RETAIN_MUTANTS)
 PACKAGES.update({name: "anchor:Test(Retain.*|Retention.*|ConfigValidate.*)" for name in RETAIN_MUTANTS})
+
+COMET_PARAMS_MUTANTS = {
+    "evidenceDefaultParams": [("anchor/comet_params.go", "Evidence:  types.EvidenceParams{MaxAgeNumBlocks: evidenceMaxAgeBlocks, MaxAgeDuration: evidenceMaxAge, MaxBytes: 0},", "Evidence:  types.DefaultEvidenceParams(),")],
+    "evidenceMaxBytesDefault": [("anchor/comet_params.go", "MaxAgeDuration: evidenceMaxAge, MaxBytes: 0}", "MaxAgeDuration: evidenceMaxAge, MaxBytes: 1 << 20}")],
+    "paramsGuardAny": [("anchor/comet_params.go", "\tif p == nil || !reflect.DeepEqual(*p, *cometParams(p.Version.App)) {", "\tif p == nil || false && !reflect.DeepEqual(*p, *cometParams(p.Version.App)) {")],
+    "startNoParamsGuard": [("anchor/node.go", "\tif err := ownCometParams(doc.ConsensusParams); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
+    "joinNoParamsGuard": [("anchor/joinsnap.go", "\tif err := ownCometParams(doc.ConsensusParams); err != nil {\n\t\treturn Joined{}, err\n\t}\n", "")],
+    "cometGenesisDefaultParams": [("anchor/testnet.go", "ConsensusParams: cometParams(0),", "ConsensusParams: types.DefaultConsensusParams(),")],
+    "regenesisDefaultParams": [("anchor/regenesis.go", "ConsensusParams: cometParams(r.AppVersion), AppState: state}", "ConsensusParams: func() *types.ConsensusParams { p := types.DefaultConsensusParams(); p.Version.App = r.AppVersion; return p }(), AppState: state}")],
+    "stateNoParamsGuard": [("anchor/node.go", "if st := n.EvidencePool().State(); ownCometParams(&st.ConsensusParams) != nil {", "if st := n.EvidencePool().State(); false && ownCometParams(&st.ConsensusParams) != nil {")],
+    "cometParamsBlockSize": [("anchor/comet_params.go", "types.BlockParams{MaxBytes: 22020096, MaxGas: -1}", "types.BlockParams{MaxBytes: 4 << 20, MaxGas: -1}")],
+    "retainKeepsHeaders": [("anchor/comet_params.go", "evidenceMaxAgeBlocks = 1\n", "evidenceMaxAgeBlocks = 100000\n"), ("anchor/comet_params.go", "evidenceMaxAge       = time.Second\n", "evidenceMaxAge       = 48 * time.Hour\n")],
+}
+MUTANTS.update(COMET_PARAMS_MUTANTS)
+PACKAGES.update({name: "anchor:Test(CometParams|GenesisDocsCarryTheParams|JoinRefusesOtherCometParams|OpenNodeRefusesOtherCometParams|CometParamsArePinned)" for name in COMET_PARAMS_MUTANTS})
+PACKAGES["regenesisDefaultParams"] = "anchor:Test(RegenesisHomes|InitChainFromRegenesisKeepsTheRulesVersion)"
+PACKAGES["retainKeepsHeaders"] = "anchor:TestRetainOnANetwork$"
+PACKAGES["startNoParamsGuard"] = "anchor:TestOpenNodeRefusesOtherCometParams$"
 
 CLI_BOOT_MUTANTS = {
     "carriedKnown": [("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\tfor f", "\t\tout = append(out, o)\n\t}\n\tfor f"), ("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\treturn out", "\t\tout = append(out, o)\n\t}\n\treturn out")],
