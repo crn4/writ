@@ -385,7 +385,8 @@ func install(cfg *cmtcfg.Config, nc *NodeConfig, jn *joined, t JoinTrust) error 
 	if err := ss.SetOfflineStateSyncHeight(jn.state.LastBlockHeight); err != nil {
 		return err
 	}
-	snaps, err := OpenStore(nc.App.Dir, nc.App.SnapshotKeep)
+	sp := nc.App.snapshotParams()
+	snaps, err := OpenStore(nc.App.Dir, nc.App.SnapshotKeep, &sp)
 	if err != nil {
 		return err
 	}

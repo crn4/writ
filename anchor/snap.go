@@ -128,8 +128,12 @@ func (a *App) writeSnapshot() (err error) {
 	}
 	sn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]
 	sn.last, sn.lastAt = a.height, a.time
-	if err := a.store.Prune(a.height); err != nil {
+	old, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())
+	if err != nil {
 		return fmt.Errorf("%w: %v", ErrSnapshotPrune, err)
+	}
+	if err := a.retainFrom(old); err != nil {
+		return fmt.Errorf("%w: %w", ErrRetainCheck, err)
 	}
 	return nil
 }
@@ -143,7 +147,7 @@ func (a *App) loadSnapshot() error {
 		h := heights[i]
 		err := a.loadFile(h)
 		if err == nil {
-			a.store.Loaded(h, heights[:i])
+			a.store.Loaded(h, a.time, heights[:i])
 			return nil
 		}
 		a.skipped = append(a.skipped, Skipped{h, err})

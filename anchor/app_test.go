@@ -191,10 +191,10 @@ func (w *testNet) block(txs ...[]byte) *abci.ResponseFinalizeBlock {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	w.log = append(w.log, record{prep.Txs, at, res.AppHash})
 	if _, err := w.app.Commit(ctx, &abci.RequestCommit{}); err != nil {
 		w.t.Fatal(err)
 	}
-	w.log = append(w.log, record{prep.Txs, at, res.AppHash})
 	return res
 }
 

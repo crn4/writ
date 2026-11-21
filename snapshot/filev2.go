@@ -281,3 +281,26 @@ func (f *FileV2) checkPages(p *Params, ph *partHasher, from int, fill bool) erro
 	}
 	return nil
 }
+
+func DecodeHead(b []byte, p *Params) (Manifest, error) {
+	d := codec.NewDecoder(b)
+	fields, err := d.Array()
+	if err != nil {
+		return Manifest{}, ErrFile
+	}
+	v, err := d.Uint()
+	if err != nil {
+		return Manifest{}, ErrFile
+	}
+	if v != FileVersionV2 {
+		return Manifest{}, ErrVersion
+	}
+	if fields != fileV2Fields {
+		return Manifest{}, ErrFile
+	}
+	mb, err := d.Bytes()
+	if err != nil {
+		return Manifest{}, ErrFile
+	}
+	return DecodeManifest(mb, p)
+}

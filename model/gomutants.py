@@ -399,21 +399,21 @@ MUTANTS = {
     "appHashAliased": [("anchor/app.go", "AppHash:          slices.Clone(a.hash[:]),", "AppHash:          a.hash[:],")],
     "startIgnoresSnapshot": [("anchor/app.go", "\tif err := a.loadSnapshot(); err != nil {", "\tif err := error(nil); err != nil {")],
     "loadAnyHeight": [("anchor/snap.go", "\tif m.Height != uint64(height) || m.Regenesis != 0 {", "\tif m.Regenesis != 0 {")],
-    "keepAll": [("anchor/store.go", "\tif len(s.good) > s.keep {", "\tif len(s.good) > s.keep+100 {")],
+    "keepAll": [("anchor/store.go", "\tif window == 0 {\n\t\treturn slices.Clone(files[fresh:]), 0", "\tif window == 0 {\n\t\treturn slices.Clone(files), 0")],
     "snapRecordsRefused": [("anchor/snap.go", "\t\tif errs[i] != nil {\n\t\t\tcontinue", "\t\tif errs[i] != nil && false {\n\t\t\tcontinue")],
     "snapAnchorsAfter": [("anchor/snap.go", "snapshot.AnchorsOf(a.s, sn.before)", "snapshot.AnchorsOf(a.s, a.s.Control().Anchors)")],
     "snapWriteBeforeVerify": [("anchor/snap.go", "\tres, err := snapshot.Verify(b,", "\tif err := a.store.Save(a.height, b); err != nil {\n\t\treturn err\n\t}\n\tres, err := snapshot.Verify(b,")],
     "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt = 0, a.time\n", "")],
     "snapNoFloor": [("anchor/snap.go", "\treturn since >= cfg.SnapshotMinSeconds && (", "\treturn (")],
     "snapPanicEscapes": [("anchor/snap.go", "\t\tif r := recover(); r != nil {\n\t\t\tsn.b = snapshot.Builder{}", "\t\tif r := any(nil); r != nil {\n\t\t\tsn.b = snapshot.Builder{}")],
-    "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\tif err := a.store.Prune(a.height); err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
-    "keepCountsOldFiles": [("anchor/store.go", "\t\tif s.version(h) == snapshot.FileVersionV2 {", "\t\tif true {")],
+    "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\told, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\told, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load())\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
+    "keepCountsOldFiles": [("anchor/store.go", "\t\tif m, err := s.head(h); err == nil && m.Height == uint64(h) && m.Regenesis == 0 {", "\t\tif m, _ := s.head(h); true {")],
     "snapRegenRecords": [("anchor/regenesis.go", "\ta.snaps.off = true\n", "")],
     "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\ts.served.Store(&s.good)\n")],
     "serveAtBelow": [("anchor/snapserve.go", "\t\tif uint64(served[i]) < below {", "\t\tif uint64(served[i]) <= below {")],
     "serveAnyHeight": [("anchor/snapserve.go", "\t\t\tif uint64(h) == height {", "\t\t\tif uint64(h) >= height {")],
     "servePieceNoCap": [("anchor/snapserve.go", "\tn := min(s.piece, size-int64(off))", "\tn := size - int64(off)")],
-    "servedKeepsPruned": [("anchor/store.go", "\tserved = slices.DeleteFunc(served, func(h int64) bool { return !slices.Contains(s.good, h) })\n", "")],
+    "servedKeepsPruned": [("anchor/store.go", "\tserved = slices.DeleteFunc(served, func(h int64) bool { return !heldHeight(h) })\n", "")],
     "servedSkipsNew": [("anchor/store.go", "\tserved := append(slices.Clone(s.Served()), height)", "\tserved := slices.Clone(s.Served())")],
     "heavyNoLimit": [("anchor/limit.go", "\t\tif !l.take(src) {", "\t\tif l.take(src) && false {")],
     "heavyNoRelease": [("anchor/limit.go", "\t\tdefer l.release(src)\n", "")],
@@ -2597,6 +2597,27 @@ QR_MUTANTS = {
 MUTANTS.update(QR_MUTANTS)
 PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
 
+
+RETAIN_MUTANTS = {
+    "loadedHeadTimeZero": [("anchor/store.go", "\t\t\ts.good = append(s.good, held{h, m.Time})", "\t\t\ts.good = append(s.good, held{h, 0})")],
+    "loadedOwnTimeZero": [("anchor/snap.go", "a.store.Loaded(h, a.time, heights[:i])", "a.store.Loaded(h, 0, heights[:i])")],
+    "rebuildAnchorsAfter": [("anchor/retain.go", "\t\tbefore = slices.Clone(s.Control().Anchors)\n\t\tif _, err := chain.Finalize(txs, t, errs); err != nil {\n\t\t\treturn err\n\t\t}\n", "\t\tif _, err := chain.Finalize(txs, t, errs); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tbefore = slices.Clone(s.Control().Anchors)\n")],
+    "retainCheckedOnFailure": [("anchor/retain.go", "\t\tcase err == nil:\n\t\t\ta.checked.Store(old)", "\t\tcase true:\n\t\t\ta.checked.Store(old)")],
+    "retainMismatchNotLatched": [("anchor/retain.go", "\t\tcase errors.Is(err, ErrRetainMismatch):\n\t\t\ta.mismatched.Store(true)\n", "")],
+    "retainNoCheck": [("anchor/retain.go", "\t\terr := rebuild(ob, nb, newest, blocks, &p)\n", "\t\tvar err error\n\t\t_, _, _, _ = ob, nb, blocks, p\n")],
+    "retainCompareAlwaysTrue": [("anchor/retain.go", "\tif !bytes.Equal(g.Append(nil), newest) {", "\tif false && !bytes.Equal(g.Append(nil), newest) {")],
+    "retainAboveOldest": [("anchor/retain.go", "\treturn min(c, a.store.Oldest())", "\treturn c")],
+    "retainWindowWhenOff": [("anchor/retain.go", "\tif !a.cfg.Retain {\n\t\treturn 0\n\t}\n\treturn a.cfg.RetainSeconds", "\treturn a.cfg.RetainSeconds")],
+    "retentionNoRung": [("anchor/store.go", "\t\t} else if i < fresh && rung < 0 {", "\t\t} else if false && i < fresh && rung < 0 {")],
+    "retentionNoOld": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == rung {", "\t\tif i >= fresh || i == rung {")],
+    "retentionOldestOld": [("anchor/store.go", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = i", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = max(old, 0)")],
+    "retainNoStartCheck": [("anchor/retain.go", "\t_, old := retention(a.store.good, a.store.keep, a.window())\n\treturn a.retainFrom(old)", "\treturn nil")],
+    "retainFloorAny": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor || ", "c.Retain && (")],
+    "retainBoundsWhenOff": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor", "(c.RetainSeconds < retainFloor")],
+    "retainDropsBase": [("anchor/store.go", "\tif base > 0 && !slices.ContainsFunc(kept, func(h held) bool { return h.height == base }) {", "\tif false && base > 0 && !slices.ContainsFunc(kept, func(h held) bool { return h.height == base }) {")],
+}
+MUTANTS.update(RETAIN_MUTANTS)
+PACKAGES.update({name: "anchor:Test(Retain.*|Retention.*|ConfigValidate.*)" for name in RETAIN_MUTANTS})
 
 CLI_BOOT_MUTANTS = {
     "carriedKnown": [("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\tfor f", "\t\tout = append(out, o)\n\t}\n\tfor f"), ("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\treturn out", "\t\tout = append(out, o)\n\t}\n\treturn out")],

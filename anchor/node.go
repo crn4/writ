@@ -366,6 +366,7 @@ func (n *Node) Stop() error {
 		close(n.stop)
 		n.srv.Close()
 	}
+	n.App.rebuilds.Wait()
 	if err := n.Comet.Stop(); err != nil {
 		return err
 	}
@@ -409,6 +410,10 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	app.snaps.onResult = func(height int64, took time.Duration, err error) {
 		if errors.Is(err, ErrSnapshotPrune) {
 			logger.Error("snapshot written, older ones not removed", "height", height, "took", took, "err", err)
+			return
+		}
+		if errors.Is(err, ErrRetainCheck) {
+			logger.Error("snapshot written, blocks not deleted", "height", height, "took", took, "err", err)
 			return
 		}
 		if err != nil {
@@ -461,6 +466,22 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	app.blocks = n.BlockStore()
+	app.onRetain = func(old, newest int64, took time.Duration, err error) {
+		switch {
+		case errors.Is(err, ErrRetainMismatch):
+			logger.Error("blocks not deleted: the newest snapshot does not rebuild from the oldest kept one", "oldest", old, "newest", newest, "took", took, "err", err)
+			return
+		case err != nil:
+			logger.Error("blocks not deleted: the check before deleting blocks failed", "oldest", old, "newest", newest, "took", took, "err", err)
+			return
+		}
+		logger.Info("blocks below the oldest checked snapshot may be deleted", "oldest", old, "newest", newest, "took", took)
+	}
+	if err := app.retainAtStart(); err != nil {
+		logger.Error("blocks not deleted", "err", err)
+	}
+
 	nd = &Node{App: app, Comet: n, cfg: c, pace: cfg.Consensus, log: logger, gone: make(chan uint64, 1), home: home, abci: conns.mtx,
 		keys: []string{cfg.PrivValidatorKeyFile(), cfg.NodeKeyFile(), filepath.Join(home, FreshnessFile),
 			filepath.Join(filepath.Dir(cfg.PrivValidatorStateFile()), PulseClockFile)}}

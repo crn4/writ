@@ -13,6 +13,7 @@ import (
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/snapshot"
 )
 
 func snapQuery(below, height, off uint64) []byte {
@@ -175,7 +176,8 @@ func TestOnlyCheckedSnapshotsServed(t *testing.T) {
 	if fmt.Sprint(w.heights()) != "[4 6]" || fmt.Sprint(a.store.Served()) != "[4 6]" {
 		t.Fatalf("files %v, served %v", w.heights(), a.store.Served())
 	}
-	empty, err := OpenStore(t.TempDir(), 2)
+	sp := snapshot.DefaultParams()
+	empty, err := OpenStore(t.TempDir(), 2, &sp)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -45,47 +46,54 @@ var (
 
 type App struct {
 	abci.BaseApplication
-	cfg       Config
-	store     *Store
-	pin       *JoinTrust
-	own       []byte
-	verify    fold.Verifier
-	s         *state.State
-	chain     *fold.Chain
-	height    int64
-	time      uint64
-	hash      [32]byte
-	skipped   []Skipped
-	snaps     snapshots
-	onBlock   func(time.Time)
-	pace      func(time.Duration)
-	committed func()
-	update    int64
-	guard     *guard
-	guards    bool
-	dueAt     atomic.Uint64
-	sets      atomic.Pointer[pulseSets]
-	prevSet   []fresh.Anchor
-	prevVals  []op.ValidatorKey
-	prevEnds  []op.Endpoint
-	peers     []configPeer
-	allow     atomic.Pointer[allowlist]
-	intros    introductions
-	headAt    atomic.Uint64
-	recheck   bool
-	errs      []error
-	keep      [][]byte
-	clock     func() time.Time
-	view      atomic.Pointer[directory]
-	chainApp  uint64
-	fatal     chan error
+	cfg        Config
+	store      *Store
+	pin        *JoinTrust
+	blocks     blockStore
+	checked    atomic.Int64
+	rebuilding atomic.Bool
+	mismatched atomic.Bool
+	rebuilds   sync.WaitGroup
+	onRetain   func(old, newest int64, took time.Duration, err error)
+	own        []byte
+	verify     fold.Verifier
+	s          *state.State
+	chain      *fold.Chain
+	height     int64
+	time       uint64
+	hash       [32]byte
+	skipped    []Skipped
+	snaps      snapshots
+	onBlock    func(time.Time)
+	pace       func(time.Duration)
+	committed  func()
+	update     int64
+	guard      *guard
+	guards     bool
+	dueAt      atomic.Uint64
+	sets       atomic.Pointer[pulseSets]
+	prevSet    []fresh.Anchor
+	prevVals   []op.ValidatorKey
+	prevEnds   []op.Endpoint
+	peers      []configPeer
+	allow      atomic.Pointer[allowlist]
+	intros     introductions
+	headAt     atomic.Uint64
+	recheck    bool
+	errs       []error
+	keep       [][]byte
+	clock      func() time.Time
+	view       atomic.Pointer[directory]
+	chainApp   uint64
+	fatal      chan error
 }
 
 func New(v fold.Verifier, cfg Config) (*App, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	store, err := OpenStore(cfg.Dir, cfg.SnapshotKeep)
+	sp := cfg.snapshotParams()
+	store, err := OpenStore(cfg.Dir, cfg.SnapshotKeep, &sp)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +376,7 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 	if a.committed != nil {
 		a.committed()
 	}
-	return &abci.ResponseCommit{}, nil
+	return &abci.ResponseCommit{RetainHeight: a.retainHeight()}, nil
 }
 
 const farFuture = uint64(1 << 62)

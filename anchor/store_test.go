@@ -481,6 +481,15 @@ func TestConfigValidate(t *testing.T) {
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	for _, c := range []Config{
+		func() Config { c := good; c.Retain, c.RetainSeconds = true, retainFloor; return c }(),
+		func() Config { c := good; c.RetainSeconds = 0; return c }(),
+		func() Config { c := good; c.SnapshotSeconds = 40 * 86400; return c }(),
+	} {
+		if err := c.Validate(); err != nil {
+			t.Fatalf("%+v: %v", c, err)
+		}
+	}
 	for _, edit := range []func(*Config){
 		func(c *Config) { c.Dir = "relative" },
 		func(c *Config) { c.SnapshotOps = 0 },
@@ -498,6 +507,9 @@ func TestConfigValidate(t *testing.T) {
 		func(c *Config) { c.GuardSeconds = 86401 },
 		func(c *Config) { c.ClockError = 0 },
 		func(c *Config) { c.ClockError = 3601 },
+		func(c *Config) { c.Retain, c.RetainSeconds = true, retainFloor-1 },
+		func(c *Config) { c.Retain, c.RetainSeconds = true, retainCeiling+1 },
+		func(c *Config) { c.Retain, c.SnapshotSeconds, c.SnapshotMinSeconds = true, c.RetainSeconds+1, 0 },
 	} {
 		c := good
 		edit(&c)
