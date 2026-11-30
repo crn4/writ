@@ -440,26 +440,30 @@ func TestSameSet(t *testing.T) {
 }
 
 func TestCrossCheck(t *testing.T) {
-	urls := []string{"a", "b", "c", "d"}
+	keyOf := func(url string) op.KeyID { return op.KeyID{url[0]} }
 	for _, c := range []struct {
 		name    string
+		urls    []string
 		answers map[string]error
 		other   string
 		n       int
 		refused bool
 	}{
-		{"every other anchor agrees", nil, "", 3, false},
-		{"one disagrees", nil, "c", 0, true},
-		{"one does not answer", map[string]error{"d": errors.New("down")}, "", 2, false},
-		{"none answers", map[string]error{"b": errors.New("down"), "c": errors.New("down"), "d": errors.New("down")}, "", 0, false},
+		{"every other anchor agrees", []string{"a", "b", "c", "d"}, nil, "", 3, false},
+		{"one disagrees", []string{"a", "b", "c", "d"}, nil, "c", 0, true},
+		{"one does not answer", []string{"a", "b", "c", "d"}, map[string]error{"d": errors.New("down")}, "", 2, false},
+		{"none answers", []string{"a", "b", "c", "d"}, map[string]error{"b": errors.New("down"), "c": errors.New("down"), "d": errors.New("down")}, "", 0, false},
+		{"the source again at another URL", []string{"a", "a2", "b"}, nil, "", 1, false},
+		{"one anchor at two URLs", []string{"a", "b", "b2", "c"}, nil, "", 2, false},
+		{"only the source at another URL", []string{"a", "a2"}, nil, "", 0, false},
 	} {
 		asked := map[string]bool{}
-		n, err := crossCheck(urls, 0, func(url string) (bool, error) {
+		n, err := crossCheck(c.urls, 0, []op.KeyID{keyOf("a")}, func(url string) (bool, op.KeyID, error) {
 			asked[url] = true
 			if err := c.answers[url]; err != nil {
-				return false, err
+				return false, op.KeyID{}, err
 			}
-			return url != c.other, nil
+			return url != c.other, keyOf(url), nil
 		})
 		if asked["a"] {
 			t.Fatalf("%s: asked the source again", c.name)

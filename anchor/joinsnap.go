@@ -3,6 +3,7 @@ package anchor
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	cmtcfg "github.com/cometbft/cometbft/config"
@@ -27,9 +30,11 @@ import (
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/snapstart"
+	"github.com/crn4/writ/state"
 )
 
 const trustFile = "trust.json"
@@ -81,8 +86,9 @@ type joined struct {
 }
 
 type Joined struct {
-	Height   int64
-	Compared int
+	Height    int64
+	Compared  int
+	ListsDone bool
 }
 
 func JoinFromSnapshot(ctx context.Context, home string, g *genesis.Genesis, j *JoinFrom) (Joined, error) {
@@ -122,11 +128,13 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	}
 	var jn *joined
 	var errs []error
+	var source []op.KeyID
 	from := -1
 	for i, url := range nc.PulsePeers {
-		jn, err = joinFrom(ctx, url, anchortls.NewLate([]byte(g.ChainID), time.Now), g, doc, own, j)
+		late := anchortls.NewLate([]byte(g.ChainID), time.Now)
+		jn, err = joinFrom(ctx, url, late, g, doc, own, j)
 		if err == nil {
-			from = i
+			from, source = i, late.Bound()
 			break
 		}
 		errs = append(errs, fmt.Errorf("%s: %w", url, err))
@@ -141,7 +149,8 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	if err != nil {
 		return Joined{}, err
 	}
-	if jn.compared, err = crossCheck(nc.PulsePeers, from, func(url string) (bool, error) {
+	set := jn.checked.Result.State.Control().Anchors
+	if jn.compared, err = crossCheck(pulseTargets(nc.PulsePeers, buildAllowlist(nil, nil, endpointsOf(set)), nodeID{}), from, source, func(url string) (bool, op.KeyID, error) {
 		return sameSets(ctx, url, keys, []byte(g.ChainID), jn, j.Timeout)
 	}); err != nil {
 		return Joined{}, err
@@ -149,10 +158,11 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	if err := ctx.Err(); err != nil {
 		return Joined{}, err
 	}
-	if err := install(cfg, nc, jn, j.Trust); err != nil {
+	done := !slices.ContainsFunc(set, func(a state.Anchor) bool { return a.Endpoint.Port == 0 })
+	if err := install(cfg, nc, jn, j.Trust, done); err != nil {
 		return Joined{}, err
 	}
-	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared}, nil
+	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared, ListsDone: done}, nil
 }
 
 func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
@@ -274,31 +284,46 @@ func joinState(doc *types.GenesisDoc, h int64, blocks [2]*types.Block, sets [3]*
 	}
 }
 
-func crossCheck(urls []string, from int, same func(url string) (bool, error)) (int, error) {
+func crossCheck(urls []string, from int, source []op.KeyID, same func(url string) (bool, op.KeyID, error)) (int, error) {
+	counted := slices.Clone(source)
 	n := 0
 	for i, url := range urls {
 		if i == from {
 			continue
 		}
-		ok, err := same(url)
+		ok, key, err := same(url)
 		if err != nil {
 			continue
 		}
 		if !ok {
 			return n, fmt.Errorf("%w: %s and %s disagree", ErrJoinPriorities, urls[from], url)
 		}
-		n++
+		if !slices.Contains(counted, key) {
+			counted = append(counted, key)
+			n++
+		}
 	}
 	return n, nil
 }
 
-func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []byte, jn *joined, timeout time.Duration) (bool, error) {
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)},
+func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []byte, jn *joined, timeout time.Duration) (bool, op.KeyID, error) {
+	var bound atomic.Pointer[op.KeyID]
+	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
+	verify := tc.VerifyConnection
+	tc.VerifyConnection = func(cs tls.ConnectionState) error {
+		if err := verify(cs); err != nil {
+			return err
+		}
+		b, err := anchortls.Bound(cs.PeerCertificates[0])
+		bound.Store(&b.Anchor)
+		return err
+	}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: tc},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	rc, err := rpchttp.NewWithClient(url, "/websocket", client)
 	if err != nil {
-		return false, err
+		return false, op.KeyID{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -306,13 +331,17 @@ func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []by
 	for i, set := range []*types.ValidatorSet{jn.state.LastValidators, jn.state.Validators, jn.state.NextValidators} {
 		other, err := validatorsAt(ctx, rc, h+int64(i))
 		if err != nil {
-			return false, err
+			return false, op.KeyID{}, err
+		}
+		key := bound.Load()
+		if key == nil {
+			return false, op.KeyID{}, anchortls.ErrCert
 		}
 		if !sameSet(set, other) {
-			return false, nil
+			return false, *key, nil
 		}
 	}
-	return true, nil
+	return true, *bound.Load(), nil
 }
 
 func sameSet(a, b *types.ValidatorSet) bool {
@@ -347,7 +376,7 @@ func validatorsAt(ctx context.Context, rc *rpchttp.HTTP, h int64) (*types.Valida
 	return types.ValidatorSetFromExistingValidators(vals)
 }
 
-func install(cfg *cmtcfg.Config, nc *NodeConfig, jn *joined, t JoinTrust) error {
+func install(cfg *cmtcfg.Config, nc *NodeConfig, jn *joined, t JoinTrust, dropLists bool) error {
 	if err := os.MkdirAll(nc.App.Dir, 0o700); err != nil {
 		return err
 	}
@@ -360,6 +389,12 @@ func install(cfg *cmtcfg.Config, nc *NodeConfig, jn *joined, t JoinTrust) error 
 	}
 	if err := osfile.WriteAtomic(filepath.Join(nc.App.Dir, trustFile), b, 0o600); err != nil {
 		return err
+	}
+	if dropLists {
+		nc.Peers, nc.PulsePeers = nil, nil
+		if err := SaveNodeConfig(cfg.RootDir, nc); err != nil {
+			return err
+		}
 	}
 	sdb, err := cmtcfg.DefaultDBProvider(&cmtcfg.DBContext{ID: "state", Config: cfg})
 	if err != nil {

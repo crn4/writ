@@ -105,7 +105,7 @@ func (a *App) introduction(tx []byte) (introduction, error) {
 		if !an.HasEndpoint {
 			return n, ErrIntroduce
 		}
-		if ip := addrOf(an.Endpoint.Addr); !slices.Contains(n.peers.ips, ip) {
+		if ip := an.Endpoint.Addr.Netip(); !slices.Contains(n.peers.ips, ip) {
 			n.peers.ips = append(n.peers.ips, ip)
 		}
 		n.peers.ids = append(n.peers.ids, an.Endpoint.NodeID)

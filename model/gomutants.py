@@ -2368,9 +2368,9 @@ PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agen
 DNS_MUTANTS = {
     'dnsUnchecked': [('fold/facts.go', 'if b.Kind == op.FactRoute && !authz.RouteDNS(', 'if false && b.Kind == op.FactRoute && !authz.RouteDNS(')],
     'dnsOutside': [('authz/bounds.go', '\t\tif !inside {\n\t\t\treturn false\n\t\t}\n', '')],
-    'dnsReserved': [('authz/bounds.go', 'inAny(a, reserved[:])', 'inAny(a, reserved[:0])')],
-    'dnsUnroutable': [('authz/bounds.go', 'inAny(a, unroutable[:])', 'inAny(a, unroutable[:0])')],
-    'dnsNoNetwork': [('authz/bounds.go', 'return !a.In(&own) && !inAny(', 'return !inAny(')],
+    'dnsReserved': [('params/params.go', 'inPrefixes(a, reserved[:])', 'inPrefixes(a, reserved[:0])')],
+    'dnsUnroutable': [('params/params.go', 'inPrefixes(a, unroutable[:])', 'inPrefixes(a, unroutable[:0])')],
+    'dnsNoNetwork': [('params/params.go', 'return !a.In(&own) && !inPrefixes(', 'return !inPrefixes(')],
     'dnsInPartialByte': [('op/values.go', '\treturn rest == 0 || (a.Addr[full]^p.Addr[full])&^(0xff>>rest) == 0', '\treturn rest == 0 || true')],
     'dnsInAnySize': [('op/values.go', '\tif a.Size != p.Size {\n\t\treturn false\n\t}\n\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr', '\tfull, rest := int(p.Bits)/8, p.Bits%8\n\tif string(a.Addr')],
     'dnsDecodeEmpty': [('op/area.go', 'err := a.decode(d, &bound, elemAddress, setNonEmpty)', 'err := a.decode(d, &bound, elemAddress, set)')],
@@ -2498,7 +2498,7 @@ CLI_ANCHORS_MUTANTS = {
 MUTANTS.update(CLI_ANCHORS_MUTANTS)
 GENESIS_TOOLS_MUTANTS = {
     "initAnyGenesis": [("anchor/init.go", "\tcase !s.Join && !member:", "\tcase false:")],
-    "initPeersUnchecked": [("anchor/init.go", "\tcase !s.Join && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):", "\tcase false:"), ("anchor/init.go", "\tif err := s.peers(out.Node); err != nil {", "\tif err := error(nil); err != nil {")],
+    "initPeersUnchecked": [("anchor/init.go", "\tcase !s.Join && !addressed && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):", "\tcase false:"), ("anchor/init.go", "\tif err := s.peers(out.Node); err != nil {", "\tif err := error(nil); err != nil {")],
     "initOwnPeer": [("anchor/init.go", "ids := []string{strings.ToLower(string(own))}", "ids := []string{}")],
     "initPlainPulsePeer": [("anchor/init.go", "u.Scheme != \"https\" ||", "u.Scheme == \"\" ||")],
     "initOverwrites": [("anchor/init.go", "\t\tif _, err := os.Lstat(f); err == nil {\n\t\t\treturn out, ErrInitialized", "\t\tif _, err := os.Lstat(f); err == nil && false {\n\t\t\treturn out, ErrInitialized")],
@@ -2512,7 +2512,7 @@ GENESIS_TOOLS_MUTANTS = {
     "noUnconditionalPeers": [("anchor/node.go", "\tcfg.P2P.UnconditionalPeerIDs = joinPeers(peerIDs(c.Peers))\n", "")],
     "redialNotStarted": [("anchor/node.go", "\tgo n.rotate()\n\tgo n.redialing()\n", "\tgo n.rotate()\n")],
     "initPeerScheme": [("anchor/init.go", "\t\tif strings.Contains(p, \"://\") {", "\t\tif false {")],
-    "initSingleOpen": [("anchor/init.go", "\tif !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {", "\tif false {")],
+    "initSingleOpen": [("anchor/init.go", "\tif !s.Join && !addressed && len(g.Anchors) == 1 && !loopback(nc.P2P) {", "\tif false {")],
     "redialConnected": [("anchor/node.go", "\t\tif d.IsDialingOrExistingAddress(addr) {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
 }
 MUTANTS.update(GENESIS_TOOLS_MUTANTS)
@@ -2683,7 +2683,7 @@ COMET_PARAMS_MUTANTS = {
     "paramsGuardAny": [("anchor/comet_params.go", "\tif p == nil || !reflect.DeepEqual(*p, *cometParams(p.Version.App)) {", "\tif p == nil || false && !reflect.DeepEqual(*p, *cometParams(p.Version.App)) {")],
     "startNoParamsGuard": [("anchor/node.go", "\tif err := ownCometParams(doc.ConsensusParams); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
     "joinNoParamsGuard": [("anchor/joinsnap.go", "\tif err := ownCometParams(doc.ConsensusParams); err != nil {\n\t\treturn Joined{}, err\n\t}\n", "")],
-    "cometGenesisDefaultParams": [("anchor/testnet.go", "ConsensusParams: cometParams(0),", "ConsensusParams: types.DefaultConsensusParams(),")],
+    "cometGenesisDefaultParams": [("anchor/testnet.go", "ConsensusParams: cometParams(g.AppVersion),", "ConsensusParams: types.DefaultConsensusParams(),")],
     "regenesisDefaultParams": [("anchor/regenesis.go", "ConsensusParams: cometParams(r.AppVersion), AppState: state}", "ConsensusParams: func() *types.ConsensusParams { p := types.DefaultConsensusParams(); p.Version.App = r.AppVersion; return p }(), AppState: state}")],
     "stateNoParamsGuard": [("anchor/node.go", "if st := n.EvidencePool().State(); ownCometParams(&st.ConsensusParams) != nil {", "if st := n.EvidencePool().State(); false && ownCometParams(&st.ConsensusParams) != nil {")],
     "cometParamsBlockSize": [("anchor/comet_params.go", "types.BlockParams{MaxBytes: 22020096, MaxGas: -1}", "types.BlockParams{MaxBytes: 4 << 20, MaxGas: -1}")],
@@ -2873,7 +2873,7 @@ ANCHORSET1_MUTANTS = {
     "regenAddrReserved": [("regen/regen.go", "|| !authz.PublicAddress(&a.Endpoint.Addr, network)) {", "|| !authz.PublicAddress(&a.Endpoint.Addr, network) && false) {")],
     "regenAddrDuplicate": [("regen/regen.go", "\tif !authz.EndpointsDistinct(nil, &op.AnchorSet{Add: r.Anchors}) {", "\tif false && !authz.EndpointsDistinct(nil, &op.AnchorSet{Add: r.Anchors}) {")],
     "regenAddrChangeKept": [("regen/regen.go", " && o.Endpoint == a.Endpoint)", ")")],
-    "timelineRegenDropsAddress": [("snapshot/timeline.go", "Freshness: k, Endpoint: a.Endpoint})", "Freshness: k})")],
+    "timelineRegenDropsAddress": [("snapshot/timeline.go", "\t\t\tix.introAt[k] = pos\n\t\t}\n\t\ttl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint})", "\t\t\tix.introAt[k] = pos\n\t\t}\n\t\ttl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k})")],
     "anchorRecordDropsAddress": [("state/hash.go", "\t\tif a.Endpoint.Port != 0 {\n\t\t\tdst = a.Endpoint.Append(dst)", "\t\tif false {\n\t\t\tdst = a.Endpoint.Append(dst)")],
     "restoreAnchorAnyLength": [("state/restore.go", "\t\tif m != 2 && m != 4 {", "\t\tif m < 2 {")],
     "anchorSinceNotSet": [("state/ops.go", "\t\t\ta.Endpoint, a.Since = anchor.Endpoint, since", "\t\t\ta.Endpoint = anchor.Endpoint")],
@@ -2939,15 +2939,15 @@ for _m in (ANCHORSET1_MORE_MUTANTS, ANCHORSET1_SINCE_MUTANTS, ANCHORSET1_BLOCK_M
     MUTANTS.update(_m)
 
 BEFORE_RULES1_MUTANTS = {
-    "anchorSpecPortZero": [("cli/regen.go", "if err != nil || ap.Port() == 0 ||", "if err != nil ||")],
-    "anchorSpecMapped": [("cli/regen.go", " || ap.Addr().Is4In6() {", " {")],
+    "anchorSpecPortZero": [("op/endpoint.go", "\t\te.Port != 0 && e.P2PPort != 0 &&", "\t\te.P2PPort != 0 &&")],
+    "anchorSpecMapped": [("op/endpoint.go", " || ap.Addr().Is4In6() {", " {"), ("op/endpoint.go", "e.Addr.Size == 16 && [12]byte(e.Addr.Addr[:12]) != v4InV6", "e.Addr.Size == 16")],
     "opTextHidesAddress": [("optext/optext.go", "name(a.Freshness.ID()), Endpoint(a))", "name(a.Freshness.ID()), \"\")")],
     "regenShowHidesAddress": [("cli/regen.go", "a.Freshness.Bytes, endpointSpecOf(&a.Endpoint))", "a.Freshness.Bytes, \"\")")],
     "chainShowHidesAddress": [("cli/dev.go", "specLine(s, &a), e.nameOf", "specLine(s, &state.Anchor{Validator: a.Validator, Freshness: a.Freshness}), e.nameOf")],
-    "endpointSpecShortNodeID": [("cli/anchor.go", "fmt.Sprintf(\"/%d/%x\", e.P2PPort, e.NodeID[:])", "fmt.Sprintf(\"/%d/%x\", e.P2PPort, e.NodeID[:4])")],
-    "anchorSpecZone": [("cli/regen.go", " || ap.Addr().Zone() != \"\"", "")],
-    "genesisTakesAddress": [("cli/chain.go", "\t\t\tif a.HasEndpoint {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address", "\t\t\tif a.HasEndpoint && false {\n\t\t\t\treturn fmt.Errorf(\"chain genesis: anchors of a genesis carry no address")],
-    "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + \" p2p \" + strconv.Itoa(int(e.P2PPort)) + \" node \" + hex.EncodeToString(e.NodeID[:])", "\t_ = e\n\treturn \"\"")],
+    "endpointSpecShortNodeID": [("op/endpoint.go", "hex.EncodeToString(e.NodeID[:])\n", "hex.EncodeToString(e.NodeID[:4])\n")],
+    "anchorSpecZone": [("op/endpoint.go", " || ap.Addr().Zone() != \"\"", "")],
+    "genesisTakesAddress": [("cli/chain.go", "\t\t\tif a.HasEndpoint != (*rules >= 1) {", "\t\t\tif !a.HasEndpoint && *rules >= 1 {")],
+    "endpointNotShown": [("optext/optext.go", "\treturn \" at \" + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String() + \" p2p \" + strconv.Itoa(int(e.P2PPort)) + \" node \" + hex.EncodeToString(e.NodeID[:])", "\t_ = e\n\treturn \"\"")],
 }
 MUTANTS.update(BEFORE_RULES1_MUTANTS)
 PACKAGES.update({"anchorSpecPortZero": "./cli/", "anchorSpecMapped": "./cli/", "endpointNotShown": "./optext/", "opTextHidesAddress": "./optext/", "regenShowHidesAddress": "./cli/", "chainShowHidesAddress": "./cli/", "endpointSpecShortNodeID": "./cli/", "anchorSpecZone": "./cli/", "genesisTakesAddress": "./cli/"})
@@ -2977,10 +2977,10 @@ PACKAGES.update({name: "anchor:TestRemovedAnchor(ErasesItsKeysAndExits|StopsAtSt
 NODEID_LAX = ("op/bodies.go", "\tif err := d.FixedBytes(e.NodeID[:]); err != nil {\n\t\treturn err\n\t}\n", "\tb, err := d.Bytes()\n\tif err != nil {\n\t\treturn err\n\t}\n\tcopy(e.NodeID[:], b)\n")
 NODEID_ZERO = ("op/bodies.go", "\tif e.NodeID == [20]byte{} {\n\t\treturn ErrValue\n\t}\n", "")
 ENDPOINT_NODEID_MUTANTS = {
-    "endpointIPTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID\n")],
-    "endpointNodeIDTaken": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.Addr == b.Addr\n")],
-    "endpointIPTakenOnlyAtAPort": [("authz/bounds.go", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr\n", "\treturn a.NodeID == b.NodeID || a.Addr == b.Addr && (a.Port == b.Port || a.Port == b.P2PPort || a.P2PPort == b.Port || a.P2PPort == b.P2PPort)\n")],
-    "endpointKeptPairRemoved": [("authz/bounds.go", "o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o)", "o.Port != 0 && clash(e, o)")],
+    "endpointIPTaken": [("op/endpoint.go", "\treturn e.NodeID == o.NodeID || e.Addr == o.Addr\n", "\treturn e.NodeID == o.NodeID\n")],
+    "endpointNodeIDTaken": [("op/endpoint.go", "\treturn e.NodeID == o.NodeID || e.Addr == o.Addr\n", "\treturn e.Addr == o.Addr\n")],
+    "endpointIPTakenOnlyAtAPort": [("op/endpoint.go", "\treturn e.NodeID == o.NodeID || e.Addr == o.Addr\n", "\treturn e.NodeID == o.NodeID || e.Addr == o.Addr && (e.Port == o.Port || e.Port == o.P2PPort || e.P2PPort == o.Port || e.P2PPort == o.P2PPort)\n")],
+    "endpointKeptPairRemoved": [("authz/bounds.go", "o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && e.Clashes(o)", "o.Port != 0 && e.Clashes(o)")],
     "endpointKeptPairsUnchecked": [("authz/bounds.go", "\t\tfor j := i + 1; j < len(cur); j++ {", "\t\tfor j := len(cur); j < len(cur); j++ {")],
     "endpointNodeIDLenAny": [NODEID_LAX],
     "endpointNodeIDZero": [NODEID_ZERO],
@@ -2998,11 +2998,11 @@ ENDPOINT_NODEID_MUTANTS = {
     "restoreNodeIDNonCanonical": [NODEID_LAX],
     "endpointShowsNoP2P": [("optext/optext.go", " + \" p2p \" + strconv.Itoa(int(e.P2PPort))", "")],
     "endpointShowsNoNodeID": [("optext/optext.go", " + \" node \" + hex.EncodeToString(e.NodeID[:])", " + \" node \" + hex.EncodeToString(e.NodeID[:4])")],
-    "anchorSpecP2PEqualsPort": [("cli/regen.go", "if err != nil || port == 0 || port == uint64(ap.Port()) {", "if err != nil || port == 0 {")],
-    "anchorSpecNodeIDShort": [("cli/regen.go", "\tif len(node) != 2*len(e.NodeID) {", "\tif len(node) > 2*len(e.NodeID) {")],
-    "anchorSpecNodeIDZero": [("cli/regen.go", "[]byte(node)); err != nil || e.NodeID == [20]byte{} {", "[]byte(node)); err != nil {")],
+    "anchorSpecP2PEqualsPort": [("op/endpoint.go", " && e.Port != e.P2PPort &&", " &&")],
+    "anchorSpecNodeIDShort": [("op/endpoint.go", "\tif len(node) != 2*len(e.NodeID) {", "\tif len(node) > 2*len(e.NodeID) {")],
+    "anchorSpecNodeIDZero": [("op/endpoint.go", " && e.NodeID != [20]byte{}\n", "\n")],
 }
-ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"] = [("authz/bounds.go", "\t\t\tif a := c.Anchor(); a.HasEndpoint && clash(e, &a.Endpoint) {", "\t\t\tif a := c.Anchor(); a.HasEndpoint && false && clash(e, &a.Endpoint) {")]
+ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"] = [("authz/bounds.go", "\t\t\tif a := c.Anchor(); a.HasEndpoint && e.Clashes(&a.Endpoint) {", "\t\t\tif a := c.Anchor(); a.HasEndpoint && false && e.Clashes(&a.Endpoint) {")]
 for _where, _pkg in (("Fold", "./fold/"), ("Timeline", "./snapshot/"), ("CLI", "./cli/")):
     ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked" + _where] = ENDPOINT_NODEID_MUTANTS["endpointKeptVsAddedUnchecked"]
     PACKAGES["endpointKeptVsAddedUnchecked" + _where] = _pkg
@@ -3057,7 +3057,7 @@ JOIN_MUTANTS = {
     "joinSameSetAnyPriority": [("anchor/joinsnap.go", " || v.VotingPower != w.VotingPower || v.ProposerPriority != w.ProposerPriority {", " || v.VotingPower != w.VotingPower {")],
     "joinNoRearmCall": [("anchor/node.go", "\tif err := rearmOfflineSync(cfg); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
     "joinNoCrossCheck": [("anchor/joinsnap.go", "\t\tif !ok {\n\t\t\treturn n, fmt.Errorf(\"%w: %s and %s disagree\", ErrJoinPriorities, urls[from], url)", "\t\tif !ok && false {\n\t\t\treturn n, fmt.Errorf(\"%w: %s and %s disagree\", ErrJoinPriorities, urls[from], url)")],
-    "joinCrossAsksSource": [("anchor/joinsnap.go", "\t\tif i == from {\n\t\t\tcontinue\n\t\t}\n\t\tok, err := same(url)", "\t\t_ = i\n\t\tok, err := same(url)")],
+    "joinCrossAsksSource": [("anchor/joinsnap.go", "\t\tif i == from {\n\t\t\tcontinue\n\t\t}\n\t\tok, key, err := same(url)", "\t\t_ = i\n\t\tok, key, err := same(url)")],
     "joinStartsUnfinished": [("anchor/app.go", "\tif a.pin != nil && a.s == nil {\n\t\treturn nil, ErrJoinUnfinished", "\tif false && a.pin != nil {\n\t\treturn nil, ErrJoinUnfinished")],
     "joinAnyBlockHash": [("anchor/joinsnap.go", " || !bytes.Equal(b.Hash(), signed[i][:]) {", " {")],
     "joinAnyHeight": [("anchor/joinsnap.go", "if b == nil || b.Height != h+int64(i) ||", "if b == nil ||")],
@@ -3185,7 +3185,7 @@ MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 
 ROSTER_MUTANTS = {
-    "rosterConfigOnly": [("agent/roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := Addr(e.Addr)", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := Addr(e.Addr)")],
+    "rosterConfigOnly": [("agent/roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()")],
     "rosterKeepsConfigWhenAllAddressed": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
     "rosterDropsAddressless": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless && false {\n\t\tfor _, b := range boot {")],
     "rosterRelayPortIgnored": [("agent/roster/roster.go", "\t\tif relayPort != 0 {", "\t\tif relayPort != 0 && false {")],
@@ -3302,10 +3302,10 @@ MUTANTS.update(LEDGER_BEFORE_MUTANTS)
 PACKAGES.update({name: "./ledger/" for name in LEDGER_BEFORE_MUTANTS})
 
 ONE_IP_GUARD_MUTANTS = {
-    "joinPeerAtEndpointIP": [("anchor/init.go", "\t\tif p, ok := peerAt(s.Peers, addrOf(ep.Addr)); ok {", "\t\tif p, ok := peerAt(s.Peers, addrOf(ep.Addr)); false && ok {")],
+    "joinPeerAtEndpointIP": [("anchor/init.go", "\t\tif p, ok := peerAt(s.Peers, ep.Addr.Netip()); ok {", "\t\tif p, ok := peerAt(s.Peers, ep.Addr.Netip()); false && ok {")],
     "joinPeerAtEndpointFirstOnly": [("anchor/init.go", "\tfor _, p := range peers {\n\t\tif c, err := parsePeer(p); err == nil && c.addr.Addr() == ip {", "\tfor _, p := range peers[:min(len(peers), 1)] {\n\t\tif c, err := parsePeer(p); err == nil && c.addr.Addr() == ip {")],
     "addRPCAtIPUnchecked": [("cli/anchor.go", "\tif err := rpcAtIP(c.RPC, addressless(s), &sp.anchor.Endpoint); err != nil {", "\tif err := error(nil); err != nil {")],
-    "rpcAtIPWithEveryAnchorAddressed": [("cli/anchor.go", "\tif !addressless {\n\t\treturn nil\n\t}\n\tip := ipOf(&e.Addr)", "\tip := ipOf(&e.Addr)")],
+    "rpcAtIPWithEveryAnchorAddressed": [("cli/anchor.go", "\tif !addressless {\n\t\treturn nil\n\t}\n\tip := e.Addr.Netip()", "\tip := e.Addr.Netip()")],
     "rpcAtIPMapped": [("cli/anchor.go", "err == nil && a.Unmap() == ip {", "err == nil && a == ip {")],
 }
 MUTANTS.update(ONE_IP_GUARD_MUTANTS)
@@ -3316,6 +3316,60 @@ MUTANTS["syncKeysNotGiven"] = [("cli/chain.go", "TLS: tc, Keys: keys.take}", "TL
 PACKAGES["syncKeysNotGiven"] = "./cli/"
 MUTANTS["movedKeysOnlyOnNewList"] = [("agent/clichain/clichain.go", "\tkeys(f.l, f.k)\n\tnext := rosterOf(f.l, f.k.RPC)\n\tif slices.Equal(next, f.urls) {\n\t\treturn\n\t}\n", "\tnext := rosterOf(f.l, f.k.RPC)\n\tif slices.Equal(next, f.urls) {\n\t\treturn\n\t}\n\tkeys(f.l, f.k)\n")]
 PACKAGES["movedKeysOnlyOnNewList"] = "agent/clichain:TestMovedTakesTheKeysAndTheAnchorsOfTheHome"
+
+GENESIS_ENDPOINT_MUTANTS = {
+    "genesisEndpointsDropped": [("state/genesis.go", "\t\tif addressed {\n\t\t\tanchor.Endpoint = a.Endpoint\n\t\t}\n", "")],
+    "genesisEndpointAtRules0": [("state/genesis.go", "\t\tif a.HasEndpoint != addressed || addressed && (", "\t\tif !a.HasEndpoint && addressed || addressed && (")],
+    "genesisEndpointNotPublic": [("state/genesis.go", " || !params.PublicAddress(&a.Endpoint.Addr, g.Params.NetworkPrefix)) {", ") {")],
+    "genesisEndpointClashIgnored": [("state/genesis.go", "if b.Validator == a.Validator || addressed && a.Endpoint.Clashes(&b.Endpoint) {", "if b.Validator == a.Validator {")],
+    "genesisEndpointInvalidAccepted": [("state/genesis.go", "addressed && (!a.Endpoint.Valid() ||", "addressed && (false ||")],
+    "genesisVersionDropped": [("genesis/genesis.go", "AppVersion: g.AppVersion, Params: g.Params,", "Params: g.Params,")],
+    "genesisEndpointNotCanonical": [("genesis/genesis.go", "if err != nil || e.String() != a.Endpoint {", "if err != nil {")],
+    "timelineGenesisVersion0": [("snapshot/timeline.go", "tl.version = 0, 0, 0, state.Control{AppVersion: ix.origin.version}", "tl.version = 0, 0, 0, state.Control{}")],
+    "timelineGenesisNoEndpoints": [("snapshot/timeline.go", "\t\tix.introAt[k] = 0\n\t\ttl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint})", "\t\tix.introAt[k] = 0\n\t\ttl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k})")],
+    "timelineGenesisUnchecked": [("snapshot/timeline.go", "\tif _, err := g.State(); err != nil {\n\t\treturn ErrGenesisDoc\n\t}\n\to.version", "\to.version")],
+    "cometGenesisVersion0": [("anchor/testnet.go", "ConsensusParams: cometParams(g.AppVersion),", "ConsensusParams: cometParams(0),")],
+    "initIgnoresGenesisEndpoint": [("anchor/init.go", "\taddressed := member && g.Anchors[i].Endpoint != \"\"\n", "\taddressed := member && false\n")],
+    "initOwnEndpointUnchecked": [("anchor/init.go", "\tif err != nil || ep != want {", "\tif err != nil {")],
+    "initGenesisEndpointLoopback": [("anchor/init.go", "\tif loopback(listen) {\n\t\treturn op.Endpoint{}, fmt.Errorf(\"%w: the p2p address %q is a loopback address; the other anchors reach it at %s from the genesis\"", "\tif false && loopback(listen) {\n\t\treturn op.Endpoint{}, fmt.Errorf(\"%w: the p2p address %q is a loopback address; the other anchors reach it at %s from the genesis\"")],
+    "cliGenesisRulesIgnored": [("cli/chain.go", "AppVersion: *rules, Params: params.Default(),", "AppVersion: 0, Params: params.Default(),")],
+    "cliGenesisUnknownRules": [("cli/chain.go", "\tif known := e.rules(); *rules > known {", "\tif known := e.rules(); false && *rules > known {")],
+}
+GENESIS_ENDPOINT_MUTANTS.update({
+    "genesisPairsAdjacent": [("state/genesis.go", "\t\tfor _, b := range g.Anchors[:i] {", "\t\tfor _, b := range g.Anchors[max(i-1, 0):i] {")],
+    "endpointTailIgnored": [("op/endpoint.go", "e.Addr.Size == 4 && [12]byte(e.Addr.Addr[4:]) == [12]byte{} ||", "e.Addr.Size == 4 ||")],
+    "endpointAnySize": [("op/endpoint.go", "return (e.Addr.Size == 4 && [12]byte(e.Addr.Addr[4:]) == [12]byte{} || e.Addr.Size == 16 && [12]byte(e.Addr.Addr[:12]) != v4InV6) &&", "return (e.Addr.Size != 16 || [12]byte(e.Addr.Addr[:12]) != v4InV6) &&")],
+    "initPeersAtRules1": [("anchor/init.go", "\tcase !s.Join && addressed && (len(s.Peers) != 0 || len(s.PulsePeers) != 0):", "\tcase false:")],
+    "initServicePortUnchecked": [("anchor/init.go", "\tif port, err := listenPort(service); err != nil || port != want.Port {", "\tif port, err := listenPort(service); err != nil || port == 0 {")],
+    "initUnknownRules": [("anchor/init.go", "\tcase g.AppVersion > fold.Rules:", "\tcase false && g.AppVersion > fold.Rules:")],
+    "cliRules1WithoutAnchors": [("cli/chain.go", "\tif *anchors == \"\" && *rules >= 1 {", "\tif false {")],
+    "genesisSameValidatorOnly": [("genesis/genesis.go", "\treturn a.Validator == b.Validator && a.Freshness == b.Freshness", "\treturn a.Validator == b.Validator")],
+    "joinKeepsListsWhenAddressed": [("anchor/joinsnap.go", "\tdone := !slices.ContainsFunc(set, func(a state.Anchor) bool { return a.Endpoint.Port == 0 })", "\tdone := false && !slices.ContainsFunc(set, func(a state.Anchor) bool { return a.Endpoint.Port == 0 })")],
+    "joinDropsListsAlways": [("anchor/joinsnap.go", "\tdone := !slices.ContainsFunc(set, func(a state.Anchor) bool { return a.Endpoint.Port == 0 })", "\tdone := len(set) > 0 || !slices.ContainsFunc(set, func(a state.Anchor) bool { return a.Endpoint.Port == 0 })")],
+    "joinCrossCheckListsOnly": [("anchor/joinsnap.go", "crossCheck(pulseTargets(nc.PulsePeers, buildAllowlist(nil, nil, endpointsOf(set)), nodeID{}), from,", "crossCheck(nc.PulsePeers, from,")],
+    "crossCheckSourceCounted": [("anchor/joinsnap.go", "\tcounted := slices.Clone(source)\n", "\tcounted := slices.Clone(source[:0])\n")],
+    "crossCheckByURL": [("anchor/joinsnap.go", "\t\tif !slices.Contains(counted, key) {", "\t\tif true || !slices.Contains(counted, key) {")],
+    "lateBoundForgets": [("anchortls/late.go", "\treturn slices.Clone(l.bound)\n", "\treturn slices.Clone(l.bound[:0])\n")],
+    "genesisRules2Unaddressed": [("state/genesis.go", "\taddressed := g.AppVersion >= 1\n", "\taddressed := g.AppVersion == 1\n")],
+    "genesisEndpointsDroppedStand": [("state/genesis.go", "\t\tif addressed {\n\t\t\tanchor.Endpoint = a.Endpoint\n\t\t}\n", "")],
+})
+MUTANTS.update(GENESIS_ENDPOINT_MUTANTS)
+PACKAGES.update({n: "state:TestGenesisAnchorEndpoints$" for n in ("genesisEndpointsDropped", "genesisEndpointAtRules0", "genesisEndpointNotPublic", "genesisEndpointClashIgnored", "genesisEndpointInvalidAccepted")})
+PACKAGES.update({n: "genesis:TestGenesisEndpoints$" for n in ("genesisVersionDropped", "genesisEndpointNotCanonical")})
+PACKAGES.update({n: "snapshot:TestIndex(AddressedGenesis|GenesisEndpointsBound)$" for n in ("timelineGenesisVersion0", "timelineGenesisNoEndpoints", "timelineGenesisUnchecked")})
+PACKAGES["cometGenesisVersion0"] = "anchor:TestGenesisDocStartsAtTheGenesisRules$"
+PACKAGES.update({n: "state:TestGenesisAnchorEndpoints$" for n in ("genesisPairsAdjacent", "endpointTailIgnored", "endpointAnySize")})
+PACKAGES.update({n: "anchor:TestInit$" for n in ("initPeersAtRules1", "initServicePortUnchecked", "initUnknownRules")})
+PACKAGES["cliRules1WithoutAnchors"] = "cli:TestChainGenesis$"
+PACKAGES["genesisSameValidatorOnly"] = "anchor:TestInit$"
+PACKAGES.update({n: "anchor:TestCrossCheck$" for n in ("crossCheckSourceCounted", "crossCheckByURL")})
+PACKAGES["lateBoundForgets"] = "anchortls:TestLate$"
+PACKAGES["genesisRules2Unaddressed"] = "state:TestGenesisAnchorEndpoints$"
+PACKAGES.update({n: "anchor:TestJoinedAnchorOfAnAddressedNetworkKeepsNoLists@stand" for n in ("joinKeepsListsWhenAddressed", "joinCrossCheckListsOnly")})
+PACKAGES["joinDropsListsAlways"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
+PACKAGES["genesisEndpointsDroppedStand"] = "anchor:TestAddressedGenesisAnchorsNeedNoLists@stand"
+PACKAGES.update({n: "anchor:TestInit$" for n in ("initIgnoresGenesisEndpoint", "initOwnEndpointUnchecked", "initGenesisEndpointLoopback")})
+PACKAGES.update({n: "cli:TestChainGenesis$" for n in ("cliGenesisRulesIgnored", "cliGenesisUnknownRules")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

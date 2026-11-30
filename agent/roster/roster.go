@@ -51,7 +51,7 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 		if e.Port == 0 {
 			continue
 		}
-		ip := Addr(e.Addr)
+		ip := e.Addr.Netip()
 		en := Entry{Anchor: s.Key(set[i].Freshness).ID, URL: ServiceURL(ip, e.Port), Reflect: netip.AddrPortFrom(ip, e.Port)}
 		if relayPort != 0 {
 			en.Relay = netip.AddrPortFrom(ip, relayPort)
@@ -69,13 +69,6 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 	}
 	out.Entries = append(out.Entries, addressed...)
 	return out
-}
-
-func Addr(a op.Address) netip.Addr {
-	if a.Size == 4 {
-		return netip.AddrFrom4([4]byte(a.Addr[:4]))
-	}
-	return netip.AddrFrom16(a.Addr)
 }
 
 func ServiceURL(ip netip.Addr, port uint16) string {

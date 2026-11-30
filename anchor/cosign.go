@@ -68,7 +68,7 @@ func publicEndpoint(public, p2p string, id nodeID) (op.Endpoint, error) {
 	if err != nil || port == ap.Port() {
 		return op.Endpoint{}, fmt.Errorf("%w: the p2p listen port of %q must be set and differ from the public endpoint's port", ErrConfig, p2p)
 	}
-	return op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port(), P2PPort: port, NodeID: id}, nil
+	return op.Endpoint{Addr: op.AddressOf(ap.Addr()), Port: ap.Port(), P2PPort: port, NodeID: id}, nil
 }
 
 func reflectOnService(reflect, service string) error {
@@ -90,16 +90,6 @@ func listenPort(addr string) (uint16, error) {
 		return 0, ErrConfig
 	}
 	return uint16(p), nil
-}
-
-func addressOf(a netip.Addr) op.Address {
-	if a.Is4() {
-		b := a.As4()
-		out := op.Address{Size: 4}
-		copy(out.Addr[:], b[:])
-		return out
-	}
-	return op.Address{Addr: a.As16(), Size: 16}
 }
 
 func (a *App) anchorSetDraft(body []byte, me *ownAnchor) (*draft.Draft, error) {

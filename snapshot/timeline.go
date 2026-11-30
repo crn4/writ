@@ -2,7 +2,6 @@ package snapshot
 
 import (
 	"bytes"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,6 +27,7 @@ type origin struct {
 	chainID   []byte
 	roots     []op.PubKey
 	threshold uint8
+	version   uint64
 	anchors   []op.Anchor
 	params    params.Params
 }
@@ -85,21 +85,16 @@ func (o *origin) load(doc []byte, hash [32]byte) error {
 	}
 	o.anchors = o.anchors[:0]
 	for _, a := range g.Anchors {
-		var v op.ValidatorKey
-		raw, err := hex.DecodeString(a.Validator)
-		if err != nil || len(raw) != len(v) {
-			return ErrGenesisDoc
-		}
-		copy(v[:], raw)
-		p, err := a.Freshness.PubKey()
+		oa, err := a.Op()
 		if err != nil {
 			return ErrGenesisDoc
 		}
-		o.anchors = append(o.anchors, op.Anchor{Validator: v, Freshness: p})
+		o.anchors = append(o.anchors, oa)
 	}
-	if len(o.chainID) == 0 || len(o.chainID) > op.MaxChainID || len(o.roots) == 0 || !authz.RootThreshold(g.Threshold, len(o.roots)) || len(o.anchors) == 0 {
+	if _, err := g.State(); err != nil {
 		return ErrGenesisDoc
 	}
+	o.version = g.AppVersion
 	o.threshold, o.params, o.hash, o.ok = g.Threshold, g.Params, hash, true
 	return nil
 }
@@ -108,7 +103,7 @@ func (ix *Index) startTimeline() error {
 	tl := &ix.tl
 	tl.roots, tl.rootKeys, tl.anchorVers, tl.anchorKeys = tl.roots[:0], tl.rootKeys[:0], tl.anchorVers[:0], tl.anchorKeys[:0]
 	tl.chains, tl.cur, tl.start = tl.chains[:0], tl.cur[:0], tl.start[:0]
-	tl.startAt, tl.nextRegen, tl.rootLast, tl.version = 0, 0, 0, state.Control{}
+	tl.startAt, tl.nextRegen, tl.rootLast, tl.version = 0, 0, 0, state.Control{AppVersion: ix.origin.version}
 	o := &ix.origin
 	if ix.st.Params() != o.params {
 		return ErrParamsDoc
@@ -128,7 +123,7 @@ func (ix *Index) startTimeline() error {
 			return ErrGenesisDoc
 		}
 		ix.introAt[k] = 0
-		tl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k})
+		tl.cur = append(tl.cur, state.Anchor{Validator: a.Validator, Freshness: k, Endpoint: a.Endpoint})
 	}
 	ix.pushAnchors(0)
 	tl.chains = append(tl.chains, chainVersion{height: 0, chainID: o.chainID})

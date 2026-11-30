@@ -206,7 +206,7 @@ func parseAddresses(s string) (op.Addresses, error) {
 		if err != nil || a.Zone() != "" || a.Is4In6() {
 			return op.Addresses{}, fmt.Errorf("address %q: %w", item, ErrValue)
 		}
-		as = append(as, addressOf(a))
+		as = append(as, op.AddressOf(a))
 	}
 	if len(as) > op.MaxDNS {
 		return op.Addresses{}, fmt.Errorf("at most %d DNS servers: %w", op.MaxDNS, ErrValue)
@@ -216,17 +216,6 @@ func parseAddresses(s string) (op.Addresses, error) {
 		return op.Addresses{}, fmt.Errorf("DNS servers %q: %w", s, ErrValue)
 	}
 	return a, nil
-}
-
-func addressOf(a netip.Addr) op.Address {
-	if a.Is4() {
-		b := a.As4()
-		var out op.Address
-		out.Size = 4
-		copy(out.Addr[:], b[:])
-		return out
-	}
-	return op.Address{Addr: a.As16(), Size: 16}
 }
 
 func parseIPv4(s string) ([4]byte, error) {

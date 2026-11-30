@@ -145,3 +145,28 @@ func TestLists(t *testing.T) {
 		t.Fatal("a changed roster is the same")
 	}
 }
+
+func TestBuildFromAnAddressedGenesis(t *testing.T) {
+	boot := FromConfig([]config.Anchor{{URL: "https://198.51.100.1:26660"}})
+	var anchors []op.Anchor
+	for i, name := range []string{"a", "b", "c"} {
+		anchors = append(anchors, addressed(name, byte(i+1), "203.0.113."+string(rune('1'+i)), 26668))
+	}
+	s, err := state.New(&state.Genesis{ChainID: []byte("writ-test"), AppVersion: 1, Params: params.Default(), RootKeys: []op.PubKey{pub("root")}, Threshold: 1, Anchors: anchors})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := func(name string, ip string) Entry {
+		return Entry{Anchor: pub(name).ID(), URL: "https://" + ip + ":26668", Reflect: netip.MustParseAddrPort(ip + ":26668"), Relay: netip.MustParseAddrPort(ip + ":26662")}
+	}
+	r := Build(s, boot, 26662)
+	want := []Entry{entry("a", "203.0.113.1"), entry("b", "203.0.113.2"), entry("c", "203.0.113.3")}
+	if !slices.Equal(r.Entries, want) || r.Ignored != 1 {
+		t.Fatalf("from the genesis: %+v ignored %d", r.Entries, r.Ignored)
+	}
+	change(t, s, []op.ValidatorKey{{3}})
+	r = Build(s, boot, 26662)
+	if !slices.Equal(r.Entries, want[:2]) || r.Ignored != 1 {
+		t.Fatalf("after removing c: %+v ignored %d", r.Entries, r.Ignored)
+	}
+}

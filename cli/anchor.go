@@ -64,21 +64,14 @@ func parseAnchorSpec(s string) (anchorSpec, error) {
 }
 
 func serviceURL(e *op.Endpoint) string {
-	return "https://" + netip.AddrPortFrom(ipOf(&e.Addr), e.Port).String()
-}
-
-func ipOf(a *op.Address) netip.Addr {
-	if a.Size == 4 {
-		return netip.AddrFrom4([4]byte(a.Addr[:4]))
-	}
-	return netip.AddrFrom16(a.Addr)
+	return "https://" + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String()
 }
 
 func rpcAtIP(rpc []string, addressless bool, e *op.Endpoint) error {
 	if !addressless {
 		return nil
 	}
-	ip := ipOf(&e.Addr)
+	ip := e.Addr.Netip()
 	for _, u := range rpc {
 		p, err := url.Parse(u)
 		if err != nil {
@@ -100,7 +93,7 @@ func endpointSpecOf(e *op.Endpoint) string {
 	if e.Port == 0 {
 		return ""
 	}
-	return "@" + strings.TrimPrefix(serviceURL(e), "https://") + fmt.Sprintf("/%d/%x", e.P2PPort, e.NodeID[:])
+	return "@" + e.String()
 }
 
 func (e *Env) anchorCmd(args []string) error {

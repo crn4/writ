@@ -16,8 +16,10 @@ import (
 
 	cmtcfg "github.com/cometbft/cometbft/config"
 
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/keyfile"
+	"github.com/crn4/writ/sig"
 )
 
 type rootCLI struct {
@@ -198,6 +200,9 @@ func TestAnchorAddAndRemoveByTheCLI(t *testing.T) {
 	c.waitHeight(a, top+5, 30*time.Second)
 	c.waitHeight(b, top+5, 30*time.Second)
 	t.Logf("the newcomer from its init to 5 blocks past the head: %v", time.Since(start))
+	if nb, err := LoadNodeConfig(c.nodes[b].home); err != nil || len(nb.Peers) != 1 || len(nb.PulsePeers) != 1 {
+		t.Fatalf("a newcomer beside a genesis anchor without an address must keep its lists: %v %+v", err, nb)
+	}
 	td, _ := c.trust(a)
 	specD := c.join(d, gfile, []int{a, b}, td)
 	c.start(d)
@@ -292,4 +297,92 @@ func TestJoinFromSnapshotRefusals(t *testing.T) {
 		}
 	}
 	c.join(b, gfile, []int{a}, good)
+}
+
+func TestJoinedAnchorOfAnAddressedNetworkKeepsNoLists(t *testing.T) {
+	const a, b, cc, d = 0, 1, 2, 3
+	c := newStand(t, 4, 4)
+	for i := range 4 {
+		c.place(i, i, 26656)
+	}
+	g := c.genesisAt(1, a, b, cc)
+	gb, err := genesis.Marshal(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gfile := filepath.Join(t.TempDir(), "writ-genesis.json")
+	if err := os.WriteFile(gfile, gb, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, i := range []int{a, b, cc} {
+		c.configure(i, nil, nil)
+	}
+	c.start(a, b, cc)
+	c.waitHeight(a, 8, 60*time.Second)
+	cli := newRootCLI(t, c)
+	cfg := cmtcfg.DefaultConfig()
+	cfg.SetRoot(c.nodes[a].home)
+	cli.run("chain", "init", "-genesis", cfg.GenesisFile(), "-rpc", c.nodes[a].url())
+	td, _ := c.trust(a)
+	out, err := c.initJoin(d, gfile, []int{a}, td)
+	if err != nil {
+		t.Fatalf("init -join: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "compared with 2 other anchors") || !strings.Contains(out, "served the join only") {
+		t.Fatalf("init -join on a network whose anchors all have an address:\n%s", out)
+	}
+	nc, err := LoadNodeConfig(c.nodes[d].home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(nc.Peers) != 0 || len(nc.PulsePeers) != 0 {
+		t.Fatalf("node.json keeps the join lists: %q %q", nc.Peers, nc.PulsePeers)
+	}
+	nc.RPC = "tcp://" + c.nodes[d].at(c.nodes[d].ports[1])
+	nc.CommitTimeoutMS, nc.App.RenewalSeconds, nc.RedialSeconds = 300, 1, standRedial
+	nc.RPCMethods = append(nc.RPCMethods, "abci_query")
+	if err := SaveNodeConfig(c.nodes[d].home, &nc); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	spec, ok := strings.CutPrefix(lines[len(lines)-1], "writ anchor add ")
+	if !ok {
+		t.Fatalf("init -join printed %q", out)
+	}
+	pk, err := c.nodes[d].anchor.Freshness.PubKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dk, err := sig.ParsePublicKey(pk.Alg, pk.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.set = append(c.set, fresh.Anchor{ID: pk.ID(), Key: dk})
+	c.start(d)
+	c.listening(d, 30*time.Second)
+	if added := cli.run("anchor", "add", spec, "-key", "owner", "-wait", "2m"); !strings.Contains(added, "added in block") {
+		t.Fatalf("add:\n%s", added)
+	}
+	top := c.height(a)
+	c.waitHeight(d, top+3, 30*time.Second)
+	cli.run("anchor", "remove", strings.Split(c.nodes[a].anchor.Validator, ":")[0], "-key", "owner")
+	c.exited(a, 30*time.Second)
+	top = c.height(b)
+	c.waitHeight(d, top+2, 30*time.Second)
+	if addr, id := c.admits(d, a); addr || id {
+		t.Fatalf("the joined anchor still admits the removed one: address %v, ID %v", addr, id)
+	}
+	st, err := os.Stat(filepath.Join(c.nodes[d].home, "anchor.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * tick)
+	lg, err := os.ReadFile(filepath.Join(c.nodes[d].home, "anchor.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after := string(lg[st.Size():]); strings.Contains(after, c.nodes[a].ip.String()) {
+		t.Fatalf("the joined anchor logs the removed one's address %s (CometBFT redials it as a persistent peer):\n%s", c.nodes[a].ip, tail(after, 30))
+	}
+	c.waitFresh(30*time.Second, b, cc, d)
 }

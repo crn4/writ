@@ -3,10 +3,12 @@ package anchortls
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 )
 
@@ -58,6 +60,16 @@ func TestLate(t *testing.T) {
 		for _, k := range c.keys {
 			a := of(k)
 			keys = append(keys, a.public())
+		}
+		var want []op.KeyID
+		for _, b := range c.before {
+			a := of(b)
+			if id := a.public().ID; !slices.Contains(want, id) {
+				want = append(want, id)
+			}
+		}
+		if got := l.Bound(); !slices.Equal(got, want) {
+			t.Fatalf("%s: bound %v, want %v", c.name, got, want)
 		}
 		if err := l.Settle(keys); (err == nil) != c.settled {
 			t.Fatalf("%s: settle %v", c.name, err)

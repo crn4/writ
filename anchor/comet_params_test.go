@@ -3,6 +3,7 @@ package anchor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -50,6 +51,22 @@ func TestGenesisDocsCarryTheParams(t *testing.T) {
 	}
 	if err := ownCometParams(doc.ConsensusParams); err != nil {
 		t.Fatalf("CometGenesis: %v", err)
+	}
+}
+
+func TestGenesisDocStartsAtTheGenesisRules(t *testing.T) {
+	others, ids := otherAnchors(t, 2)
+	g := fourGenesis(t, others)
+	g.AppVersion = 1
+	for i := range g.Anchors {
+		g.Anchors[i].Endpoint = fmt.Sprintf("192.0.2.%d:26660/26656/%s", i+1, ids[i])
+	}
+	doc, err := CometGenesis(&g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.ConsensusParams.Version.App != 1 || ownCometParams(doc.ConsensusParams) != nil {
+		t.Fatalf("a genesis at rules 1 gives CometBFT application version %d", doc.ConsensusParams.Version.App)
 	}
 }
 

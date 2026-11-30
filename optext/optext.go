@@ -136,14 +136,7 @@ func Endpoint(a op.Anchor) string {
 		return ""
 	}
 	e := &a.Endpoint
-	return " at " + netip.AddrPortFrom(addr(e.Addr), e.Port).String() + " p2p " + strconv.Itoa(int(e.P2PPort)) + " node " + hex.EncodeToString(e.NodeID[:])
-}
-
-func addr(a op.Address) netip.Addr {
-	if a.Size == 4 {
-		return netip.AddrFrom4([4]byte(a.Addr[:4]))
-	}
-	return netip.AddrFrom16(a.Addr)
+	return " at " + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String() + " p2p " + strconv.Itoa(int(e.P2PPort)) + " node " + hex.EncodeToString(e.NodeID[:])
 }
 
 func prefixes(ps op.Prefixes) string {
@@ -229,7 +222,7 @@ func Op(o *op.Op, name Namer) string {
 		case op.FactRoute:
 			line("route %s via %s", prefixes(f.Prefixes), ref(f.Node))
 			if f.DNS.Len() > 0 {
-				line("dns %s", list(f.DNS.Len(), func(c *op.Cursor) string { return addr(c.Address()).String() }, f.DNS.List))
+				line("dns %s", list(f.DNS.Len(), func(c *op.Cursor) string { return c.Address().Netip().String() }, f.DNS.List))
 			}
 		}
 	case op.KindRetract:

@@ -63,10 +63,11 @@ func fourGenesis(t *testing.T, anchors []genesis.Anchor) genesis.Genesis {
 }
 
 type initCase struct {
-	name  string
-	setup func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup)
-	err   error
-	keep  string
+	name   string
+	setup  func(t *testing.T, home string, own genesis.Anchor, id string) (genesis.Genesis, Setup)
+	err    error
+	keep   string
+	public string
 }
 
 func TestInit(t *testing.T) {
@@ -94,8 +95,55 @@ func TestInit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	addressed := func(t *testing.T, own genesis.Anchor, ownEndpoint string) genesis.Genesis {
+		own.Endpoint = ownEndpoint
+		g := named(t, own)
+		g.AppVersion = 1
+		for i := range others {
+			g.Anchors[i+1].Endpoint = fmt.Sprintf("192.0.2.%d:26660/26656/%s", i+1, ids[i])
+		}
+		return g
+	}
 	cases := []initCase{
 		{name: "a home named by the genesis", setup: plain},
+		{name: "a genesis with endpoints needs no peers", public: "192.0.2.10:26660", setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+id), Setup{}
+		}},
+		{name: "a genesis with endpoints and peers given", err: ErrGenesisPeers, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+id), Setup{Peers: peers(ids...)}
+		}},
+		{name: "a genesis with endpoints and pulse peers given", err: ErrGenesisPeers, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+id), Setup{PulsePeers: pulse[:1]}
+		}},
+		{name: "a genesis endpoint with another service port", err: ErrGenesisEndpoint, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26668/26656/"+id), Setup{}
+		}},
+		{name: "a genesis endpoint on its own service port", public: "192.0.2.10:26668", setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26668/26666/"+id), Setup{P2P: "tcp://0.0.0.0:26666", Service: "tcp://0.0.0.0:26668", Reflect: "udp://0.0.0.0:26668"}
+		}},
+		{name: "a genesis at rules this release does not implement", err: ErrRules, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			g := addressed(t, own, "192.0.2.10:26660/26656/"+id)
+			g.AppVersion = 2
+			return g, Setup{}
+		}},
+		{name: "a single anchor with an endpoint open to the network", public: "192.0.2.10:26660", setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			own.Endpoint = "192.0.2.10:26660/26656/" + id
+			g := fourGenesis(t, []genesis.Anchor{own})
+			g.AppVersion = 1
+			return g, Setup{}
+		}},
+		{name: "a genesis endpoint with another node ID", err: ErrGenesisEndpoint, setup: func(t *testing.T, _ string, own genesis.Anchor, _ string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+strings.Repeat("01", 20)), Setup{}
+		}},
+		{name: "a genesis endpoint with another p2p port", err: ErrGenesisEndpoint, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26666/"+id), Setup{}
+		}},
+		{name: "a genesis endpoint with p2p on loopback", err: ErrGenesisEndpoint, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+id), Setup{P2P: "tcp://127.0.0.1:26656"}
+		}},
+		{name: "-endpoint with a genesis endpoint", err: ErrGenesisAddr, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
+			return addressed(t, own, "192.0.2.10:26660/26656/"+id), Setup{Endpoint: "192.0.2.10:26660"}
+		}},
 		{name: "a home with its own addresses", setup: func(t *testing.T, _ string, own genesis.Anchor, _ string) (genesis.Genesis, Setup) {
 			return named(t, own), Setup{P2P: "tcp://192.0.2.10:1000", RPC: "tcp://127.0.0.1:1001", Service: "tcp://192.0.2.10:1002", Reflect: "udp://192.0.2.10:1002", Peers: peers(ids...), PulsePeers: pulse}
 		}},
@@ -147,6 +195,11 @@ func TestInit(t *testing.T) {
 		{name: "a genesis without this home", err: ErrNotAnchor, setup: func(t *testing.T, _ string, _ genesis.Anchor, _ string) (genesis.Genesis, Setup) {
 			more, _ := otherAnchors(t, 1)
 			return fourGenesis(t, append(more, others...)), Setup{Peers: peers(ids...), PulsePeers: pulse}
+		}},
+		{name: "a genesis naming this home's validator with another freshness key", err: ErrNotAnchor, setup: func(t *testing.T, _ string, own genesis.Anchor, _ string) (genesis.Genesis, Setup) {
+			more, _ := otherAnchors(t, 1)
+			own.Freshness = more[0].Freshness
+			return named(t, own), Setup{Peers: peers(ids...), PulsePeers: pulse}
 		}},
 		{name: "a peer missing", err: ErrPeers, setup: func(t *testing.T, _ string, own genesis.Anchor, _ string) (genesis.Genesis, Setup) {
 			return named(t, own), Setup{Peers: peers(ids[:2]...), PulsePeers: pulse}
@@ -222,7 +275,7 @@ func TestInit(t *testing.T) {
 				}
 				return
 			}
-			if done.Anchor != own || string(done.Node) != id {
+			if !done.Anchor.Same(own) || done.Anchor.Endpoint != "" || string(done.Node) != id {
 				t.Fatalf("init names %+v %s", done.Anchor, done.Node)
 			}
 			doc, err := CometGenesis(&g)
@@ -253,6 +306,9 @@ func TestInit(t *testing.T) {
 			}
 			comet := nc.comet(home)
 			cc := comet.P2P
+			if nc.PublicEndpoint != tc.public {
+				t.Fatalf("public_endpoint %q, want %q", nc.PublicEndpoint, tc.public)
+			}
 			if nc.LocalPeers || !comet.FilterPeers || cc.PexReactor || cc.MaxNumInboundPeers != def.MaxInboundPeers || cc.UnconditionalPeerIDs != strings.Join(ids[:len(s.Peers)], ",") || !slices.Equal(nc.Peers, s.Peers) || !slices.Equal(nc.PulsePeers, s.PulsePeers) ||
 				nc.P2P != addr(s.P2P, def.P2P) || nc.RPC != addr(s.RPC, def.RPC) || nc.Service != addr(s.Service, def.Service) || nc.Reflect != addr(s.Reflect, def.Reflect) {
 				t.Fatalf("node.json %+v", nc)

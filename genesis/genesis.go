@@ -23,15 +23,17 @@ type Key struct {
 type Anchor struct {
 	Validator string `json:"validator"`
 	Freshness Key    `json:"freshness"`
+	Endpoint  string `json:"endpoint,omitempty"`
 }
 
 type Genesis struct {
-	ChainID   string        `json:"chain_id"`
-	Time      uint64        `json:"time"`
-	Params    params.Params `json:"params"`
-	RootKeys  []Key         `json:"root_keys"`
-	Threshold uint8         `json:"threshold"`
-	Anchors   []Anchor      `json:"anchors"`
+	ChainID    string        `json:"chain_id"`
+	Time       uint64        `json:"time"`
+	AppVersion uint64        `json:"app_version,omitempty"`
+	Params     params.Params `json:"params"`
+	RootKeys   []Key         `json:"root_keys"`
+	Threshold  uint8         `json:"threshold"`
+	Anchors    []Anchor      `json:"anchors"`
 }
 
 var algNames = map[string]sig.Alg{"ed25519": sig.Ed25519, "p256": sig.P256}
@@ -83,7 +85,7 @@ func (g *Genesis) State() (*state.State, error) {
 	if g.Time == 0 {
 		return nil, ErrInvalid
 	}
-	sg := &state.Genesis{ChainID: []byte(g.ChainID), Params: g.Params, Threshold: g.Threshold}
+	sg := &state.Genesis{ChainID: []byte(g.ChainID), AppVersion: g.AppVersion, Params: g.Params, Threshold: g.Threshold}
 	for _, k := range g.RootKeys {
 		p, err := k.PubKey()
 		if err != nil {
@@ -92,19 +94,46 @@ func (g *Genesis) State() (*state.State, error) {
 		sg.RootKeys = append(sg.RootKeys, p)
 	}
 	for _, a := range g.Anchors {
-		var v op.ValidatorKey
-		raw, err := hex.DecodeString(a.Validator)
-		if err != nil || len(raw) != len(v) {
-			return nil, ErrInvalid
-		}
-		copy(v[:], raw)
-		p, err := a.Freshness.PubKey()
+		oa, err := a.Op()
 		if err != nil {
 			return nil, err
 		}
-		sg.Anchors = append(sg.Anchors, op.Anchor{Validator: v, Freshness: p})
+		sg.Anchors = append(sg.Anchors, oa)
 	}
 	return state.New(sg)
+}
+
+func (a Anchor) Op() (op.Anchor, error) {
+	var out op.Anchor
+	raw, err := hex.DecodeString(a.Validator)
+	if err != nil || len(raw) != len(out.Validator) {
+		return out, ErrInvalid
+	}
+	copy(out.Validator[:], raw)
+	if out.Freshness, err = a.Freshness.PubKey(); err != nil {
+		return out, err
+	}
+	if a.Endpoint == "" {
+		return out, nil
+	}
+	e, err := op.ParseEndpoint(a.Endpoint)
+	if err != nil || e.String() != a.Endpoint {
+		return out, ErrInvalid
+	}
+	out.HasEndpoint, out.Endpoint = true, e
+	return out, nil
+}
+
+func AnchorOf(a op.Anchor) Anchor {
+	out := Anchor{Validator: hex.EncodeToString(a.Validator[:]), Freshness: KeyOf(a.Freshness)}
+	if a.HasEndpoint {
+		out.Endpoint = a.Endpoint.String()
+	}
+	return out
+}
+
+func (a Anchor) Same(b Anchor) bool {
+	return a.Validator == b.Validator && a.Freshness == b.Freshness
 }
 
 func Marshal(g *Genesis) ([]byte, error) {

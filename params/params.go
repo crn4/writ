@@ -90,3 +90,19 @@ func Decode(d *codec.Decoder) (Params, error) {
 	}
 	return p, p.Validate()
 }
+
+func PublicAddress(a *op.Address, network ULA) bool {
+	own := op.Prefix{Size: 16, Bits: 48}
+	copy(own.Addr[:], network[:])
+	reserved, unroutable := op.Reserved(), op.Unroutable()
+	return !a.In(&own) && !inPrefixes(a, reserved[:]) && !inPrefixes(a, unroutable[:])
+}
+
+func inPrefixes(a *op.Address, ps []op.Prefix) bool {
+	for i := range ps {
+		if a.In(&ps[i]) {
+			return true
+		}
+	}
+	return false
+}

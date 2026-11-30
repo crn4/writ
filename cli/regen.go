@@ -5,10 +5,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/crn4/writ/chain"
@@ -117,26 +115,9 @@ func anchorList(spec string) ([]op.Anchor, error) {
 }
 
 func endpointSpec(spec string) (op.Endpoint, error) {
-	bad := fmt.Errorf("anchor endpoint %q: want IP:PORT/P2P-PORT/NODE-ID-HEX: %w", spec, ErrValue)
-	at, rest, ok := strings.Cut(spec, "/")
-	p2p, node, ok2 := strings.Cut(rest, "/")
-	if !ok || !ok2 {
-		return op.Endpoint{}, bad
-	}
-	ap, err := netip.ParseAddrPort(at)
-	if err != nil || ap.Port() == 0 || ap.Addr().Zone() != "" || ap.Addr().Is4In6() {
-		return op.Endpoint{}, bad
-	}
-	port, err := strconv.ParseUint(p2p, 10, 16)
-	if err != nil || port == 0 || port == uint64(ap.Port()) {
-		return op.Endpoint{}, bad
-	}
-	e := op.Endpoint{Addr: addressOf(ap.Addr()), Port: ap.Port(), P2PPort: uint16(port)}
-	if len(node) != 2*len(e.NodeID) {
-		return op.Endpoint{}, bad
-	}
-	if _, err := hex.Decode(e.NodeID[:], []byte(node)); err != nil || e.NodeID == [20]byte{} {
-		return op.Endpoint{}, bad
+	e, err := op.ParseEndpoint(spec)
+	if err != nil {
+		return op.Endpoint{}, fmt.Errorf("anchor endpoint %q: want IP:PORT/P2P-PORT/NODE-ID-HEX: %w", spec, ErrValue)
 	}
 	return e, nil
 }

@@ -42,10 +42,7 @@ func ReservedRoute(ps op.Prefixes, network params.ULA) bool {
 }
 
 func PublicAddress(a *op.Address, network params.ULA) bool {
-	own := op.Prefix{Size: 16, Bits: 48}
-	copy(own.Addr[:], network[:])
-	reserved, unroutable := op.Reserved(), op.Unroutable()
-	return !a.In(&own) && !inAny(a, reserved[:]) && !inAny(a, unroutable[:])
+	return params.PublicAddress(a, network)
 }
 
 func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
@@ -64,15 +61,6 @@ func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
 		}
 	}
 	return true
-}
-
-func inAny(a *op.Address, ps []op.Prefix) bool {
-	for i := range ps {
-		if a.In(&ps[i]) {
-			return true
-		}
-	}
-	return false
 }
 
 const UpgradeLead = 30 * params.Day
@@ -110,12 +98,12 @@ func EndpointsDistinct(cur []state.Anchor, b *op.AnchorSet) bool {
 			continue
 		}
 		for j := i + 1; j < len(cur); j++ {
-			if o := &cur[j].Endpoint; o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && clash(e, o) {
+			if o := &cur[j].Endpoint; o.Port != 0 && !removed(&b.Remove, cur[j].Validator) && e.Clashes(o) {
 				return false
 			}
 		}
 		for c := b.Add.Cursor(); c.Next(); {
-			if a := c.Anchor(); a.HasEndpoint && clash(e, &a.Endpoint) {
+			if a := c.Anchor(); a.HasEndpoint && e.Clashes(&a.Endpoint) {
 				return false
 			}
 		}
@@ -126,16 +114,12 @@ func EndpointsDistinct(cur []state.Anchor, b *op.AnchorSet) bool {
 			continue
 		}
 		for o := c; o.Next(); {
-			if n := o.Anchor(); n.HasEndpoint && clash(&a.Endpoint, &n.Endpoint) {
+			if n := o.Anchor(); n.HasEndpoint && a.Endpoint.Clashes(&n.Endpoint) {
 				return false
 			}
 		}
 	}
 	return true
-}
-
-func clash(a, b *op.Endpoint) bool {
-	return a.NodeID == b.NodeID || a.Addr == b.Addr
 }
 
 func removed(remove *op.Validators, v op.ValidatorKey) bool {

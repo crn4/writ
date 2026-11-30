@@ -21,21 +21,24 @@ import (
 	"github.com/cometbft/cometbft/privval"
 
 	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
 )
 
 var (
-	ErrInitialized = errors.New("anchor: the home already has a genesis or a node.json")
-	ErrNoKeys      = errors.New("anchor: the home has no keys; run writ-anchor keys first")
-	ErrNotAnchor   = errors.New("anchor: the genesis does not name this home's validator and freshness keys")
-	ErrUsed        = errors.New("anchor: the home has signed or stored blocks; make a new home with writ-anchor keys in a new directory")
-	ErrPeers       = errors.New("anchor: every other anchor needs one peer ID@IP:PORT and one pulse peer https://HOST:PORT")
-	ErrJoinMember  = errors.New("anchor: the genesis names this home's keys; an anchor of the genesis is set up without -join")
-	ErrJoinPeers   = errors.New("anchor: a joining anchor needs the current anchors as peers ID@IP:PORT and pulse peers https://HOST:PORT")
-	ErrJoinAddress = errors.New("anchor: a joining anchor needs -endpoint IP:PORT, a public address outside the network's prefix")
-	ErrGenesisAddr = errors.New("anchor: an anchor of the genesis has no endpoint; -endpoint is only for -join")
+	ErrInitialized     = errors.New("anchor: the home already has a genesis or a node.json")
+	ErrNoKeys          = errors.New("anchor: the home has no keys; run writ-anchor keys first")
+	ErrNotAnchor       = errors.New("anchor: the genesis does not name this home's validator and freshness keys")
+	ErrUsed            = errors.New("anchor: the home has signed or stored blocks; make a new home with writ-anchor keys in a new directory")
+	ErrPeers           = errors.New("anchor: every other anchor needs one peer ID@IP:PORT and one pulse peer https://HOST:PORT")
+	ErrJoinMember      = errors.New("anchor: the genesis names this home's keys; an anchor of the genesis is set up without -join")
+	ErrJoinPeers       = errors.New("anchor: a joining anchor needs the current anchors as peers ID@IP:PORT and pulse peers https://HOST:PORT")
+	ErrJoinAddress     = errors.New("anchor: a joining anchor needs -endpoint IP:PORT, a public address outside the network's prefix")
+	ErrGenesisAddr     = errors.New("anchor: -endpoint is only for -join")
+	ErrGenesisPeers    = errors.New("anchor: the genesis gives every anchor's endpoint; leave out -peers and -pulse-peers, which would stay dialed after their anchor is removed")
+	ErrGenesisEndpoint = errors.New("anchor: this home does not match its endpoint in the genesis")
 )
 
 type Setup struct {
@@ -102,7 +105,9 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 	out.Anchor = genesis.Anchor{Validator: hex.EncodeToString(validator), Freshness: genesis.KeyOf(fp)}
 	out.Node = nk.ID()
 	out.ChainID = g.ChainID
-	member := slices.Contains(g.Anchors, out.Anchor)
+	i := slices.IndexFunc(g.Anchors, out.Anchor.Same)
+	member := i >= 0
+	addressed := member && g.Anchors[i].Endpoint != ""
 	switch {
 	case s.Join && member:
 		return out, ErrJoinMember
@@ -112,8 +117,12 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		return out, ErrGenesisAddr
 	case s.Join && (len(s.Peers) == 0 || len(s.PulsePeers) == 0):
 		return out, ErrJoinPeers
-	case !s.Join && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):
+	case !s.Join && !addressed && (len(s.Peers) != len(g.Anchors)-1 || len(s.PulsePeers) != len(g.Anchors)-1):
 		return out, ErrPeers
+	case !s.Join && addressed && (len(s.Peers) != 0 || len(s.PulsePeers) != 0):
+		return out, ErrGenesisPeers
+	case g.AppVersion > fold.Rules:
+		return out, ErrRules
 	}
 	if err := s.peers(out.Node); err != nil {
 		return out, err
@@ -151,12 +160,19 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		if loopback(nc.P2P) {
 			return out, fmt.Errorf("%w: the p2p address %q is a loopback address; the other anchors reach it at the endpoint's IP", ErrJoinAddress, nc.P2P)
 		}
-		if p, ok := peerAt(s.Peers, addrOf(ep.Addr)); ok {
+		if p, ok := peerAt(s.Peers, ep.Addr.Netip()); ok {
 			return out, fmt.Errorf("%w: the peer %q is at the endpoint's IP; CometBFT takes one peer per IP, so an anchor on this IP is removed before another joins", ErrJoinAddress, p)
 		}
 		nc.PublicEndpoint, out.Endpoint = s.Endpoint, ep
 	}
-	if !s.Join && len(g.Anchors) == 1 && !loopback(nc.P2P) {
+	if addressed {
+		ep, err := ownEndpoint(g.Anchors[i].Endpoint, nc.P2P, nc.Service, out.Node)
+		if err != nil {
+			return out, err
+		}
+		nc.PublicEndpoint, out.Endpoint = netip.AddrPortFrom(ep.Addr.Netip(), ep.Port).String(), ep
+	}
+	if !s.Join && !addressed && len(g.Anchors) == 1 && !loopback(nc.P2P) {
 		return out, fmt.Errorf("%w: a single anchor has no peers; give -p2p on a loopback address", ErrConfig)
 	}
 	if !loopback(nc.RPC) {
@@ -279,5 +295,27 @@ func (i *Initialized) Spec() (string, error) {
 	if e.Port == 0 {
 		return fmt.Sprintf("%s:%x", i.Anchor.Validator, pk.Bytes), nil
 	}
-	return fmt.Sprintf("%s:%x@%s/%d/%x@%s", i.Anchor.Validator, pk.Bytes, netip.AddrPortFrom(addrOf(e.Addr), e.Port), e.P2PPort, e.NodeID[:], i.ChainID), nil
+	return fmt.Sprintf("%s:%x@%s/%d/%x@%s", i.Anchor.Validator, pk.Bytes, netip.AddrPortFrom(e.Addr.Netip(), e.Port), e.P2PPort, e.NodeID[:], i.ChainID), nil
+}
+
+func ownEndpoint(spec, listen, service string, node p2p.ID) (op.Endpoint, error) {
+	want, err := op.ParseEndpoint(spec)
+	if err != nil {
+		return op.Endpoint{}, err
+	}
+	var id nodeID
+	if _, err := hex.Decode(id[:], []byte(node)); err != nil {
+		return op.Endpoint{}, err
+	}
+	if loopback(listen) {
+		return op.Endpoint{}, fmt.Errorf("%w: the p2p address %q is a loopback address; the other anchors reach it at %s from the genesis", ErrGenesisEndpoint, listen, spec)
+	}
+	ep, err := publicEndpoint(netip.AddrPortFrom(want.Addr.Netip(), want.Port).String(), listen, id)
+	if err != nil || ep != want {
+		return op.Endpoint{}, fmt.Errorf("%w: the genesis gives this anchor %s, but its node ID is %s and -p2p %q", ErrGenesisEndpoint, spec, node, listen)
+	}
+	if port, err := listenPort(service); err != nil || port != want.Port {
+		return op.Endpoint{}, fmt.Errorf("%w: the genesis gives this anchor the service port %d, but -service is %q", ErrGenesisEndpoint, want.Port, service)
+	}
+	return ep, nil
 }

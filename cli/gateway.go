@@ -247,7 +247,7 @@ func (p *proposal) fact() (op.Prefixes, op.Addresses, error) {
 	}
 	as := make([]op.Address, len(p.DNS))
 	for i, a := range p.DNS {
-		as[i] = addressOf(a)
+		as[i] = op.AddressOf(a)
 	}
 	dns, err := op.NewAddresses(as...)
 	return prefixes, dns, err
@@ -288,7 +288,7 @@ func propose(routes []vpnRoute, own string, resolvers []resolver, network params
 			if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {
 				continue
 			}
-			one := must1(op.NewAddresses(addressOf(a)))
+			one := must1(op.NewAddresses(op.AddressOf(a)))
 			if !a.Is4() || len(p.DNS) == op.MaxDNS || !authz.RouteDNS(prefixes, one, network) || via(routes, a) != routeOf(p.Routes, a) {
 				p.Dropped = append(p.Dropped, a)
 				continue

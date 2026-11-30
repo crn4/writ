@@ -40,6 +40,7 @@ type standNode struct {
 	home   string
 	id     string
 	anchor genesis.Anchor
+	public string
 	proc   *exec.Cmd
 }
 
@@ -50,6 +51,7 @@ type standCluster struct {
 	w     *testNet
 	nodes []*standNode
 	set   []fresh.Anchor
+	renew uint64
 }
 
 func standRun(t *testing.T, name string, args ...string) {
@@ -122,9 +124,28 @@ func (n *standNode) peer() string { return n.id + "@" + n.at(n.ports[0]) }
 func (n *standNode) url() string { return "https://" + n.at(n.ports[2]) }
 
 func (c *standCluster) genesis(set ...int) genesis.Genesis {
-	g := genesis.Genesis{ChainID: chainID, Time: c.w.time, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&c.w.root))}}
+	return c.genesisAt(0, set...)
+}
+
+func (c *standCluster) endpoint(i int) op.Endpoint {
+	n := c.nodes[i]
+	ep := op.Endpoint{Addr: op.AddressOf(n.ip), Port: uint16(n.ports[2]), P2PPort: uint16(n.ports[0])}
+	if _, err := hex.Decode(ep.NodeID[:], []byte(n.id)); err != nil {
+		c.t.Fatal(err)
+	}
+	return ep
+}
+
+func (c *standCluster) genesisAt(version uint64, set ...int) genesis.Genesis {
+	g := genesis.Genesis{ChainID: chainID, Time: c.w.time, AppVersion: version, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&c.w.root))}}
 	for _, i := range set {
-		g.Anchors = append(g.Anchors, c.nodes[i].anchor)
+		a := c.nodes[i].anchor
+		if version >= 1 {
+			ep := c.endpoint(i)
+			a.Endpoint = ep.String()
+			c.nodes[i].public = netip.AddrPortFrom(c.nodes[i].ip, ep.Port).String()
+		}
+		g.Anchors = append(g.Anchors, a)
 		pk, err := c.nodes[i].anchor.Freshness.PubKey()
 		if err != nil {
 			c.t.Fatal(err)
@@ -154,7 +175,9 @@ func (c *standCluster) configure(i int, peers, pulse []int) {
 	nc := DefaultNodeConfig(n.home)
 	nc.P2P, nc.RPC = "tcp://"+n.at(n.ports[0]), "tcp://"+n.at(n.ports[1])
 	nc.Service, nc.Reflect = "tcp://"+n.at(n.ports[2]), "udp://"+n.at(n.ports[2])
-	nc.CommitTimeoutMS, nc.App.RenewalSeconds, nc.RedialSeconds = 300, 1, standRedial
+	nc.CommitTimeoutMS, nc.App.RenewalSeconds, nc.RedialSeconds = 300, max(c.renew, 1), standRedial
+	nc.PublicEndpoint = n.public
+	nc.RPCMethods = append(nc.RPCMethods, "abci_query")
 	nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = 1, 1, 0
 	for _, j := range peers {
 		nc.Peers = append(nc.Peers, c.nodes[j].peer())
@@ -306,12 +329,7 @@ func (c *standCluster) addition(i int, counter uint64) []byte {
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	ep := op.Endpoint{Addr: op.Address{Size: 4}, Port: uint16(n.ports[2]), P2PPort: uint16(n.ports[0])}
-	ip := n.ip.As4()
-	copy(ep.Addr.Addr[:], ip[:])
-	if _, err := hex.Decode(ep.NodeID[:], []byte(n.id)); err != nil {
-		c.t.Fatal(err)
-	}
+	ep := c.endpoint(i)
 	c.w.time = uint64(time.Now().Unix())
 	return c.w.anchorSet(nil, []op.Anchor{{Validator: op.ValidatorKey(raw), Freshness: fk, HasEndpoint: true, Endpoint: ep}}, counter, &priv)
 }

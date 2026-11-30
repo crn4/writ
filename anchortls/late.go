@@ -3,10 +3,12 @@ package anchortls
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/op"
 )
 
 type Late struct {
@@ -15,6 +17,7 @@ type Late struct {
 	mu      sync.Mutex
 	keys    []fresh.Anchor
 	seen    []*x509.Certificate
+	bound   []op.KeyID
 }
 
 func NewLate(chainID []byte, now func() time.Time) *Late {
@@ -30,11 +33,15 @@ func (l *Late) Config() *tls.Config {
 				return ErrCert
 			}
 			cert := cs.PeerCertificates[0]
-			if _, err := Bound(cert); err != nil {
+			b, err := Bound(cert)
+			if err != nil {
 				return err
 			}
 			l.mu.Lock()
 			defer l.mu.Unlock()
+			if !slices.Contains(l.bound, b.Anchor) {
+				l.bound = append(l.bound, b.Anchor)
+			}
 			if l.keys == nil {
 				l.seen = append(l.seen, cert)
 				return nil
@@ -42,6 +49,12 @@ func (l *Late) Config() *tls.Config {
 			return Verify(cert, l.chainID, l.keys, l.now())
 		},
 	}
+}
+
+func (l *Late) Bound() []op.KeyID {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.bound)
 }
 
 func (l *Late) Settle(keys []fresh.Anchor) error {

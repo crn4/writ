@@ -39,7 +39,7 @@ func (w *testNet) anchorSetUntil(notAfter uint64, remove []op.ValidatorKey, add 
 }
 
 func admitted(a *App, ep op.Endpoint) (bool, bool) {
-	return filterOK(a, addrPath(addrOf(ep.Addr).String()+":40000")), filterOK(a, idPath(ep.NodeID))
+	return filterOK(a, addrPath(ep.Addr.Netip().String()+":40000")), filterOK(a, idPath(ep.NodeID))
 }
 
 func TestIntroduceAdmitsUntilNotAfter(t *testing.T) {
@@ -325,7 +325,7 @@ func TestIntroducedAnchorDialedAtOnce(t *testing.T) {
 		at   uint64
 		want []string
 	}{
-		{notAfter, []string{bID + "@" + netip.AddrPortFrom(addrOf(b.endpoint.Addr), b.endpoint.P2PPort).String()}},
+		{notAfter, []string{bID + "@" + netip.AddrPortFrom(b.endpoint.Addr.Netip(), b.endpoint.P2PPort).String()}},
 		{notAfter + 1, nil},
 	} {
 		got := dialTargets(a.intros.ends(time.Unix(int64(c.at), 0)), nodeID{})

@@ -195,7 +195,9 @@ func (c *Chain) SetOnRoster(f func(*roster.Roster)) { c.onRoster = f }
 func (c *Chain) build() roster.Roster {
 	r := roster.Build(c.Ledger.State(), c.boot, c.relayPort)
 	if r.Ignored > 0 {
-		if old := c.roster.Load(); old == nil || old.Ignored == 0 {
+		if old := c.roster.Load(); old == nil {
+			c.log.Info("the anchors of the configuration are only the first contact: every anchor of the set has an address in the state", "configured", r.Ignored)
+		} else if old.Ignored == 0 {
 			c.log.Warn("the anchors of the configuration are not used: every anchor of the set has an address in the state", "configured", r.Ignored)
 		}
 	}

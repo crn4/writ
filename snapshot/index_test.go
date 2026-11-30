@@ -2,7 +2,6 @@ package snapshot
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"slices"
 	"sync"
@@ -25,7 +24,10 @@ func genesisDoc(t testing.TB, chainID []byte, prm params.Params, roots []op.PubK
 		g.RootKeys = append(g.RootKeys, genesis.KeyOf(k))
 	}
 	for _, a := range anchors {
-		g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(a.Validator[:]), Freshness: genesis.KeyOf(a.Freshness)})
+		g.Anchors = append(g.Anchors, genesis.AnchorOf(a))
+		if a.HasEndpoint {
+			g.AppVersion = 1
+		}
 	}
 	b, err := genesis.Marshal(&g)
 	if err != nil {

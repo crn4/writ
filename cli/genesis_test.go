@@ -23,8 +23,17 @@ func TestChainGenesis(t *testing.T) {
 		specs = append(specs, fmt.Sprintf("%064x:%x", i+1, p.Bytes))
 	}
 	all := strings.Join(specs, ",")
+	at := func(i int) string {
+		return fmt.Sprintf("@203.0.113.%d:26668/26666/%02x%038x", i+1, i+1, i+1)
+	}
+	addressed := make([]string, len(specs))
+	for i := range specs {
+		addressed[i] = specs[i] + at(i)
+	}
+	allAt := strings.Join(addressed, ",")
 	for _, tc := range []struct {
 		name    string
+		rules   string
 		anchors string
 		want    int
 		err     error
@@ -34,13 +43,22 @@ func TestChainGenesis(t *testing.T) {
 		{name: "an anchor twice", anchors: all + "," + specs[0], err: state.ErrGenesis},
 		{name: "a spec without a freshness key", anchors: specs[0] + "," + strings.Split(specs[1], ":")[0], err: ErrValue},
 		{name: "a freshness key that is not one", anchors: fmt.Sprintf("%064x:%064x", 9, 0), err: ErrValue},
-		{name: "an anchor with an address", anchors: specs[0] + "@203.0.113.7:26662/26656/ab000000000000000000000000000000000000cd", err: ErrValue},
+		{name: "an anchor with an address under rules 0", anchors: specs[0] + "@203.0.113.7:26662/26656/ab000000000000000000000000000000000000cd", err: ErrValue},
+		{name: "four anchors with endpoints under rules 1", rules: "1", anchors: allAt, want: 4},
+		{name: "an anchor without an endpoint under rules 1", rules: "1", anchors: strings.Join(append(addressed[:3:3], specs[3]), ","), err: ErrValue},
+		{name: "two anchors at one IP", rules: "1", anchors: addressed[0] + "," + specs[1] + "@203.0.113.1:26668/26666/" + fmt.Sprintf("%02x%038x", 9, 9), err: state.ErrGenesis},
+		{name: "an endpoint on loopback", rules: "1", anchors: specs[0] + "@127.0.0.1:26668/26666/" + fmt.Sprintf("%02x%038x", 1, 1), err: state.ErrGenesis},
+		{name: "rules this release does not know", rules: "2", anchors: allAt, err: ErrValue},
+		{name: "rules 1 without anchors", rules: "1", err: ErrValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := filepath.Join(t.TempDir(), "genesis.json")
 			cmd := "chain genesis -root root-key -name home -out " + out
 			if tc.anchors != "" {
 				cmd += " -anchors " + tc.anchors
+			}
+			if tc.rules != "" {
+				cmd += " -rules " + tc.rules
 			}
 			text, err := s.exec(cmd)
 			if tc.err != nil {
@@ -66,9 +84,16 @@ func TestChainGenesis(t *testing.T) {
 			if len(g.Anchors) != tc.want {
 				t.Fatalf("%d anchors", len(g.Anchors))
 			}
+			if (g.AppVersion == 1) != (tc.rules == "1") || g.AppVersion > 1 {
+				t.Fatalf("app_version %d, want rules %q", g.AppVersion, tc.rules)
+			}
 			for i, a := range g.Anchors {
 				pk, err := a.Freshness.PubKey()
-				if err != nil || fmt.Sprintf("%s:%x", a.Validator, pk.Bytes) != specs[i] {
+				spec := fmt.Sprintf("%s:%x", a.Validator, pk.Bytes)
+				if a.Endpoint != "" {
+					spec += "@" + a.Endpoint
+				}
+				if err != nil || tc.rules == "" && spec != specs[i] || tc.rules == "1" && spec != addressed[i] {
 					t.Fatalf("anchor %d %+v", i, a)
 				}
 			}

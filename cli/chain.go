@@ -384,14 +384,18 @@ func (e *Env) chainGenesis(args []string) error {
 	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
 	out := fs.String("out", "", "file to write")
 	name := fs.String("name", "", "the network's DNS label")
-	anchors := fs.String("anchors", "", "the anchors VALIDATOR:FRESHNESS,... from writ-anchor keys (default none, for writ-anchor testnet)")
+	anchors := fs.String("anchors", "", "the anchors VALIDATOR:FRESHNESS@IP:PORT/P2P-PORT/NODE-ID,... from writ-anchor keys, with their endpoints under -rules 1 and without under -rules 0 (default none, for writ-anchor testnet)")
+	rules := fs.Uint64("rules", 0, "the rules version the chain starts with: under 1 every anchor carries its endpoint")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
 	if *out == "" || *threshold > 255 {
 		return ErrValue
 	}
-	g := genesis.Genesis{ChainID: *id, Time: *at, Params: params.Default(), Threshold: uint8(*threshold)}
+	if known := e.rules(); *rules > known {
+		return fmt.Errorf("chain genesis: -rules %d: this release knows rules up to %d: %w", *rules, known, ErrValue)
+	}
+	g := genesis.Genesis{ChainID: *id, Time: *at, AppVersion: *rules, Params: params.Default(), Threshold: uint8(*threshold)}
 	label, err := params.NewLabel([]byte(*name))
 	if err != nil {
 		return fmt.Errorf("chain genesis: -name %q: %w", *name, ErrValue)
@@ -416,16 +420,19 @@ func (e *Env) chainGenesis(args []string) error {
 		return fmt.Errorf("chain genesis: the threshold must be above half of the root keys: %w", ErrValue)
 	}
 	with := "without anchors"
+	if *anchors == "" && *rules >= 1 {
+		return fmt.Errorf("chain genesis: -rules %d names every anchor with its endpoint; give -anchors (a genesis without anchors, for writ-anchor testnet, is at rules 0): %w", *rules, ErrValue)
+	}
 	if *anchors != "" {
 		as, err := anchorList(*anchors)
 		if err != nil {
 			return err
 		}
 		for _, a := range as {
-			if a.HasEndpoint {
-				return fmt.Errorf("chain genesis: anchors of a genesis carry no address: %w", ErrValue)
+			if a.HasEndpoint != (*rules >= 1) {
+				return fmt.Errorf("chain genesis: under -rules 1 every anchor carries its endpoint (@IP:PORT/P2P-PORT/NODE-ID), under -rules 0 none: %w", ErrValue)
 			}
-			g.Anchors = append(g.Anchors, genesis.Anchor{Validator: hex.EncodeToString(a.Validator[:]), Freshness: genesis.KeyOf(a.Freshness)})
+			g.Anchors = append(g.Anchors, genesis.AnchorOf(a))
 		}
 		if _, err := g.State(); err != nil {
 			return fmt.Errorf("chain genesis: %w", err)
@@ -439,14 +446,14 @@ func (e *Env) chainGenesis(args []string) error {
 	if err := writeExclusive(*out, b); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.Out, "genesis of %s at %s, %s, in %s\n", g.ChainID, optext.Stamp(g.Time), with, *out)
+	fmt.Fprintf(e.Out, "genesis of %s at %s, rules %d, %s, in %s\n", g.ChainID, optext.Stamp(g.Time), g.AppVersion, with, *out)
 	return nil
 }
 
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors without an address in the state (the genesis anchors), at least more than a third of the set, or the current anchors when setting up an aged home")
+	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors: those without an address in the state (the anchors of a genesis at rules 0), more than a third of the set at least; any of them, as the first contact, when every anchor has one (a genesis at rules 1); the current anchors when setting up an aged home")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH, as writ chain sync of another home prints it; above 1 the home starts from a snapshot below it (default: the next block, checked against the genesis)")
 	snapMax := fs.Uint64("snapshot-max", 64<<20, "with -trust: the largest snapshot to download, in bytes")
 	snapFor := fs.Duration("snapshot-timeout", 10*time.Minute, "with -trust: the limit for taking the snapshot and the blocks up to the trusted block")

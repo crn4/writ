@@ -71,13 +71,6 @@ func (l *allowlist) admitsIP(ip netip.Addr) bool { return l != nil && slices.Con
 
 func (l *allowlist) admitsID(id nodeID) bool { return l != nil && slices.Contains(l.ids, id) }
 
-func addrOf(a op.Address) netip.Addr {
-	if a.Size == 4 {
-		return netip.AddrFrom4([4]byte(a.Addr[:4]))
-	}
-	return netip.AddrFrom16(a.Addr)
-}
-
 func endpointsOf(set []state.Anchor) []op.Endpoint {
 	var out []op.Endpoint
 	for _, a := range set {
@@ -104,7 +97,7 @@ func buildAllowlist(peers []configPeer, prev, cur []op.Endpoint) *allowlist {
 		}
 	}
 	for _, e := range l.ends {
-		add(addrOf(e.Addr), e.NodeID)
+		add(e.Addr.Netip(), e.NodeID)
 	}
 	for _, p := range peers {
 		add(p.addr.Addr().Unmap(), p.id)
@@ -183,7 +176,7 @@ func dialTargets(l *allowlist, self nodeID) []string {
 	out := make([]string, 0, len(l.ends))
 	for _, e := range l.ends {
 		if e.NodeID != self {
-			out = append(out, hex.EncodeToString(e.NodeID[:])+"@"+netip.AddrPortFrom(addrOf(e.Addr), e.P2PPort).String())
+			out = append(out, hex.EncodeToString(e.NodeID[:])+"@"+netip.AddrPortFrom(e.Addr.Netip(), e.P2PPort).String())
 		}
 	}
 	return out
@@ -195,7 +188,7 @@ func pulseTargets(config []string, l *allowlist, self nodeID) []string {
 		return out
 	}
 	for _, e := range l.ends {
-		u := "https://" + netip.AddrPortFrom(addrOf(e.Addr), e.Port).String()
+		u := "https://" + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String()
 		if e.NodeID != self && !slices.Contains(out, u) {
 			out = append(out, u)
 		}

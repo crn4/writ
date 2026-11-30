@@ -25,7 +25,7 @@ const usage = `writ-anchor run HOME
 writ-anchor testnet -genesis FILE -dir DIR [-n 4] [-host 127.0.0.1] [-port 26656]
 writ-anchor export HOME -out FILE
 writ-anchor keys -dir DIR [-n 4]
-writ-anchor init HOME -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
+writ-anchor init HOME -genesis FILE [-peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,...] [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor init HOME -join -trust HEIGHT:HASH -endpoint IP:PORT -genesis FILE -peers ID@IP:PORT,... -pulse-peers https://HOST:PORT,... [-snapshot-max BYTES] [-timeout DUR] [-p2p ADDR] [-rpc ADDR] [-service ADDR] [-reflect ADDR]
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]`
 
@@ -262,8 +262,8 @@ func initHome(args []string) error {
 	}
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
-	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; with -join, every current anchor")
-	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; with -join, every current anchor")
+	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1, whose anchors have their endpoints in the genesis); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
+	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
 	join := fs.Bool("join", false, "an anchor added to a running chain by writ anchor add; it starts from a snapshot of the current anchors")
 	trust := fs.String("trust", "", "with -join: HEIGHT:HASH of a block of the chain, as writ chain sync prints it; the snapshot is taken below it and the chain is checked at it")
 	snapMax := fs.Uint64("snapshot-max", 1<<30, "with -join: the largest snapshot to download, in bytes")
@@ -322,7 +322,10 @@ func initHome(args []string) error {
 		}
 		fmt.Printf("started from a snapshot at height %d; the chain is checked at height %d; validator sets compared with %d other anchors\n", h.Height, jt.Height, h.Compared)
 		if h.Compared == 0 {
-			fmt.Println("warning: no other anchor of -pulse-peers answered, so the proposer priorities come from one anchor only")
+			fmt.Println("warning: no other anchor of the set answered, so the proposer priorities come from one anchor only")
+		}
+		if h.ListsDone {
+			fmt.Println("every anchor of the set has an address in the state: -peers and -pulse-peers served the join only and are not kept in node.json")
 		}
 		line, err := done.Spec()
 		if err != nil {
