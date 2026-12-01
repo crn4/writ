@@ -343,12 +343,13 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	c.pinned.SetLog(c.log)
 	c.pinned.SetWitness(time.Duration(s.Witness))
 	c.server = reach.New(c.serverConfig(&r))
-	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)),
+	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)), Drift: time.Duration(s.ClockDrift),
 		Log: c.log, LogEvery: time.Duration(s.Freshness.LogEvery)},
 		asked, c.check, c.sets, clk, time.Now); err != nil {
 		return err
 	}
 	c.pinned.SetBase(c.gate.Granted)
+	c.pinned.SetLive(c.gate.Live)
 	if c.gate.Damaged() {
 		c.log.Warn("the saved freshness round is damaged; starting stale")
 	}

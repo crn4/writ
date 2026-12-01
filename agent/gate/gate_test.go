@@ -96,6 +96,11 @@ type world struct {
 	beyond  uint64
 	inCheck func()
 	timeout time.Duration
+	after   []fresh.Signer
+	climbed bool
+	applied uint64
+	drift   time.Duration
+	live    []bool
 }
 
 func newWorld(t *testing.T) *world {
@@ -150,14 +155,23 @@ func (w *world) check(height uint64, hash [32]byte) (fresh.Head, error) {
 		w.inCheck = nil
 		f()
 	}
+	if w.g != nil {
+		w.live = append(w.live, w.g.Live())
+	}
 	if height < w.head.Height || height > w.head.Height+w.beyond || hash != w.hash(height) {
 		return fresh.Head{}, errors.New("unverified")
+	}
+	if w.after != nil {
+		w.climbed = true
 	}
 	return fresh.Head{Height: height, Time: w.head.Time}, nil
 }
 
 func (w *world) sets(after uint64) ([]fresh.Signer, bool) {
 	w.asked = append(w.asked, after)
+	if w.climbed {
+		return w.after, true
+	}
 	return w.signers, after+1 >= w.floor
 }
 
@@ -176,7 +190,11 @@ func (w *world) gate(t *testing.T) *Gate {
 	if w.timeout > 0 {
 		timeout = w.timeout
 	}
-	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: timeout, SavePath: w.path}, es, w.check, w.sets, w.clock,
+	drift := time.Minute
+	if w.drift > 0 {
+		drift = w.drift
+	}
+	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: timeout, SavePath: w.path, Drift: drift}, es, w.check, w.sets, w.clock,
 		func() time.Time { return time.Unix(int64(w.real), 0) })
 	if err != nil {
 		t.Fatal(err)
@@ -350,7 +368,7 @@ func TestNewerTrustDropsTheOldGrant(t *testing.T) {
 		trusted uint64
 		kept    bool
 	}{{w.head.Height, true}, {w.head.Height + 1, false}} {
-		g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path, Trusted: c.trusted}, es, w.check, w.sets, w.clock,
+		g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, Drift: time.Minute, SavePath: w.path, Trusted: c.trusted}, es, w.check, w.sets, w.clock,
 			func() time.Time { return time.Unix(int64(w.real), 0) })
 		if err != nil {
 			t.Fatal(err)
@@ -683,5 +701,80 @@ func TestLateAnswer(t *testing.T) {
 				t.Fatal("an honest round after it failed")
 			}
 		})
+	}
+}
+
+func TestPulseAfterASetChange(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		granted bool
+		reboot  bool
+		at      uint64
+		ahead   uint64
+		counted bool
+	}{
+		{name: "no saved grant", at: 20},
+		{name: "a grant on this boot", granted: true, at: 20, counted: true},
+		{name: "a grant before a reboot", granted: true, reboot: true, at: 20, counted: true},
+		{name: "a pulse at the applied height", granted: true, reboot: true, at: 10},
+		{name: "a head later than the pulse by more than the drift", granted: true, reboot: true, at: 20, ahead: 61},
+		{name: "a head later than the pulse by the drift", granted: true, reboot: true, at: 20, ahead: 60, counted: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.anchors, w.set, w.signers = w.anchors[:3], w.set[:3], w.signers[:3]
+			w.drift = time.Minute
+			g := w.gate(t)
+			if tc.granted && !round(t, g, w) {
+				t.Fatal("the first round failed")
+			}
+			if tc.reboot {
+				w.clock.boot = fresh.BootID{2}
+				g = w.gate(t)
+			}
+			w.advance(3600)
+			w.anchors = w.anchors[:2]
+			w.after = w.signers[:2]
+			applied := w.head.Height
+			w.head = fresh.Head{Height: tc.at, Time: w.pulseAt + tc.ahead}
+			w.g = g
+			ok, err := g.Round(ctx, w.set, func() uint64 {
+				if w.climbed {
+					return w.head.Height
+				}
+				return applied
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ok != tc.counted || g.Fresh() != tc.counted {
+				t.Fatalf("round %v fresh %v, want %v", ok, g.Fresh(), tc.counted)
+			}
+			if tc.at > applied && w.climbed != tc.granted {
+				t.Fatalf("the pulse above the applied blocks checked %v with a saved grant %v", w.climbed, tc.granted)
+			}
+			if tc.at > applied && tc.granted && (len(w.live) == 0 || w.live[0] != (tc.granted && !tc.reboot)) {
+				t.Fatalf("the climb past the set change ran with live times %v", w.live)
+			}
+		})
+	}
+}
+
+func TestLiveWhileCheckingAKnownPulse(t *testing.T) {
+	w := newWorld(t)
+	g := w.gate(t)
+	w.g = g
+	if g.Live() {
+		t.Fatal("live before any pulse")
+	}
+	if !round(t, g, w) || len(w.live) == 0 || !w.live[0] {
+		t.Fatalf("a pulse verified by the known set was checked without a live time: %v", w.live)
+	}
+}
+
+func TestNewRefusesNoDrift(t *testing.T) {
+	w := newWorld(t)
+	if _, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path}, w.entries(), w.check, w.sets, w.clock, time.Now); !errors.Is(err, ErrConfig) {
+		t.Fatalf("a gate without the clock drift: %v", err)
 	}
 }

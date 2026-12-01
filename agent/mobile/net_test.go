@@ -984,3 +984,58 @@ func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 		t.Fatalf("the phone below the base did not start again from a snapshot:\n%s", strings.Join(logs, "\n"))
 	}
 }
+
+type rebootClock struct{ boot fresh.BootID }
+
+func (r rebootClock) Seconds() (uint64, error)    { return clock.Seconds() }
+func (r rebootClock) Boot() (fresh.BootID, error) { return r.boot, nil }
+
+func TestPhoneAfterAnAnchorRemoval(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT anchors")
+	}
+	for _, reboot := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reboot %v", reboot), func(t *testing.T) {
+			n := newNetworkOn(t, anchortest.New(t, anchorBin, 3))
+			n.c.WaitTime(0, n.c.Upgrade(0, 1, 2))
+			var urls []string
+			var keys []genesis.Key
+			for i := range 3 {
+				urls = append(urls, n.c.URL(i))
+				keys = append(keys, n.c.G.Anchors[i].Freshness)
+			}
+			at := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), n.srvPort)
+			b := makeBundle(t, &n.c.G, strings.Join(urls, ","), keys, 2, [32]byte(n.c.BlockHash(0, 2)), n.srvKeys.NodePublic(), at, "server.t1.writ.internal")
+			dir := t.TempDir()
+			p := n.startPhone(dir, b, &sleepClock{})
+			within(t, 60*time.Second, "fresh with three anchors", func() bool { return p.core.Status().Fresh })
+			p.core.Stop()
+			if reboot {
+				time.Sleep(time.Duration(config.Default().Light.ClockDrift) + 5*time.Second)
+			}
+			raw, err := hex.DecodeString(n.c.G.Anchors[2].Validator)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rv, err := op.NewValidators(op.ValidatorKey(raw))
+			if err != nil {
+				t.Fatal(err)
+			}
+			o := op.Op{Counter: 3, Kind: op.KindAnchorSet}
+			o.Body.AnchorSet = op.AnchorSet{Remove: rv}
+			h := n.c.Submit(0, n.c.Sign(&o, true))
+			n.c.WaitHeight(0, h+2)
+			n.c.Kill(2)
+			var clk Clock = &sleepClock{}
+			if reboot {
+				clk = rebootClock{boot: fresh.BootID{0xee}}
+			}
+			p = n.startPhone(dir, b, clk)
+			within(t, 60*time.Second, "fresh after the removal of one anchor of three", func() bool {
+				st := p.core.Status()
+				return st.Fresh && st.Height >= uint64(h+2)
+			})
+			within(t, 30*time.Second, "the server after the removal", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+		})
+	}
+}

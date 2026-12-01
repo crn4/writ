@@ -32,6 +32,8 @@ type replay struct {
 	l       *ledger.Ledger
 	catch   *ledger.Ledger
 	now     func() time.Time
+	live    func() bool
+	since   uint64
 	trust   time.Duration
 	drift   time.Duration
 	chainID []byte
@@ -51,8 +53,17 @@ func Fatal(err error) bool {
 		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld)
 }
 
-func (f *replay) ahead(t block.Time) bool {
-	return t.After(timeOf(f.now().Add(f.drift)))
+func (f *replay) ahead(t block.Time) error {
+	if f.since == 0 {
+		if t.After(timeOf(f.now().Add(f.drift))) {
+			return ErrSource
+		}
+		return nil
+	}
+	if t.After(timeOf(time.Unix(int64(f.since), 0).Add(f.trust + f.drift))) {
+		return ErrOld
+	}
+	return nil
 }
 
 func (f *replay) tick(l *ledger.Ledger, top *block.Header) error {
@@ -121,8 +132,11 @@ func (f *replay) check(l *ledger.Ledger, d *Delivered, top *block.Header, topHas
 		return ErrSource
 	}
 	t := h.Time.Seconds
-	if t <= 0 || uint64(t) < l.Time() || !prev.IsZero() && !h.Time.After(prev) || h.Time.After(top.Time) || f.ahead(h.Time) {
+	if t <= 0 || uint64(t) < l.Time() || !prev.IsZero() && !h.Time.After(prev) || h.Time.After(top.Time) {
 		return ErrSource
+	}
+	if err := f.ahead(h.Time); err != nil {
+		return err
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
 		return ErrWithheld

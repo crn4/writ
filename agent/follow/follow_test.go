@@ -366,6 +366,87 @@ func TestHeadWithinTheDrift(t *testing.T) {
 	}
 }
 
+func headTo(p *Pinned, c *testChain) error {
+	var h [32]byte
+	copy(h[:], c.headers[c.top].Hash())
+	var err error
+	for range 8 {
+		if _, err = p.Head(ctx, uint64(c.top), h); err == nil || Fatal(err) {
+			return err
+		}
+	}
+	return err
+}
+
+func TestHeadWithoutALiveTime(t *testing.T) {
+	c := busyChain(t)
+	rootTime := c.rooted(t).Time()
+	span := c.now().Sub(time.Unix(int64(rootTime), 0))
+	if span <= 2*time.Second {
+		t.Fatalf("the chain spans %v", span)
+	}
+	frozen := func() time.Time { return time.Unix(int64(rootTime), 0) }
+	for _, tc := range []struct {
+		name  string
+		trust time.Duration
+		grant uint64
+		live  bool
+		want  error
+	}{
+		{"within the trusting period and the drift after the last grant", span - drift, rootTime, false, nil},
+		{"past the trusting period and the drift after the last grant", span - drift - time.Second, rootTime, false, ErrOld},
+		{"within them after a later grant", span - drift - time.Second, rootTime + 1, false, nil},
+		{"no grant gives no bound but the clock", span, 0, false, ErrSource},
+		{"a live time bounds by the clock and the drift", span, rootTime, true, ErrSource},
+	} {
+		for _, byHead := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s by head %v", tc.name, byHead), func(t *testing.T) {
+				l := c.rooted(t)
+				start := func() *Pinned {
+					p, err := NewPinned(l, c.trust(1), []Through{&source{c: c}}, frozen, tc.trust, drift)
+					if err != nil {
+						t.Fatal(err)
+					}
+					p.SetBase(func() uint64 { return tc.grant })
+					p.SetLive(func() bool { return tc.live })
+					return p
+				}
+				to := func(p *Pinned) error {
+					if byHead {
+						return headTo(p, c)
+					}
+					return climb(t, p, c.top)
+				}
+				p := start()
+				err := to(p)
+				if p.f.since != 0 {
+					t.Fatalf("the climb left its bound %d set", p.f.since)
+				}
+				switch {
+				case tc.want == nil:
+					if err != nil {
+						t.Fatalf("climb: %v", err)
+					}
+					c.same(t, l)
+				case errors.Is(tc.want, ErrOld):
+					if !errors.Is(err, ErrOld) || !Fatal(err) {
+						t.Fatalf("climb: %v, want %v", err, ErrOld)
+					}
+					standing(t, p, Refused, ErrOld)
+					moved := l.Height()
+					if err := to(start()); !errors.Is(err, ErrOld) || l.Height() != moved {
+						t.Fatalf("after a restart the climb went on from %d to %d: %v", moved, l.Height(), err)
+					}
+				default:
+					if !errors.Is(err, tc.want) || Fatal(err) || l.Height() == uint64(c.top) {
+						t.Fatalf("climb: %v, want %v", err, tc.want)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestUnsignedStateIsNotWithholding(t *testing.T) {
 	c := busyChain(t)
 	for _, at := range []int{1, -1} {

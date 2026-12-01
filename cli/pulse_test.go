@@ -191,7 +191,15 @@ func TestPulseFromSeveralAnchors(t *testing.T) {
 			h := p.pulse(1, all...)
 			return []served{{pulse: h, redirect: true}, {pulse: h}}
 		}},
-		{name: "only the inventing anchor answers", err: ErrNoPulse, answers: func(p *pulser) []served {
+		{name: "a pulse that only a newer anchor set can verify is climbed to", climbTo: 2, err: ErrNoPulse, answers: func(p *pulser) []served {
+			h := p.pulse(2, 0, 1)
+			return []served{{pulse: h}, {pulse: h}}
+		}},
+		{name: "an invented height beside honest answers above the home is not climbed to", climbTo: 2, err: ErrNoPulse, answers: func(p *pulser) []served {
+			h := p.pulse(2, 0, 1)
+			return []served{{pulse: p.pulse(1000, 3)}, {pulse: h}, {pulse: h}}
+		}},
+		{name: "only the inventing anchor answers", climbTo: 1000, err: ErrNoPulse, answers: func(p *pulser) []served {
 			return []served{{pulse: p.pulse(1000, 3)}, {pulse: p.pulse(1, all...)}}
 		}},
 	} {

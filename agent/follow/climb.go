@@ -20,7 +20,9 @@ func (p *Pinned) Climb(ctx context.Context, height int64) (bool, error) {
 		return false, nil
 	}
 	p.f.head = nil
+	p.f.since = p.open()
 	top, err := p.reach(ctx, p.f.l, Trust{Height: height}, aimOpen)
+	p.f.since = 0
 	moved := p.f.l.Height() > from
 	if err != nil {
 		if Fatal(err) {

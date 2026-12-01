@@ -97,6 +97,7 @@ type Config struct {
 	Timeout  time.Duration
 	SavePath string
 	Trusted  uint64
+	Drift    time.Duration
 	Log      *slog.Logger
 	LogEvery time.Duration
 }
@@ -125,7 +126,7 @@ type Gate struct {
 }
 
 func New(cfg Config, endpoints []Entry, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
-	if len(cfg.ChainID) == 0 || cfg.Timeout <= 0 || cfg.SavePath == "" || len(endpoints) == 0 || sets == nil || cfg.Log != nil && cfg.LogEvery < time.Second {
+	if len(cfg.ChainID) == 0 || cfg.Timeout <= 0 || cfg.Drift <= 0 || cfg.SavePath == "" || len(endpoints) == 0 || sets == nil || cfg.Log != nil && cfg.LogEvery < time.Second {
 		return nil, ErrConfig
 	}
 	saved, err := load(cfg.SavePath)
@@ -203,6 +204,12 @@ func (g *Gate) Fresh() bool {
 	return err1 == nil && err2 == nil && g.rule.Fresh(clock, boot)
 }
 
+func (g *Gate) saved() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.rule.State().Grant.OK
+}
+
 func (g *Gate) Granted() uint64 {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -224,6 +231,13 @@ func (g *Gate) Left() time.Duration {
 		return 0
 	}
 	return time.Duration(g.rule.Left(clock, boot)) * time.Second
+}
+
+func (g *Gate) Live() bool {
+	boot, err := g.clock.Boot()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.provisional != 0 || err == nil && g.rule.Granted(boot)
 }
 
 func (g *Gate) Timed() bool {
@@ -315,7 +329,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	online := false
 	sum := outcome{firstAt: len(eps)}
 	for _, i := range order {
-		h, a, m := g.ask(ctx, &eps[i], anchors)
+		h, a, m := g.ask(ctx, &eps[i], anchors, height())
 		failed[i] = failing(m.code)
 		if m.code != CodeOK {
 			sum.add(i, eps[i].Name, m)
@@ -399,8 +413,8 @@ func shuffled(n int) ([]int, error) {
 	return order, nil
 }
 
-func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, miss) {
-	h, a, m := g.try(ctx, e, anchors)
+func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor, applied uint64) (*fresh.Heard, *fresh.Answer, miss) {
+	h, a, m := g.try(ctx, e, anchors, applied)
 	if m.code == CodeOK {
 		return h, a, m
 	}
@@ -413,7 +427,7 @@ func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	return nil, nil, m
 }
 
-func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fresh.Heard, *fresh.Answer, miss) {
+func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor, applied uint64) (*fresh.Heard, *fresh.Answer, miss) {
 	var nonce fresh.Nonce
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return nil, nil, miss{class: classOther, err: err}
@@ -459,7 +473,10 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 	}
 	t0, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, known)
 	if !ok || t0 > maxTime {
-		return nil, nil, invalid(errPulse)
+		if a.Pulse.Height <= applied || !g.saved() {
+			return nil, nil, invalid(errPulse)
+		}
+		t0 = 0
 	}
 	g.mu.Lock()
 	g.provisional = t0
@@ -479,8 +496,11 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor) (*fres
 		return nil, nil, miss{code: CodeStale, class: classBehind, err: errBehind}
 	}
 	t, ok := fresh.PulseTime(g.cfg.ChainID, &a.Pulse, set)
-	if !ok {
+	if !ok || t > maxTime {
 		return nil, nil, invalid(errPulse)
+	}
+	if head.Time > t+uint64(g.cfg.Drift/time.Second) {
+		return nil, nil, invalid(errHeadLate)
 	}
 	return &fresh.Heard{Anchor: a.Anchor, Height: head.Height, HeadTime: head.Time, Time: t, Clock: clock}, &a, miss{code: CodeOK}
 }

@@ -120,6 +120,10 @@ func (p *Pinned) SetBase(base func() uint64) {
 	p.base = base
 }
 
+func (p *Pinned) SetLive(live func() bool) {
+	p.f.live = live
+}
+
 func (p *Pinned) Ledger() *ledger.Ledger { return p.f.l }
 
 func (p *Pinned) SetLog(log *slog.Logger) {
@@ -164,7 +168,9 @@ func (p *Pinned) Head(ctx context.Context, height uint64, hash [32]byte) (fresh.
 		top, err = p.behind(ctx, &to)
 	} else {
 		p.f.head = nil
+		p.f.since = p.open()
 		top, err = p.reach(ctx, p.f.l, to, aimExact)
+		p.f.since = 0
 	}
 	if err != nil {
 		if Fatal(err) {
@@ -220,8 +226,11 @@ func (f *replay) known(ctx context.Context, s Through, l *ledger.Ledger, to *Tru
 	if data := block.DataHash(d.Txs); !bytes.Equal(data[:], h.Data) {
 		return nil, ErrSource
 	}
-	if t := h.Time.Seconds; t <= 0 || uint64(t) > l.Time() || f.ahead(h.Time) {
+	if t := h.Time.Seconds; t <= 0 || uint64(t) > l.Time() {
 		return nil, ErrSource
+	}
+	if err := f.ahead(h.Time); err != nil {
+		return nil, err
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
 		return nil, ErrBlock
@@ -234,12 +243,23 @@ func (p *Pinned) refuse(err error) error {
 	return err
 }
 
-func (p *Pinned) aged() error {
+func (p *Pinned) since() uint64 {
 	base := p.f.l.Time()
 	if p.base != nil {
 		base = max(base, p.base())
 	}
-	if p.f.now().Sub(time.Unix(int64(base), 0)) >= p.f.trust {
+	return base
+}
+
+func (p *Pinned) open() uint64 {
+	if p.f.live == nil || p.base == nil || p.f.live() {
+		return 0
+	}
+	return p.base()
+}
+
+func (p *Pinned) aged() error {
+	if p.f.now().Sub(time.Unix(int64(p.since()), 0)) >= p.f.trust {
 		return p.refuse(ErrOld)
 	}
 	return nil

@@ -87,7 +87,7 @@ type heard struct {
 
 func covered(n, set int) bool { return 3*n > set }
 
-func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.Anchor, timeout time.Duration) []fresh.Answer {
+func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.Anchor, timeout time.Duration) ([]fresh.Answer, []fresh.Answer) {
 	ctx, cancel := context.WithCancel(context.Background())
 	answers := make(chan heard, len(urls))
 	var wg sync.WaitGroup
@@ -102,18 +102,26 @@ func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.A
 		}()
 	}
 	chainID := []byte(l.State().ChainID())
-	var got []fresh.Answer
+	var got, ahead []fresh.Answer
+	same := func(a *fresh.Answer) func(fresh.Answer) bool {
+		return func(x fresh.Answer) bool { return x.Anchor == a.Anchor }
+	}
 	for range urls {
 		h := <-answers
 		a := &h.a
-		if !h.ok || slices.ContainsFunc(got, func(x fresh.Answer) bool { return x.Anchor == a.Anchor }) {
+		if !h.ok || slices.ContainsFunc(got, same(a)) || slices.ContainsFunc(ahead, same(a)) {
 			continue
 		}
 		j := slices.IndexFunc(keys, func(k fresh.Anchor) bool { return k.ID == a.Anchor })
 		if j < 0 || !fresh.VerifyAnswer(chainID, &h.nonce, a, &keys[j].Key) {
 			continue
 		}
-		if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {
+		t, ok := pulseTime(l, &a.Pulse)
+		if !ok && a.Pulse.Height > l.Height() {
+			ahead = append(ahead, *a)
+			continue
+		}
+		if !ok || t+pulseLag < a.Clock {
 			continue
 		}
 		if got = append(got, *a); covered(len(got), len(keys)) {
@@ -122,7 +130,7 @@ func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.A
 	}
 	cancel()
 	wg.Wait()
-	return got
+	return got, ahead
 }
 
 func pulseTime(l *ledger.Ledger, p *fresh.Pulse) (uint64, bool) {
@@ -150,18 +158,29 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 1}
 	defer tr.CloseIdleConnections()
 	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
-	got := gather(l, client, rosterURLs(l.State(), c.RPC), keys, timeout)
-	if !covered(len(got), len(keys)) {
-		return 0, errNoAnswer
-	}
+	var synced error
+	got, ahead := gather(l, client, rosterURLs(l.State(), c.RPC), keys, timeout)
 	var top uint64
 	for i := range got {
 		top = max(top, got[i].Pulse.Height)
 	}
-	if top > l.Height() {
-		if _, err := e.sync(l, top); err != nil {
-			return 0, err
+	switch {
+	case covered(len(got), len(keys)):
+		if top > l.Height() {
+			if _, err := e.sync(l, top); err != nil {
+				return 0, err
+			}
 		}
+	case len(ahead) > 0 && covered(len(got)+len(ahead), len(keys)):
+		low := ahead[0].Pulse.Height
+		for i := range ahead {
+			low = min(low, ahead[i].Pulse.Height)
+		}
+		top = max(top, low)
+		_, synced = e.sync(l, top)
+		got = append(got, ahead...)
+	default:
+		return 0, errNoAnswer
 	}
 	keys, err = anchortls.Anchors(l.State())
 	if err != nil {
@@ -181,6 +200,9 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 		now, n = max(now, t), n+1
 	}
 	if !covered(n, len(keys)) || now == 0 {
+		if synced != nil {
+			return 0, fmt.Errorf("%w; climbing to the pulse: %w", errNoAnswer, synced)
+		}
 		return 0, errNoAnswer
 	}
 	return now, nil

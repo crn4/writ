@@ -158,7 +158,7 @@ func (a *agent) start() {
 		t.Fatal(err)
 	}
 	f := climber{p: p, tips: tips}
-	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Rule: fp, Timeout: 2 * time.Second,
+	g, err = gate.New(gate.Config{ChainID: []byte(anchortest.ChainID), Rule: fp, Timeout: 2 * time.Second, Drift: time.Minute,
 		SavePath: filepath.Join(a.dir, "fresh")}, endpoints, p.HeaderCheck(5*time.Second), func(h uint64) ([]fresh.Signer, bool) {
 		as, ok := l.AnchorsAfter(h)
 		if !ok {

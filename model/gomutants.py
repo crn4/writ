@@ -685,7 +685,7 @@ FOLLOW_MUTANTS = {
     'followSetCacheStale': [('agent/follow/follow.go', '\t\tif c := &f.sets[i]; c.set != nil && sameKeys(c.keys, anchors) {', '\t\tif c := &f.sets[i]; c.set != nil {')],
     'followNoAppHashCheck': [('agent/follow/follow.go', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {', '\tif own := l.State().AppHash(); len(own) < 0 {')],
     'followNoTimeFloor': [('agent/follow/follow.go', '\tif t <= 0 || uint64(t) < l.Time() || !prev', '\tif t <= 0 || !prev')],
-    'followNoTimeCeiling': [('agent/follow/follow.go', ' || h.Time.After(top.Time) || f.ahead(h.Time) {', ' || f.ahead(h.Time) {')],
+    'followNoTimeCeiling': [('agent/follow/follow.go', ' || h.Time.After(top.Time) {\n\t\treturn ErrSource\n\t}\n\tif err := f.ahead(', ' {\n\t\treturn ErrSource\n\t}\n\tif err := f.ahead(')],
     'followTimeNotStrict': [('agent/follow/follow.go', ' || !prev.IsZero() && !h.Time.After(prev)', '')],
     'followTimeInSeconds': [('agent/follow/follow.go', ' || !prev.IsZero() && !h.Time.After(prev)', ' || !prev.IsZero() && uint64(t) == l.Time()')],
     'rootAnyHeight': [('agent/follow/root.go', '\tif !ok || h.Height != k {', '\tif !ok {')],
@@ -2110,7 +2110,7 @@ PINNED_MUTANTS = {
     "pinnedRootUnchecked": [("agent/follow/pinned.go", "\tif hash != want {\n\t\tif f.signed(l, top) {", "\tif false {\n\t\tif f.signed(l, top) {")],
     "pinnedRootUnsigned": [("agent/follow/pinned.go", "\t\tif f.signed(l, top) {\n\t\t\treturn n, nil, ErrRoot", "\t\tif true {\n\t\t\treturn n, nil, ErrRoot")],
     "pinnedTrustedAtStart": [("agent/follow/pinned.go", "\tif int64(l.Height()) >= root.Height {\n\t\tp.verdict.Store(&verdict{standing: Trusted})", "\tif true {\n\t\tp.verdict.Store(&verdict{standing: Trusted})")],
-    "pinnedLedgerNoAge": [("agent/follow/pinned.go", "\tif p.f.now().Sub(time.Unix(int64(base), 0)) >= p.f.trust {", "\tif p.f.now().Sub(time.Unix(int64(base), 0)) > 2*p.f.trust {")],
+    "pinnedLedgerNoAge": [("agent/follow/pinned.go", "\tif p.f.now().Sub(time.Unix(int64(p.since()), 0)) >= p.f.trust {", "\tif p.f.now().Sub(time.Unix(int64(p.since()), 0)) > 2*p.f.trust {")],
     "pinnedRootNoAge": [("agent/follow/pinned.go", "\t\tif p.f.now().Sub(time.Unix(top.Time.Seconds, 0)) >= p.f.trust {", "\t\tif p.f.now().Sub(time.Unix(top.Time.Seconds, 0)) > 2*p.f.trust {")],
     "pinnedRefusalForgotten": [("agent/follow/pinned.go", "\tcase Refused:\n\t\treturn v.refusal\n", "")],
     "pinnedSkipsRoot": [("agent/follow/pinned.go", "\tif err := p.trusted(ctx); err != nil {\n\t\treturn fresh.Head{}, err\n\t}\n", "")],
@@ -2122,7 +2122,7 @@ PINNED_MUTANTS = {
     "pinnedBehindAnyHash": [("agent/follow/pinned.go", "\tif hash, ok := h.Hash(); !ok || hash != to.Hash {", "\tif _, ok := h.Hash(); !ok {")],
     "pinnedBehindUnsigned": [("agent/follow/pinned.go", "\tif !f.signed(l, d) {\n\t\treturn nil, ErrSource", "\tif false {\n\t\treturn nil, ErrSource")],
     "pinnedBehindAnyState": [("agent/follow/pinned.go", "\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {\n\t\treturn nil, ErrBlock", "\tif own := l.State().AppHash(); len(own) < 0 {\n\t\treturn nil, ErrBlock")],
-    "pinnedBehindAnyTime": [("agent/follow/pinned.go", " || uint64(t) > l.Time() || f.ahead(h.Time) {", " || f.ahead(h.Time) {")],
+    "pinnedBehindAnyTime": [("agent/follow/pinned.go", " || uint64(t) > l.Time() {\n\t\treturn nil, ErrSource", " {\n\t\treturn nil, ErrSource")],
     "pinnedBehindRefused": [("agent/follow/pinned.go", "\t\ttop, err = p.behind(ctx, &to)", "\t\terr = ErrBlock")],
     "pinnedEquivocationCounted": [("agent/follow/pinned.go", "\tif to.Height == p.last.Height || ahead && p.disputed(ctx, &to) {", "\tif ahead && p.disputed(ctx, &to) {")],
     "pinnedConflictsUncounted": [("agent/follow/pinned.go", "\t\tp.ignored.Add(1)\n", "")],
@@ -2136,9 +2136,9 @@ PACKAGES.update({"fatalNoRoot": "agent/follow:Test(Fatal|PinnedRefusalSticks)",
                  "followImportsComet": "agent/follow:TestIOSBuildGate"})
 
 CLIMB_MUTANTS = {
-    "followNoDrift": [("agent/follow/follow.go", " || h.Time.After(top.Time) || f.ahead(h.Time) {", " || h.Time.After(top.Time) {")],
-    "pinnedBehindNoDrift": [("agent/follow/pinned.go", " || uint64(t) > l.Time() || f.ahead(h.Time) {", " || uint64(t) > l.Time() {")],
-    "driftLoose": [("agent/follow/follow.go", "\treturn t.After(timeOf(f.now().Add(f.drift)))", "\treturn t.After(timeOf(f.now().Add(2 * f.drift)))")],
+    "followNoDrift": [("agent/follow/follow.go", "\tif err := f.ahead(h.Time); err != nil {\n\t\treturn err\n", "\tif err := f.ahead(h.Time); false && err != nil {\n\t\treturn err\n")],
+    "pinnedBehindNoDrift": [("agent/follow/pinned.go", "\tif err := f.ahead(h.Time); err != nil {\n\t\treturn nil, err", "\tif err := f.ahead(h.Time); false && err != nil {\n\t\treturn nil, err")],
+    "driftLoose": [("agent/follow/follow.go", "\t\tif t.After(timeOf(f.now().Add(f.drift))) {", "\t\tif t.After(timeOf(f.now().Add(2 * f.drift))) {")],
     "pinnedNoDriftConfig": [("agent/follow/pinned.go", " || trust <= 0 || drift <= 0 {", " || trust <= 0 {")],
     "climbSkipsTrust": [("agent/follow/climb.go", "\tif err := p.trusted(ctx); err != nil {\n\t\treturn false, err\n\t}\n\tfrom := p.f.l.Height()", "\tfrom := p.f.l.Height()")],
     "climbAnyHeight": [("agent/follow/climb.go", "\tif height < 1 || height > 1<<62 {\n\t\treturn false, ErrBlock", "\tif height < 0 {\n\t\treturn false, ErrBlock")],
@@ -2483,12 +2483,12 @@ INVITE_CLI_MUTANTS = {
 }
 MUTANTS.update(INVITE_CLI_MUTANTS)
 CLI_ANCHORS_MUTANTS = {
-    "cliPulseClimbsUnchecked": [("cli/pulse.go", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "if t, ok := pulseTime(l, &a.Pulse); false && (!ok || t+pulseLag < a.Clock) {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
+    "cliPulseClimbsUnchecked": [("cli/pulse.go", "\t\tif !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif false && (!ok || t+pulseLag < a.Clock) {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseNoAskTimeout": [("cli/pulse.go", "actx, acancel := context.WithTimeout(ctx, timeout)", "actx, acancel := context.WithCancel(ctx)")],
     "cliPulseNoCoverage": [("cli/pulse.go", "func covered(n, set int) bool { return 3*n > set }", "func covered(n, set int) bool { return n > 0 }")],
     "cliPulseNoRecoverage": [("cli/pulse.go", "\tif !covered(n, len(keys)) || now == 0 {", "\tif now == 0 {")],
-    "cliPulseNoDedupe": [("cli/pulse.go", "if !h.ok || slices.ContainsFunc(got, func(x fresh.Answer) bool { return x.Anchor == a.Anchor }) {", "if !h.ok {")],
-    "cliPulseLagLate": [("cli/pulse.go", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "if t, ok := pulseTime(l, &a.Pulse); !ok || t+pulseLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
+    "cliPulseNoDedupe": [("cli/pulse.go", "if !h.ok || slices.ContainsFunc(got, same(a)) || slices.ContainsFunc(ahead, same(a)) {", "if !h.ok || false && (slices.ContainsFunc(got, same(a)) || slices.ContainsFunc(ahead, same(a))) {")],
+    "cliPulseLagLate": [("cli/pulse.go", "\t\tif !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif !ok || t+pulseLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseFewAddresses": [("cli/pulse.go", "\tif urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {", "\tif urls := rosterURLs(l.State(), c.RPC); false && !covered(len(urls), len(keys)) {")],
     "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
     "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}", "client := &http.Client{Transport: tr}")],
@@ -3204,7 +3204,7 @@ SWAP_MUTANTS = {
 MUTANTS.update(SWAP_MUTANTS)
 PACKAGES.update({name: "agent/follow:Test(SourcesSwap|Until)" for name in SWAP_MUTANTS})
 GATE_SWAP_MUTANTS = {
-    "gateRoundLiveSlice": [("agent/gate/gate.go", "\t\th, a, m := g.ask(ctx, &eps[i], anchors)", "\t\th, a, m := g.ask(ctx, &g.endpoints[i], anchors)")],
+    "gateRoundLiveSlice": [("agent/gate/gate.go", "\t\th, a, m := g.ask(ctx, &eps[i], anchors, height())", "\t\th, a, m := g.ask(ctx, &g.endpoints[i], anchors, height())")],
     "triesLostOnSwap": [("agent/gate/gate.go", "return t.Name == endpoints[i].Name }); j >= 0 {", "return t.Name == endpoints[i].Name }); j >= 0 && false {")],
     "statusByIndex": [("agent/gate/gate.go", "\t\tif j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == endpoints[i].Name }); j >= 0 {\n\t\t\tnext[i] = g.tries[j]\n\t\t}", "\t\tif i < len(g.tries) {\n\t\t\tnext[i] = g.tries[i]\n\t\t\tnext[i].Name = endpoints[i].Name\n\t\t}")],
     "answerSignerNotEntry": [("agent/gate/gate.go", "\tif e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {", "\tif false && e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {")],
@@ -3370,6 +3370,37 @@ PACKAGES["joinDropsListsAlways"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
 PACKAGES["genesisEndpointsDroppedStand"] = "anchor:TestAddressedGenesisAnchorsNeedNoLists@stand"
 PACKAGES.update({n: "anchor:TestInit$" for n in ("initIgnoresGenesisEndpoint", "initOwnEndpointUnchecked", "initGenesisEndpointLoopback")})
 PACKAGES.update({n: "cli:TestChainGenesis$" for n in ("cliGenesisRulesIgnored", "cliGenesisUnknownRules")})
+
+PULSE_SET_CHANGE_MUTANTS = {
+    "gateNoClimbPastChange": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif true {\n")],
+    "gateClimbAtApplied": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif a.Pulse.Height < applied || !g.saved() {\n")],
+    "gateHeadNotBound": [("agent/gate/gate.go", "\tif head.Time > t+uint64(g.cfg.Drift/time.Second) {", "\tif false && head.Time > t+uint64(g.cfg.Drift/time.Second) {")],
+    "gateHeadBoundLoose": [("agent/gate/gate.go", "head.Time > t+uint64(g.cfg.Drift/time.Second) {", "head.Time > t+uint64(g.cfg.Drift/time.Second)+1 {")],
+    "gateLiveWithoutPulse": [("agent/gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn err == nil && g.rule.Granted(boot)")],
+    "gateLiveAlways": [("agent/gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn true || g.provisional != 0 || err == nil && g.rule.Granted(boot)")],
+    "followNoTrustBound": [("agent/follow/follow.go", "\t\treturn ErrOld\n\t}\n\treturn nil\n}", "\t\treturn nil\n\t}\n\treturn nil\n}")],
+    "followBoundNotFatal": [("agent/follow/follow.go", "\t\treturn ErrOld\n\t}\n\treturn nil\n}", "\t\treturn ErrSource\n\t}\n\treturn nil\n}")],
+    "followOpenIgnoresLive": [("agent/follow/pinned.go", "\tif p.f.live == nil || p.base == nil || p.f.live() {\n\t\treturn 0\n", "\tif p.f.live == nil || p.base == nil {\n\t\treturn 0\n")],
+    "followOpenFromLedger": [("agent/follow/pinned.go", "\t\treturn 0\n\t}\n\treturn p.base()\n", "\t\treturn 0\n\t}\n\treturn p.since()\n")],
+    "gateNoSavedGrant": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {", "\t\tif a.Pulse.Height <= applied {")],
+    "followHeadKeepsSince": [("agent/follow/pinned.go", "\t\ttop, err = p.reach(ctx, p.f.l, to, aimExact)\n\t\tp.f.since = 0\n", "\t\ttop, err = p.reach(ctx, p.f.l, to, aimExact)\n")],
+    "followClimbKeepsSince": [("agent/follow/climb.go", "\tp.f.since = 0\n", "")],
+    "followBoundNoDrift": [("agent/follow/follow.go", ".Add(f.trust + f.drift))) {", ".Add(f.trust))) {")],
+    "gateDriftOptional": [("agent/gate/gate.go", " || cfg.Drift <= 0 ||", " ||")],
+    "mobileNoLive": [("agent/mobile/mobile.go", "\tc.pinned.SetLive(c.gate.Live)\n", "")],
+    "cliClimbToHighest": [("cli/pulse.go", "\t\t\tlow = min(low, ahead[i].Pulse.Height)", "\t\t\tlow = max(low, ahead[i].Pulse.Height)")],
+    "followClimbNoSince": [("agent/follow/climb.go", "\tp.f.since = p.open()\n", "")],
+    "followHeadNoSince": [("agent/follow/pinned.go", "\t\tp.f.since = p.open()\n", "")],
+    "cliNoClimbAhead": [("cli/pulse.go", "\t\tif !ok && a.Pulse.Height > l.Height() {", "\t\tif false {")],
+    "cliClimbAheadFirst": [("cli/pulse.go", "\tcase covered(len(got), len(keys)):\n", "\tcase covered(len(got), len(keys)) && len(ahead) == 0:\n")],
+}
+MUTANTS.update(PULSE_SET_CHANGE_MUTANTS)
+PACKAGES.update({n: "agent/gate:Test.*" for n in ("gateNoClimbPastChange", "gateClimbAtApplied", "gateHeadNotBound", "gateHeadBoundLoose", "gateLiveWithoutPulse", "gateLiveAlways")})
+PACKAGES.update({n: "agent/follow:TestHeadWithoutALiveTime" for n in ("followNoTrustBound", "followBoundNotFatal", "followOpenIgnoresLive", "followOpenFromLedger", "followClimbNoSince", "followHeadNoSince", "followHeadKeepsSince", "followClimbKeepsSince", "followBoundNoDrift")})
+PACKAGES.update({n: "agent/gate:Test.*" for n in ("gateNoSavedGrant", "gateDriftOptional")})
+PACKAGES["mobileNoLive"] = "agent/mobile:TestPhoneAfterAnAnchorRemoval"
+PACKAGES["cliClimbToHighest"] = "cli:TestPulseFromSeveralAnchors"
+PACKAGES.update({n: "cli:TestPulseFromSeveralAnchors" for n in ("cliNoClimbAhead", "cliClimbAheadFirst")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

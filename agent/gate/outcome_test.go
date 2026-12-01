@@ -41,7 +41,7 @@ func (w *world) logged(t *testing.T, every time.Duration) (*Gate, *logged) {
 		return a
 	}
 	log := slog.New(slog.NewTextHandler(&l.buf, &slog.HandlerOptions{ReplaceAttr: drop}))
-	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path, Log: log, LogEvery: every}, w.entries(), w.check, w.sets, w.clock,
+	g, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, Drift: time.Minute, SavePath: w.path, Log: log, LogEvery: every}, w.entries(), w.check, w.sets, w.clock,
 		func() time.Time { return time.Unix(int64(w.real), 0) })
 	if err != nil {
 		t.Fatal(err)
@@ -272,12 +272,12 @@ func TestLogNeedsAnInterval(t *testing.T) {
 		every time.Duration
 		ok    bool
 	}{{0, false}, {999 * time.Millisecond, false}, {time.Second, true}} {
-		_, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path, Log: log, LogEvery: c.every}, w.entries(), w.check, w.sets, w.clock, time.Now)
+		_, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, Drift: time.Minute, SavePath: w.path, Log: log, LogEvery: c.every}, w.entries(), w.check, w.sets, w.clock, time.Now)
 		if (err == nil) != c.ok || err != nil && !errors.Is(err, ErrConfig) {
 			t.Fatalf("log every %v: %v", c.every, err)
 		}
 	}
-	if _, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, SavePath: w.path}, w.entries(), w.check, w.sets, w.clock, time.Now); err != nil {
+	if _, err := New(Config{ChainID: chainID, Rule: params, Timeout: time.Second, Drift: time.Minute, SavePath: w.path}, w.entries(), w.check, w.sets, w.clock, time.Now); err != nil {
 		t.Fatalf("no log: %v", err)
 	}
 }

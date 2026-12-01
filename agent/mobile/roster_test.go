@@ -44,7 +44,7 @@ func swapCore(t *testing.T, rc *rostertest.Chain, n *bundle.Network) *Core {
 		t.Fatal(err)
 	}
 	c.server = reach.New(c.serverConfig(&r))
-	if c.gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
+	if c.gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
 		asked, c.check, c.sets, system{}, time.Now); err != nil {
 		t.Fatal(err)
 	}

@@ -46,7 +46,7 @@ func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genes
 	if err := c.Pinned.SetSources(sources, tips); err != nil {
 		t.Fatal(err)
 	}
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
+	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, Drift: time.Minute, SavePath: filepath.Join(t.TempDir(), freshFile)},
 		endpoints, nil, c.sets, system{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
