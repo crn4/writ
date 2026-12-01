@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	mrand "math/rand/v2"
 	stdnet "net"
 	"net/http"
 	"os"
@@ -32,7 +33,7 @@ import (
 
 func freeBase(t *testing.T, n int) int {
 	t.Helper()
-	for base := 30000 + int(time.Now().UnixNano()%20000); base < 60000; base += 3 * n {
+	for base := 30000 + mrand.IntN(20000); base < 60000; base += 3 * n {
 		ok := true
 		var ls []stdnet.Listener
 		for p := base; p < base+3*n && ok; p++ {

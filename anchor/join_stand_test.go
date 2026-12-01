@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -113,7 +114,11 @@ func (c *standCluster) join(i int, gfile string, peers []int, trust string) stri
 		c.t.Fatalf("init -join did not compare the validator sets with every other anchor (%s):\n%s", want, out)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	spec, ok := strings.CutPrefix(lines[len(lines)-1], "writ anchor add ")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "writ anchor add ") })
+	spec, ok := "", at >= 0
+	if ok {
+		spec = strings.TrimPrefix(lines[at], "writ anchor add ")
+	}
 	if !ok {
 		c.t.Fatalf("init -join printed %q", out)
 	}
@@ -345,7 +350,11 @@ func TestJoinedAnchorOfAnAddressedNetworkKeepsNoLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	spec, ok := strings.CutPrefix(lines[len(lines)-1], "writ anchor add ")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "writ anchor add ") })
+	spec, ok := "", at >= 0
+	if ok {
+		spec = strings.TrimPrefix(lines[at], "writ anchor add ")
+	}
 	if !ok {
 		t.Fatalf("init -join printed %q", out)
 	}

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -87,7 +88,8 @@ func TestSnapshotStartStand(t *testing.T) {
 	t.Logf("%d operations sent in %v", admins*(nodes+1), time.Since(begin).Round(time.Second))
 	var snaps []string
 	for deadline := time.Now().Add(5 * time.Minute); len(snaps) == 0; time.Sleep(time.Second) {
-		snaps, _ = filepath.Glob(filepath.Join(nc.App.Dir, "*.snap"))
+		all, _ := filepath.Glob(filepath.Join(nc.App.Dir, "*.snap"))
+		snaps = slices.DeleteFunc(all, func(f string) bool { return filepath.Base(f) == fmt.Sprintf("%020d.snap", 1) })
 		if time.Now().After(deadline) {
 			t.Fatal("no snapshot")
 		}

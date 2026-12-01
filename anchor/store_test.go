@@ -118,9 +118,10 @@ func TestRestartBeforeFirstSnapshot(t *testing.T) {
 	w.replayOn(a)
 	w.app = a
 	w.blocks(1)
-	if fmt.Sprint(w.heights()) != "[2]" {
+	if fmt.Sprint(w.heights()) != "[1]" {
 		t.Fatalf("snapshots: %v", w.heights())
 	}
+	verifyFile(t, w, w.snapshotFile(1), 1)
 }
 
 func TestSnapshotsKeptAndNothingPruned(t *testing.T) {
@@ -214,20 +215,23 @@ func TestSnapshotAtAnchorSet(t *testing.T) {
 
 func TestIncrementalSnapshotSameAsFromGenesis(t *testing.T) {
 	steps := newNet(t, 4)
+	steps.app.cfg.SnapshotKeep, steps.app.store.keep = 8, 8
 	steps.blocks(3)
 	steps.block(steps.anchorSet([]op.ValidatorKey{validatorOf(&steps.anchors[3])}, nil, uint64(len(steps.log)+1)))
 	steps.blocks(4)
 	again := newApp(t, steps.dir, fold.Ed25519P256{})
 	once := newNet(t, 4)
 	once.app.cfg.SnapshotOps = 1 << 20
-	once.app.cfg.SnapshotSeconds = uint64(steps.log[7].at.Unix() - start)
+	once.app.cfg.SnapshotSeconds = uint64(steps.log[7].at.Unix() - steps.log[3].at.Unix())
 	once.app.cfg.SnapshotMinSeconds = 0
 	once.replayOnLog(steps.log)
-	if fmt.Sprint(steps.heights(), once.heights()) != "[6 8] [8]" {
+	if fmt.Sprint(steps.heights(), once.heights()) != "[2 4 6 8] [4 8]" {
 		t.Fatalf("snapshots: %v %v", steps.heights(), once.heights())
 	}
-	if !bytes.Equal(steps.snapshotFile(8), once.snapshotFile(8)) {
-		t.Fatal("the snapshot built from the last one differs from the one built from the genesis")
+	for _, h := range []int64{4, 8} {
+		if !bytes.Equal(steps.snapshotFile(h), once.snapshotFile(h)) {
+			t.Fatalf("the snapshot at %d built in steps of two blocks differs from the one built in one step", h)
+		}
 	}
 	if again.snaps.last != 8 || !bytes.Equal(again.snaps.file, once.snapshotFile(8)) {
 		t.Fatalf("loaded: %d", again.snaps.last)
@@ -568,5 +572,61 @@ func TestKeepIgnoresOldFormatFiles(t *testing.T) {
 	w.blocks(2)
 	if fmt.Sprint(w.heights()) != "[2 4 6]" {
 		t.Fatalf("kept: %v", w.heights())
+	}
+}
+
+func TestFirstSnapshotAtTheFirstBlock(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.snaps.tried = false
+	w.app.cfg.SnapshotOps, w.app.cfg.SnapshotSeconds, w.app.cfg.SnapshotMinSeconds = 1<<20, 1<<40, 1<<30
+	w.blocks(1)
+	if fmt.Sprint(w.heights()) != "[1]" {
+		t.Fatalf("snapshots after the first block: %v", w.heights())
+	}
+	r := verifyFile(t, w, w.snapshotFile(1), 1)
+	if r.AnchorsPrev.Len() != 4 {
+		t.Fatalf("the genesis set in the first snapshot: %d", r.AnchorsPrev.Len())
+	}
+	w.blocks(3)
+	if fmt.Sprint(w.heights()) != "[1]" {
+		t.Fatalf("the first block's rule wrote again: %v", w.heights())
+	}
+	a := newApp(t, w.dir, fold.Ed25519P256{})
+	a.cfg = w.app.cfg
+	a.clock = w.app.clock
+	w.replayOn(a)
+	w.app = a
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[1]" {
+		t.Fatalf("an anchor that loaded a snapshot wrote one at its next block: %v", w.heights())
+	}
+}
+
+func TestSnapshotAtEverySetChange(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.cfg.SnapshotOps, w.app.cfg.SnapshotSeconds, w.app.cfg.SnapshotMinSeconds, w.app.cfg.SnapshotKeep = 1<<20, 1<<40, 1<<30, 8
+	w.app.store.keep = 8
+	w.blocks(2)
+	w.block(w.anchorSet([]op.ValidatorKey{validatorOf(&w.anchors[3])}, nil, uint64(len(w.log)+1)))
+	w.blocks(2)
+	if fmt.Sprint(w.heights()) != "[3]" {
+		t.Fatalf("snapshots around a set change: %v", w.heights())
+	}
+	r := verifyFile(t, w, w.snapshotFile(3), 3)
+	if r.AnchorsPrev.Len() != 4 || len(r.State.Control().Anchors) != 3 {
+		t.Fatalf("anchors before and after the block: %d %d", r.AnchorsPrev.Len(), len(r.State.Control().Anchors))
+	}
+}
+
+func TestFailedFirstSnapshotFollowsTheSchedule(t *testing.T) {
+	w := newNet(t, 4)
+	w.app.snaps.tried = false
+	w.app.cfg.SnapshotOps, w.app.cfg.SnapshotSeconds, w.app.cfg.SnapshotMinSeconds = 1<<20, 1<<40, 1<<30
+	var got []error
+	w.app.snaps.onResult = func(_ int64, _ time.Duration, err error) { got = append(got, err) }
+	w.app.snaps.origin[0] ^= 1
+	w.blocks(3)
+	if len(got) != 1 || !errors.Is(got[0], snapshot.ErrOrigin) || len(w.heights()) != 0 {
+		t.Fatalf("a failed first snapshot was tried again at every block: %v %v", got, w.heights())
 	}
 }

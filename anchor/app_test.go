@@ -83,6 +83,7 @@ func newNet(t testing.TB, n int) *testNet {
 	if _, err := w.app.InitChain(ctx, w.initRequest()); err != nil {
 		t.Fatal(err)
 	}
+	w.app.snaps.tried = true
 	return w
 }
 

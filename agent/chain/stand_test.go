@@ -339,6 +339,19 @@ func (s *rosterStand) must(args ...string) string {
 
 func (s *rosterStand) join(a *standAnchor, peers ...*standAnchor) string {
 	s.t.Helper()
+	spec := s.initJoin(a, peers...)
+	s.serve(a)
+	return spec
+}
+
+func (s *rosterStand) initJoin(a *standAnchor, peers ...*standAnchor) string {
+	s.t.Helper()
+	h := s.height(peers[0])
+	if h < 2 {
+		s.waitHeight(peers[0], 2, 30*time.Second)
+		h = s.height(peers[0])
+	}
+	trust := fmt.Sprintf("%d:%s", h, s.blockHash(peers[0], h))
 	cfg := cmtcfg.DefaultConfig()
 	cfg.SetRoot(a.home)
 	os.Remove(cfg.GenesisFile())
@@ -346,7 +359,7 @@ func (s *rosterStand) join(a *standAnchor, peers ...*standAnchor) string {
 	for _, p := range peers {
 		ps, pulse = append(ps, p.id+"@"+p.at(p.p2p)), append(pulse, p.url())
 	}
-	out, err := exec.Command(s.anchor, "init", a.home, "-join", "-endpoint", a.at(a.sv), "-genesis", s.gfile,
+	out, err := exec.Command(s.anchor, "init", a.home, "-join", "-trust", trust, "-endpoint", a.at(a.sv), "-genesis", s.gfile,
 		"-peers", strings.Join(ps, ","), "-pulse-peers", strings.Join(pulse, ","),
 		"-p2p", "tcp://"+a.at(a.p2p), "-rpc", fmt.Sprintf("tcp://127.0.0.1:%d", a.rpc),
 		"-service", "tcp://"+a.at(a.sv), "-reflect", "udp://"+a.at(a.sv)).CombinedOutput()
@@ -354,10 +367,26 @@ func (s *rosterStand) join(a *standAnchor, peers ...*standAnchor) string {
 		s.t.Fatalf("init -join: %v\n%s", err, out)
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	spec, ok := strings.CutPrefix(lines[len(lines)-1], "writ anchor add ")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "writ anchor add ") })
+	spec, ok := "", at >= 0
+	if ok {
+		spec = strings.TrimPrefix(lines[at], "writ anchor add ")
+	}
 	if !ok {
 		s.t.Fatalf("init -join printed %q", out)
 	}
+	if !strings.Contains(string(out), "started from a snapshot at height") {
+		s.t.Fatalf("init -join did not start from a snapshot:\n%s", out)
+	}
+	if strings.Contains(string(out), "warning:") {
+		s.t.Fatalf("init -join warned with every other anchor answering:\n%s", out)
+	}
+	s.t.Logf("%s: %s", a.home, strings.Join(lines, " | "))
+	return spec
+}
+
+func (s *rosterStand) serve(a *standAnchor) {
+	s.t.Helper()
 	s.tune(a, nil)
 	s.start(a)
 	deadline := time.Now().Add(30 * time.Second)
@@ -365,7 +394,7 @@ func (s *rosterStand) join(a *standAnchor, peers ...*standAnchor) string {
 		conn, err := net.DialTimeout("tcp", a.at(a.sv), time.Second)
 		if err == nil {
 			conn.Close()
-			return spec
+			return
 		}
 		if time.Now().After(deadline) {
 			s.t.Fatalf("%s serves nothing: %v", a.home, err)
@@ -495,8 +524,24 @@ func TestClientWithOnlyTheGenesisAnchorFollowsTheSet(t *testing.T) {
 	s.must("anchor", "add", specB, "-key", "owner", "-wait", "2m")
 	w.await(t, "the client takes the second anchor from the state", 60*time.Second, func(r *roster.Roster) bool { return reach(r, a) && reach(r, b) && r.Ignored == 0 })
 	w.await(t, "the client counts an answer of the second anchor", 90*time.Second, func(*roster.Roster) bool { return w.counted(b.url()) })
-	specD := s.join(d, a, b)
-	s.must("anchor", "add", specD, "-key", "owner", "-wait", "2m")
+	specD := s.initJoin(d, a, b)
+	added := make(chan error, 1)
+	var addDone sync.WaitGroup
+	addDone.Add(1)
+	t.Cleanup(addDone.Wait)
+	go func() {
+		defer addDone.Done()
+		out, err := s.run("anchor", "add", specD, "-key", "owner", "-wait", "2m")
+		if err == nil && !strings.Contains(out, "to start") {
+			err = fmt.Errorf("anchor add did not wait for the new anchor to start:\n%s", out)
+		}
+		added <- err
+	}()
+	time.Sleep(15 * time.Second)
+	s.serve(d)
+	if err := <-added; err != nil {
+		t.Fatalf("anchor add before the new anchor runs: %v", err)
+	}
 	w.await(t, "the client takes the third anchor from the state", 60*time.Second, func(r *roster.Roster) bool { return reach(r, a) && reach(r, b) && reach(r, d) })
 	w.await(t, "the client counts an answer of the third anchor", 90*time.Second, func(*roster.Roster) bool { return w.counted(d.url()) })
 	s.must("anchor", "remove", strings.Split(specD, ":")[0], "-key", "owner")

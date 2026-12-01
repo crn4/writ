@@ -367,7 +367,7 @@ func (a *App) Commit(context.Context, *abci.RequestCommit) (*abci.ResponseCommit
 		return nil, ErrNotStarted
 	}
 	a.count()
-	if a.snaps.due(&a.cfg, a.time) {
+	if a.snaps.due(&a.cfg, a.time, a.update == a.height) {
 		a.snapshot()
 	}
 	a.publish()

@@ -321,8 +321,8 @@ func initHome(args []string) error {
 			return fmt.Errorf("%w; the home is left as before writ-anchor init", err)
 		}
 		fmt.Printf("started from a snapshot at height %d; the chain is checked at height %d; validator sets compared with %d other anchors\n", h.Height, jt.Height, h.Compared)
-		if h.Compared == 0 {
-			fmt.Println("warning: no other anchor of the set answered, so the proposer priorities come from one anchor only")
+		if h.Compared == 0 && h.Others > 0 {
+			fmt.Println("warning: no other anchor of the set answered, so the proposer priorities come from one anchor only; check the other anchors before you add this one")
 		}
 		if h.ListsDone {
 			fmt.Println("every anchor of the set has an address in the state: -peers and -pulse-peers served the join only and are not kept in node.json")
@@ -331,7 +331,7 @@ func initHome(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Printf("start it with writ-anchor run %s, then add it from the root's home:\nwrit anchor add %s\n", home, line)
+		fmt.Printf("start it with writ-anchor run %s, and run on the root's home, before or after that (it waits for this anchor to start):\nwrit anchor add %s\n", home, line)
 	}
 	return nil
 }

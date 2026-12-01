@@ -60,8 +60,8 @@ func TestSnapshotStand(t *testing.T) {
 	}
 	off, _, _ := stats(runs[0].intervals)
 	on, _, _ := stats(runs[1].intervals)
-	if len(runs[1].snapshots) == 0 {
-		t.Fatal("no snapshot written under load")
+	if !slices.ContainsFunc(runs[1].snapshots, func(h int64) bool { return h > 1 }) {
+		t.Fatal("no snapshot written under load (beyond the first block's)")
 	}
 	if math.Abs(on-off) > 0.05*off {
 		t.Fatalf("mean block interval with snapshots %.3f s, without %.3f s", on, off)

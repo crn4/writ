@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -254,6 +256,15 @@ func (e *Env) pinnedClient(chainID []byte, a *op.Anchor, timeout time.Duration) 
 	return &http.Client{Transport: e.transport(tc), CheckRedirect: refuseRedirect, Timeout: timeout}, key, nil
 }
 
+var errNotUp = errors.New("the new anchor is not up yet")
+
+type httpStatus struct {
+	code int
+	msg  string
+}
+
+func (h *httpStatus) Error() string { return h.msg }
+
 func post(client *http.Client, url string, body []byte, limit int64) ([]byte, error) {
 	res, err := client.Post(url, "application/cbor", bytes.NewReader(body))
 	if err != nil {
@@ -262,14 +273,24 @@ func post(client *http.Client, url string, body []byte, limit int64) ([]byte, er
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		why, _ := io.ReadAll(io.LimitReader(res.Body, maxRefusalLog))
-		return nil, fmt.Errorf("%s: %s", res.Status, printable(strings.TrimSpace(string(why))))
+		return nil, &httpStatus{code: res.StatusCode, msg: fmt.Sprintf("%s: %s", res.Status, printable(strings.TrimSpace(string(why))))}
 	}
 	return io.ReadAll(io.LimitReader(res.Body, limit))
+}
+
+func notUp(err error) bool {
+	var ne net.Error
+	var hs *httpStatus
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.ENETUNREACH) ||
+		errors.As(err, &ne) && ne.Timeout() || errors.As(err, &hs) && hs.code == http.StatusServiceUnavailable
 }
 
 func cosign(client *http.Client, url string, d *draft.Draft, a *op.Anchor) error {
 	b, err := post(client, url+"/anchor-set", d.Append(nil), sig.SignatureSize+1)
 	if err != nil {
+		if notUp(err) {
+			return fmt.Errorf("the new anchor at %s did not co-sign: %w: %w", url, errNotUp, err)
+		}
 		return fmt.Errorf("the new anchor at %s did not co-sign: %w", url, err)
 	}
 	if len(b) != sig.SignatureSize {
@@ -399,7 +420,7 @@ func (e *Env) awaitReady(l *ledger.Ledger, c *chainConfig, a *op.Anchor, wait ti
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%w after %s: %w", ErrNotReady, wait, err)
+			return fmt.Errorf("%w after %s: %w", ErrNotReady, wait.Round(time.Second), err)
 		}
 		time.Sleep(readyPoll)
 	}
@@ -510,7 +531,7 @@ func (e *Env) chainLedger(what string) (*ledger.Ledger, chainConfig, error) {
 func (e *Env) anchorAdd(args []string) error {
 	fs := newFlags("anchor add")
 	keys := fs.String("key", "", "root key names, as many as the root threshold")
-	waitFlag := fs.String("wait", defaultWait, "how long to wait for the new anchor to reach the head of the chain")
+	waitFlag := fs.String("wait", defaultWait, "how long to wait in all for the new anchor to start and reach the head of the chain")
 	spec, err := parseNamed(fs, args)
 	if err != nil {
 		return err
@@ -533,11 +554,6 @@ func (e *Env) anchorAdd(args []string) error {
 	}
 	if err := rpcAtIP(c.RPC, addressless(s), &sp.anchor.Endpoint); err != nil {
 		return err
-	}
-	if ctl := s.Control(); ctl.Pending(now) {
-		if err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {
-			return fmt.Errorf("rules %d from %s are pending: %w", ctl.Next, optext.Stamp(ctl.At), err)
-		}
 	}
 	window := s.Params().NotAfterWindow
 	if window <= notAfterMargin+addSlack {
@@ -563,10 +579,27 @@ func (e *Env) anchorAdd(args []string) error {
 	if err != nil {
 		return err
 	}
+	deadline := time.Now().Add(wait)
 	err = cosign(client, url, d, &sp.anchor)
+	if errors.Is(err, errNotUp) {
+		fmt.Fprintf(e.Out, "waiting up to %s for the new anchor at %s to start (writ-anchor init -join, then writ-anchor run)\n", wait.Round(time.Second), url)
+	}
+	for errors.Is(err, errNotUp) && time.Now().Before(deadline) {
+		time.Sleep(readyPoll)
+		err = cosign(client, url, d, &sp.anchor)
+	}
 	client.CloseIdleConnections()
 	if err != nil {
+		if errors.Is(err, errNotUp) {
+			return fmt.Errorf("%w after %s: %w", ErrNotReady, wait.Round(time.Second), err)
+		}
 		return err
+	}
+	s, now = l.State(), e.chainTime(l)
+	if ctl := s.Control(); ctl.Pending(now) {
+		if err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {
+			return fmt.Errorf("rules %d from %s are pending: %w", ctl.Next, optext.Stamp(ctl.At), err)
+		}
 	}
 	fmt.Fprintf(e.Out, "co-signed by the new anchor at %s\n", url)
 	fmt.Fprint(e.Out, optext.Op(&d.Op, e.nameOf))
@@ -577,6 +610,7 @@ func (e *Env) anchorAdd(args []string) error {
 	if err := e.introduce(l, &c, tx); err != nil {
 		return err
 	}
+	wait = max(time.Until(deadline), readyPoll).Round(time.Second)
 	fmt.Fprintf(e.Out, "waiting up to %s for the new anchor to reach the head of the chain\n", wait)
 	if err := e.awaitReady(l, &c, &sp.anchor, wait); err != nil {
 		return fmt.Errorf("%w; the operation is not sent and expires at %s", err, optext.Stamp(notAfter))

@@ -403,7 +403,7 @@ MUTANTS = {
     "snapRecordsRefused": [("anchor/snap.go", "\t\tif errs[i] != nil {\n\t\t\tcontinue", "\t\tif errs[i] != nil && false {\n\t\t\tcontinue")],
     "snapAnchorsAfter": [("anchor/snap.go", "snapshot.AnchorsOf(a.s, sn.before)", "snapshot.AnchorsOf(a.s, a.s.Control().Anchors)")],
     "snapWriteBeforeVerify": [("anchor/snap.go", "\tres, err := snapshot.Verify(b,", "\tif err := a.store.Save(a.height, b); err != nil {\n\t\treturn err\n\t}\n\tres, err := snapshot.Verify(b,")],
-    "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt = 0, a.time\n", "")],
+    "snapRetryEveryBlock": [("anchor/snap.go", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, true\n", "\tsn.tried = true\n")],
     "snapNoFloor": [("anchor/snap.go", "\treturn since >= cfg.SnapshotMinSeconds && (", "\treturn (")],
     "snapPanicEscapes": [("anchor/snap.go", "\t\tif r := recover(); r != nil {\n\t\t\tsn.b = snapshot.Builder{}", "\t\tif r := any(nil); r != nil {\n\t\t\tsn.b = snapshot.Builder{}")],
     "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
@@ -3401,6 +3401,32 @@ PACKAGES.update({n: "agent/gate:Test.*" for n in ("gateNoSavedGrant", "gateDrift
 PACKAGES["mobileNoLive"] = "agent/mobile:TestPhoneAfterAnAnchorRemoval"
 PACKAGES["cliClimbToHighest"] = "cli:TestPulseFromSeveralAnchors"
 PACKAGES.update({n: "cli:TestPulseFromSeveralAnchors" for n in ("cliNoClimbAhead", "cliClimbAheadFirst")})
+
+FIRST_SNAPSHOT_MUTANTS = {
+    "firstSnapshotNever": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif setChanged {")],
+    "firstSnapshotAfterLoad": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif !s.tried || setChanged {")],
+    "firstSnapshotEveryBlock": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif s.last == 0 || setChanged {")],
+    "firstSnapshotNotMarked": [("anchor/snap.go", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, true\n", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, sn.tried\n")],
+    "setChangeNoSnapshot": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif s.last == 0 && !s.tried {")],
+    "setChangeAnyBlock": [("anchor/app.go", "\tif a.snaps.due(&a.cfg, a.time, a.update == a.height) {", "\tif a.snaps.due(&a.cfg, a.time, a.update > 0) {")],
+    "cosignNoRetry": [("cli/anchor.go", "\tfor errors.Is(err, errNotUp) && time.Now().Before(deadline) {", "\tfor false && errors.Is(err, errNotUp) && time.Now().Before(deadline) {")],
+    "cosignRetriesRefusals": [("cli/anchor.go", "\tfor errors.Is(err, errNotUp) && time.Now().Before(deadline) {", "\tfor err != nil && time.Now().Before(deadline) {")],
+    "cosignNoDeadline": [("cli/anchor.go", "\tfor errors.Is(err, errNotUp) && time.Now().Before(deadline) {", "\tfor errors.Is(err, errNotUp) {")],
+    "post503NotUp": [("cli/anchor.go", " || errors.As(err, &hs) && hs.code == http.StatusServiceUnavailable\n", " || errors.As(err, &hs) && false\n")],
+    "cosignRefusedNotUp": [("cli/anchor.go", "\treturn errors.Is(err, syscall.ECONNREFUSED) || ", "\treturn ")],
+    "cosignTimeoutNotUp": [("cli/anchor.go", "\t\terrors.As(err, &ne) && ne.Timeout() || ", "\t\terrors.As(err, &ne) && false || ")],
+    "cosignWaitNotShared": [("cli/anchor.go", "\twait = max(time.Until(deadline), readyPoll).Round(time.Second)\n", "")],
+    "rulesAfterIntroduce": [("cli/anchor.go", "\tif ctl := s.Control(); ctl.Pending(now) {\n\t\tif err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {\n\t\t\treturn fmt.Errorf(\"rules %d from %s are pending: %w\", ctl.Next, optext.Stamp(ctl.At), err)\n\t\t}\n\t}\n", ""), ("cli/anchor.go", "\tif err := e.introduce(l, &c, tx); err != nil {\n\t\treturn err\n\t}\n", "\tif err := e.introduce(l, &c, tx); err != nil {\n\t\treturn err\n\t}\n\tif ctl := s.Control(); ctl.Pending(now) {\n\t\tif err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {\n\t\t\treturn fmt.Errorf(\"rules %d from %s are pending: %w\", ctl.Next, optext.Stamp(ctl.At), err)\n\t\t}\n\t}\n")],
+    "notUpNoReset": [("cli/anchor.go", " || errors.Is(err, syscall.ECONNRESET)", "")],
+    "notUpNoHost": [("cli/anchor.go", " || errors.Is(err, syscall.EHOSTUNREACH)", "")],
+    "notUpNoNet": [("cli/anchor.go", " || errors.Is(err, syscall.ENETUNREACH)", "")],
+    "rulesBeforeNothing": [("cli/anchor.go", "\t\tif err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); err != nil {", "\t\tif err := e.newcomerRules(s.ChainID(), &c, &sp.anchor, ctl.Next); false && err != nil {")],
+}
+MUTANTS.update(FIRST_SNAPSHOT_MUTANTS)
+PACKAGES.update({n: "anchor:TestFirstSnapshotAtTheFirstBlock|TestSnapshotAtEverySetChange|TestRestartBeforeFirstSnapshot|TestSnapshotAtAnchorSet|TestSnapshotPolicy|TestFailedFirstSnapshotFollowsTheSchedule" for n in ("firstSnapshotNever", "firstSnapshotAfterLoad", "firstSnapshotEveryBlock", "firstSnapshotNotMarked", "setChangeNoSnapshot", "setChangeAnyBlock")})
+PACKAGES.update({n: "cli:TestAnchorAdd.*" for n in ("cosignNoRetry", "post503NotUp", "cosignRefusedNotUp", "cosignTimeoutNotUp", "cosignWaitNotShared", "rulesBeforeNothing", "rulesAfterIntroduce")})
+PACKAGES.update({n: "cli:TestNotUp" for n in ("notUpNoReset", "notUpNoHost", "notUpNoNet")})
+PACKAGES.update({n: "cli:TestAnchorAddStopsWaitingForTheNewcomer" for n in ("cosignRetriesRefusals", "cosignNoDeadline")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -11,9 +11,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -84,8 +88,11 @@ type joinRig struct {
 	down   map[int]bool
 	set    []int
 	lag    bool
+	refuse atomic.Int32
+	stall  atomic.Int32
 	served struct {
 		cosign    func(d *draft.Draft) []byte
+		down      int
 		height    func(l uint64) uint64
 		introduce int
 		signers   []int
@@ -202,13 +209,23 @@ func newJoinRig(t *testing.T, rules uint64) *joinRig {
 	writeChain(t, s, chainJSON(anchorURL))
 	r.dials[ncAddr] = strings.TrimPrefix(r.p.start(r.ncSig, http.HandlerFunc(r.serveNewcomer)), "https://")
 	s.e.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if to, ok := r.dials[addr]; ok {
+		if addr == ncAddr && r.refuse.Add(-1) >= 0 {
+			addr = "127.0.0.1:1"
+		} else if addr == ncAddr && r.stall.Add(-1) >= 0 {
+			return nil, stalled{}
+		} else if to, ok := r.dials[addr]; ok {
 			addr = to
 		}
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}
 	return r
 }
+
+type stalled struct{}
+
+func (stalled) Error() string   { return "i/o timeout" }
+func (stalled) Timeout() bool   { return true }
+func (stalled) Temporary() bool { return true }
 
 func (r *joinRig) anchorHandler(i int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) { r.serveAnchor(i, w, req) })
@@ -276,6 +293,11 @@ func (r *joinRig) serveNewcomer(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprintf(w, `{"result":{"response":{"version":%q,"app_version":"0"}}}`, r.served.rules)
 	case "/anchor-set":
 		r.note("anchor-set")
+		if r.served.down > 0 {
+			r.served.down--
+			http.Error(w, "anchor: not started", http.StatusServiceUnavailable)
+			return
+		}
 		lim := params.Default().Limits
 		d, err := draft.Decode(body, &lim)
 		if err != nil {
@@ -349,6 +371,128 @@ func TestAnchorAddCoSignsIntroducesWaitsAndSubmits(t *testing.T) {
 	}
 }
 
+func TestAnchorAddWaitsForTheNewcomerToStart(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.served.down = 2
+	out, err := r.add()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "to start") || !strings.Contains(out, "added in block") {
+		t.Fatalf("output:\n%s", out)
+	}
+	if got := r.seen(); len(got) < 3 || got[0] != "anchor-set" || got[1] != "anchor-set" || got[2] != "anchor-set" {
+		t.Fatalf("steps %q", got)
+	}
+}
+
+func TestAnchorAddRetriesWhileTheNewcomerIsNotUp(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		setup   func(r *joinRig)
+		pending bool
+	}{
+		{"the connection refused", func(r *joinRig) { r.refuse.Store(2) }, false},
+		{"the connection timing out", func(r *joinRig) { r.stall.Store(2) }, false},
+		{"503 while it starts", func(r *joinRig) { r.served.down = 2 }, false},
+		{"a pending Upgrade and a newcomer that starts later", func(r *joinRig) { r.refuse.Store(2) }, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newJoinRig(t, 1)
+			if c.pending {
+				r.impl = 2
+				r.served.rules = "writ-anchor/2 rules 2"
+				r.pendingUpgrade()
+			}
+			c.setup(r)
+			out, err := r.add("-wait", "30s")
+			if err != nil || !strings.Contains(out, "to start") || !strings.Contains(out, "added in block") {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		})
+	}
+}
+
+func TestAnchorAddWaitIsOneDeadline(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.refuse.Store(2)
+	r.behind()
+	start := time.Now()
+	out, err := r.add("-wait", "3s")
+	if took := time.Since(start); err == nil || !strings.Contains(err.Error(), "the chain at") || !strings.Contains(out, "to start") || took < 2500*time.Millisecond || took > 4500*time.Millisecond {
+		t.Fatalf("took %s: %v\n%s", took, err, out)
+	}
+}
+
+func TestNotUp(t *testing.T) {
+	sys := func(e syscall.Errno) error {
+		return &url.Error{Op: "Post", URL: "https://x", Err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", e)}}
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"refused", sys(syscall.ECONNREFUSED), true},
+		{"reset", sys(syscall.ECONNRESET), true},
+		{"host unreachable", sys(syscall.EHOSTUNREACH), true},
+		{"network unreachable", sys(syscall.ENETUNREACH), true},
+		{"timeout", &url.Error{Op: "Post", URL: "https://x", Err: stalled{}}, true},
+		{"503", &httpStatus{code: http.StatusServiceUnavailable}, true},
+		{"400", &httpStatus{code: http.StatusBadRequest}, false},
+		{"403", &httpStatus{code: http.StatusForbidden}, false},
+		{"404", &httpStatus{code: http.StatusNotFound}, false},
+		{"tls", &url.Error{Op: "Post", URL: "https://x", Err: errors.New("tls: bad certificate")}, false},
+		{"eof", io.EOF, false},
+	} {
+		if got := notUp(c.err); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestAnchorAddStopsWaitingForTheNewcomer(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(r *joinRig)
+		wait  string
+		want  string
+		asks  int
+	}{
+		{"a refusal ends it at once", func(r *joinRig) { r.served.cosign = func(*draft.Draft) []byte { return nil } }, "1m", "removes this anchor", 1},
+		{"a newcomer that never starts ends it at the wait", func(r *joinRig) { r.served.down = 1 << 20 }, "2s", "not started", 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newJoinRig(t, 1)
+			c.setup(r)
+			type result struct {
+				out string
+				err error
+			}
+			done := make(chan result, 1)
+			start := time.Now()
+			go func() {
+				out, err := r.add("-wait", c.wait)
+				done <- result{out, err}
+			}()
+			select {
+			case res := <-done:
+				if res.err == nil || !strings.Contains(res.err.Error()+res.out, c.want) {
+					t.Fatalf("%v\n%s", res.err, res.out)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatalf("still waiting after %s", time.Since(start))
+			}
+			if took := time.Since(start); took > 10*time.Second {
+				t.Fatalf("took %s", took)
+			}
+			if n := strings.Count(strings.Join(r.seen(), " "), "anchor-set"); c.asks > 0 && n != c.asks {
+				t.Fatalf("asked the newcomer %d times", n)
+			}
+		})
+	}
+}
+
 func TestAnchorAddWithAPendingUpgradeTheNewcomerImplements(t *testing.T) {
 	r := newJoinRig(t, 1)
 	r.pendingUpgrade()
@@ -368,12 +512,13 @@ func TestAnchorAddWithAPendingUpgradeTheNewcomerImplements(t *testing.T) {
 
 func TestAnchorAddRefuses(t *testing.T) {
 	for _, c := range []struct {
-		name    string
-		rules   uint64
-		setup   func(r *joinRig)
-		args    []string
-		want    string
-		contact bool
+		name       string
+		rules      uint64
+		setup      func(r *joinRig)
+		args       []string
+		want       string
+		contact    bool
+		cosignOnly bool
 	}{
 		{name: "rules 0", rules: 0, want: "needs rules 1"},
 		{name: "another chain", rules: 1, setup: func(r *joinRig) { r.spec = strings.TrimSuffix(r.spec, "writ") + "other" }, want: "is for chain"},
@@ -404,7 +549,8 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "root drafts queued", rules: 1, setup: func(r *joinRig) {
 			r.s.run("op root-keys -as root -keys root-key -threshold 1")
 		}, want: "one change at a time"},
-		{name: "the newcomer not answering", rules: 1, setup: func(r *joinRig) { r.dials[ncAddr] = "127.0.0.1:1" }, want: "did not co-sign", contact: true},
+		{name: "the newcomer not answering", rules: 1, setup: func(r *joinRig) { r.dials[ncAddr] = "127.0.0.1:1" }, args: []string{"-wait", "2s"}, want: "did not co-sign", contact: true},
+		{name: "the newcomer not started within the wait", rules: 1, setup: func(r *joinRig) { r.served.down = 1 << 20 }, args: []string{"-wait", "2s"}, want: "not started", contact: true},
 		{name: "the newcomer refusing", rules: 1, setup: func(r *joinRig) { r.served.cosign = func(*draft.Draft) []byte { return nil } }, want: "removes this anchor", contact: true},
 		{name: "a wrong pin", rules: 1, setup: func(r *joinRig) {
 			r.dials[ncAddr] = strings.TrimPrefix(r.p.start(2, http.HandlerFunc(r.serveNewcomer)), "https://")
@@ -424,11 +570,11 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2, 1} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
 		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = pulseLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
 		{name: "a pulse without the newcomer's signature", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{0} }, args: []string{"-wait", "1s"}, want: "no signature of its own", contact: true},
-		{name: "a pending Upgrade the newcomer does not implement", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "implements rules up to 1"},
+		{name: "a pending Upgrade the newcomer does not implement", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "implements rules up to 1", contact: true, cosignOnly: true},
 		{name: "a pending Upgrade and a newcomer without abci_info", rules: 1, setup: func(r *joinRig) {
 			r.pendingUpgrade()
 			r.served.rules = ""
-		}, want: "does not report its rules"},
+		}, want: "does not report its rules", contact: true, cosignOnly: true},
 		{name: "the newcomer's pulse by another key", rules: 1, setup: func(r *joinRig) { r.ncSig = 2 }, args: []string{"-wait", "1s"}, want: "not signed by the key of the spec", contact: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -441,7 +587,7 @@ func TestAnchorAddRefuses(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q\n%s", err, c.want, out)
 			}
-			if got := r.seen(); slices.Contains(got, "broadcast") || !c.contact && len(got) > 0 {
+			if got := r.seen(); slices.Contains(got, "broadcast") || !c.contact && len(got) > 0 || c.cosignOnly && !slices.Equal(got, []string{"anchor-set"}) {
 				t.Fatalf("steps %q", got)
 			}
 			if n := len(r.ledger().State().Control().Anchors); n != before {

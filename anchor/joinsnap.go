@@ -88,6 +88,7 @@ type joined struct {
 type Joined struct {
 	Height    int64
 	Compared  int
+	Others    int
 	ListsDone bool
 }
 
@@ -162,7 +163,13 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	if err := install(cfg, nc, jn, j.Trust, done); err != nil {
 		return Joined{}, err
 	}
-	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared, ListsDone: done}, nil
+	st, others := jn.checked.Result.State, 0
+	for _, a := range set {
+		if !slices.Contains(source, st.Key(a.Freshness).ID) {
+			others++
+		}
+	}
+	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared, Others: others, ListsDone: done}, nil
 }
 
 func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {

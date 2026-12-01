@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"fmt"
+	"io"
+	mrand "math/rand/v2"
 	stdnet "net"
 	"os"
 	"os/exec"
@@ -56,14 +58,19 @@ func Pub(k *sig.PrivateKey) op.PubKey {
 
 func FreeBase(t testing.TB, n int) int {
 	t.Helper()
-	for base := 30000 + int(time.Now().UnixNano()%20000); base < 60000; base += 3 * n {
+	for base := 30000 + mrand.IntN(20000); base < 60000; base += 3 * n {
 		ok := true
-		var ls []stdnet.Listener
+		var ls []io.Closer
 		for p := base; p < base+3*n && ok; p++ {
 			l, err := stdnet.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
 			ok = err == nil
 			if ok {
 				ls = append(ls, l)
+				u, err := stdnet.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", p))
+				ok = err == nil
+				if ok {
+					ls = append(ls, u)
+				}
 			}
 		}
 		for _, l := range ls {

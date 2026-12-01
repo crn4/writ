@@ -204,6 +204,9 @@ func TestRetainOff(t *testing.T) {
 func TestRetainAfterARestart(t *testing.T) {
 	w, _ := retainNet(t, true, 0)
 	w.retainBlocks(30)
+	if w.app.snaps.last != w.app.height {
+		t.Fatalf("the restart needs a snapshot at the head %d, the last is %d", w.app.height, w.app.snaps.last)
+	}
 	a, err := New(w.app.verify, w.app.cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -387,6 +390,9 @@ func TestRetainCountsBlocksAtCommit(t *testing.T) {
 	var reported []int64
 	w.app.onBytes = func(_, held, _ int64) { reported = append(reported, held) }
 	w.retainBlocks(20)
+	if w.app.snaps.last != w.app.height {
+		t.Fatalf("the restart needs a snapshot at the head %d, the last is %d", w.app.height, w.app.snaps.last)
+	}
 	if w.app.store.cum < 1000*int64(len(w.log)-1) || len(reported) == 0 || reported[len(reported)-1] < 1000 {
 		t.Fatalf("counted %d bytes for %d blocks, reported %v", w.app.store.cum, len(w.log), reported)
 	}

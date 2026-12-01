@@ -36,6 +36,7 @@ type snapshots struct {
 	arena    []byte
 	ops      int
 	triedAt  uint64
+	tried    bool
 	last     int64
 	lastAt   uint64
 	before   []state.Anchor
@@ -81,9 +82,12 @@ func (s *snapshots) record(height, t uint64, txs [][]byte, errs []error) {
 	}
 }
 
-func (s *snapshots) due(cfg *Config, t uint64) bool {
+func (s *snapshots) due(cfg *Config, t uint64, setChanged bool) bool {
 	if s.off || s.genesis == nil || t < s.triedAt {
 		return false
+	}
+	if s.last == 0 && !s.tried || setChanged {
+		return true
 	}
 	since := t - s.triedAt
 	return since >= cfg.SnapshotMinSeconds && (s.ops >= cfg.SnapshotOps || since >= cfg.SnapshotSeconds)
@@ -91,7 +95,7 @@ func (s *snapshots) due(cfg *Config, t uint64) bool {
 
 func (a *App) snapshot() {
 	sn := &a.snaps
-	sn.ops, sn.triedAt = 0, a.time
+	sn.ops, sn.triedAt, sn.tried = 0, a.time, true
 	begin := time.Now()
 	err := a.writeSnapshot()
 	if sn.onResult != nil {
