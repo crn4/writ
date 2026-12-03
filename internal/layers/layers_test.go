@@ -1,0 +1,185 @@
+package layers
+
+import (
+	"bufio"
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+const module = "github.com/crn4/writ"
+
+var (
+	heading     = regexp.MustCompile(`^## (\d+)\. `)
+	row         = regexp.MustCompile("^\\| `([a-z0-9/_-]+)` \\|")
+	coreAllowed = []string{"bytes", "cmp", "crypto", "crypto/ecdsa", "crypto/ed25519", "crypto/elliptic", "crypto/sha256", "encoding/asn1", "encoding/binary",
+		"encoding/hex", "errors", "filippo.io/edwards25519", "github.com/hdevalence/ed25519consensus", "hash", "io", "math", "math/big", "math/bits", "net/netip",
+		"slices", "strconv", "strings", "sync/atomic"}
+	cliUsers = []string{"agent/clichain", "agent/cmd/writ"}
+)
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func readMap(t *testing.T, root string) map[string]int {
+	t.Helper()
+	f, err := os.Open(filepath.Join(root, "docs", "packages.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	layers, layer := map[string]int{}, -1
+	s := bufio.NewScanner(f)
+	for s.Scan() {
+		if m := heading.FindStringSubmatch(s.Text()); m != nil {
+			layer, _ = strconv.Atoi(m[1])
+			continue
+		}
+		if m := row.FindStringSubmatch(s.Text()); m != nil {
+			if layer < 0 {
+				t.Fatalf("%s is listed before any layer", m[1])
+			}
+			if _, dup := layers[m[1]]; dup {
+				t.Fatalf("%s is listed twice", m[1])
+			}
+			layers[m[1]] = layer
+		}
+	}
+	if err := s.Err(); err != nil || len(layers) < 50 {
+		t.Fatalf("the package map has %d packages: %v", len(layers), err)
+	}
+	return layers
+}
+
+type pkg struct {
+	path    string
+	imports []string
+}
+
+func list(t *testing.T, root string) []pkg {
+	t.Helper()
+	seen := map[string]pkg{}
+	for _, dir := range []string{".", "agent", "anchor"} {
+		for _, goos := range []string{"darwin", "linux", "android", "ios", "windows"} {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", "live,stand,nat,macstand,snapstand,retainshort", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
+			cmd.Dir = filepath.Join(root, dir)
+			cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=-p=1")
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			cancel()
+			if err != nil {
+				t.Fatalf("go list in %s for %s: %v\n%s", dir, goos, err, stderr.String())
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+				f := strings.Fields(line)
+				if len(f) == 0 || f[0] != module && !strings.HasPrefix(f[0], module+"/") {
+					continue
+				}
+				p := seen[f[0]]
+				p.path = f[0]
+				for _, i := range f[1:] {
+					if !slices.Contains(p.imports, i) {
+						p.imports = append(p.imports, i)
+					}
+				}
+				seen[f[0]] = p
+			}
+		}
+	}
+	out := make([]pkg, 0, len(seen))
+	for _, p := range seen {
+		out = append(out, p)
+	}
+	return out
+}
+
+func short(path string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(path, module), "/")
+}
+
+func TestLayers(t *testing.T) {
+	root := repoRoot(t)
+	layers := readMap(t, root)
+	pkgs := list(t, root)
+	found := map[string]bool{}
+	byName := map[string]pkg{}
+	for _, p := range pkgs {
+		byName[short(p.path)] = p
+	}
+	for _, p := range pkgs {
+		name := short(p.path)
+		found[name] = true
+		own, ok := layers[name]
+		if !ok {
+			t.Errorf("%s is not in docs/packages.md", name)
+			continue
+		}
+		anchor := name == "anchor" || strings.HasPrefix(name, "anchor/")
+		for _, imp := range p.imports {
+			switch {
+			case imp == module || strings.HasPrefix(imp, module+"/"):
+				dep := short(imp)
+				l, ok := layers[dep]
+				switch {
+				case !ok:
+					t.Errorf("%s imports %s, which is not in docs/packages.md", name, dep)
+				case dep == "agent/clichain" && name != "agent/cmd/writ":
+					t.Errorf("%s imports agent/clichain; only the writ command uses it", name)
+				case ok && l > own:
+					t.Errorf("%s (layer %d) imports %s (layer %d)", name, own, dep, l)
+				case ok && own == 1 && l != 1:
+					t.Errorf("%s is in the core and imports %s (layer %d)", name, dep, l)
+				case ok && l == 5 && own != 5 && !slices.Contains(cliUsers, name):
+					t.Errorf("%s imports %s; only the CLI uses its packages", name, dep)
+				case !anchor && own < 8 && (dep == "anchor" || strings.HasPrefix(dep, "anchor/")):
+					t.Errorf("%s imports %s; only the anchor uses the anchor's packages", name, dep)
+				}
+			case own == 1 && !slices.Contains(coreAllowed, imp):
+				t.Errorf("%s is in the core and imports %s", name, imp)
+			case strings.Contains(imp, "cometbft") && !anchor:
+				t.Errorf("%s imports %s; only the anchor may use CometBFT", name, imp)
+			case strings.HasPrefix(imp, "golang.zx2c4.com/wireguard") && own < 6:
+				t.Errorf("%s (layer %d) imports %s; only applications use WireGuard", name, own, imp)
+			}
+		}
+	}
+	for name := range layers {
+		if !found[name] {
+			t.Errorf("docs/packages.md lists %s, which does not exist", name)
+		}
+	}
+	closure := map[string]bool{}
+	var walk func(string)
+	walk = func(name string) {
+		if closure[name] {
+			return
+		}
+		closure[name] = true
+		for _, imp := range byName[name].imports {
+			if imp == module || strings.HasPrefix(imp, module+"/") {
+				walk(short(imp))
+			}
+		}
+	}
+	walk("fold")
+	for name, l := range layers {
+		if (l == 1) != closure[name] {
+			t.Errorf("%s: layer %d, but in the fold's closure: %v; the core is exactly the fold and what it imports", name, l, closure[name])
+		}
+	}
+}

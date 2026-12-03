@@ -118,7 +118,7 @@ func (e *Env) chainMode() bool {
 func parseRPC(s string) ([]string, error) {
 	rpc := split(s)
 	for i, u := range rpc {
-		if !chain.ValidURL(u) || slices.Contains(rpc[:i], u) {
+		if !bundle.ValidURL(u) || slices.Contains(rpc[:i], u) {
 			return nil, chain.ErrURL
 		}
 	}
@@ -185,7 +185,7 @@ func (n *entryConfig) valid() error {
 		return fmt.Errorf("chain.json entry: no anchors: %w", ErrValue)
 	}
 	for _, a := range as {
-		if !chain.ValidURL(a.URL) || strings.HasSuffix(a.URL, "/") {
+		if !bundle.ValidURL(a.URL) || strings.HasSuffix(a.URL, "/") {
 			return fmt.Errorf("chain.json entry url %q: %w", a.URL, ErrValue)
 		}
 		if a.Relay != "" {

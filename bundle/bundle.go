@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/crn4/writ/anchortls"
-	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/genesis"
@@ -46,7 +45,7 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 	seen := make([]netip.AddrPort, len(as))
 	for i, a := range as {
 		u, err := url.Parse(a.URL)
-		if err != nil || !chain.ValidURL(a.URL) || u.Path != "" {
+		if err != nil || !ValidURL(a.URL) || u.Path != "" {
 			return nil, ErrAnchorURL
 		}
 		h, err := netip.ParseAddrPort(u.Host)
@@ -241,3 +240,9 @@ func validName(name, network string) bool {
 }
 
 func (n *Network) ChainID() []byte { return []byte(n.Genesis.ChainID) }
+
+func ValidURL(addr string) bool {
+	u, err := url.Parse(addr)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" &&
+		(u.Path == "" || u.Path == "/")
+}

@@ -41,10 +41,11 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 
 ## Code
 
+`docs/packages.md` maps every package to its layer; `internal/layers` enforces it.
+
 ```sh
-go test ./...
-(cd agent && go test -short ./...)   # agent, the writ command and the phone core
-(cd anchor && go test ./...)         # anchor; -short skips the tests that run CometBFT networks
+./check.sh            # gofmt, go vet of the three modules on darwin and linux with every build tag set (windows for the root and anchor modules, android for the phone core when the NDK is installed), mutant patterns, go test -short
+./check.sh full       # the same without -short (CometBFT networks included)
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
 ```

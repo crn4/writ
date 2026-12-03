@@ -499,7 +499,7 @@ MUTANTS = {
     'tlsAnyAnchor': [('anchortls/anchortls.go', '\t\treturn nil\n\t}\n\treturn ErrAnchor\n}', '\t\treturn nil\n\t}\n\treturn nil\n}')],
     'tlsNoDomain': [('anchortls/anchortls.go', '\tdst = append(dst, domain...)\n\tdst = codec.AppendBytes(dst, b.ChainID)', '\tdst = codec.AppendBytes(dst, b.ChainID)')],
     'tlsAnyCertKind': [('anchortls/anchortls.go', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); !ok {', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); false && !ok {')],
-    'chainURLPlain': [('chain/chain.go', 'u.Scheme == "https"', '(u.Scheme == "https" || u.Scheme == "http")')],
+    'chainURLPlain': [('bundle/bundle.go', 'u.Scheme == "https"', '(u.Scheme == "https" || u.Scheme == "http")')],
     'agentURLPlain': [('agent/config/config.go', 'u.Scheme != "https"', 'u.Scheme != "https" && u.Scheme != "http"')],
     'agentURLName': [('agent/config/config.go', '\ta, err := netip.ParseAddr(u.Hostname())\n\treturn err == nil && !params.CarrierGrade.Contains(a.Unmap())', '\t_ = netip.IPv4Unspecified\n\treturn true')],
     'anchorNoRenew': [('anchor/service.go', 'now.Before(c.Leaf.NotAfter.Add(-time.Duration(n.cfg.TLSRenewHours)*time.Hour))', 'true')],
@@ -801,8 +801,8 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart")
-NOT_COPIED = ("model", "private", "ios", "macos", "bench", "docs", "assets")
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart", "docs")
+NOT_COPIED = ("model", "private", "ios", "macos", "bench", "assets")
 
 
 def uncopied(src=None):
@@ -2196,7 +2196,7 @@ PHONE_MUTANTS = {
     "phoneWakeKeepsTunnel": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n", "")],
     "phoneNoRoundRetry": [("agent/mobile/mobile.go", "return r.force.Swap(false) || retry || r.g.Due(applied)", "return r.force.Swap(false) || retry && false || r.g.Due(applied)")],
     "phoneServerAnyPeer": [("agent/mobile/mobile.go", "\t\tif id(peers[j].Node) == server {", "\t\tif id(peers[j].Node) == server || true {")],
-    "bundleTrailingSlash": [("bundle/bundle.go", "!chain.ValidURL(a.URL) || u.Path != \"\" {", "!chain.ValidURL(a.URL) {")],
+    "bundleTrailingSlash": [("bundle/bundle.go", "!ValidURL(a.URL) || u.Path != \"\" {", "!ValidURL(a.URL) {")],
     "phoneForgetsHead": [("agent/mobile/mobile.go", "\tif last == c.root.trust {\n", "\tif true {\n")],
     "phoneRefusalIgnored": [("agent/mobile/mobile.go", "st == follow.Refused {\n\t\treturn false, err", "st == follow.Refused && false {\n\t\treturn false, err")],
     "bundleAnyAddress": [("bundle/bundle.go", "err != nil || a != n.Address {", "err != nil || a != n.Address && false {")],
@@ -2400,7 +2400,7 @@ INVITE_MUTANTS = {
     "inviteURLSlash": [("invite/ticket.go", " || strings.HasSuffix(s, \"/\")", "")],
     "inviteURLAnyByte": [("invite/ticket.go", "\t\tif s[i] <= ' ' || s[i] >= 0x7f {", "\t\tif false {")],
     "inviteConfirmShares": [("invite/guest.go", "x.Decode(slices.Clone(g.raw), &lim)", "x.Decode(g.raw, &lim)")],
-    "chainURLForceQuery": [("chain/chain.go", " && !u.ForceQuery", "")],
+    "chainURLForceQuery": [("bundle/bundle.go", " && !u.ForceQuery", "")],
     "draftAddUnverified": [("draft/draft.go", "\tif !pub.Verify(d.Message(), s) {\n\t\treturn ErrSignature\n\t}\n", "\t_ = pub\n")],
 }
 MUTANTS.update(INVITE_MUTANTS)
@@ -3499,6 +3499,20 @@ HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.heavy.wrap(n.c
 HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.heavy.wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.heavy.wrap(maxBlocksQuery, n.serveAnchorSet)")]
 MUTANTS.update(HEAVY_BODY_MUTANTS)
 PACKAGES.update({n: "anchor:TestHeavyRequestsLimited|TestSlowBodyHoldsNoSlot|TestRPCHasItsOwnLimit|TestBodyDeadlineEnds|TestIntroduceAnswersByOutcome|TestAnchorSetAnswersByOutcome|TestServiceLimitsHeavyRequests|TestRPCLimitsConfig|TestRequestLimitsFromTheConfig" for n in HEAVY_BODY_MUTANTS})
+
+LAYER_MUTANTS = {
+    "layersCoreOnTop": [("docs/packages.md", "## 1. Core", "## 9. Core")],
+    "layersCLIBelowLedger": [("docs/packages.md", "| `queue` | the queue of drafts |\n", ""), ("docs/packages.md", "| `merkle` | the hash tree over facts |\n", "| `merkle` | the hash tree over facts |\n| `queue` | the queue of drafts |\n")],
+    "layersMissingPackage": [("docs/packages.md", "| `tint` | terminal colours |\n", "")],
+    "layersGhostPackage": [("docs/packages.md", "| `tint` | terminal colours |\n", "| `tint` | terminal colours |\n| `ghost` | nothing |\n")],
+    "layersCoreUsesBase": [("merkle/merkle.go", "import (\n\t\"crypto/sha256\"\n", "import (\n\t\"crypto/sha256\"\n\t_ \"github.com/crn4/writ/internal/osfile\"\n")],
+    "layersCoreUsesTime": [("merkle/merkle.go", "import (\n\t\"crypto/sha256\"\n", "import (\n\t\"crypto/sha256\"\n\t_ \"time\"\n")],
+    "layersAgentUsesAnchor": [("agent/keys/keys.go", "\t\"github.com/crn4/writ/codec\"\n", "\t\"github.com/crn4/writ/codec\"\n\t_ \"github.com/crn4/writ/anchor/cmtblock\"\n")],
+    "layersPhoneUsesCLIChain": [("agent/mobile/enrol.go", "\t\"github.com/crn4/writ/bundle\"\n", "\t\"github.com/crn4/writ/bundle\"\n\t_ \"github.com/crn4/writ/agent/clichain\"\n")],
+    "layersPhoneUsesCLI": [("agent/mobile/enrol.go", "\t\"github.com/crn4/writ/bundle\"\n", "\t\"github.com/crn4/writ/bundle\"\n\t_ \"github.com/crn4/writ/chain\"\n")],
+}
+MUTANTS.update(LAYER_MUTANTS)
+PACKAGES.update({n: "internal/layers:TestLayers" for n in LAYER_MUTANTS})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
 )
@@ -125,5 +125,5 @@ func validURL(s string) bool {
 			return false
 		}
 	}
-	return chain.ValidURL(s)
+	return bundle.ValidURL(s)
 }

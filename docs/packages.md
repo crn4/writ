@@ -1,0 +1,140 @@
+# Package map
+
+Every Go package of the three modules, by layer. `internal/layers` (a test of the root module, so part of `./check.sh`) checks, for the code built on darwin, linux, android, ios and windows for arm64 with cgo and the build tags `live`, `stand`, `nat`, `macstand`, `snapstand` and `retainshort` (test files excluded): every package is listed here, every listed package exists, and every package imported from this module is listed; a package imports only packages of its own layer or of a lower one; the core (layer 1) is exactly the fold and what it imports, imports nothing outside the core and only an allowed set of standard and crypto packages; only the `writ` command and `agent/clichain` use the CLI's packages, and only the `writ` command uses `agent/clichain`; only the anchor uses CometBFT, and only the anchor and test helpers use the anchor's packages; WireGuard is used from layer 6 up; test helpers are imported by no package outside layer 8. A change in the core goes through the full check (model, mutants, differential test).
+
+## 0. Base
+
+| Package | Purpose |
+|---|---|
+| `internal/osfile` | atomic file writes, directory sync, private-file checks, locks |
+
+## 1. Core
+
+| Package | Purpose |
+|---|---|
+| `codec` | the canonical binary encoding |
+| `sig` | signature algorithms and batch verification |
+| `merkle` | the hash tree over facts |
+| `params` | network parameters and address rules |
+| `op` | operations, envelopes and their encoding |
+| `state` | the network state, its journal and rollback |
+| `access` | the access table built from the state |
+| `authz` | rights and limits of authors |
+| `fold` | applying blocks of operations to the state |
+
+## 2. Ledger
+
+| Package | Purpose |
+|---|---|
+| `genesis` | the genesis file |
+| `regen` | the Regenesis record |
+| `regenfile` | Regenesis export files |
+| `block` | CometBFT headers and commits checked without CometBFT |
+| `snapshot` | client snapshots: format, building, checking |
+| `snapstart` | fetching blocks and snapshots from anchors |
+| `ledger` | the block log on disk |
+
+## 3. Policy
+
+| Package | Purpose |
+|---|---|
+| `prefix` | prefix trees |
+| `dataplane` | a node's view of the data plane from the state |
+| `filter` | the packet filter |
+| `dns` | DNS answers from the state |
+| `nodes` | the directory of nodes for anchors and relays |
+
+## 4. Protocol
+
+| Package | Purpose |
+|---|---|
+| `keyfile` | sealed key files |
+| `fresh` | anchor pulses and the freshness rule |
+| `delegation` | delegations to pool members |
+| `draft` | operation drafts to be signed |
+| `endpoint` | node endpoint records |
+| `intro` | pool member introductions |
+| `relay` | the relay's packet format |
+| `probe` | address probes |
+| `anchortls` | anchor certificates and TLS pinning |
+| `bundle` | the network package a device joins with |
+| `invite` | invitations |
+| `invite/mailbox` | the anchor mailbox client |
+| `optext` | operations as text |
+
+## 5. Command line
+
+| Package | Purpose |
+|---|---|
+| `chain` | CometBFT RPC client of the CLI |
+| `config` | the CLI configuration |
+| `queue` | the queue of drafts |
+| `qr` | QR codes |
+| `tint` | terminal colours |
+| `cli` | the `writ` commands |
+
+## 6. Applications
+
+| Package | Purpose |
+|---|---|
+| `agent/buildinfo` | the build's revision |
+| `agent/clock` | continuous clock and boot identity |
+| `agent/config` | the agent's configuration |
+| `agent/control` | the control socket |
+| `agent/bound` | binding sockets to interfaces |
+| `agent/netcfg` | socket options, listeners and interface addresses |
+| `agent/netwatch` | network change events |
+| `agent/nft` | nftables (Linux) |
+| `agent/pf` | pf (macOS) |
+| `agent/rtnl` | rtnetlink (Linux) |
+| `agent/rtsock` | routing sockets (macOS) |
+| `agent/privsep` | privilege separation between the root parent and the agent |
+| `agent/clientroute` | client routes through gateways |
+| `agent/forwarding` | gateway forwarding |
+| `agent/resolver` | the system resolver configuration |
+| `agent/routes` | the chosen routes file |
+| `agent/keys` | node and WireGuard keys |
+| `agent/gate` | the freshness gate |
+| `agent/roster` | which anchors a client asks |
+| `agent/follow` | following the chain from anchors |
+| `agent/chain` | the agent's and relay's chain |
+| `agent/clichain` | the CLI's chain |
+| `agent/tunnel` | the WireGuard tunnel |
+| `agent/reflex` | the bind that reaches peers through relays |
+| `agent/reach` | finding peers' endpoints |
+| `agent/member` | pool member mode |
+| `agent/members` | pool members as seen by a node |
+| `agent/peerview` | peers as shown to users |
+| `agent/dnsd` | the node's DNS service |
+| `agent/daemon` | the agent's main loop and plan |
+| `agent/statusd` | the status socket |
+| `agent/run` | the agent |
+| `agent/relayd` | the relay |
+| `agent/join` | joining a network with an invitation |
+| `agent/mobile` | the phone core |
+| `agent/mobile/bridge` | the phone core's bridge for the iOS and Android shells |
+| `anchor/cmtblock` | CometBFT headers and commits in the form of `block` |
+| `anchor` | the anchor |
+
+## 7. Commands
+
+| Package | Purpose |
+|---|---|
+| `agent/cmd/writ` | `writ` |
+| `agent/cmd/writ-agent` | `writ-agent` |
+| `agent/cmd/writ-relay` | `writ-relay` |
+| `agent/cmd/writ-ios` | the iOS core library |
+| `agent/cmd/writ-android` | the Android core library |
+| `anchor/cmd/writ-anchor` | `writ-anchor` |
+
+## 8. Test helpers
+
+| Package | Purpose |
+|---|---|
+| `internal/opgen` | operation scenarios for tests |
+| `internal/tmpbin` | building binaries for tests |
+| `internal/layers` | this map's check |
+| `agent/nft/nfttest` | nftables test helpers |
+| `agent/roster/rostertest` | roster test helpers |
+| `agent/join/jointest` | join test helpers |
+| `anchor/anchortest` | anchor networks for tests |

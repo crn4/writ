@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/crn4/writ/bundle"
 )
 
 var (
@@ -27,21 +29,15 @@ type Client struct {
 	max  int64
 }
 
-func ValidURL(addr string) bool {
-	u, err := url.Parse(addr)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" &&
-		(u.Path == "" || u.Path == "/")
-}
-
 func New(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*Client, error) {
-	if maxAnswer < 1 || tc == nil || !ValidURL(addr) {
+	if maxAnswer < 1 || tc == nil || !bundle.ValidURL(addr) {
 		return nil, ErrURL
 	}
 	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}}, max: maxAnswer}, nil
 }
 
 func NewClient(addr string, hc *http.Client, maxAnswer int64) (*Client, error) {
-	if maxAnswer < 1 || hc == nil || !ValidURL(addr) {
+	if maxAnswer < 1 || hc == nil || !bundle.ValidURL(addr) {
 		return nil, ErrURL
 	}
 	return &Client{base: strings.TrimSuffix(addr, "/"), http: hc, max: maxAnswer}, nil

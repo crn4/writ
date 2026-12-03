@@ -2,6 +2,7 @@ package snapshot
 
 import (
 	"errors"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -335,6 +336,7 @@ func TestVerifyThreadsAgree(t *testing.T) {
 }
 
 func TestVerifySigsReuse(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(max(4, runtime.GOMAXPROCS(0))))
 	p := DefaultParams()
 	for _, threads := range []int{1, 4} {
 		q := p
