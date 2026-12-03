@@ -216,7 +216,6 @@ MUTANTS = {
     "tunnelKeepsGone": [("agent/tunnel/tunnel.go", "\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n\t\t\ti++\n", "\t\t\ti++\n")],
     "tunnelStaleKeepsPeers": [("agent/tunnel/tunnel.go", "\tt.dev.RemoveAllPeers()\n", "")],
     "tunnelFailOpen": [("agent/tunnel/tunnel.go", "func (t *Tunnel) fail(err error) error {\n\tt.stale()\n", "func (t *Tunnel) fail(err error) error {\n")],
-    "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "; ok && e.IsValid() && e.Port() != 0 {", "; ok {")],
     "tunnelNoSortCheck": [("agent/tunnel/tunnel.go", "\tif !slices.IsSortedFunc(", "\tif false && !slices.IsSortedFunc(")],
     "daemonIgnoresFresh": [("agent/daemon/daemon.go", "\t\tif !d.g.Fresh() {\n", "\t\tif false {\n"), ("agent/daemon/daemon.go", "\tif !d.g.Fresh() {\n\t\td.down()\n\t\treturn nil", "\tif false {\n\t\td.down()\n\t\treturn nil")],
     "daemonNoCatchupGate": [("agent/daemon/daemon.go", "\t\tif !d.g.Fresh() {\n", "\t\tif false {\n")],
@@ -354,7 +353,6 @@ MUTANTS = {
     "netwatchNoCoalesce": [("agent/netwatch/netwatch.go", "\t\tselect {\n\t\tcase ch <- struct{}{}:\n\t\tdefault:\n\t\t}\n", "\t\tch <- struct{}{}\n")],
     "netwatchNoClose": [("agent/netwatch/netwatch.go", "\t\t<-ctx.Done()\n\t\tf.Close()\n", "\t\t<-ctx.Done()\n")],
     "netwatchAnyMessage": [("agent/netwatch/netwatch.go", "\t\t\tif relevant(buf[:n]) {\n", "\t\t\tif n > 0 {\n")],
-    "netwatchAnyRoute": [("agent/netwatch/netwatch_darwin.go", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn false", "\tcase unix.RTM_NEWADDR, unix.RTM_DELADDR, unix.RTM_IFINFO:\n\t\treturn true\n\t}\n\treturn true")],
     "daemonRetryWhileBehind": [("agent/daemon/daemon.go", "\tapplied := uint64(0)\n\tif caught {", "\tapplied := d.src.Height()\n\tif caught {")],
     "configPerPeerAboveCapacity": [("agent/config/config.go", ", c.Filter.PerPeer > c.Filter.Capacity,", ",")],
     "configCapacityPow2": [("agent/config/config.go", ", c.Filter.Capacity&(c.Filter.Capacity-1) != 0,", ",")],
@@ -377,16 +375,12 @@ MUTANTS = {
     "dpLookupAny": [("dataplane/dataplane.go", "\tif lo == len(c.byAddr) || c.byAddr[lo].addr != *addr {", "\tif lo == len(c.byAddr) {")],
     "genesisDefaultPrefix": [("genesis/genesis.go", "\tg.Params.NetworkPrefix = params.ULA{}\n", "")],
     "filterNoRecheck": [("filter/filter.go", "\t\tf.sh[i].keep(f.seed, valid)\n", "\t\t_, _ = valid, i\n")],
-    "filterOutboundUnchecked": [("filter/filter.go", "\tif !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {", "\tif !own || p.reply {")],
     "filterUnsolicitedReply": [("filter/filter.go", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {", "\t\tif !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) && !v.Policy.Permitted(v.Self, node, p.proto, p.sport) {")],
     "filterAnyPeer": [("filter/filter.go", "\tif !ok || from.differs(node, slot) {\n\t\treturn 0, 0, false", "\tif !ok {\n\t\treturn 0, 0, false")],
     "filterNotSelf": [("filter/filter.go", "\town := self(v, &p.dst)", "\town := true")],
     "filterStaleKeeps": [("filter/filter.go", "\t\tif v == nil {\n\t\t\treturn false\n\t\t}", "\t\tif v == nil {\n\t\t\treturn true\n\t\t}")],
-    "filterFragments": [("filter/fragments.go", "\tif !found || t.slots[i].until <= now {\n\t\treturn false", "\tif false {\n\t\treturn false")],
-    "filterReplyOpens": [("filter/filter.go", "\tif p.reply {\n\t\treturn 0, 0, false\n\t}\n\tfl := flow{", "\tfl := flow{")],
     "filterV4Mapped": [("filter/packet.go", "\t\tif v4mapped(&p.src) || v4mapped(&p.dst) {\n\t\t\treturn false\n\t\t}\n", "")],
     "filterEchoAny": [("filter/filter.go", "\treturn p.request == (out == sending)", "\treturn true")],
-    "filterRecheckReverse": [("filter/filter.go", "\t\tcase fl.out:\n\t\t\tok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))\n\t\tdefault:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))", "\t\tcase fl.out:\n\t\t\tok = v.Policy.Permitted(node, v.Self, fl.key.proto, flowPort(fl, false))\n\t\tdefault:\n\t\t\tok = v.Policy.Permitted(v.Self, node, fl.key.proto, flowPort(fl, true))")],
     "filterNoPerPeer": [("filter/filter.go", "\tif c.Add(1) > int32(f.cfg.PerPeer) || !s.insert(fl, h) {", "\tif c.Add(1) < 0 || !s.insert(fl, h) {")],
     "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("authz/bounds.go", "< len(start)\n", "< 2*len(start)\n")],
@@ -666,7 +660,7 @@ PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "refl
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
-PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "agent/gate:Test.*", "configSlackHalf": "agent/config:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
+PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "agent/gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})
@@ -964,7 +958,6 @@ def baseline_module(check):
 
 PACKAGES.update({"rpcNoAnchor": "./cli/:TestParseRPC"})
 PACKAGES.update({"configNoAnchor": "agent/config:Test.*"})
-PACKAGES.update({"stepTimeoutAsBlock": "agent/follow:TestStepTimeout.*"})
 
 
 PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("routeReservedIgnored", "routeReservedPartialByte", "routeReservedNoNetwork", "routeReservedContains")})
@@ -1038,11 +1031,6 @@ DNS_MUTANTS.update({
     'configParentWithinBudget': [('agent/config/config.go', ', c.Privsep.Timeout <= c.DNS.BusTimeout,', ',')],
 })
 GATEWAY_MUTANTS = {
-    'gwBlockedIgnored': [('filter/filter.go', '\tif _, blocked := fw.Blocked.Lookup(a); blocked {', '\tif false {')],
-    'gwLanOpensFlow': [('filter/filter.go', '\tif !own || p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {', '\tif p.reply || !v.Policy.Permitted(v.Self, node, p.proto, port(p.proto, p.dport)) {')],
-    'gwOptions': [('filter/filter.go', '\t\tif p.options || !via(v, node, k, &s.fam) {', '\t\tif !via(v, node, k, &s.fam) {')],
-    'gwNotGateway': [('filter/filter.go', '\tif !own && v.Forward == nil {\n\t\treturn 0, 0, false\n\t}', ''), ('filter/filter.go', '\tif fw == nil || self(v, a) {', '\tif fw == nil {\n\t\treturn true\n\t}\n\tif self(v, a) {')],
-    'errAnyPeer': [('filter/filter.go', '\treturn i >= 0 && s.slots[i].node == node', '\treturn i >= 0')],
     'errAnyDestination': [('filter/filter.go', '\tif p.dst != p.in.src {\n\t\treturn false', '\tif false {\n\t\treturn false')],
     'fragNoPeerLimit': [('filter/fragments.go', ' || t.counts[slot] >= int32(f.cfg.FragPeer)', '')],
     'fragKeptOnSwap': [('filter/fragments.go', '\tclear(t.slots)\n\tt.n = 0\n', '')],
@@ -1051,14 +1039,9 @@ GATEWAY_MUTANTS = {
     'fragFirstUnchecked': [('filter/filter.go', '\tcase p.frag == later:\n\t\treturn f.later(v, &p, false, &from)', '\tcase p.frag != whole:\n\t\treturn f.later(v, &p, false, &from) || p.frag == first')],
 }
 GATEWAY_MUTANTS.update({
-    'fwdNoBroadcast': [('filter/forward.go', '\t\tif b, ok := broadcast(c); ok {', '\t\tif b, ok := broadcast(c); ok && false {')],
-    'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range unroutable {', '\tfor _, p := range unroutable[:0] {')],
-    'fwdNoNetwork': [('filter/forward.go', '\tfw.Blocked.Insert(own, 48)\n', '')],
-    'fwdNoLocals': [('filter/forward.go', '\tfor _, a := range locals {', '\tfor _, a := range locals[:0] {')],
+    'fwdLocalsSkipped': [('filter/forward.go', '\tfor _, a := range locals {', '\tfor _, a := range locals[:0] {')],
 })
 KERNEL_MUTANTS = {
-    'fwdRestoreOverwrites': [('agent/forwarding/sysctl.go', ' && now == w.Wrote && w.Before != w.Wrote {', ' && now == now && w.Before != w.Wrote {')],
-    'fwdNoState': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\tin.apply(Removal(1))\n\t\treturn err\n\t}\n', '')],
     'fwdStateAnyPath': [('agent/forwarding/sysctl.go', 'if strings.HasPrefix(w.Path, filepath.Join(in.root, "net")+"/") && !strings.Contains(w.Path, "..") && in.savedAt(w.Path) < 0 {', 'if in.savedAt(w.Path) < 0 {')],
     'fwdForgetsOwnRA': [('agent/forwarding/sysctl.go', ' || in.savedAt(ra) >= 0 {', ' {')],
     'fwdForwardBeforeRules': [('agent/forwarding/sysctl.go', '\tif err := in.apply(Batch(&c, 1)); err != nil {\n\t\treturn err\n\t}\n', ''), ('agent/forwarding/sysctl.go', '\treturn nil\n}\n\nfunc read(', '\treturn in.apply(Batch(&c, 1))\n}\n\nfunc read(')],
@@ -1072,15 +1055,11 @@ KERNEL_MUTANTS = {
 }
 KERNEL_MUTANTS.update({
     'hashUnkeyedWord': [('filter/filter.go', 'mum(l0^s[0], l1^s[1]^k1)', 'mum(l0^s[0], l1^k1)')],
-    'fwdSavesLate': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\tin.apply(Removal(1))\n\t\treturn err\n\t}\n\tfor _, w := range writes {', '\tfor _, w := range writes {'), ('agent/forwarding/sysctl.go', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t\tin.save()\n\t}\n\treturn nil\n}')],
     'fwdNoIsolation': [('agent/forwarding/sysctl.go', '\t\t\tc.Isolate4 = w.Before == "0"', '\t\t\tc.Isolate4 = false')],
     'fwdDropsAwaySaved': [('agent/forwarding/sysctl.go', '\t\t\tin.set = append([]sysctl{w}, in.set...)', '\t\t\t_ = w')],
-    'fwdNeedsIPv6': [('agent/forwarding/sysctl.go', '\tif _, err := os.Stat(filepath.Join(in.root, "net/ipv6")); errors.Is(err, os.ErrNotExist) {\n\t\treturn writes\n\t}\n', '')],
     'configStateAnywhere': [('agent/config/config.go', '\tif !strings.HasPrefix(g.State, RunDir) || filepath.Clean(g.State) != g.State {', '\tif !strings.HasPrefix(g.State, "/") || filepath.Clean(g.State) != g.State {')],
 })
 PACKAGES.update({"hashUnkeyedWord": "./filter/", "configStateAnywhere": "agent/config:Test.*"})
-KERNEL_MUTANTS["rulesBridgesCut"] = [('agent/forwarding/rules.go', 'nft.Cmp(nft.CmpEq, nft.IfName("bridge"))}, then(nft.Accept))', 'nft.Cmp(nft.CmpEq, nft.IfName("bridge"))}, then(nft.Drop))')]
-PACKAGES.update({"rulesBridgesCut": "agent/forwarding:Test.*"})
 KERNEL_MUTANTS.update({
     'rulesBridgeUnmarked': [('agent/forwarding/rules.go', 'nft.BitwiseXor(u32(^c.Mark), u32(c.Mark)), nft.SetMeta(nft.MetaMark))', 'nft.BitwiseXor(u32(^c.Mark), u32(0)), nft.SetMeta(nft.MetaMark))')],
     'fwdMarkUnchecked': [('agent/forwarding/sysctl.go', '\tif cfg.Mark == 0 || cfg.Mark&(cfg.Mark-1) != 0 {', '\tif false {')],
@@ -1095,8 +1074,6 @@ KERNEL_MUTANTS.update({
     'fwdSavesLate': [('agent/forwarding/sysctl.go', '\tif err := in.save(); err != nil {\n\t\tin.set = nil\n\t\treturn err\n\t}\n', ''), ('agent/forwarding/sysctl.go', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}', '\t\t\tin.Remove()\n\t\t\treturn err\n\t\t}\n\t\tin.save()\n\t}\n\treturn nil\n}')],
     'fwdNeedsIPv6': [('agent/forwarding/sysctl.go', '\tif _, err := os.Stat(in.path("net/ipv6")); errors.Is(err, os.ErrNotExist) {\n\t\treturn writes\n\t}\n', '')],
 })
-del KERNEL_MUTANTS['rulesBridgesCut']
-MUTANTS.pop('rulesBridgesCut', None)
 KERNEL_MUTANTS.update({
     'rulesMarkNotCleared': [('agent/forwarding/rules.go', '\t\tbt.AddRule(nft.FamilyBridge, Table, "leaving", nft.Meta(nft.MetaMark), nft.Bitwise(u32(^c.Mark)), nft.SetMeta(nft.MetaMark))\n', '')],
     'rulesMarkNotClearedOnArrival': [('agent/forwarding/rules.go', '\t\tbt.AddRule(nft.FamilyInet, Table, "arriving", nft.Meta(nft.MetaMark), nft.Bitwise(u32(^c.Mark)), nft.SetMeta(nft.MetaMark))\n', '')],
@@ -1119,7 +1096,6 @@ GATEWAY_FIXES = {
     'fwdNoNetworkAddress': [('filter/forward.go', '\t\t\tfw.blocked.Insert(n, 32)\n', '\t\t\t_ = n\n')],
     'fwdBadPrefixAccepted': [('filter/forward.go', '\t\tif !fw.routes.Insert(r, int32(r.Bits)) {\n\t\t\treturn nil, ErrPrefix\n\t\t}', '\t\tfw.routes.Insert(r, int32(r.Bits))')],
     'fwdNoBroadcast': [('filter/forward.go', '\t\t\tfw.blocked.Insert(b, 32)\n', '\t\t\t_ = b\n')],
-    'fwdNoUnroutable': [('filter/forward.go', '\tfor _, p := range unroutable {', '\tfor _, p := range unroutable[:0] {')],
     'fwdNoNetwork': [('filter/forward.go', '\tfw.blocked.Insert(own, 48)\n', '')],
     'fwdNoLocals': [('filter/forward.go', '\t\tfw.blocked.Insert(p, int32(p.Bits))\n\t}\n\tfor _, c := range connected {', '\t\t_ = p\n\t}\n\tfor _, c := range connected {')],
     'gwBlockedIgnored': [('filter/filter.go', '\tif _, blocked := fw.blocked.Lookup(a); blocked {', '\tif false {')],
@@ -1127,7 +1103,6 @@ GATEWAY_FIXES = {
 }
 GATEWAY_FIXES.update({
     'viewNotRecheckedOut': [('filter/filter.go', 'if f.view.Load() != v || !own && p.options {', 'if !own && p.options {')],
-    'viewNotRecheckedError': [('filter/filter.go', '\tif f.view.Load() != v {\n\t\treturn false\n\t}\n\ts.addr = *peerAddr', '\ts.addr = *peerAddr')],
     'viewNotRecheckedLater': [('filter/fragments.go', 'if f.view.Load() != v || p.options && !self(v, &p.dst) && !self(v, &p.src) {', 'if p.options && !self(v, &p.dst) && !self(v, &p.src) {')],
     'viewNotRecheckedRecord': [('filter/fragments.go', '\tif found || f.view.Load() != v {', '\tif found {')],
 })
@@ -1141,7 +1116,6 @@ MUTANTS.update({
     'gwConnectedIgnored': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn c == c || routed && r >= c')],
     'gwConnectedAnyRoute': [('filter/filter.go', '\t\treturn routed && r >= c', '\t\treturn routed && c == c && r == r')],
     'gwPrefixNoRecheck': [('filter/filter.go', '\t\t\tok = via(v, node, slot, &fl.key, &scratch)', '\t\t\tok = scratch == scratch')],
-    'errNotMatched': [('filter/filter.go', '\treturn i >= 0 && s.slots[i].node == node', '\treturn i == i && node == node')],
     'fragAnyPeer': [('filter/fragments.go', '\treturn ok && node == t.slots[i].node && !from.differs(node, slot)', '\t_, _ = node, slot\n\treturn ok')],
 })
 PACKAGES.update({name: "./filter/" for name in GATEWAY_MUTANTS})
@@ -1235,7 +1209,7 @@ MUTANTS.update(PARENT_ROUTES_MUTANTS)
 ROUTES_MUTANTS.update(PARENT_ROUTES_MUTANTS)
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith(("cr", "rp"))})
 PACKAGES.update({name: "agent/rtnl:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith("rtnl")})
-REVIEW_ROUTES_MUTANTS = {
+ROUTES_MORE_MUTANTS = {
     'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen || joined', 'table != s.table || joined')],
     'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
     'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
@@ -1247,8 +1221,8 @@ REVIEW_ROUTES_MUTANTS = {
     'blockingIgnoresRules': [('agent/clientroute/plan.go', '\tif len(o.AddRules)+len(o.DelRules) != 0 {\n\t\treturn false\n\t}\n\tfor _, r := range o.AddRoutes {', '\tfor _, r := range o.AddRoutes {')],
     'blockingIgnoresExtra': [('agent/clientroute/plan.go', '\tfor _, r := range o.DelRoutes {\n\t\tif r.Unreachable {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}', '\treturn true\n}')],
 }
-MUTANTS.update(REVIEW_ROUTES_MUTANTS)
-ROUTES_MUTANTS.update(REVIEW_ROUTES_MUTANTS)
+MUTANTS.update(ROUTES_MORE_MUTANTS)
+ROUTES_MUTANTS.update(ROUTES_MORE_MUTANTS)
 PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "rpSkipsOff": "agent/clientroute:Test.*", "viaOnGateway": "./filter/",
                  "keepsNetworkAddrs": "fold:TestDataPlane.*", "explainNoAllow": "fold:TestDataPlane.*", "explainAllowAnySource": "fold:TestDataPlane.*",
                  "rtnlUIDsAlways": "agent/rtnl:Test.*", "rtnlRuleNoExcl": "agent/rtnl:Test.*", "blockingIgnoresRules": "agent/clientroute:Test.*", "blockingIgnoresExtra": "agent/clientroute:Test.*"})
@@ -1275,7 +1249,7 @@ EXIT_MUTANTS = {
     'fromRulesMissing': [('agent/clientroute/plan.go', '\t\tfor _, a := range []netip.Addr{w.V4, w.V6} {', '\t\tfor _, a := range []netip.Addr{} {')],
     'blockingCountsFrom': [('agent/clientroute/plan.go', '\trules = slices.DeleteFunc(slices.Clone(rules), func(r rtnl.Rule) bool { return r.Src.IsValid() || r.Dst.IsValid() || r.Iif != "" })\n', '')],
     'rtnlNoRuleSrc': [('agent/rtnl/rtnl.go', '\t\tif r.Src.IsValid() {\n\t\t\tw.attr(ruleAttrSrc, r.Src.Addr().AsSlice())\n\t\t}\n', '')],
-    'forwardAnySource': [('agent/dnsd/forward.go', '\treturn !slices.ContainsFunc(u.Network, func(p netip.Prefix) bool { return p.Contains(a) })', '\treturn !slices.ContainsFunc(u.Network, func(p netip.Prefix) bool { return false })')],
+    'forwardOutsideNetwork': [('agent/dnsd/forward.go', '\treturn !slices.ContainsFunc(u.Network, func(p netip.Prefix) bool { return p.Contains(a) })', '\treturn !slices.ContainsFunc(u.Network, func(p netip.Prefix) bool { return false })')],
     'forwardNoQuestionCheck': [('agent/dnsd/forward.go', ' || !dns.SameQuestion(q, reply) {', ' || !dns.SameQuestion(q, q) {')],
     'forwardNoQRCheck': [('agent/dnsd/forward.go', ' || reply[2]&0x80 == 0 || !dns.SameQuestion(q, reply) {', ' || !dns.SameQuestion(q, reply) {')],
     'forwardKeepsID': [('agent/dnsd/forward.go', '\tout := append([]byte(nil), q...)\n\tcopy(out, id[:])\n', '\tout := append([]byte(nil), q...)\n\tcopy(id[:], out)\n')],
@@ -1290,8 +1264,8 @@ PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("sentinelIgnored", "n
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_MUTANTS if name.startswith(("guard", "chosen", "exitNo", "exitDHCP", "exitForward", "redirect", "physical", "removal", "fromRules", "blocking"))})
 PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "agent/run:TestExitUpstream", "resolverAnyAddress": "agent/config:Test.*", "anchorInNetwork": "agent/config:Test.*",
                  "forwardKeptNames": "./dns/"})
-PACKAGES.update({name: "agent/dnsd:Test.*" for name in ("forwardAnySource", "forwardNoQuestionCheck", "forwardNoQRCheck", "forwardKeepsID")})
-EXIT_REVIEW_MUTANTS = {
+PACKAGES.update({name: "agent/dnsd:Test.*" for name in ("forwardAnySource", "forwardOutsideNetwork", "forwardNoQuestionCheck", "forwardNoQRCheck", "forwardKeepsID")})
+EXIT_MORE_MUTANTS = {
     'guardChildLate': [('agent/clientroute/ruleset.go', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\trule("output", uid(nft.CmpEq, c.UID), then(nft.Accept))\n\tif dhcp {', '\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))\n\tif dhcp {')],
     'guardInputNoPinned': [('agent/clientroute/ruleset.go', '\tfor _, a := range []netip.Addr{w.V6, w.V4} {', '\tfor _, a := range []netip.Addr{w.V6} {')],
     'exitNoVirtualOut': [('agent/clientroute/ruleset.go', '\tfor _, b := range k.Virtual {\n\t\tfor _, p := range b.Local {', '\tfor _, b := range k.Virtual[:0] {\n\t\tfor _, p := range b.Local {')],
@@ -1310,12 +1284,12 @@ EXIT_REVIEW_MUTANTS = {
     'upstreamHalfExit': [('agent/run/run.go', 'slices.ContainsFunc(s, func(x dataplane.ChoiceState) bool { return x != dataplane.ChoiceInForce })', 's[0] != dataplane.ChoiceInForce')],
     'addressesSkipCNAME': [('dns/forward.go', '\t\tcase l&0xc0 == 0xc0:\n\t\t\treturn i + 2, i+2 <= len(b)', '\t\tcase l&0xc0 == 0xc0:\n\t\t\treturn i + 1, i+2 <= len(b)')],
 }
-MUTANTS.update(EXIT_REVIEW_MUTANTS)
-EXIT_MUTANTS.update(EXIT_REVIEW_MUTANTS)
+MUTANTS.update(EXIT_MORE_MUTANTS)
+EXIT_MUTANTS.update(EXIT_MORE_MUTANTS)
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in ("guardChildLate", "guardInputNoPinned", "exitNoVirtualOut", "exitNoVirtualForward", "redirectIntoNetwork", "bridgeWithoutExit", "iifRuleMissing", "localRulesMissing")})
 PACKAGES.update({"rtnlNoRuleDst": "agent/rtnl:Test.*", "rtnlNoRuleIif": "agent/rtnl:Test.*", "resolvedExitNoDomain": "agent/resolver:Test.*", "resolvedExitNoRoute": "agent/resolver:Test.*",
                  "forwardRebinds": "agent/dnsd:Test.*", "forwardNoCancel": "agent/dnsd:Test.*", "tickRelative": "agent/privsep:Test.*", "upstreamHalfExit": "agent/run:TestExitUpstream", "addressesSkipCNAME": "./dns/"})
-EXIT_REREVIEW_MUTANTS = {
+EXIT_GUARD_DNS_MUTANTS = {
     'guardSpoof6': [('agent/clientroute/ruleset.go', '\trule("arriving", addr(own, true, nft.CmpEq), then(nft.Drop))\n', '')],
     'guardSpoof4': [('agent/clientroute/ruleset.go', '\trule("arriving", addr(params.CarrierGrade, true, nft.CmpEq), []nft.Expr{nft.CtState(), nft.Bitwise(u32(nft.CtEstablished | nft.CtRelated)), nft.Cmp(nft.CmpEq, u32(0))}, then(nft.Drop))\n', '')],
     'guardNoForward': [('agent/clientroute/ruleset.go', '\t\trule("forward", addr(p, false, nft.CmpEq), then(nft.Drop))\n', '\t\t_ = p\n')],
@@ -1328,16 +1302,16 @@ EXIT_REREVIEW_MUTANTS = {
     'unsafeOpen': [('dns/forward.go', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn true\n\t\t}', '\t\tif i, ok = skipName(reply, i); !ok || i+10 > len(reply) {\n\t\t\treturn false\n\t\t}')],
     'resolvedStaleDot': [('agent/resolver/resolved.go', '\treturn err == nil && dot == r.exit, err', '\treturn err == nil && (dot || !r.exit), err')],
 }
-EXIT_REREVIEW_MUTANTS.update({
+EXIT_GUARD_DNS_MUTANTS.update({
     'guardArrivingWholeNet': [('agent/clientroute/ruleset.go', '\trule("arriving", addr(own, true, nft.CmpEq), then(nft.Drop))\n', '\trule("arriving", addr(own, true, nft.CmpEq), then(nft.Drop))\n\trule("arriving", addr(own, false, nft.CmpEq), then(nft.Drop))\n')],
     'guardAfterNat': [('agent/clientroute/ruleset.go', '\tguardPriority  = -150', '\tguardPriority  = 0')],
     'unsafeTargets': [('dns/forward.go', '\t\tcase typeCNAME, typeDNAME, typeNS, typeMX, typeSRV:', '\t\tcase typeCNAME, typeDNAME:')],
     'unsafeSRVOffset': [('dns/forward.go', '\t\t\tcase typeSRV:\n\t\t\t\tskip = 6', '\t\t\tcase typeSRV:\n\t\t\t\tskip = 2')],
 })
-MUTANTS.update(EXIT_REREVIEW_MUTANTS)
+MUTANTS.update(EXIT_GUARD_DNS_MUTANTS)
 PACKAGES.update({"guardArrivingWholeNet": "agent/clientroute:Test.*", "guardAfterNat": "agent/clientroute:Test.*", "unsafeTargets": "./dns/", "unsafeSRVOffset": "./dns/"})
-EXIT_MUTANTS.update(EXIT_REREVIEW_MUTANTS)
-PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_REREVIEW_MUTANTS if not name.startswith(("unsafe", "resolved"))})
+EXIT_MUTANTS.update(EXIT_GUARD_DNS_MUTANTS)
+PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_GUARD_DNS_MUTANTS if not name.startswith(("unsafe", "resolved"))})
 PACKAGES.update({"unsafeCNAME": "./dns/", "unsafeHints": "./dns/", "unsafeOpen": "./dns/", "resolvedStaleDot": "agent/resolver:Test.*"})
 PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("routeWithoutChoice", "routeNotIntersected", "buildOverlapAllowed", "routeAnyNode", "routeDuplicates")})
 
@@ -1420,7 +1394,7 @@ MAC_MUTANTS.update({
     'watchTakesExit': [('agent/routes/watch.go', '\tif err == nil && w.NoExit && dataplane.IsExit(c) {', '\tif false && w.NoExit && dataplane.IsExit(c) {')],
 })
 PACKAGES.update({"displacedLate": "agent/rtsock:Test.*", "zoneNotEmbedded": "agent/rtsock:Test.*", "watchTakesExit": "agent/routes:Test.*"})
-FABLE_FIX_MUTANTS = {
+AGENT_PLATFORM_MUTANTS = {
     'startIgnoresRefused': [('agent/cmd/writ-agent/routes_parent.go', 'errors.Is(err, errExitResolvers) || errors.Is(err, errExitMac)', 'errors.Is(err, errExitMac)')],
     'neverReannounce': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.confirms && r.known && len(r.want.Prefixes) > 0 && !r.want.Bound', '\treturn false')],
     'rulesByPriority': [('agent/clientroute/plan.go', '\t\tif r.Table == c.Table || r.Table == mainTable && r.Proto == rulesProtocol {', '\t\tif r.Table == c.Table || r.Table == mainTable && (r.Priority == c.Priority-2 || r.Priority == c.Priority-3) {')],
@@ -1435,14 +1409,14 @@ FABLE_FIX_MUTANTS = {
     'handoverNever': [('agent/rtsock/rtsock.go', '\t\tif p, ok := Primary(have, d.Prefix.Addr().Is6()); ok && p != d.Index {', '\t\tif p, ok := Primary(have, d.Prefix.Addr().Is6()); ok && p != d.Index && false {')],
     'endpointOneWay': [('agent/bound/bind_darwin.go', '\tfor i := range s.slot {\n\t\te := s.slot[i].Load()', '\tfor i := range s.slot[:1] {\n\t\te := s.slot[i].Load()')],
 }
-FABLE_FIX_MUTANTS.update({
+AGENT_PLATFORM_MUTANTS.update({
     'reloadAnnouncesFailure': [('agent/cmd/writ-agent/routes_parent.go', '\t\tr.want, r.known = prev, known\n\t\tif err := r.apply(); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, "writ-agent: routes:", err)\n\t\t}\n\t\treturn\n', '\t\t_, _ = prev, known\n')],
     'startSkipsVerify': [('agent/cmd/writ-agent/routes_parent.go', '\t\treturn r.verify(&r.cfg, &r.want)', '\t\treturn nil')],
 })
 PACKAGES.update({"reloadAnnouncesFailure": "agent/cmd/writ-agent:Test.*", "startSkipsVerify": "agent/cmd/writ-agent:Test.*"})
-FABLE_FIX_MUTANTS['settleSkipped'] = [('agent/cmd/writ-agent/serve.go', '\t\t\tt.Reset(settle)', '\t\t\tthen()')]
+AGENT_PLATFORM_MUTANTS['settleSkipped'] = [('agent/cmd/writ-agent/serve.go', '\t\t\tt.Reset(settle)', '\t\t\tthen()')]
 PACKAGES["settleSkipped"] = "agent/cmd/writ-agent:TestNudge.*"
-MUTANTS.update(FABLE_FIX_MUTANTS)
+MUTANTS.update(AGENT_PLATFORM_MUTANTS)
 PACKAGES.update({"startIgnoresRefused": "agent/cmd/writ-agent:TestParent.*", "neverReannounce": "agent/cmd/writ-agent:TestParent.*", "rulesByPriority": "agent/clientroute:Test.*",
                  "ruleProtoDropped": "agent/rtnl:Test.*", "portlessVirtual": "agent/clientroute:Test.*", "guardNoDHCP": "agent/clientroute:Test.*", "nudgeIgnored": "agent/privsep:Test.*",
                  "kernelTimeoutUnchecked": "agent/config:Test.*", "hookedNeedsRdr": "agent/clientroute:Test.*", "settledAnyTunnel": "agent/clientroute:Test.*", "zoneStrict": "agent/rtsock:Test.*",
@@ -2274,7 +2248,7 @@ STATUS_MUTANTS = {
 MUTANTS.update(STATUS_MUTANTS)
 PACKAGES.update({name: "agent/statusd:Test.*" for name in STATUS_MUTANTS if name.startswith("status")})
 PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "agent/cmd/writ-agent:TestStatusFile",
-                 "freshLeftOtherBoot": "agent/gate:TestLeftAndLastRound", "gateLastRoundPassed": "agent/gate:TestLeftAndLastRound",
+                 
                  "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
                  "publicPeersByKey": "agent/statusd:TestJudge.*", "publicRelayedAny": "agent/peerview:Test.*",
                  "publicUnknownPeer": "agent/peerview:Test.*", "publicNameAnyAddress": "agent/peerview:Test.*", "publicDNSAsksParent": "agent/run:TestDNSStateIsReadNotAsked",
@@ -2365,7 +2339,7 @@ PACKAGES.update({name: "agent/cmd/writ-agent:Test(Gateway|Unlink).*" for name in
 PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agent/config:Test.*", "gwMacIPv6Routes": "agent/run:TestGateway.*", "tickUnreadUnchecked": "agent/config:Test.*"})
 
 
-DNS_MUTANTS = {
+ROUTE_DNS_MUTANTS = {
     'dnsUnchecked': [('fold/facts.go', 'if b.Kind == op.FactRoute && !authz.RouteDNS(', 'if false && b.Kind == op.FactRoute && !authz.RouteDNS(')],
     'dnsOutside': [('authz/bounds.go', '\t\tif !inside {\n\t\t\treturn false\n\t\t}\n', '')],
     'dnsReserved': [('params/params.go', 'inPrefixes(a, reserved[:])', 'inPrefixes(a, reserved[:0])')],
@@ -2380,7 +2354,7 @@ DNS_MUTANTS = {
     'dnsNotStored': [('state/ops.go', '\tif dns.Len() > 0 {\n\t\ta.DNS = s.store(dns.Bytes())\n\t}\n', '')],
     'dnsNotRestored': [('state/restore.go', '\t\t\ta.DNS = s.store(dns.Bytes())\n', '\t\t\t_ = dns\n')],
 }
-MUTANTS.update(DNS_MUTANTS)
+MUTANTS.update(ROUTE_DNS_MUTANTS)
 PACKAGES.update({name: "./op/" for name in ("dnsInPartialByte", "dnsInAnySize", "dnsDecodeEmpty", "dnsDecodeUnbounded", "dnsDecodeMapped")})
 PACKAGES.update({name: "fold:Test(RouteDNS|SnapshotKeepsRouteDNS).*" for name in ("dnsUnchecked", "dnsOutside", "dnsReserved", "dnsUnroutable", "dnsNoNetwork", "dnsUnhashed", "dnsNotStored", "dnsNotRestored")})
 LIMIT_MUTANTS = {
@@ -2820,6 +2794,28 @@ RIGHTS_MUTANTS = {
 MUTANTS.update(RIGHTS_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in RIGHTS_MUTANTS})
 
+def defined_twice():
+    import ast
+    tree = ast.parse(open(os.path.abspath(__file__)).read())
+    seen = {}
+
+    def edits(v):
+        if isinstance(v, ast.Name):
+            return isinstance(globals().get(v.id), list)
+        return isinstance(v, (ast.List, ast.ListComp, ast.BinOp))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            for k, v in zip(node.keys, node.values):
+                if isinstance(k, ast.Constant) and isinstance(k.value, str) and edits(v):
+                    seen.setdefault(k.value, []).append(k.lineno)
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Subscript):
+            t = node.targets[0]
+            if isinstance(t.value, ast.Name) and t.value.id.endswith("MUTANTS") and isinstance(t.slice, ast.Constant) and edits(node.value):
+                seen.setdefault(t.slice.value, []).append(node.lineno)
+    return {name: lines for name, lines in seen.items() if len(lines) > 1}
+
+
 def stale():
     out = []
     for name, edits in MUTANTS.items():
@@ -3042,7 +3038,7 @@ MUTANTS.update(CONNECT_MUTANTS)
 PACKAGES.update({name: "anchor:Test(PeersAreIPLiteralsAndInboundIsCapped|FilterAdmitsTheSetAndPeers|FilterQueryWhileTheAppIsLocked|RedialWaitsUpToAThirdOfThePeriod|AnchorsOfTheStateAreDialedAndAskedForPulses|PulsePeersFollowTheSet|PrevEndpointsRestoredFromTheSnapshot|Init)" for name in CONNECT_MUTANTS})
 PACKAGES["dialSkipsStateAnchors"] = "anchor:TestAnchorsConnectFromTheState@stand"
 
-JOIN_MUTANTS = {
+ANCHOR_JOIN_MUTANTS = {
     "joinCommitUnbound": [("anchor/joinsnap.go", "\t\t!bytes.Equal(blocks[1].LastCommit.Hash(), next.LastCommitHash):", "\t\tfalse:")],
     "joinCommitUnverified": [("anchor/joinsnap.go", "\tif err := sets[0].VerifyCommitLight(doc.ChainID, blocks[1].LastBlockID, h, blocks[1].LastCommit); err != nil {", "\tif err := sets[0].VerifyCommitLight(doc.ChainID, blocks[1].LastBlockID, h, blocks[1].LastCommit); false && err != nil {")],
     "joinForkNotFatal": [("anchor/app.go", "\t\tcase a.fatal <- ErrTrustFork:", "\t\tcase <-a.fatal:")],
@@ -3075,8 +3071,8 @@ JOIN_MUTANTS = {
                            ("anchor/joinsnap.go", "\t\tif bytes.Equal(a.Validator[:], own) {", "\t\tif false && bytes.Equal(a.Validator[:], own) {")],
     "joinKeepsFailedHome": [("anchor/joinsnap.go", "\terrs = append(errs, os.RemoveAll(nc.App.Dir), os.Remove(cfg.GenesisFile()), os.Remove(filepath.Join(home, NodeFile)))\n", "")],
 }
-MUTANTS.update(JOIN_MUTANTS)
-PACKAGES.update({name: "anchor:Test(CheckJoin|JoinState|ParseJoinTrust|TrustedBlockPinned|TrustPinFile|RearmOfflineSync|OwnKey.*|TrustedBlockAtInit|LateKeys|SameSet|CrossCheck|UnfinishedJoinDoesNotStart)" for name in JOIN_MUTANTS})
+MUTANTS.update(ANCHOR_JOIN_MUTANTS)
+PACKAGES.update({name: "anchor:Test(CheckJoin|JoinState|ParseJoinTrust|TrustedBlockPinned|TrustPinFile|RearmOfflineSync|OwnKey.*|TrustedBlockAtInit|LateKeys|SameSet|CrossCheck|UnfinishedJoinDoesNotStart)" for name in ANCHOR_JOIN_MUTANTS})
 PACKAGES["joinOwnKeyAccepted"] = "anchor:TestJoinFromSnapshotRefusals@stand"
 PACKAGES["joinKeepsFailedHome"] = "anchor:TestJoinFromSnapshotRefusals@stand"
 PACKAGES["joinNoRearmCall"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
@@ -3497,8 +3493,14 @@ if __name__ == "__main__":
             print(f"{d}: a Go directory the mutant runs do not copy (add it to TREE or NOT_COPIED)")
         for name, f, n in bad:
             print(f"{name}: pattern found {n} times in {f}")
+        twice = defined_twice()
+        for name, lines in sorted(twice.items()):
+            print(f"{name}: defined on lines {', '.join(map(str, lines))}; a later definition silently replaces an earlier one")
+        unrouted = [name for name in PACKAGES if name not in MUTANTS]
+        for name in unrouted:
+            print(f"{name}: a route in PACKAGES without a mutant")
         print(f"{len(MUTANTS) - len({b[0] for b in bad})} of {len(MUTANTS)} mutants apply")
-        sys.exit(1 if bad or missing else 0)
+        sys.exit(1 if bad or missing or twice or unrouted else 0)
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv
