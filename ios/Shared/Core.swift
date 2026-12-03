@@ -31,6 +31,7 @@ struct PackageInfo: Decodable {
     let prefix: String
     let dnsServer: String
     let matchDomain: String
+    let virtualDns: String
     let address: String?
     let relay: String?
     let mtu: Int

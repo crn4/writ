@@ -35,8 +35,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         self.info = info
         var first: Routing?
         if !Store.chosenGateways().isEmpty {
-            guard let dns = Self.virtualDNS(info.prefix) else { throw CoreError("bad network prefix \(info.prefix)") }
-            first = Routing(ipv4: nil, prefixes: [], dns: dns)
+            first = Routing(ipv4: nil, prefixes: [], dns: info.virtualDns)
         }
         try await setTunnelNetworkSettings(Self.settings(info, first))
         try Core.start(dir: dir, package: package, keys: keys)
@@ -160,16 +159,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     static let unassigned = "192.0.0.8"
     static let carrierGrade = "100.64.0.0/10"
-
-    static func virtualDNS(_ prefix: String) -> String? {
-        guard let base = prefix.split(separator: "/").first else { return nil }
-        var a = in6_addr()
-        guard inet_pton(AF_INET6, String(base), &a) == 1 else { return nil }
-        withUnsafeMutableBytes(of: &a) { $0[15] = 0x53 }
-        var buf = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-        guard inet_ntop(AF_INET6, &a, &buf, socklen_t(buf.count)) != nil else { return nil }
-        return String(cString: buf)
-    }
 
     static func route(_ prefix: String) throws -> NEIPv4Route {
         let parts = prefix.split(separator: "/")

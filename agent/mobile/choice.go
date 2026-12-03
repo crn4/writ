@@ -82,6 +82,8 @@ func (c *choices) Choice() ([]dataplane.Choice, uint64) {
 	return e.list, e.gen
 }
 
+func (c *choices) chosen() bool { return len(c.file.Load().gateways) > 0 || c.failed.Load() != nil }
+
 func (c *choices) current() (*expansion, []op.KeyID) {
 	return c.out.Load(), c.file.Load().gateways
 }

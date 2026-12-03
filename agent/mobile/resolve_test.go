@@ -113,7 +113,7 @@ func TestRepliesFromTheTunnelAreChecked(t *testing.T) {
 func TestQueriesFromTheSystemAreTaken(t *testing.T) {
 	network := params.ULA{0xfd, 1, 2, 3, 4, 5}
 	s := DefaultSettings()
-	r := newResolver(context.Background(), network, []byte("writ"), &s)
+	r := newResolver(context.Background(), network, []byte("writ"), &s, noChoice)
 	virtual := VirtualDNS(network)
 	client := netip.MustParseAddrPort("[fd01:203:405::9]:5353")
 	q := dnsQuery(t, 9, "a.example.")

@@ -426,7 +426,7 @@ func TestInviteOnChain(t *testing.T) {
 			t.Fatal(err)
 		}
 		dir := t.TempDir()
-		j, code, err := mobile.JoinStart(context.Background(), dir, tk, raw, "phone7")
+		j, code, err := mobile.JoinStart(context.Background(), dir, tk, raw, "phone7", invite.Android)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -438,6 +438,9 @@ func TestInviteOnChain(t *testing.T) {
 		}
 		if err := s.end(); err != nil {
 			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+		if out := s.out.String(); !strings.Contains(out, "device phone7 (android) asks to join") || strings.Contains(out, "for a server, cancel") {
+			t.Fatalf("the owner's view of an Android phone:\n%s", out)
 		}
 		pkg, err := os.ReadFile(filepath.Join(dir, mobile.PackageFile))
 		if err != nil {

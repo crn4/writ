@@ -53,7 +53,7 @@ func TestResolverStates(t *testing.T) {
 	network := params.ULA{0xfd, 1, 2, 3, 4, 5}
 	s := DefaultSettings()
 	s.DNSInflight, s.DNSWait = 3, config.Duration(slow*300*time.Millisecond)
-	r := newResolver(context.Background(), network, []byte("writ"), &s)
+	r := newResolver(context.Background(), network, []byte("writ"), &s, noChoice)
 	dev := &sink{}
 	tp := &tap{Device: dev, hooks: r, frames: make(chan *frame, 8), free: make(chan *frame, 8), closed: make(chan struct{})}
 	for range 8 {

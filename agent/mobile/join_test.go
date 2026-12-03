@@ -46,7 +46,7 @@ func TestJoin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
+	for i, c := range []struct {
 		name    string
 		o       jointest.Owner
 		outcome string
@@ -62,6 +62,7 @@ func TestJoin(t *testing.T) {
 		{"wrong code", jointest.Owner{Confirm: flipCode, Notice: added}, "", invite.ErrCode, false, 0},
 		{"not a personal device", jointest.Owner{Enroll: func(o *op.Op) { o.Body.Enroll.Owner = op.Owner{Area: area} }, Notice: added}, "", ErrNotPersonal, false, 0},
 	} {
+		platform := []invite.Platform{invite.IOS, invite.Android}[i%2]
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
 			raw := phoneKeys(t)
@@ -69,7 +70,7 @@ func TestJoin(t *testing.T) {
 			var rerr error
 			var offered []byte
 			r := jointest.Play(t, c.o, func(tk invite.Ticket, b *jointest.Box, in *bufio.Reader, out io.Writer) (uint64, error) {
-				j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", boxOf(b))
+				j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", platform, boxOf(b))
 				if err != nil {
 					return 0, err
 				}
@@ -100,7 +101,7 @@ func TestJoin(t *testing.T) {
 				t.Fatalf("%+v %v", res, err)
 			}
 			k, _ := keys.Parse(raw)
-			if r.Request.Node.ID() != k.NodePublic().ID() || r.Request.WireGuard != k.WireGuardPublic() || r.Request.Platform != invite.IOS || string(r.Request.Name) != "phone" {
+			if r.Request.Node.ID() != k.NodePublic().ID() || r.Request.WireGuard != k.WireGuardPublic() || r.Request.Platform != platform || string(r.Request.Name) != "phone" {
 				t.Fatalf("request %+v", r.Request)
 			}
 		})
@@ -116,23 +117,32 @@ func TestJoinRefusals(t *testing.T) {
 	}
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, PackageFile), []byte("{}"), 0o600)
-	if _, _, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", never); !errors.Is(err, ErrSetUp) {
+	if _, _, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", invite.IOS, never); !errors.Is(err, ErrSetUp) {
 		t.Fatalf("a phone with a package: %v", err)
 	}
 	far := tk
 	far.Expires = uint64(time.Now().Add(time.Hour).Unix())
-	if _, _, err := joinStart(context.Background(), t.TempDir(), far.String(), raw, "phone", never); !errors.Is(err, invite.ErrExpiry) {
+	if _, _, err := joinStart(context.Background(), t.TempDir(), far.String(), raw, "phone", invite.IOS, never); !errors.Is(err, invite.ErrExpiry) {
 		t.Fatalf("an invitation an hour long: %v", err)
 	}
-	if _, _, err := joinStart(context.Background(), t.TempDir(), "https://example.com/writ1:x", raw, "phone", never); !errors.Is(err, invite.ErrTicket) {
+	if _, _, err := joinStart(context.Background(), t.TempDir(), "https://example.com/writ1:x", raw, "phone", invite.IOS, never); !errors.Is(err, invite.ErrTicket) {
 		t.Fatalf("a URL: %v", err)
 	}
-	if _, _, err := joinStart(context.Background(), t.TempDir(), tk.String(), []byte("junk"), "phone", never); err == nil {
+	if _, _, err := joinStart(context.Background(), t.TempDir(), tk.String(), []byte("junk"), "phone", invite.IOS, never); err == nil {
 		t.Fatal("bad keys accepted")
+	}
+	for _, p := range []invite.Platform{0, invite.Linux, invite.MacOS, invite.Android + 1} {
+		d := t.TempDir()
+		if _, _, err := joinStart(context.Background(), d, tk.String(), raw, "phone", p, never); !errors.Is(err, ErrPlatform) {
+			t.Fatalf("platform %d: %v", p, err)
+		}
+		if _, err := os.Stat(filepath.Join(d, invitationsFile)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("platform %d used the invitation", p)
+		}
 	}
 	for _, name := range []string{"", "My Phone", strings.Repeat("a", 64)} {
 		d := t.TempDir()
-		if _, _, err := joinStart(context.Background(), d, tk.String(), raw, name, never); !errors.Is(err, ErrName) {
+		if _, _, err := joinStart(context.Background(), d, tk.String(), raw, name, invite.IOS, never); !errors.Is(err, ErrName) {
 			t.Fatalf("name %q: %v", name, err)
 		}
 		if _, err := os.Stat(filepath.Join(d, invitationsFile)); !errors.Is(err, os.ErrNotExist) {
@@ -147,7 +157,7 @@ func TestJoinUsesAnInvitationOnce(t *testing.T) {
 	var first string
 	jointest.Play(t, jointest.Owner{Confirm: flipCode}, func(tk invite.Ticket, b *jointest.Box, in *bufio.Reader, out io.Writer) (uint64, error) {
 		first = tk.String()
-		j, code, err := joinStart(context.Background(), dir, first, raw, "phone", boxOf(b))
+		j, code, err := joinStart(context.Background(), dir, first, raw, "phone", invite.IOS, boxOf(b))
 		if err != nil {
 			return 0, err
 		}
@@ -156,7 +166,7 @@ func TestJoinUsesAnInvitationOnce(t *testing.T) {
 		_, err = j.Confirm(strings.TrimSpace(line))
 		return 0, err
 	})
-	if _, _, err := joinStart(context.Background(), dir, first, raw, "phone", func(invite.Ticket) (join.Box, error) {
+	if _, _, err := joinStart(context.Background(), dir, first, raw, "phone", invite.IOS, func(invite.Ticket) (join.Box, error) {
 		t.Error("a second request on a used invitation")
 		return nil, errors.New("no box")
 	}); !errors.Is(err, join.ErrUsed) {
@@ -168,7 +178,7 @@ func TestJoinCancelBeforeTheCode(t *testing.T) {
 	dir := t.TempDir()
 	raw := phoneKeys(t)
 	r := jointest.Play(t, jointest.Owner{Silent: true}, func(tk invite.Ticket, b *jointest.Box, in *bufio.Reader, out io.Writer) (uint64, error) {
-		j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", boxOf(b))
+		j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", invite.IOS, boxOf(b))
 		if err != nil {
 			return 0, err
 		}
@@ -192,7 +202,7 @@ func TestJoinNeverWritesOverAPackage(t *testing.T) {
 	raw := phoneKeys(t)
 	var rerr error
 	r := jointest.Play(t, jointest.Owner{Notice: &invite.Notice{Outcome: invite.Added, Height: 9}}, func(tk invite.Ticket, b *jointest.Box, in *bufio.Reader, out io.Writer) (uint64, error) {
-		j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", boxOf(b))
+		j, code, err := joinStart(context.Background(), dir, tk.String(), raw, "phone", invite.IOS, boxOf(b))
 		if err != nil {
 			return 0, err
 		}

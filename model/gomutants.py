@@ -2743,9 +2743,9 @@ JOIN_MUTANTS = {
     "phoneOverSetUp": [("agent/mobile/join.go", "\tif _, err := os.Lstat(filepath.Join(dir, PackageFile)); !errors.Is(err, os.ErrNotExist) {", "\tif _, err := os.Lstat(filepath.Join(dir, PackageFile)); false && err != nil {")],
     "phoneNoBound": [("agent/mobile/join.go", "\tif err := join.Fresh(t, now); err != nil {", "\tif err := join.Fresh(t, now); false && err != nil {")],
     "phoneConfirmTwice": [("agent/mobile/join.go", "\tif !sent {\n\t\treturn JoinResult{}, ErrJoinState", "\tif !sent && false {\n\t\treturn JoinResult{}, ErrJoinState")],
-    "bridgeJoinStaysBusy": [("agent/cmd/writ-ios/bridge.go", "\t\tif joining == st {\n\t\t\tjoining = nil\n\t\t}\n\t\tcancel()", "\t\tcancel()")],
-    "bridgeConfirmTwice": [("agent/cmd/writ-ios/bridge.go", "if st == nil || st.j == nil || st.confirming {", "if st == nil || st.j == nil {")],
-    "bridgeTwoAtOnce": [("agent/cmd/writ-ios/bridge.go", "\tif joining != nil {\n\t\tjoinMu.Unlock()\n\t\treturn nil, errJoining", "\tif false {\n\t\tjoinMu.Unlock()\n\t\treturn nil, errJoining")],
+    "bridgeJoinStaysBusy": [("agent/mobile/bridge/bridge.go", "\t\tif joining == st {\n\t\t\tjoining = nil\n\t\t}\n\t\tcancel()", "\t\tcancel()")],
+    "bridgeConfirmTwice": [("agent/mobile/bridge/bridge.go", "if st == nil || st.j == nil || st.confirming {", "if st == nil || st.j == nil {")],
+    "bridgeTwoAtOnce": [("agent/mobile/bridge/bridge.go", "\tif joining != nil {\n\t\tjoinMu.Unlock()\n\t\treturn nil, errJoining", "\tif false {\n\t\tjoinMu.Unlock()\n\t\treturn nil, errJoining")],
     "phoneRemovesOthersPackage": [("agent/mobile/join.go", "errors.Is(err, join.ErrStopped) && wrote\n}", "errors.Is(err, join.ErrStopped)\n}")],
     "joinSignsAfterCancel": [("agent/join/join.go", "\tif err := ctx.Err(); err != nil {\n\t\treturn 0, stopped(err)\n\t}\n\ts, err := g.Sign", "\ts, err := g.Sign")],
     "phoneKeepsUnsigned": [("agent/mobile/join.go", "errors.Is(err, join.ErrCancelled) || errors.Is(err, join.ErrStopped) && wrote", "errors.Is(err, join.ErrCancelled)")],
@@ -2756,7 +2756,7 @@ MUTANTS.update(JOIN_MUTANTS)
 PACKAGES.update({name: "agent/join:Test.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/join/")})
 PACKAGES.update({name: "agent/cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/cmd/writ-agent/")})
 PACKAGES.update({name: "agent/mobile:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/mobile/")})
-PACKAGES.update({name: "agent/cmd/writ-ios:TestBridge(Join|Confirm).*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/cmd/writ-ios/")})
+PACKAGES.update({name: "agent/mobile/bridge:TestBridge(Join|Confirm).*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/mobile/bridge/")})
 PACKAGES.update({name: "agent/cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0] == "agent/join/files.go"})
 
 
@@ -3427,6 +3427,49 @@ PACKAGES.update({n: "anchor:TestFirstSnapshotAtTheFirstBlock|TestSnapshotAtEvery
 PACKAGES.update({n: "cli:TestAnchorAdd.*" for n in ("cosignNoRetry", "post503NotUp", "cosignRefusedNotUp", "cosignTimeoutNotUp", "cosignWaitNotShared", "rulesBeforeNothing", "rulesAfterIntroduce")})
 PACKAGES.update({n: "cli:TestNotUp" for n in ("notUpNoReset", "notUpNoHost", "notUpNoNet")})
 PACKAGES.update({n: "cli:TestAnchorAddStopsWaitingForTheNewcomer" for n in ("cosignRetriesRefusals", "cosignNoDeadline")})
+
+ANDROID_MUTANTS = {
+    "sysForwardsKeptNames": [("agent/mobile/resolve.go", "sys != nil && dns.Forwardable(q) {", "sys != nil {")],
+    "sysForwardsWithGateway": [("agent/mobile/system.go", "\tif r.chosen() {\n\t\treturn nil\n\t}\n", "")],
+    "sysNoUnsafe": [("agent/mobile/system.go", "\tif dns.Unsafe(reply, r.inside) {", "\tif false {")],
+    "sysNoQuestionCheck": [("agent/mobile/system.go", "if n > limit || reply[2]&0x80 == 0 || !dns.SameQuestion(q, reply) {", "if n > limit || reply[2]&0x80 == 0 {")],
+    "sysNoResponseBit": [("agent/mobile/system.go", "if n > limit || reply[2]&0x80 == 0 || !dns.SameQuestion(q, reply) {", "if n > limit || !dns.SameQuestion(q, reply) {")],
+    "sysWrongIDEnds": [("agent/mobile/system.go", "\t\tif n < 12 || reply[0] != id[0] || reply[1] != id[1] {\n\t\t\tcontinue", "\t\tif n < 12 || reply[0] != id[0] || reply[1] != id[1] {\n\t\t\treturn nil")],
+    "sysAcceptsInside": [("agent/mobile/system.go", "a.IsMulticast() || a.Is6() && inside(a) {", "a.IsMulticast() {")],
+    "sysRefusesCarrier": [("agent/mobile/system.go", "a.IsMulticast() || a.Is6() && inside(a) {", "a.IsMulticast() || inside(a) {")],
+    "sysAcceptsUnspecified": [("agent/mobile/system.go", "if a.IsUnspecified() || a.IsLoopback() ||", "if a.IsLoopback() ||")],
+    "sysAcceptsMulticast": [("agent/mobile/system.go", "a.IsLoopback() || a.IsMulticast() || ", "a.IsLoopback() || ")],
+    "sysKeepsTwice": [("agent/mobile/system.go", "if slices.Contains(s.servers, ap) || len(s.servers) == max {", "if len(s.servers) == max {")],
+    "sysShortReply": [("agent/mobile/system.go", "\t\tif n < 12 || reply[0] != id[0] || reply[1] != id[1] {", "\t\tif reply[0] != id[0] || reply[1] != id[1] {")],
+    "sysIDNotRestored": [("agent/mobile/system.go", "\t} else {\n\t\tcopy(reply[:2], q[:2])\n\t}\n\tr.tap.deliver(udp6(r.virtual, client, reply))\n}", "\t}\n\tr.tap.deliver(udp6(r.virtual, client, reply))\n}")],
+    "sysNoClamp": [("agent/mobile/system.go", "\tdns.Clamp(out)\n", "")],
+    "chosenNever": [("agent/mobile/choice.go", "func (c *choices) chosen() bool { return len(c.file.Load().gateways) > 0 || c.failed.Load() != nil }", "func (c *choices) chosen() bool { return false }")],
+    "chosenIgnoresRefused": [("agent/mobile/choice.go", " || c.failed.Load() != nil }", " }")],
+    "resolverNotBoundToChoice": [("agent/mobile/mobile.go", "params.NetworkName.Bytes(), s, c.choice.chosen)", "params.NetworkName.Bytes(), s, func() bool { return false })")],
+    "bridgeStartWakesNone": [("agent/mobile/bridge/bridge.go", "\tclose(started)\n\tstarted = make(chan struct{})\n", "")],
+    "bridgeSystemDNSNotToCore": [("agent/mobile/bridge/bridge.go", "\tif core != nil {\n\t\tcore.SetSystemDNS(system)\n\t}\n", "")],
+    "sysAcceptsLoopback": [("agent/mobile/system.go", "a.IsUnspecified() || a.IsLoopback() ||", "a.IsUnspecified() ||")],
+    "sysNoLimit": [("agent/mobile/system.go", "slices.Contains(s.servers, ap) || len(s.servers) == max {", "slices.Contains(s.servers, ap) {")],
+    "sysMaxUnchecked": [("agent/mobile/settings.go", " || s.DNSSystemMax < 1 || s.DNSSystemMax > 16 {", " {")],
+    "sysSharedDeadline": [("agent/mobile/system.go", "context.WithTimeout(ctx, left/time.Duration(len(sys.servers)-i))", "context.WithTimeout(ctx, left/time.Duration(1+0*i))")],
+    "sysAnyIDTaken": [("agent/mobile/system.go", "\t\tif n < 12 || reply[0] != id[0] || reply[1] != id[1] {", "\t\tif n < 12 {")],
+    "sysNoSizeCheck": [("agent/mobile/system.go", "if n > limit || reply[2]&0x80 == 0 || !dns.SameQuestion(q, reply) {", "if reply[2]&0x80 == 0 || !dns.SameQuestion(q, reply) {")],
+    "sysRebindsOnly": [("agent/mobile/system.go", "\tif dns.Unsafe(reply, r.inside) {", "\tif dns.Rebinds(reply, r.inside) {")],
+    "sysBadDropsAll": [("agent/mobile/system.go", "\t\t\tdropped = append(dropped, text)\n\t\t\tcontinue\n\t\t}\n\t\tap :=", "\t\t\treturn nil, []string{text}\n\t\t}\n\t\tap :=")],
+    "sysWaitUnchecked": [("agent/mobile/settings.go", "positive := []config.Duration{s.DNSWait, s.DNSSystemWait, ", "positive := []config.Duration{s.DNSWait, ")],
+    "phoneAnyPlatform": [("agent/mobile/join.go", "\tif !platform.Phone() {", "\tif false {")],
+    "phoneAlwaysIOS": [("agent/mobile/join.go", "Platform: platform}", "Platform: invite.IOS}")],
+    "inviteNoAndroid": [("invite/message.go", "r.Platform >= Linux && r.Platform <= Android", "r.Platform >= Linux && r.Platform <= IOS")],
+    "inviteAndroidNotPhone": [("invite/message.go", "func (p Platform) Phone() bool { return p == IOS || p == Android }", "func (p Platform) Phone() bool { return p == IOS }")],
+    "bridgeDropsSystemDNS": [("agent/mobile/bridge/bridge.go", "\tc.SetSystemDNS(system)\n\tcore = c", "\tcore = c")],
+    "inspectNoVirtualDNS": [("agent/mobile/enrol.go", "VirtualDNS: VirtualDNS(prefix).String(), ", "")],
+}
+MUTANTS.update(ANDROID_MUTANTS)
+PACKAGES.update({n: "agent/mobile:TestSystemForwarding|TestParseSystemDNS|TestSettingsSystemWait" for n in ANDROID_MUTANTS if n.startswith("sys")})
+PACKAGES.update({n: "agent/mobile:TestJoin.*" for n in ("phoneAnyPlatform", "phoneAlwaysIOS")})
+PACKAGES.update({n: "invite:TestRequestPlatforms" for n in ("inviteNoAndroid", "inviteAndroidNotPhone")})
+PACKAGES.update({n: "agent/mobile/bridge:TestBridge.*" for n in ("bridgeDropsSystemDNS", "inspectNoVirtualDNS", "bridgeSystemDNSNotToCore", "chosenNever", "chosenIgnoresRefused", "resolverNotBoundToChoice")})
+PACKAGES.update({"bridgeStartWakesNone": "agent/mobile/bridge:TestWaitChange.*", "sysShortReply": "agent/mobile:TestAskRefuses"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

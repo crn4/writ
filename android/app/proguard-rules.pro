@@ -1,0 +1,1 @@
+-keep class de.klementev.writ.Core { native <methods>; }

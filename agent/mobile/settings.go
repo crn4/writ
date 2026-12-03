@@ -41,6 +41,8 @@ type Settings struct {
 	ReloadWait       config.Duration  `json:"reload_timeout"`
 	DNSWait          config.Duration  `json:"dns_gateway_wait"`
 	DNSInflight      int              `json:"dns_inflight"`
+	DNSSystemWait    config.Duration  `json:"dns_system_wait"`
+	DNSSystemMax     int              `json:"dns_system_max"`
 	Online           config.Duration  `json:"online"`
 	ServerCheck      config.Duration  `json:"server_check"`
 	ServerSwitch     config.Duration  `json:"server_switch"`
@@ -60,7 +62,7 @@ func DefaultSettings() Settings {
 	return Settings{Freshness: d.Freshness, Filter: f, Loop: d.Loop, TrustPeriod: d.Light.TrustPeriod, ClockDrift: d.Light.ClockDrift, Blocks: d.Light.Timeout,
 		Check: config.Duration(30 * time.Second), MaxAnswer: 5 << 20, MaxHeader: 16 << 10, MTU: 1280, Retry: d.Tunnel.Retry, RoundRetry: config.Duration(time.Second), DNSTTL: d.DNS.TTL,
 		MemoryLimit: 30 << 20, Procs: 2, LogLines: 64, RelayEvery: config.Duration(80 * time.Second), RelayWait: config.Duration(5 * time.Second), RelaySwitch: 3, Witness: config.Duration(2 * time.Second), RoutesMax: 16, ReloadWait: config.Duration(2 * time.Second),
-		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, Online: d.Status.Online,
+		DNSWait: config.Duration(3 * time.Second), DNSInflight: 32, DNSSystemWait: config.Duration(3 * time.Second), DNSSystemMax: 4, Online: d.Status.Online,
 		ServerCheck: config.Duration(2 * time.Second), ServerSwitch: d.Endpoints.Switch, ServerSession: d.Endpoints.Session, ServerLookup: config.Duration(10 * time.Minute),
 		Snapshot: true, MaxSnapshot: 4 << 20, SnapshotFor: config.Duration(30 * time.Second)}
 }
@@ -89,10 +91,10 @@ func (s *Settings) Validate() error {
 	if s.ServerCheck < config.Duration(100*time.Millisecond) || s.ServerSwitch < config.Duration(8*time.Second) || s.ServerSwitch < s.ServerCheck || s.ServerSession < config.Duration(190*time.Second) || s.ServerLookup < config.Duration(2*time.Minute) || s.ServerLookup < s.RoundRetry {
 		return ErrSettings
 	}
-	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || s.DNSInflight < 1 || s.DNSInflight > 1024 {
+	if s.Online < config.Duration(time.Second) || s.Online%config.Duration(time.Second) != 0 || s.DNSInflight < 1 || s.DNSInflight > 1024 || s.DNSSystemMax < 1 || s.DNSSystemMax > 16 {
 		return ErrSettings
 	}
-	positive := []config.Duration{s.DNSWait, s.Freshness.Timeout, s.Freshness.LogEvery, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait, s.Witness,
+	positive := []config.Duration{s.DNSWait, s.DNSSystemWait, s.Freshness.Timeout, s.Freshness.LogEvery, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait, s.Witness,
 		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {

@@ -1,30 +1,26 @@
-package main
+package bridge
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/mobile"
 	"github.com/crn4/writ/bundle"
-	"golang.org/x/sys/unix"
-	"golang.zx2c4.com/wireguard/tun"
+	"github.com/crn4/writ/invite"
 )
 
-var (
-	errInput   = errors.New("writ: an argument is missing or too long")
-	errRunning = errors.New("writ: the tunnel core is already running")
-	errNoTUN   = errors.New("writ: no utun descriptor found")
-)
+var errRunning = errors.New("writ: the tunnel core is already running")
 
 var (
-	mu   sync.Mutex
-	core *mobile.Core
+	mu      sync.Mutex
+	core    *mobile.Core
+	system  []string
+	started = make(chan struct{})
 )
 
 const maxWait = time.Minute
@@ -48,7 +44,7 @@ var (
 	joining *joinState
 )
 
-func joinStart(dir, ticket string, keys []byte, name string) ([]byte, error) {
+func JoinStart(dir, ticket string, keys []byte, name string, platform invite.Platform) ([]byte, error) {
 	joinMu.Lock()
 	if joining != nil {
 		joinMu.Unlock()
@@ -58,7 +54,7 @@ func joinStart(dir, ticket string, keys []byte, name string) ([]byte, error) {
 	st := &joinState{cancel: cancel}
 	joining = st
 	joinMu.Unlock()
-	j, code, err := mobile.JoinStart(ctx, dir, ticket, keys, name)
+	j, code, err := mobile.JoinStart(ctx, dir, ticket, keys, name, platform)
 	joinMu.Lock()
 	defer joinMu.Unlock()
 	if err == nil && joining != st {
@@ -76,7 +72,7 @@ func joinStart(dir, ticket string, keys []byte, name string) ([]byte, error) {
 	return json.Marshal(joinCodes{Device: code, Host: j.HostCode()})
 }
 
-func joinConfirm(code string) ([]byte, error) {
+func JoinConfirm(code string) ([]byte, error) {
 	joinMu.Lock()
 	st := joining
 	if st == nil || st.j == nil || st.confirming {
@@ -99,7 +95,7 @@ func joinConfirm(code string) ([]byte, error) {
 	return json.Marshal(res)
 }
 
-func joinCancel() {
+func JoinCancel() {
 	joinMu.Lock()
 	st := joining
 	joining = nil
@@ -113,9 +109,9 @@ func joinCancel() {
 	}
 }
 
-func generate() ([]byte, error) { return mobile.Generate() }
+func Keys() ([]byte, error) { return mobile.Generate() }
 
-func inspect(bundle, keys []byte) ([]byte, error) {
+func Inspect(bundle, keys []byte) ([]byte, error) {
 	info, err := mobile.Inspect(bundle, keys)
 	if err != nil {
 		return nil, err
@@ -123,8 +119,8 @@ func inspect(bundle, keys []byte) ([]byte, error) {
 	return json.Marshal(info)
 }
 
-func startFD(dir string, bundle, keys []byte, fd int) error {
-	return start(dir, bundle, keys, func(int) (tun.Device, error) { return openFD(fd) })
+func Start(dir string, bundle, keys []byte, open mobile.OpenTUN) error {
+	return Coded(start(dir, bundle, keys, open))
 }
 
 func start(dir string, bundle, keys []byte, open mobile.OpenTUN) error {
@@ -137,29 +133,14 @@ func start(dir string, bundle, keys []byte, open mobile.OpenTUN) error {
 	if err != nil {
 		return err
 	}
+	c.SetSystemDNS(system)
 	core = c
+	close(started)
+	started = make(chan struct{})
 	return nil
 }
 
-func openFD(fd int) (tun.Device, error) {
-	if fd < 0 {
-		var ok bool
-		if fd, ok = findUTUN(); !ok {
-			return nil, errNoTUN
-		}
-	}
-	own, err := unix.Dup(fd)
-	if err != nil {
-		return nil, err
-	}
-	if err := unix.SetNonblock(own, true); err != nil {
-		unix.Close(own)
-		return nil, err
-	}
-	return tun.CreateTUNFromFile(os.NewFile(uintptr(own), "/dev/tun"), 0)
-}
-
-func reset(dir string) error {
+func Reset(dir string) error {
 	mu.Lock()
 	defer mu.Unlock()
 	if core != nil {
@@ -168,7 +149,7 @@ func reset(dir string) error {
 	return mobile.Reset(dir)
 }
 
-func stop() {
+func Stop() {
 	mu.Lock()
 	defer mu.Unlock()
 	if core != nil {
@@ -177,7 +158,7 @@ func stop() {
 	}
 }
 
-func wake() {
+func Wake() {
 	mu.Lock()
 	defer mu.Unlock()
 	if core != nil {
@@ -185,7 +166,7 @@ func wake() {
 	}
 }
 
-func pathChanged() {
+func PathChanged() {
 	mu.Lock()
 	defer mu.Unlock()
 	if core != nil {
@@ -193,19 +174,34 @@ func pathChanged() {
 	}
 }
 
-func waitChange(after uint64, d time.Duration) uint64 {
+func WaitChange(after uint64, d time.Duration) uint64 {
 	d = min(d, maxWait)
 	mu.Lock()
-	c := core
+	c, next := core, started
 	mu.Unlock()
-	if c == nil {
-		time.Sleep(d)
+	if c != nil {
+		return c.WaitChange(after, d)
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-next:
+		return ^after
+	case <-t.C:
 		return after
 	}
-	return c.WaitChange(after, d)
 }
 
-func reload() error {
+func SystemDNS(list []string) {
+	mu.Lock()
+	defer mu.Unlock()
+	system = append([]string(nil), list...)
+	if core != nil {
+		core.SetSystemDNS(system)
+	}
+}
+
+func Reload() error {
 	mu.Lock()
 	defer mu.Unlock()
 	if core == nil {
@@ -214,7 +210,7 @@ func reload() error {
 	return core.Reload()
 }
 
-func status() ([]byte, error) {
+func Status() ([]byte, error) {
 	mu.Lock()
 	c := core
 	mu.Unlock()
@@ -225,7 +221,7 @@ func status() ([]byte, error) {
 	return json.Marshal(c.Status())
 }
 
-func coded(err error) error {
+func Coded(err error) error {
 	if err == nil {
 		return nil
 	}

@@ -42,20 +42,24 @@ type inflight struct {
 }
 
 type resolver struct {
-	ctx     context.Context
-	virtual [16]byte
-	zone    []byte
-	network params.ULA
-	table   atomic.Pointer[dns.Table]
-	up      atomic.Pointer[upstream]
-	tap     *tap
-	wait    time.Duration
-	slots   chan struct{}
-	waiting atomic.Int32
-	mu      sync.Mutex
-	pending map[uint16]*inflight
-	asking  map[asking]struct{}
-	stats   relayStats
+	ctx        context.Context
+	virtual    [16]byte
+	zone       []byte
+	network    params.ULA
+	table      atomic.Pointer[dns.Table]
+	up         atomic.Pointer[upstream]
+	system     atomic.Pointer[systemDNS]
+	chosen     func() bool
+	systemWait time.Duration
+	systemMax  int
+	tap        *tap
+	wait       time.Duration
+	slots      chan struct{}
+	waiting    atomic.Int32
+	mu         sync.Mutex
+	pending    map[uint16]*inflight
+	asking     map[asking]struct{}
+	stats      relayStats
 }
 
 type relayStats struct {
@@ -88,8 +92,8 @@ func VirtualDNS(network params.ULA) netip.Addr {
 	return netip.AddrFrom16(a)
 }
 
-func newResolver(ctx context.Context, network params.ULA, name []byte, s *Settings) *resolver {
-	r := &resolver{ctx: ctx, zone: dns.Zone(name), network: network, wait: time.Duration(s.DNSWait),
+func newResolver(ctx context.Context, network params.ULA, name []byte, s *Settings, chosen func() bool) *resolver {
+	r := &resolver{ctx: ctx, zone: dns.Zone(name), network: network, wait: time.Duration(s.DNSWait), chosen: chosen, systemWait: time.Duration(s.DNSSystemWait), systemMax: s.DNSSystemMax,
 		slots: make(chan struct{}, s.DNSInflight), pending: map[uint16]*inflight{}, asking: map[asking]struct{}{}}
 	r.virtual = VirtualDNS(network).As16()
 	return r
@@ -110,6 +114,13 @@ func (r *resolver) inside(a netip.Addr) bool {
 func (r *resolver) mode() (string, []string) {
 	up := r.up.Load()
 	if up == nil || len(up.servers) == 0 {
+		if sys := r.systemServers(); sys != nil {
+			out := make([]string, len(sys.servers))
+			for i, a := range sys.servers {
+				out[i] = a.Addr().String()
+			}
+			return "system", out
+		}
 		return "server", nil
 	}
 	out := make([]string, len(up.servers))
@@ -215,6 +226,12 @@ func (r *resolver) resolve(q []byte, client netip.AddrPort) {
 	if gateway && dns.Relayable(q) {
 		if reply := r.relay(q, up); reply != nil {
 			r.answer(q, reply, client)
+			return
+		}
+	}
+	if sys := r.systemServers(); sys != nil && dns.Forwardable(q) {
+		if reply := r.forward(q, sys); reply != nil {
+			r.answerSystem(q, reply, client)
 			return
 		}
 	}

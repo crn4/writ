@@ -377,7 +377,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	}
 	c.bind = reflex.NewBind(bind, packetSize(s.MTU))
 	params := &c.net.Genesis.Params
-	c.res = newResolver(c.ctx, params.NetworkPrefix, params.NetworkName.Bytes(), s)
+	c.res = newResolver(c.ctx, params.NetworkPrefix, params.NetworkName.Bytes(), s, c.choice.chosen)
 	c.tap = newTap(td, s.MTU, tapFrames, c.res)
 	if c.tun, err = tunnel.New(c.tap, c.bind, tunnel.Config{PrivateKey: k.WireGuard, Retry: time.Duration(s.Retry)}, flt, c.ends, wg); err != nil {
 		c.tap.Close()
@@ -452,6 +452,13 @@ func (c *Core) PathChanged() {
 	c.force.Store(true)
 	c.d.Wake()
 	c.poke()
+}
+
+func (c *Core) SetSystemDNS(list []string) {
+	if dropped := c.res.setSystem(list); len(dropped) > 0 {
+		c.log.Warn("system resolvers not used", "addresses", dropped)
+	}
+	c.changed.notify()
 }
 
 func (c *Core) Reload() error {

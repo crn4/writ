@@ -7,11 +7,17 @@ package main
 import "C"
 
 import (
+	"errors"
 	"time"
 	"unsafe"
+
+	"github.com/crn4/writ/agent/mobile/bridge"
+	"github.com/crn4/writ/invite"
 )
 
 const maxInput = 4 << 20
+
+var errInput = errors.New("writ: an argument is missing or too long")
 
 func main() {}
 
@@ -50,7 +56,7 @@ func WritFree(p unsafe.Pointer) { C.free(p) }
 
 //export WritKeys
 func WritKeys(out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	b, err := generate()
+	b, err := bridge.Keys()
 	return reply(out, outLen, b, err)
 }
 
@@ -62,7 +68,7 @@ func WritInspect(bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8_t, keysLen
 	if !ok1 || !ok2 {
 		return refused(out, outLen)
 	}
-	b, err := inspect(n, k)
+	b, err := bridge.Inspect(n, k)
 	return reply(out, outLen, b, err)
 }
 
@@ -74,39 +80,39 @@ func WritStart(dir *C.char, bundle *C.uint8_t, bundleLen C.size_t, keys *C.uint8
 	if dir == nil || !ok1 || !ok2 {
 		return refused(out, outLen)
 	}
-	return reply(out, outLen, nil, coded(startFD(C.GoString(dir), n, k, int(fd))))
+	return reply(out, outLen, nil, startFD(C.GoString(dir), n, k, int(fd)))
 }
 
 //export WritStop
-func WritStop() { stop() }
+func WritStop() { bridge.Stop() }
 
 //export WritReset
 func WritReset(dir *C.char, out **C.uint8_t, outLen *C.size_t) C.int32_t {
 	if dir == nil {
 		return refused(out, outLen)
 	}
-	return reply(out, outLen, nil, reset(C.GoString(dir)))
+	return reply(out, outLen, nil, bridge.Reset(C.GoString(dir)))
 }
 
 //export WritWake
-func WritWake() { wake() }
+func WritWake() { bridge.Wake() }
 
 //export WritPathChanged
-func WritPathChanged() { pathChanged() }
+func WritPathChanged() { bridge.PathChanged() }
 
 //export WritWaitChange
 func WritWaitChange(after C.uint64_t, ms C.int32_t) C.uint64_t {
-	return C.uint64_t(waitChange(uint64(after), time.Duration(ms)*time.Millisecond))
+	return C.uint64_t(bridge.WaitChange(uint64(after), time.Duration(ms)*time.Millisecond))
 }
 
 //export WritReload
 func WritReload(out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	return reply(out, outLen, nil, reload())
+	return reply(out, outLen, nil, bridge.Reload())
 }
 
 //export WritStatus
 func WritStatus(out **C.uint8_t, outLen *C.size_t) C.int32_t {
-	b, err := status()
+	b, err := bridge.Status()
 	return reply(out, outLen, b, err)
 }
 
@@ -118,7 +124,7 @@ func WritJoinStart(dir *C.char, ticket *C.uint8_t, ticketLen C.size_t, keys *C.u
 	if dir == nil || name == nil || !ok1 || !ok2 {
 		return refused(out, outLen)
 	}
-	b, err := joinStart(C.GoString(dir), string(tk), k, C.GoString(name))
+	b, err := bridge.JoinStart(C.GoString(dir), string(tk), k, C.GoString(name), invite.IOS)
 	return reply(out, outLen, b, err)
 }
 
@@ -127,9 +133,9 @@ func WritJoinConfirm(code *C.char, out **C.uint8_t, outLen *C.size_t) C.int32_t 
 	if code == nil {
 		return refused(out, outLen)
 	}
-	b, err := joinConfirm(C.GoString(code))
+	b, err := bridge.JoinConfirm(C.GoString(code))
 	return reply(out, outLen, b, err)
 }
 
 //export WritJoinCancel
-func WritJoinCancel() { joinCancel() }
+func WritJoinCancel() { bridge.JoinCancel() }

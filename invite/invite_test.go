@@ -862,3 +862,29 @@ func TestWrongCodeLeavesOnlyCancelled(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestRequestPlatforms(t *testing.T) {
+	for _, c := range []struct {
+		p     Platform
+		ok    bool
+		phone bool
+		name  string
+	}{
+		{0, false, false, "unknown"},
+		{Linux, true, false, "linux"},
+		{MacOS, true, false, "macos"},
+		{IOS, true, true, "ios"},
+		{Android, true, true, "android"},
+		{Android + 1, false, false, "unknown"},
+	} {
+		r := device(t, "node")
+		r.Platform = c.p
+		got, err := decodeRequest(r.append(nil))
+		if (err == nil) != c.ok || c.ok && got.Platform != c.p || c.p.Phone() != c.phone || c.p.String() != c.name {
+			t.Errorf("platform %d: %+v %v phone %v %s", c.p, got.Platform, err, c.p.Phone(), c.p)
+		}
+	}
+	if Android != 4 {
+		t.Fatalf("Android is %d on the wire", Android)
+	}
+}

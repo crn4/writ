@@ -28,6 +28,7 @@ var (
 	ErrNotPersonal = errors.New("mobile: the owner offered an Enroll that is not a personal device of the owner")
 	ErrJoinState   = errors.New("mobile: the join is not waiting for the owner's code")
 	ErrName        = errors.New("mobile: the name must be 1-63 of a-z, 0-9 and -")
+	ErrPlatform    = errors.New("mobile: only a phone joins through the phone core")
 )
 
 type JoinResult struct {
@@ -52,11 +53,11 @@ type Joining struct {
 	wrote    bool
 }
 
-func JoinStart(parent context.Context, dir, ticket string, rawKeys []byte, name string) (*Joining, string, error) {
-	return joinStart(parent, dir, ticket, rawKeys, name, func(t invite.Ticket) (join.Box, error) { return mailbox.New(t, boxTimeout, time.Now) })
+func JoinStart(parent context.Context, dir, ticket string, rawKeys []byte, name string, platform invite.Platform) (*Joining, string, error) {
+	return joinStart(parent, dir, ticket, rawKeys, name, platform, func(t invite.Ticket) (join.Box, error) { return mailbox.New(t, boxTimeout, time.Now) })
 }
 
-func joinStart(parent context.Context, dir, ticket string, rawKeys []byte, name string, open func(invite.Ticket) (join.Box, error)) (*Joining, string, error) {
+func joinStart(parent context.Context, dir, ticket string, rawKeys []byte, name string, platform invite.Platform, open func(invite.Ticket) (join.Box, error)) (*Joining, string, error) {
 	t, err := invite.ParseTicket(ticket)
 	if err != nil {
 		return nil, "", err
@@ -72,6 +73,9 @@ func joinStart(parent context.Context, dir, ticket string, rawKeys []byte, name 
 	if !codec.ValidLabel([]byte(name)) {
 		return nil, "", ErrName
 	}
+	if !platform.Phone() {
+		return nil, "", ErrPlatform
+	}
 	if _, err := os.Lstat(filepath.Join(dir, PackageFile)); !errors.Is(err, os.ErrNotExist) {
 		return nil, "", errors.Join(ErrSetUp, err)
 	}
@@ -84,7 +88,7 @@ func joinStart(parent context.Context, dir, ticket string, rawKeys []byte, name 
 	}
 	ctx, cancel := context.WithCancel(parent)
 	j := &Joining{dir: dir, cancel: cancel, device: make(chan string, 1), owner: make(chan string, 1), done: make(chan struct{})}
-	run := &join.Join{Ticket: t, Request: invite.Request{Node: k.NodePublic(), WireGuard: k.WireGuardPublic(), Name: []byte(name), Platform: invite.IOS},
+	run := &join.Join{Ticket: t, Request: invite.Request{Node: k.NodePublic(), WireGuard: k.WireGuardPublic(), Name: []byte(name), Platform: platform},
 		Key: &k.Node, Box: box, Out: io.Discard, Now: time.Now, Rand: rand.Reader, Codes: j.codes, Save: j.save}
 	go func() {
 		defer close(j.done)

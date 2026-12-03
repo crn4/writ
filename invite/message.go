@@ -18,6 +18,7 @@ const (
 	Linux Platform = 1 + iota
 	MacOS
 	IOS
+	Android
 )
 
 func (p Platform) String() string {
@@ -28,9 +29,13 @@ func (p Platform) String() string {
 		return "macos"
 	case IOS:
 		return "ios"
+	case Android:
+		return "android"
 	}
 	return "unknown"
 }
+
+func (p Platform) Phone() bool { return p == IOS || p == Android }
 
 type Request struct {
 	Node      op.PubKey
@@ -49,7 +54,7 @@ func (r *Request) append(dst []byte) []byte {
 
 func (r *Request) valid() bool {
 	_, err := sig.ParsePublicKey(r.Node.Alg, r.Node.Bytes)
-	return err == nil && codec.ValidLabel(r.Name) && r.Platform >= Linux && r.Platform <= IOS
+	return err == nil && codec.ValidLabel(r.Name) && r.Platform >= Linux && r.Platform <= Android
 }
 
 func decodeRequest(b []byte) (Request, error) {

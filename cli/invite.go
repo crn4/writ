@@ -256,7 +256,7 @@ func (r *inviter) run() error {
 	asked := inviteEvent{Event: "request", Name: string(req.Name), Platform: req.Platform.String(), Node: shortID(req.Node), Personal: r.en.Owner.Personal}
 	if !r.flags.json {
 		fmt.Fprintf(e.Out, "device %s (%s) asks to join, node key %s\n", req.Name, req.Platform, asked.Node)
-		if r.en.Owner.Personal && req.Platform != invite.IOS {
+		if r.en.Owner.Personal && !req.Platform.Phone() {
 			fmt.Fprintln(e.Out, "it joins as a personal device of yours; for a server, cancel with an empty code and invite it with -area")
 		}
 	}
