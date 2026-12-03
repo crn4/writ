@@ -188,7 +188,7 @@ func TestIntroduceAnswersByOutcome(t *testing.T) {
 	w := rules1Net(t, 1)
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
-	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}}
+	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, heavy: newRequestLimit(4, 4, time.Second), calls: newRequestLimit(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	c := addressed(t, "c", testEndpoint(3, 26660))
 	for _, s := range []struct {
 		name  string
@@ -204,7 +204,7 @@ func TestIntroduceAnswersByOutcome(t *testing.T) {
 	} {
 		n.cfg.MaxRPCBody = int64(s.limit)
 		rec := httptest.NewRecorder()
-		n.serveIntroduce(rec, httptest.NewRequest(http.MethodPost, "/introduce", bytes.NewReader(s.body)))
+		n.handler().ServeHTTP(deadlines{rec}, httptest.NewRequest(http.MethodPost, "/introduce", bytes.NewReader(s.body)))
 		if rec.Code != s.code {
 			t.Fatalf("%s: %d %s, want %d", s.name, rec.Code, rec.Body, s.code)
 		}

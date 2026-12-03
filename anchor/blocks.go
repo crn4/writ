@@ -149,8 +149,8 @@ func (x *blockIndex) record(h, top int64) ([]byte, error) {
 }
 
 func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(req.Body, maxBlocksQuery+1))
-	if err != nil || len(body) > maxBlocksQuery {
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

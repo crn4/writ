@@ -156,8 +156,8 @@ func (a *App) checkedAnchorSet(body []byte, me *ownAnchor, abci sync.Locker) (*d
 }
 
 func (n *Node) serveAnchorSet(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(req.Body, n.cfg.MaxRPCBody+1))
-	if err != nil || int64(len(body)) > n.cfg.MaxRPCBody {
+	body, err := io.ReadAll(req.Body)
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

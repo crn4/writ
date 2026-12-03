@@ -1,12 +1,16 @@
 package anchor
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -189,7 +193,7 @@ func TestOnlyCheckedSnapshotsServed(t *testing.T) {
 func TestHeavyRequestsLimited(t *testing.T) {
 	l := newSourceLimit(5, 2)
 	hold, entered := make(chan struct{}), make(chan struct{}, 8)
-	h := l.wrap(func(w http.ResponseWriter, r *http.Request) {
+	h := l.wrap(maxBlocksQuery, func(w http.ResponseWriter, r *http.Request) {
 		entered <- struct{}{}
 		<-hold
 	})
@@ -197,7 +201,7 @@ func TestHeavyRequestsLimited(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/blocks", nil)
 		r.RemoteAddr = src
 		rec := httptest.NewRecorder()
-		h(rec, r)
+		h(deadlines{rec}, r)
 		return rec
 	}
 	var wg sync.WaitGroup
@@ -266,13 +270,13 @@ func TestServiceLimitsHeavyRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := &Node{resp: resp, index: newBlockIndex(DefaultBlocksConfig(), nil), snaps: &snapServer{store: w.app.store, piece: 1 << 20},
-		heavy: newSourceLimit(2, 1), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+		heavy: newSourceLimit(2, 1), calls: newSourceLimit(2, 1), boxes: &mailboxes{}, rpc: http.NotFoundHandler(), cfg: NodeConfig{MaxRPCBody: 1 << 20}}
 	h := n.handler()
 	ask := func(path string, body []byte) int {
 		r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
 		r.RemoteAddr = "192.0.2.1:1000"
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, r)
+		h.ServeHTTP(deadlines{rec}, r)
 		return rec.Code
 	}
 	if code := ask("/snapshot", snapQuery(100, 0, 0)); code != http.StatusOK {
@@ -293,5 +297,161 @@ func TestServiceLimitsHeavyRequests(t *testing.T) {
 	n.heavy.release(src)
 	if code := ask("/snapshot", snapQuery(100, 0, 0)); code != http.StatusOK {
 		t.Fatalf("after release: %d", code)
+	}
+}
+
+type deadlines struct{ *httptest.ResponseRecorder }
+
+func (deadlines) SetReadDeadline(time.Time) error { return nil }
+
+func TestSlowBodyHoldsNoSlot(t *testing.T) {
+	l := newRequestLimit(2, 2, 300*time.Millisecond)
+	served := make(chan []byte, 4)
+	srv := httptest.NewServer(l.wrap(maxBlocksQuery, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		served <- b
+	}))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	var slow []net.Conn
+	for range 4 {
+		c, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		fmt.Fprintf(c, "POST /blocks HTTP/1.1\r\nHost: x\r\nContent-Length: 16\r\n\r\nab")
+		slow = append(slow, c)
+	}
+	time.Sleep(100 * time.Millisecond)
+	start := time.Now()
+	res, err := http.Post(srv.URL, "application/cbor", strings.NewReader("honest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || string(<-served) != "honest" {
+		t.Fatalf("an honest request behind slow bodies: %d after %v", res.StatusCode, time.Since(start))
+	}
+	for _, c := range slow {
+		c.SetReadDeadline(time.Now().Add(2 * time.Second))
+		rest, err := io.ReadAll(c)
+		if err != nil || !strings.HasPrefix(string(rest), "HTTP/1.1 400") {
+			t.Fatalf("a slow body: %q %v", rest, err)
+		}
+	}
+	if l.open != 0 || len(served) != 0 {
+		t.Fatalf("slots %d, served %d", l.open, len(served))
+	}
+	big := strings.Repeat("x", maxBlocksQuery+1)
+	res, err = http.Post(srv.URL, "application/cbor", strings.NewReader(big))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("a body over the bound: %d", res.StatusCode)
+	}
+}
+
+func TestRPCHasItsOwnLimit(t *testing.T) {
+	hold, entered := make(chan struct{}), make(chan struct{}, 4)
+	n := &Node{heavy: newRequestLimit(4, 4, time.Second), calls: newRequestLimit(1, 1, time.Second), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
+		rpc: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			entered <- struct{}{}
+			<-hold
+		})}
+	h := n.handler()
+	ask := func() int {
+		r := httptest.NewRequest(http.MethodGet, "/block?height=1", nil)
+		r.RemoteAddr = "192.0.2.1:1000"
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(deadlines{rec}, r)
+		return rec.Code
+	}
+	first := make(chan int, 1)
+	go func() { first <- ask() }()
+	<-entered
+	second := make(chan int, 1)
+	go func() { second <- ask() }()
+	select {
+	case code := <-second:
+		if code != http.StatusTooManyRequests {
+			t.Fatalf("a second RPC call beside a held one: %d", code)
+		}
+	case <-entered:
+		close(hold)
+		t.Fatal("a second RPC call went past the limit")
+	case <-time.After(5 * time.Second):
+		t.Fatal("no answer")
+	}
+	src, _ := netip.ParseAddr("192.0.2.1")
+	for range 4 {
+		if !n.heavy.take(src) {
+			t.Fatal("the download limit is taken by RPC")
+		}
+	}
+	close(hold)
+	if code := <-first; code != http.StatusOK {
+		t.Fatalf("the held call: %d", code)
+	}
+}
+
+func TestBodyDeadlineEnds(t *testing.T) {
+	l := newRequestLimit(4, 4, time.Second)
+	got := make(chan error, 4)
+	srv := httptest.NewServer(l.wrap(maxBlocksQuery, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(3 * time.Second)
+		got <- r.Context().Err()
+	}))
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if err := <-got; err != nil || res.StatusCode != http.StatusOK {
+		t.Fatalf("a request without a body outlived the body's deadline: %d %v", res.StatusCode, err)
+	}
+	c, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "POST /blocks HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n")
+	time.Sleep(50 * time.Millisecond)
+	fmt.Fprintf(c, "ab")
+	c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil || !strings.Contains(line, "200") || <-got != nil {
+		t.Fatalf("a body a little after the headers: %q %v", line, err)
+	}
+}
+
+func TestRPCLimitsConfig(t *testing.T) {
+	for _, c := range []struct {
+		total, per int
+		ok         bool
+	}{
+		{16, 4, true},
+		{1, 1, true},
+		{4, 0, false},
+		{4, 5, false},
+		{1024, 4, false},
+	} {
+		cfg := DefaultNodeConfig(t.TempDir())
+		cfg.RPCMaxRequests, cfg.RPCSourceRequests = c.total, c.per
+		if err := cfg.Validate(); (err == nil) != c.ok {
+			t.Errorf("%d/%d: %v", c.total, c.per, err)
+		}
+	}
+}
+
+func TestRequestLimitsFromTheConfig(t *testing.T) {
+	cfg := DefaultNodeConfig(t.TempDir())
+	cfg.ServiceHeaderMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests = 1234, 11, 3, 7, 2
+	heavy, calls := requestLimits(&cfg)
+	if heavy.total != 11 || heavy.perSource != 3 || calls.total != 7 || calls.perSource != 2 || heavy.bodyWait != 1234*time.Millisecond || calls.bodyWait != 1234*time.Millisecond {
+		t.Fatalf("heavy %d/%d %v, calls %d/%d %v", heavy.total, heavy.perSource, heavy.bodyWait, calls.total, calls.perSource, calls.bodyWait)
 	}
 }

@@ -168,7 +168,7 @@ func TestAnchorSetAnswersByOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}}
+	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}, heavy: newRequestLimit(4, 4, time.Second), calls: newRequestLimit(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	until := uint64(w.app.clock().Unix()) + 100
 	good := w.anchorSetDraft(chainID, op.KeyID{}, until, nil, b.op())
 	idle := newApp(t, t.TempDir(), nil)
@@ -187,7 +187,7 @@ func TestAnchorSetAnswersByOutcome(t *testing.T) {
 	} {
 		n.App, n.cfg.MaxRPCBody = s.app, int64(s.limit)
 		rec := httptest.NewRecorder()
-		n.serveAnchorSet(rec, httptest.NewRequest(http.MethodPost, "/anchor-set", bytes.NewReader(s.body)))
+		n.handler().ServeHTTP(deadlines{rec}, httptest.NewRequest(http.MethodPost, "/anchor-set", bytes.NewReader(s.body)))
 		if rec.Code != s.code {
 			t.Fatalf("%s: %d %q, want %d", s.name, rec.Code, rec.Body.String(), s.code)
 		}

@@ -69,6 +69,8 @@ type NodeConfig struct {
 	TLSRenewHours      int64          `json:"tls_renew_hours"`
 	RPCMethods         []string       `json:"rpc_methods"`
 	MaxRPCBody         int64          `json:"max_rpc_body"`
+	RPCMaxRequests     int            `json:"rpc_max_requests"`
+	RPCSourceRequests  int            `json:"rpc_max_requests_per_source"`
 	PublicEndpoint     string         `json:"public_endpoint,omitempty"`
 	Endpoints          EndpointConfig `json:"endpoints"`
 	Blocks             BlocksConfig   `json:"blocks"`
@@ -78,12 +80,15 @@ type NodeConfig struct {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20,
+		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20, RPCMaxRequests: 256, RPCSourceRequests: 4,
 		RPCMethods: []string{"status", "abci_info", "block", "validators", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
 	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+		return ErrConfig
+	}
+	if c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {
 		return ErrConfig
 	}
 	if _, err := parsePeers(c.Peers); err != nil {
@@ -115,18 +120,25 @@ func (c *NodeConfig) Validate() error {
 	return nil
 }
 
+func requestLimits(c *NodeConfig) (heavy, calls *sourceLimit) {
+	wait := time.Duration(c.ServiceHeaderMS) * time.Millisecond
+	return newRequestLimit(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait), newRequestLimit(c.RPCMaxRequests, c.RPCSourceRequests, wait)
+}
+
+func (n *Node) rpcRoute() http.HandlerFunc { return n.calls.wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }
+
 func (n *Node) handler() http.Handler {
 	m := http.NewServeMux()
 	m.Handle("POST /fresh", n.resp)
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
-	m.HandleFunc("POST /blocks", n.heavy.wrap(n.index.serve))
-	m.HandleFunc("POST /snapshot", n.heavy.wrap(n.snaps.serve))
-	m.HandleFunc("POST /introduce", n.heavy.wrap(n.serveIntroduce))
-	m.HandleFunc("POST /anchor-set", n.heavy.wrap(n.serveAnchorSet))
+	m.HandleFunc("POST /blocks", n.heavy.wrap(maxBlocksQuery, n.index.serve))
+	m.HandleFunc("POST /snapshot", n.heavy.wrap(maxSnapshotQuery, n.snaps.serve))
+	m.HandleFunc("POST /introduce", n.heavy.wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
+	m.HandleFunc("POST /anchor-set", n.heavy.wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
 	n.boxes.routes(m)
-	m.Handle("/", n.rpc)
+	m.Handle("/", n.rpcRoute())
 	return m
 }
 
@@ -282,6 +294,7 @@ type Node struct {
 	index *blockIndex
 	snaps *snapServer
 	heavy *sourceLimit
+	calls *sourceLimit
 	boxes *mailboxes
 	refl  *reflector
 	gone  chan uint64
@@ -527,7 +540,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		nd.ends = newEndpoints(n.GenesisDoc().ChainID, c.Endpoints, n.BlockStore(), &app.view)
 		nd.index = newBlockIndex(c.Blocks, n.BlockStore())
 		nd.snaps = &snapServer{store: app.store, piece: int64(c.Blocks.MaxBytes)}
-		nd.heavy = newSourceLimit(c.Blocks.MaxRequests, c.Blocks.SourceRequests)
+		nd.heavy, nd.calls = requestLimits(&c)
 		nd.boxes = newMailboxes(n.GenesisDoc().ChainID, c.Mailbox, &app.view, nd.ends.recent)
 		if nd.rpc, err = rpcProxy(c.RPC, c.RPCMethods, c.MaxRPCBody); err != nil {
 			return nil, err

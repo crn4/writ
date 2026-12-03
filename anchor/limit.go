@@ -1,15 +1,19 @@
 package anchor
 
 import (
+	"bytes"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"sync"
+	"time"
 )
 
 type sourceLimit struct {
 	total     int
 	perSource int
+	bodyWait  time.Duration
 	mu        sync.Mutex
 	open      int
 	bySource  map[netip.Addr]int
@@ -17,6 +21,12 @@ type sourceLimit struct {
 
 func newSourceLimit(total, perSource int) *sourceLimit {
 	return &sourceLimit{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
+}
+
+func newRequestLimit(total, perSource int, bodyWait time.Duration) *sourceLimit {
+	l := newSourceLimit(total, perSource)
+	l.bodyWait = bodyWait
+	return l
 }
 
 type limitListener struct {
@@ -100,8 +110,14 @@ func (c *limitConn) Close() error {
 	return err
 }
 
-func (l *sourceLimit) wrap(h http.HandlerFunc) http.HandlerFunc {
+func (l *sourceLimit) wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
+		body, ok := readBody(w, req, maxBody, l.bodyWait)
+		if !ok {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 		ip, _ := remoteIP(req)
 		src := sourceNet(ip)
 		if !l.take(src) {
@@ -111,4 +127,16 @@ func (l *sourceLimit) wrap(h http.HandlerFunc) http.HandlerFunc {
 		defer l.release(src)
 		h(w, req)
 	}
+}
+
+func readBody(w http.ResponseWriter, req *http.Request, maxBody int64, wait time.Duration) ([]byte, bool) {
+	rc := http.NewResponseController(w)
+	if rc.SetReadDeadline(time.Now().Add(wait)) != nil {
+		return nil, false
+	}
+	body, err := io.ReadAll(io.LimitReader(req.Body, maxBody+1))
+	if err != nil || int64(len(body)) > maxBody {
+		return nil, false
+	}
+	return body, rc.SetReadDeadline(time.Time{}) == nil
 }
