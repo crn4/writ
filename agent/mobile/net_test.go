@@ -673,7 +673,7 @@ func TestPhoneRefusesForgedHistory(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			px.set(tc.edit)
-			p := n.startPhone(t.TempDir(), b, system{})
+			p := n.startPhone(t.TempDir(), b, clock.System{})
 			defer p.core.Stop()
 			defer func() {
 				if t.Failed() {
@@ -737,7 +737,7 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 	}
 	run := func(b []byte) *phone {
 		p := &phone{t: t, addr: address(t, b, n.phone)}
-		c, err := start(dir, b, n.phone, netTUN(&p.addr, &p.net), conn.NewStdNetBind(), system{})
+		c, err := start(dir, b, n.phone, netTUN(&p.addr, &p.net), conn.NewStdNetBind(), clock.System{})
 		if err != nil {
 			t.Fatal(err)
 		}

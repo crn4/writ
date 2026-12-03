@@ -39,6 +39,8 @@ type Bind struct {
 	done       chan struct{}
 }
 
+func PacketSize(mtu int) int { return (mtu+15)/16*16 + 32 }
+
 func NewBind(b conn.Bind, maxPacket int) *Bind {
 	nb := &Bind{Bind: b, max: maxPacket}
 	nb.pool.New = func() any { return &batch{} }

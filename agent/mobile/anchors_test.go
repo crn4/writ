@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/genesis"
 	"golang.zx2c4.com/wireguard/conn"
 )
@@ -36,7 +37,7 @@ func TestStatusAnchors(t *testing.T) {
 				t.Fatal(err)
 			}
 			addr := address(t, b, k)
-			core, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), system{})
+			core, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
 			if err != nil {
 				t.Fatal(err)
 			}

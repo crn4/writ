@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/tun"
 	"golang.zx2c4.com/wireguard/tun/netstack"
@@ -89,7 +90,7 @@ func liveRun(t *testing.T, dir string) {
 		td, n, err := netstack.CreateNetTUN([]netip.Addr{addr, v4}, nil, mtu)
 		tn = n
 		return td, err
-	}, conn.NewStdNetBind(), system{})
+	}, conn.NewStdNetBind(), clock.System{})
 	if err != nil {
 		t.Fatal(err)
 	}

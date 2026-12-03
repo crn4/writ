@@ -301,7 +301,7 @@ MUTANTS = {
     "configSessionFloor": [("agent/config/config.go", "c.Endpoints.Session < Duration(190*time.Second)", "c.Endpoints.Session < 0")],
     "configSwitchFloor": [("agent/config/config.go", "c.Endpoints.Switch < Duration(8*time.Second)", "c.Endpoints.Switch < 0")],
     "tunnelNoKick": [("agent/tunnel/tunnel.go", "\t\tp.SendHandshakeInitiation(false)\n", "\t\t_ = p\n")],
-    "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })\n", "")],
+    "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\tk := *key\n\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })\n", "")],
     "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "\\nendpoint=\" + a + \"\\n\" + t.keepalive); err != nil {", "\\nendpoint=\" + a + \"\\n\"); err != nil {")],
     "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\treturn true\n\t}\n\treturn false\n", "\t\treturn true\n\t}\n\tb.WriteString(t.keepalive)\n\treturn false\n")],
     "relayAnySize": [("relay/relay.go", " || !wireGuardSize(p[0], len(p)) {", " || p[0] < 1 || p[0] > 4 {")],
@@ -1748,8 +1748,8 @@ MODE_MUTANTS = {
     'memberNoLeave': [('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n', '\tw.wg.Wait()\n')],
     'memberRecordUnverified': [('agent/member/worker.go', ' || !r.Verify(&t.Key, w.cfg.Handshake.ChainID, nil) {', ' {')],
     'memberPastNotAfter': [('agent/member/worker.go', '\tfor err == nil && !w.Expired() {\n', '\tfor err == nil {\n')],
-    'memberModeAccepts': [('agent/run/run.go', '\treturn reflex.NewBind(b, packetSize(mtu))\n}',
-                       '\trb := reflex.NewBind(b, packetSize(mtu))\n\tpc := config.Default().Pool\n\tk, _ := sig.GenerateKey(sig.Ed25519, rand.Reader)\n'
+    'memberModeAccepts': [('agent/run/run.go', '\treturn reflex.NewBind(b, reflex.PacketSize(mtu))\n}',
+                       '\trb := reflex.NewBind(b, reflex.PacketSize(mtu))\n\tpc := config.Default().Pool\n\tk, _ := sig.GenerateKey(sig.Ed25519, rand.Reader)\n'
                        '\t_, adm, _ := newMembers(&pc, members.Deps{Now: time.Now, Wall: time.Now, Node: &k, Send: func(netip.AddrPort, []byte) {}, '
                        'Activity: func(d []members.Activity) []members.Activity { return d }, Log: slog.New(slog.DiscardHandler)}, rb.Receiving)\n'
                        '\trb.Admit(adm)\n\trb.Receiving(true)\n\treturn rb\n}')],
@@ -2460,7 +2460,7 @@ MAILBOX_MUTANTS = {
 MUTANTS.update(MAILBOX_MUTANTS)
 PACKAGES.update({name: "anchor:TestMailbox.*" for name in MAILBOX_MUTANTS})
 CLIENT_MUTANTS = {
-    "clientFollowsRedirects": [("invite/mailbox/mailbox.go", ", CheckRedirect: refuseRedirect}}", "}}")],
+    "clientFollowsRedirects": [("invite/mailbox/mailbox.go", ", CheckRedirect: anchortls.RefuseRedirect}}", "}}")],
     "clientTimeoutFatal": [("invite/mailbox/mailbox.go", "errors.As(err, &ne) && ne.Timeout():", "errors.As(err, &ne) && ne == nil:")],
     "clientBusyFatal": [("invite/mailbox/mailbox.go", " && code != http.StatusTooManyRequests", "")],
 }
@@ -2491,7 +2491,7 @@ CLI_ANCHORS_MUTANTS = {
     "cliPulseLagLate": [("cli/pulse.go", "\t\tif !ok || t+pulseLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif !ok || t+pulseLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseFewAddresses": [("cli/pulse.go", "\tif urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {", "\tif urls := rosterURLs(l.State(), c.RPC); false && !covered(len(urls), len(keys)) {")],
     "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
-    "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}", "client := &http.Client{Transport: tr}")],
+    "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}", "client := &http.Client{Transport: tr}")],
     "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\tcontinue", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\treturn nil, errors.Join(errs...)")],
     "inviteOneMailbox": [("cli/invite.go", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc,", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs()[:1], tc,")],
 }

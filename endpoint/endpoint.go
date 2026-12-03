@@ -57,6 +57,8 @@ func (r *Record) SetAddrs(addrs []netip.AddrPort) error {
 	return nil
 }
 
+func URL(a netip.AddrPort) string { return "https://" + a.String() }
+
 func Valid(a netip.AddrPort) bool {
 	ip := a.Addr()
 	if !ip.IsValid() || ip.Is4In6() || ip.Zone() != "" || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || a.Port() == 0 {

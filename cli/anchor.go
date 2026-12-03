@@ -21,6 +21,7 @@ import (
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/chain"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -66,7 +67,7 @@ func parseAnchorSpec(s string) (anchorSpec, error) {
 }
 
 func serviceURL(e *op.Endpoint) string {
-	return "https://" + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String()
+	return endpoint.URL(netip.AddrPortFrom(e.Addr.Netip(), e.Port))
 }
 
 func rpcAtIP(rpc []string, addressless bool, e *op.Endpoint) error {
@@ -253,7 +254,7 @@ func (e *Env) pinnedClient(chainID []byte, a *op.Anchor, timeout time.Duration) 
 	}
 	pinned := []fresh.Anchor{{ID: a.Freshness.ID(), Key: key}}
 	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)
-	return &http.Client{Transport: e.transport(tc), CheckRedirect: refuseRedirect, Timeout: timeout}, key, nil
+	return &http.Client{Transport: e.transport(tc), CheckRedirect: anchortls.RefuseRedirect, Timeout: timeout}, key, nil
 }
 
 var errNotUp = errors.New("the new anchor is not up yet")
@@ -326,7 +327,7 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 			return err
 		}
 		tr := e.transport(tc)
-		client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect, Timeout: time.Duration(c.TimeoutSeconds) * time.Second}
+		client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect, Timeout: time.Duration(c.TimeoutSeconds) * time.Second}
 		_, err := post(client, u+"/introduce", tx, maxRefusalLog)
 		tr.CloseIdleConnections()
 		if err != nil {
@@ -437,7 +438,7 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
 	tr := e.transport(tc)
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
+	client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}
 	urls := rosterURLs(s, c.RPC)
 	heardc := make(chan heard, len(urls))
 	timeout := time.Duration(c.AnchorTimeoutMS) * time.Millisecond

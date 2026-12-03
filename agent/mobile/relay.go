@@ -82,16 +82,12 @@ func (c *Core) handshake() {
 func (c *Core) register(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.set.RelayWait))
 	defer cancel()
-	chainID := c.net.ChainID()
+	sign := relay.Signer(c.node, c.signer, c.net.ChainID(), rand.Reader)
 	return c.bind.Register(ctx, c.relay(), func(n relay.Nonce) ([]byte, error) {
 		if len(c.ends.relayed()) == 0 {
 			return nil, errNoGateway
 		}
-		r := relay.Register{Node: c.node, Nonce: n}
-		if err := r.Sign(c.signer, chainID, rand.Reader); err != nil {
-			return nil, err
-		}
-		return r.Append(nil), nil
+		return sign(n)
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/gate"
@@ -47,7 +48,7 @@ func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genes
 		t.Fatal(err)
 	}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, Drift: time.Minute, SavePath: filepath.Join(t.TempDir(), freshFile)},
-		endpoints, nil, c.sets, system{}, time.Now); err != nil {
+		endpoints, nil, c.sets, clock.System{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	return c

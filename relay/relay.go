@@ -92,6 +92,16 @@ func (r *Register) Sign(k *sig.PrivateKey, chainID []byte, rand io.Reader) error
 	return nil
 }
 
+func Signer(node op.PubKey, k *sig.PrivateKey, chainID []byte, rand io.Reader) func(Nonce) ([]byte, error) {
+	return func(n Nonce) ([]byte, error) {
+		r := Register{Node: node, Nonce: n}
+		if err := r.Sign(k, chainID, rand); err != nil {
+			return nil, err
+		}
+		return r.Append(nil), nil
+	}
+}
+
 func (r *Register) Verify(k *sig.PublicKey, chainID, buf []byte) bool {
 	return k.Verify(r.AppendMessage(buf[:0], chainID), &r.Sig)
 }

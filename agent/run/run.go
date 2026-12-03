@@ -49,7 +49,6 @@ import (
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -207,9 +206,9 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		return nil, err
 	}
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
-	a.bind = reflex.NewBind(bind, packetSize(cfg.Tunnel.MTU))
+	a.bind = reflex.NewBind(bind, reflex.PacketSize(cfg.Tunnel.MTU))
 	a.bind.SetPongRate(cfg.Endpoints.PongRate)
-	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
+	if a.tun, err = tunnel.New(td, a.bind, tc, flt, &a.book, tunnel.ErrorLogger()); err != nil {
 		return nil, err
 	}
 	a.choice = routes.NewWatch(cfg.Routes.File, 0, g.Params.NetworkPrefix, cfg.Routes.Max, (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !cfg.Gateway.Enabled, func(err error) { log.Warn("routes", "err", err) })
@@ -628,14 +627,7 @@ func (a *Agent) register(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Timeout))
 	defer cancel()
-	node := a.keys.NodePublic()
-	sign := func(n relay.Nonce) ([]byte, error) {
-		r := relay.Register{Node: node, Nonce: n}
-		if err := r.Sign(&a.keys.Node, a.chainID, rand.Reader); err != nil {
-			return nil, err
-		}
-		return r.Append(nil), nil
-	}
+	sign := relay.Signer(a.keys.NodePublic(), &a.keys.Node, a.chainID, rand.Reader)
 	var wg sync.WaitGroup
 	for _, via := range relays {
 		wg.Go(func() {
@@ -685,10 +677,8 @@ const (
 
 var dnsStates = [...]string{dnsUnknown: "served, integration unknown", dnsIntegrated: "integrated", dnsNotIntegrated: "not integrated"}
 
-func packetSize(mtu int) int { return (mtu+15)/16*16 + 32 }
-
 func memberBind(b conn.Bind, mtu int) *reflex.Bind {
-	return reflex.NewBind(b, packetSize(mtu))
+	return reflex.NewBind(b, reflex.PacketSize(mtu))
 }
 
 func newFilter(fc *config.Filter) (*filter.Filter, error) {

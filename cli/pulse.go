@@ -77,8 +77,6 @@ func (e *Env) pulseNow(l *ledger.Ledger, c *chainConfig) (uint64, error) {
 	}
 }
 
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 type heard struct {
 	a     fresh.Answer
 	nonce fresh.Nonce
@@ -157,7 +155,7 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 	tc := anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) { return known, nil }, time.Now)
 	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 1}
 	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, CheckRedirect: refuseRedirect}
+	client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}
 	var synced error
 	got, ahead := gather(l, client, rosterURLs(l.State(), c.RPC), keys, timeout)
 	var top uint64

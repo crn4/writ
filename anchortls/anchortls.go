@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"math/big"
+	"net/http"
 	"slices"
 	"time"
 
@@ -251,3 +252,5 @@ func With(set, pinned []fresh.Anchor) []fresh.Anchor {
 	}
 	return out
 }
+
+func RefuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

@@ -77,6 +77,8 @@ type retry struct {
 	wait time.Duration
 }
 
+func ErrorLogger() *device.Logger { return device.NewLogger(device.LogLevelError, "wireguard: ") }
+
 func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints, log *device.Logger) (*Tunnel, error) {
 	flt.Swap(nil)
 	g := &guard{Device: td, f: flt}
@@ -294,7 +296,8 @@ func (t *Tunnel) SetEndpoint(key *[32]byte, a string) error {
 	if first {
 		t.retryAfter(key)
 	}
-	time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(key) })
+	k := *key
+	time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })
 	return nil
 }
 

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/relayd"
@@ -297,7 +298,7 @@ func TestPhoneThroughOwnGateway(t *testing.T) {
 		td, n, err := netstack.CreateNetTUN([]netip.Addr{p.addr, phoneV4}, nil, mtu)
 		tn = n
 		return td, err
-	}, conn.NewStdNetBind(), system{})
+	}, conn.NewStdNetBind(), clock.System{})
 	if err != nil {
 		t.Fatal(err)
 	}

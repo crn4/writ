@@ -44,7 +44,6 @@ import (
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -57,11 +56,6 @@ type Clock interface {
 	Seconds() (uint64, error)
 	Boot() (fresh.BootID, error)
 }
-
-type system struct{}
-
-func (system) Seconds() (uint64, error)    { return clock.Seconds() }
-func (system) Boot() (fresh.BootID, error) { return clock.Boot() }
 
 type OpenTUN func(mtu int) (tun.Device, error)
 
@@ -126,7 +120,7 @@ type Core struct {
 }
 
 func Start(dir string, rawBundle, rawKeys []byte, open OpenTUN) (*Core, error) {
-	return start(dir, rawBundle, rawKeys, open, conn.NewStdNetBind(), system{})
+	return start(dir, rawBundle, rawKeys, open, conn.NewStdNetBind(), clock.System{})
 }
 
 func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, clk Clock) (*Core, error) {
@@ -264,7 +258,7 @@ func (c *Core) snapshotSources() ([]*follow.HTTPBlocks, func(), error) {
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
 	var srcs []*follow.HTTPBlocks
 	for _, u := range n.URLs() {
-		src, err := follow.NewHTTPBlocks(u, &http.Client{Transport: tr, CheckRedirect: refuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
+		src, err := follow.NewHTTPBlocks(u, &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
 		if err != nil {
 			tr.CloseIdleConnections()
 			return nil, nil, err
@@ -318,16 +312,14 @@ func (c *Core) boot(r *root) bool {
 	return true
 }
 
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
 func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) error {
 	s := &c.set
 	now := func() time.Time { return c.gate.Now() }
 	chainID := c.net.ChainID()
 	c.http = &http.Transport{TLSClientConfig: anchortls.Client(chainID, c.tlsKeys, now), MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute,
 		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
-	c.client = &http.Client{Transport: c.http, CheckRedirect: refuseRedirect}
-	c.fc = &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: refuseRedirect}
+	c.client = &http.Client{Transport: c.http, CheckRedirect: anchortls.RefuseRedirect}
+	c.fc = &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: anchortls.RefuseRedirect}
 	r := roster.Build(c.l.State(), c.entry, c.relayPort)
 	sources, asked, err := c.links(&r)
 	if err != nil {
@@ -367,7 +359,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	}
 	c.ends = &endpoints{}
 	c.ends.at.Store(&serverAt{at: c.net.Endpoint.String()})
-	wg := device.NewLogger(device.LogLevelError, "wireguard: ")
+	wg := tunnel.ErrorLogger()
 	wg.Errorf = func(format string, args ...any) {
 		line := fmt.Sprintf(format, args...)
 		if v := c.devices.Load(); v != nil {
@@ -375,7 +367,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		}
 		c.log.Warn(line)
 	}
-	c.bind = reflex.NewBind(bind, packetSize(s.MTU))
+	c.bind = reflex.NewBind(bind, reflex.PacketSize(s.MTU))
 	params := &c.net.Genesis.Params
 	c.res = newResolver(c.ctx, params.NetworkPrefix, params.NetworkName.Bytes(), s, c.choice.chosen)
 	c.tap = newTap(td, s.MTU, tapFrames, c.res)
@@ -777,8 +769,6 @@ func withTargets(routed []gatewayPeer, via netip.AddrPort) []gatewayPeer {
 	return out
 }
 
-func packetSize(mtu int) int { return (mtu+15)/16*16 + 32 }
-
 func serverKey(peers []dataplane.Peer, id func(state.FID) op.KeyID, server op.KeyID) *[32]byte {
 	for j := range peers {
 		if id(peers[j].Node) == server {
@@ -859,8 +849,8 @@ func (c *Core) Status() Status {
 		st.Running = false
 	default:
 	}
-	if d := c.d.Status(); d.Code == "expired" {
-		st.Code = d.Code
+	if ds.Code == "expired" {
+		st.Code = ds.Code
 	}
 	if f := c.failure.Load(); f != nil {
 		st.Error, st.Code = f.msg, f.code

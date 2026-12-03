@@ -518,7 +518,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			keys:    app.keysAt, stale: nodeLag}
 		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.peerKeys(), nil }, time.Now),
 			MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			CheckRedirect: anchortls.RefuseRedirect}
 		nd.pulseClient = pc
 		app.guards = true
 		nd.resp.pulse = p

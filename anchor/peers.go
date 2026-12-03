@@ -14,6 +14,7 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtsync "github.com/cometbft/cometbft/libs/sync"
 
+	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -188,7 +189,7 @@ func pulseTargets(config []string, l *allowlist, self nodeID) []string {
 		return out
 	}
 	for _, e := range l.ends {
-		u := "https://" + netip.AddrPortFrom(e.Addr.Netip(), e.Port).String()
+		u := endpoint.URL(netip.AddrPortFrom(e.Addr.Netip(), e.Port))
 		if e.NodeID != self && !slices.Contains(out, u) {
 			out = append(out, u)
 		}

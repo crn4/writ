@@ -174,7 +174,7 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 
 func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: late.Config()},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		CheckRedirect: anchortls.RefuseRedirect}
 	defer client.CloseIdleConnections()
 	src, err := snapstart.NewHTTPBlocks(url, client, j.Timeout, int64(j.MaxSnapshot))
 	if err != nil {
@@ -326,7 +326,7 @@ func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []by
 		return err
 	}
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: tc},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		CheckRedirect: anchortls.RefuseRedirect}
 	defer client.CloseIdleConnections()
 	rc, err := rpchttp.NewWithClient(url, "/websocket", client)
 	if err != nil {

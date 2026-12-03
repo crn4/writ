@@ -38,12 +38,10 @@ func New(t invite.Ticket, timeout time.Duration, now func() time.Time) (*Client,
 }
 
 func WithTLS(url string, timeout time.Duration, tc *tls.Config) *Client {
-	return &Client{base: strings.TrimSuffix(url, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}, CheckRedirect: refuseRedirect}}
+	return &Client{base: strings.TrimSuffix(url, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}, CheckRedirect: anchortls.RefuseRedirect}}
 }
 
 func (c *Client) Release() { c.http.CloseIdleConnections() }
-
-func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (c *Client) post(ctx context.Context, path string, body []byte, max int64) (int, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(body))

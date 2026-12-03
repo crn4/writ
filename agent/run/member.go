@@ -23,7 +23,6 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
 	"golang.zx2c4.com/wireguard/conn"
-	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun"
 )
 
@@ -77,7 +76,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 		Stall: time.Duration(mc.Stall)}, rand.Reader)
 	m.bind = memberBind(bind, cfg.Tunnel.MTU)
 	tc := tunnel.Config{PrivateKey: k.WireGuard, ListenPort: cfg.Tunnel.ListenPort, Keepalive: uint16(time.Duration(cfg.Tunnel.Keepalive) / time.Second), Retry: time.Duration(cfg.Tunnel.Retry)}
-	if m.tun, err = tunnel.New(td, m.bind, tc, flt, book, device.NewLogger(device.LogLevelError, "wireguard: ")); err != nil {
+	if m.tun, err = tunnel.New(td, m.bind, tc, flt, book, tunnel.ErrorLogger()); err != nil {
 		return nil, err
 	}
 	if m.src, err = member.NewSource(ch.Ledger, d, ch.Gate.Now, book, uint32(time.Duration(cfg.DNS.TTL)/time.Second)); err != nil {

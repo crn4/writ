@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
@@ -573,7 +574,7 @@ func TestStartStopOffline(t *testing.T) {
 	before := runtime.NumGoroutine()
 	addr := address(t, b, k)
 	for range 2 {
-		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), system{})
+		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -601,10 +602,10 @@ func TestStartStopOffline(t *testing.T) {
 		buf := make([]byte, 1<<16)
 		t.Fatalf("%d goroutines after stop, %d before\n%s", n, before, buf[:runtime.Stack(buf, true)])
 	}
-	if _, err := start(dir, []byte("{}"), k, netTUN(&addr, nil), conn.NewDefaultBind(), system{}); !errors.Is(err, bundle.ErrInvalid) {
+	if _, err := start(dir, []byte("{}"), k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{}); !errors.Is(err, bundle.ErrInvalid) {
 		t.Fatalf("a broken bundle: %v", err)
 	}
-	if _, err := start(dir, b, []byte("keys"), netTUN(&addr, nil), conn.NewDefaultBind(), system{}); !errors.Is(err, keys.ErrFormat) {
+	if _, err := start(dir, b, []byte("keys"), netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{}); !errors.Is(err, keys.ErrFormat) {
 		t.Fatalf("broken keys: %v", err)
 	}
 	opened := false
@@ -612,7 +613,7 @@ func TestStartStopOffline(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"mtu": 10}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := start(dir, b, k, failing, conn.NewDefaultBind(), system{}); !errors.Is(err, ErrSettings) || opened {
+	if _, err := start(dir, b, k, failing, conn.NewDefaultBind(), clock.System{}); !errors.Is(err, ErrSettings) || opened {
 		t.Fatalf("invalid settings: %v", err)
 	}
 }

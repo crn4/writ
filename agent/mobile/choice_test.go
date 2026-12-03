@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/routes"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/dataplane"
@@ -368,7 +369,7 @@ func TestStartStopWithRoutes(t *testing.T) {
 	before := runtime.NumGoroutine()
 	addr := address(t, b, k)
 	for range 2 {
-		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), system{})
+		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
 		if err != nil {
 			t.Fatal(err)
 		}

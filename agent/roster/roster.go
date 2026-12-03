@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -52,7 +53,7 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 			continue
 		}
 		ip := e.Addr.Netip()
-		en := Entry{Anchor: s.Key(set[i].Freshness).ID, URL: ServiceURL(ip, e.Port), Reflect: netip.AddrPortFrom(ip, e.Port)}
+		en := Entry{Anchor: s.Key(set[i].Freshness).ID, URL: endpoint.URL(netip.AddrPortFrom(ip, e.Port)), Reflect: netip.AddrPortFrom(ip, e.Port)}
 		if relayPort != 0 {
 			en.Relay = netip.AddrPortFrom(ip, relayPort)
 		}
@@ -69,10 +70,6 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 	}
 	out.Entries = append(out.Entries, addressed...)
 	return out
-}
-
-func ServiceURL(ip netip.Addr, port uint16) string {
-	return "https://" + netip.AddrPortFrom(ip, port).String()
 }
 
 func (r *Roster) URLs() []string {

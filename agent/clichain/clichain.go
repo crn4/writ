@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/roster"
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/genesis"
@@ -134,7 +135,7 @@ func rosterOf(l *ledger.Ledger, rpc []string) []string {
 }
 
 func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli.Link) (uint64, error) {
-	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}, CheckRedirect: anchortls.RefuseRedirect}
 	defer hc.CloseIdleConnections()
 	sources := make([]follow.SnapshotSource, 0, len(k.RPC))
 	for _, u := range k.RPC {
