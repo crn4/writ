@@ -355,6 +355,28 @@ func TestRootSignatureIndexBound(t *testing.T) {
 	}
 }
 
+func TestRootSignatureOrder(t *testing.T) {
+	o := sampleOps(t)[opRevokeSubject]
+	for _, c := range []struct {
+		name    string
+		indices []uint8
+		want    error
+	}{
+		{"ascending", []uint8{0, 1}, nil},
+		{"the same index twice", []uint8{0, 0}, ErrUnordered},
+		{"descending", []uint8{2, 1}, ErrUnordered},
+	} {
+		root := make([]RootSig, len(c.indices))
+		for i, idx := range c.indices {
+			root[i] = RootSig{Index: idx, Sig: &sig.Signature{byte(i + 1)}}
+		}
+		var e Envelope
+		if err := e.Decode(AppendEnvelope(nil, &o, root, nil), &testLimits); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
 func TestSignatureCountMustMatchRoles(t *testing.T) {
 	o := sampleOps(t)[opExtend]
 	for _, n := range []int{0, 2} {

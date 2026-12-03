@@ -3471,6 +3471,24 @@ PACKAGES.update({n: "invite:TestRequestPlatforms" for n in ("inviteNoAndroid", "
 PACKAGES.update({n: "agent/mobile/bridge:TestBridge.*" for n in ("bridgeDropsSystemDNS", "inspectNoVirtualDNS", "bridgeSystemDNSNotToCore", "chosenNever", "chosenIgnoresRefused", "resolverNotBoundToChoice")})
 PACKAGES.update({"bridgeStartWakesNone": "agent/mobile/bridge:TestWaitChange.*", "sysShortReply": "agent/mobile:TestAskRefuses"})
 
+UNCOVERED_RULE_MUTANTS = {
+    "rootSigDupIndex": [("op/envelope.go", "uint8(idx) <= e.rootSigs[i-1].Index", "uint8(idx) < e.rootSigs[i-1].Index")],
+    "rootSigDupIndexFold": [("op/envelope.go", "uint8(idx) <= e.rootSigs[i-1].Index", "uint8(idx) < e.rootSigs[i-1].Index")],
+    "sigNonCanonicalKey": [("sig/sig.go", "err != nil || !bytes.Equal(p.Bytes(), raw) {", "err != nil || !bytes.Equal(p.Bytes(), p.Bytes()) {")],
+    "grantSelf": [("fold/kinds.go", "\tif known && a.Self(subject) {\n\t\treturn ErrRight\n\t}\n", "")],
+    "grantNoFactLimit": [("fold/kinds.go", "\t\tif !f.rules.Fits(x.era, x.t, authz.Need{Facts: 1}) {", "\t\tif false {")],
+    "foldForeignChain": [("fold/fold.go", "\tif !bytes.Equal(o.ChainID, f.s.ChainID()) {", "\tif false && !bytes.Equal(o.ChainID, f.s.ChainID()) {")],
+    "foldExtendNoRight": [("fold/kinds.go", "\tif !authz.Extend(x.actor(), era.Issuer) {", "\tif false {")],
+    "foldRevokeEraNoRight": [("fold/kinds.go", "\tif !authz.RevokeEra(x.actor(), f.s.Era(e)) {", "\tif false {")],
+    "foldRevokeSubjectNoRight": [("fold/kinds.go", "\tif !authz.RevokeSubject(x.actor(), k) {", "\tif false {")],
+    "foldRevokeDeadEra": [("fold/kinds.go", "\tif !f.s.OwnAlive(e, x.t) {\n\t\treturn ErrState\n\t}\n\tif !authz.RevokeEra", "\tif !authz.RevokeEra")],
+}
+MUTANTS.update(UNCOVERED_RULE_MUTANTS)
+PACKAGES.update({"rootSigDupIndex": "op:TestRootSignatureOrder", "rootSigDupIndexFold": "fold:TestOneRootKeyCannotMeetThresholdTwice",
+                 "sigNonCanonicalKey": "sig:TestEd25519NonCanonicalKeyRejected", "grantSelf": "fold:TestGrantToItselfRefused",
+                 "grantNoFactLimit": "fold:TestGrantOverIssuerFactLimit"})
+PACKAGES.update({n: "fold:TestRefusalsInFold" for n in ("foldForeignChain", "foldExtendNoRight", "foldRevokeEraNoRight", "foldRevokeSubjectNoRight", "foldRevokeDeadEra")})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

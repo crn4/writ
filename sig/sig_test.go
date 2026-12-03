@@ -203,6 +203,23 @@ func TestParseRejects(t *testing.T) {
 	}
 }
 
+func TestEd25519NonCanonicalKeyRejected(t *testing.T) {
+	canonical := make([]byte, 32)
+	canonical[0] = 3
+	if _, err := ParsePublicKey(Ed25519, canonical); err != nil {
+		t.Fatalf("y = 3: %v", err)
+	}
+	nonCanonical := make([]byte, 32)
+	nonCanonical[0] = 0xf0
+	for i := 1; i < 31; i++ {
+		nonCanonical[i] = 0xff
+	}
+	nonCanonical[31] = 0x7f
+	if _, err := ParsePublicKey(Ed25519, nonCanonical); err != ErrKey {
+		t.Fatalf("y = p + 3, the same point as y = 3: err = %v, want %v", err, ErrKey)
+	}
+}
+
 func TestEd25519SmallOrderRejected(t *testing.T) {
 	for _, h := range []string{
 		"0100000000000000000000000000000000000000000000000000000000000000",
