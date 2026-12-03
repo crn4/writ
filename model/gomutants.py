@@ -2722,7 +2722,7 @@ JOIN_MUTANTS = {
     "joinSilenceIsStopped": [("agent/join/join.go", "\tmsg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "\tmsg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
     "joinRefusedIsAdded": [("agent/join/join.go", "\tcase invite.Refused:\n\t\treturn 0, ErrRefused", "\tcase invite.Refused:\n\t\treturn 1, nil")],
     "joinUsedTwice": [("agent/join/files.go", "\t\tif m == mark {", "\t\tif m == mark && false {")],
-    "joinOverwrites": [("agent/join/files.go", "\terr = os.Link(tmp, path)", "\terr = os.Rename(tmp, path)")],
+    "joinOverwrites": [("agent/join/place_other.go", "func placeNew(tmp, path string) error { return os.Link(tmp, path) }", "func placeNew(tmp, path string) error { return os.Rename(tmp, path) }")],
     "joinUndoesUnknown": [("agent/cmd/writ-agent/join.go", "return err == nil || errors.Is(err, join.ErrUnknown)", "return err == nil")],
     "joinOpenConfigDir": [("agent/cmd/writ-agent/join.go", "\t\tif err := owned(d, s.root); err != nil {", "\t\tif err := owned(d, s.root); err != nil && false {")],
     "joinNoExpiryBound": [("agent/join/files.go", "!exp.After(now) || exp.After(now.Add(invite.Lifetime+time.Minute))", "!exp.After(now)")],

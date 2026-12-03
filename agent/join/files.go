@@ -83,7 +83,7 @@ func WriteNew(path string, b []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	err = os.Link(tmp, path)
+	err = placeNew(tmp, path)
 	os.Remove(tmp)
 	if err != nil {
 		return err
