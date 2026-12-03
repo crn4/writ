@@ -59,7 +59,7 @@ func (l *Ledger) OrphansAfter(revokes [][]byte) []Orphan {
 func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 	window := s.Params().OrphanWindow
 	var out []Orphan
-	for e := range state.EID(s.Eras()) {
+	for e := range state.EID(s.EraCount()) {
 		if !s.EraOrphan(e, t) {
 			continue
 		}
@@ -72,7 +72,7 @@ func (l *Ledger) orphans(s *state.State, t uint64) []Orphan {
 		o.Known = o.Known && !o.Introduced.Carried
 		out = append(out, o)
 	}
-	for f := range state.FID(s.Facts()) {
+	for f := range state.FID(s.FactCount()) {
 		if !s.FactOrphan(f, t) {
 			continue
 		}

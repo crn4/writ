@@ -20,11 +20,11 @@ import (
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
 
-	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 )
 
 var (
@@ -154,7 +154,7 @@ func Init(home string, g *genesis.Genesis, s *Setup) (Initialized, error) {
 		if err != nil {
 			return out, fmt.Errorf("%w: %v", ErrJoinAddress, err)
 		}
-		if !authz.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {
+		if !params.PublicAddress(&ep.Addr, g.Params.NetworkPrefix) {
 			return out, ErrJoinAddress
 		}
 		if loopback(nc.P2P) {

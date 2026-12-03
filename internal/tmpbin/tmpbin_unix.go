@@ -20,8 +20,8 @@ var (
 
 func Dir() (string, error) {
 	tmp := os.TempDir()
-	Sweep(tmp, time.Now())
-	dir, err := os.MkdirTemp(tmp, Prefix)
+	sweep(tmp, time.Now())
+	dir, err := os.MkdirTemp(tmp, prefix)
 	if err != nil {
 		return "", err
 	}
@@ -53,7 +53,7 @@ func lock(dir string) (*os.File, error) {
 	return f, nil
 }
 
-func Sweep(tmp string, now time.Time) {
+func sweep(tmp string, now time.Time) {
 	entries, err := os.ReadDir(tmp)
 	if err != nil {
 		return
@@ -80,7 +80,7 @@ func Sweep(tmp string, now time.Time) {
 }
 
 func ours(name string) bool {
-	tail, ok := strings.CutPrefix(name, Prefix)
+	tail, ok := strings.CutPrefix(name, prefix)
 	if !ok || tail == "" {
 		return false
 	}

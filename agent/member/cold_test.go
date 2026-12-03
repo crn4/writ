@@ -29,7 +29,7 @@ func tableDigest(tb *access.Table, s *state.State) [32]byte {
 		return 0
 	}
 	put(tb.Time(), tb.ValidUntil())
-	n := state.FID(s.Facts())
+	n := state.FID(s.FactCount())
 	var pools []state.FID
 	for f := range n {
 		if s.Fact(f).Kind == state.FactPool {
@@ -92,7 +92,7 @@ func TestColdReplayTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := ref.Table()
-	for f := range state.FID(s.Facts()) {
+	for f := range state.FID(s.FactCount()) {
 		if s.Fact(f).Kind == state.FactPool && want.PoolLinked(f, c.blocksNode(s)) {
 			linked++
 		}

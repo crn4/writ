@@ -680,7 +680,7 @@ func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byt
 	k, found := s.KeyByID(server.ID())
 	if found {
 		f = state.FID(s.Key(k).Owner)
-		found = s.Key(k).Role == state.RoleNode && int(f) < s.Facts() && s.Fact(f).Kind == state.FactNode && s.Node(f).Key == k
+		found = s.Key(k).Role == state.RoleNode && int(f) < s.FactCount() && s.Fact(f).Kind == state.FactNode && s.Node(f).Key == k
 	}
 	raw, _, err := e.buildBundle(l, head, cfg, rosterAnchors(s, ent.anchors()), f, found, ep)
 	if err != nil {
@@ -722,7 +722,7 @@ func (e *Env) whyTaken(l *ledger.Ledger, en *op.Enroll) error {
 func (e *Env) keyHolder(s *state.State, k state.KID) string {
 	key := s.Key(k)
 	f := state.FID(key.Owner)
-	if (key.Role != state.RoleNode && key.Role != state.RoleWireGuard) || int(f) >= s.Facts() || s.Fact(f).Kind != state.FactNode {
+	if (key.Role != state.RoleNode && key.Role != state.RoleWireGuard) || int(f) >= s.FactCount() || s.Fact(f).Kind != state.FactNode {
 		return ""
 	}
 	return " (node " + e.factString(s, f) + ")"
@@ -755,7 +755,7 @@ func left(until, now uint64) string {
 
 func freeIPv4(s *state.State) ([4]byte, bool) {
 	used := map[uint32]bool{}
-	for f := range s.Facts() {
+	for f := range s.FactCount() {
 		if s.Fact(state.FID(f)).Kind != state.FactNode {
 			continue
 		}
@@ -886,7 +886,7 @@ func (r *inviter) choices(s *state.State, t uint64, name string) (eraChoice, err
 		only = e
 	}
 	last := r.e.last(s, c.pub.ID())
-	for i := range s.Eras() {
+	for i := range s.EraCount() {
 		e := state.EID(i)
 		if s.Era(e).Subject != k || only != state.NoEra && e != only || !s.Alive(e, t) {
 			continue

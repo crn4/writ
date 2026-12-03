@@ -3,7 +3,7 @@ package tmpbin
 import "time"
 
 const (
-	Prefix   = "writ-anchor-bin"
+	prefix   = "writ-anchor-bin"
 	lockName = ".lock"
 	unlocked = time.Hour
 )

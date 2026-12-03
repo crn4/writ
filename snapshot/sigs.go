@@ -57,7 +57,7 @@ func (ps *pageSigs) reset(v *Verifier, facts int) {
 
 func (v *Verifier) pageSigs(st *state.State) (int, error) {
 	ps := &v.sigs
-	ps.reset(v, st.Facts())
+	ps.reset(v, st.FactCount())
 	lim := st.Params().Limits
 	for pos := range uint32(v.ix.Len()) {
 		o := v.ix.Op(pos)

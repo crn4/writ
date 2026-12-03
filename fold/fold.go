@@ -99,11 +99,11 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 	if !bytes.Equal(o.ChainID, f.s.ChainID()) {
 		return ErrChain
 	}
-	p := f.s.Params()
-	if o.NotAfter < t || o.NotAfter-t > p.NotAfterWindow {
+	if t == 0 {
 		return ErrExpired
 	}
-	if t == 0 {
+	p := f.s.Params()
+	if o.NotAfter < t || o.NotAfter-t > p.NotAfterWindow {
 		return ErrExpired
 	}
 	if f.s.Version(t) > f.known {

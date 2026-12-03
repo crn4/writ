@@ -443,7 +443,7 @@ func (e *Env) show() error {
 	for _, a := range s.Control().Anchors {
 		fmt.Fprintf(e.Out, "anchor %s freshness %s\n", specLine(s, &a), e.nameOf(s.Key(a.Freshness).ID))
 	}
-	for k := range state.KID(s.Keys()) {
+	for k := range state.KID(s.KeyCount()) {
 		key := s.Key(k)
 		if key.Role == state.RoleSubject {
 			status := e.Paint.Paint(tint.Good, "active")
@@ -453,7 +453,7 @@ func (e *Env) show() error {
 			fmt.Fprintf(e.Out, "subject %s (%s) %s\n", string(s.Bytes(key.Label)), e.nameOf(key.ID), status)
 		}
 	}
-	for x := range state.EID(s.Eras()) {
+	for x := range state.EID(s.EraCount()) {
 		era := s.Era(x)
 		status := e.Paint.Paint(tint.Good, "alive")
 		switch {
@@ -470,7 +470,7 @@ func (e *Env) show() error {
 		fmt.Fprintf(e.Out, "era %s subject %s issuer %s term %s %s\n", e.refString(e.keyID(s, era.RefAuthor), era.RefCounter),
 			string(s.Bytes(s.Key(era.Subject).Label)), issuer, optext.Stamp(era.Term), status)
 	}
-	for f := range state.FID(s.Facts()) {
+	for f := range state.FID(s.FactCount()) {
 		fact := s.Fact(f)
 		detail := ""
 		switch fact.Kind {
@@ -539,8 +539,8 @@ func (e *Env) pools() error {
 		return err
 	}
 	s, t := l.State(), l.Time()
-	tags := make([][]string, s.Facts())
-	for f := range state.FID(s.Facts()) {
+	tags := make([][]string, s.FactCount())
+	for f := range state.FID(s.FactCount()) {
 		if s.Fact(f).Kind != state.FactTag || !s.FactInForce(f, t) {
 			continue
 		}
@@ -549,7 +549,7 @@ func (e *Env) pools() error {
 			tags[a.Node] = append(tags[a.Node], pathString(s.Bytes(a.Path)))
 		}
 	}
-	for f := range state.FID(s.Facts()) {
+	for f := range state.FID(s.FactCount()) {
 		if s.Fact(f).Kind != state.FactPool {
 			continue
 		}

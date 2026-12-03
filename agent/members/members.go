@@ -164,7 +164,7 @@ func receiving(v *View) bool {
 	if s.Node(v.Self).Personal {
 		return false
 	}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if s.Fact(f).Kind == state.FactPool && s.HolderInForce(f, t.Time()) && t.PoolLinked(f, v.Self) {
 			return true
@@ -201,7 +201,7 @@ func (r *Registry) dropRefused(refused []dataplane.Member, why string) {
 
 func (r *Registry) keep(v *View, e *entry, now uint64) bool {
 	s, t := v.State, v.Table
-	return now < e.m.NotAfter && int(e.m.Pool) < s.Facts() && s.Fact(e.m.Pool).Kind == state.FactPool &&
+	return now < e.m.NotAfter && int(e.m.Pool) < s.FactCount() && s.Fact(e.m.Pool).Kind == state.FactPool &&
 		s.HolderInForce(e.m.Pool, t.Time()) && !s.Node(v.Self).Personal && t.PoolLinked(e.m.Pool, v.Self) &&
 		bytes.Equal(e.chain, s.ChainID()) && !known(s, &e.m.Key, &e.m.WireGuard)
 }

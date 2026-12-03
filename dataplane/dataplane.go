@@ -95,7 +95,7 @@ func Build(s *state.State, t *access.Table, self state.FID, choice []Choice) (*C
 	n := s.Node(self)
 	c := &Config{Self: self, Network: prefix, IPv6: Address(prefix, s.Key(n.Key).Raw()), HasIPv4: n.HasIPv4, IPv4: n.IPv4}
 	copy(c.WireGuard[:], s.Key(n.WireGuard).Raw())
-	peer := make([]bool, s.Facts())
+	peer := make([]bool, s.FactCount())
 	rules := t.Rules(self)
 	for i := range rules {
 		r := &rules[i]
@@ -140,7 +140,7 @@ func (c *Config) addPeer(s *state.State, f state.FID) {
 }
 
 func BuildMember(s *state.State, t *access.Table, pool state.FID, memberKey []byte, wg [32]byte) (*Config, error) {
-	if int(pool) >= s.Facts() || s.Fact(pool).Kind != state.FactPool {
+	if int(pool) >= s.FactCount() || s.Fact(pool).Kind != state.FactPool {
 		return nil, ErrNotPool
 	}
 	if !s.HolderInForce(pool, t.Time()) {
@@ -148,7 +148,7 @@ func BuildMember(s *state.State, t *access.Table, pool state.FID, memberKey []by
 	}
 	prefix := s.Params().NetworkPrefix
 	c := &Config{Self: pool, Network: prefix, IPv6: MemberAddress(prefix, s.Key(s.Pool(pool).Key).Raw(), memberKey), WireGuard: wg}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if !t.PoolLinked(pool, f) || s.Node(f).Personal {
 			continue

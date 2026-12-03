@@ -11,6 +11,7 @@ import (
 	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
 )
 
@@ -256,7 +257,7 @@ func invControl(s *state.State, start []state.Anchor, now uint64) error {
 		seen[id] = true
 	}
 	all := map[op.KeyID]bool{}
-	for k := range s.Keys() {
+	for k := range s.KeyCount() {
 		key := s.Key(state.KID(k))
 		id := op.PubKey{Alg: key.Alg, Bytes: key.Raw()}.ID()
 		if all[id] {
@@ -293,7 +294,7 @@ func invControl(s *state.State, start []state.Anchor, now uint64) error {
 	mature := false
 	for i, a := range cur {
 		addressed := a.Endpoint.Port != 0
-		if addressed != (a.Since != 0) || addressed && (s.Version(a.Since) == 0 || !authz.PublicAddress(&a.Endpoint.Addr, s.Params().NetworkPrefix)) {
+		if addressed != (a.Since != 0) || addressed && (s.Version(a.Since) == 0 || !params.PublicAddress(&a.Endpoint.Addr, s.Params().NetworkPrefix)) {
 			return fmt.Errorf("control: anchor %d with endpoint %+v joined at %d", i, a.Endpoint, a.Since)
 		}
 		mature = mature || a.Since == 0 || a.Since+authz.AnchorTenure <= now
@@ -462,13 +463,13 @@ func inForce(s *state.State, f state.FID, t uint64) bool {
 }
 
 func agreesWithModel(s *state.State, t uint64) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		id := state.EID(e)
 		if s.Alive(id, t) != alive(s, id, t) || s.OwnAlive(id, t) != ownAlive(s, id, t) {
 			return fmt.Errorf("era %d: state and model disagree on liveness", e)
 		}
 	}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		if f := state.FID(i); s.FactInForce(f, t) != inForce(s, f, t) {
 			return fmt.Errorf("fact %d: state and model disagree on being in force", i)
 		}
@@ -481,7 +482,7 @@ func revoked(s *state.State, k state.KID) bool {
 }
 
 func invIrreversible(s *state.State, t uint64, h *history) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		id := state.EID(e)
 		if e == len(h.closed) {
 			h.closed = append(h.closed, false)
@@ -495,7 +496,7 @@ func invIrreversible(s *state.State, t uint64, h *history) error {
 }
 
 func invRevokedNoEras(s *state.State, t uint64) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		if era := s.Era(state.EID(e)); revoked(s, era.Subject) && ownAlive(s, state.EID(e), t) {
 			return fmt.Errorf("revoked subject %d holds live era %d", era.Subject, e)
 		}
@@ -517,7 +518,7 @@ func eraSigners(s *state.State, e state.EID) []state.KID {
 }
 
 func invRevokedSigners(s *state.State, t uint64) error {
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if !inForce(s, f, t) {
 			continue
@@ -532,7 +533,7 @@ func invRevokedSigners(s *state.State, t uint64) error {
 }
 
 func invPersonal(s *state.State, t uint64) error {
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		fact := s.Fact(f)
 		if !inForce(s, f, t) {
@@ -633,7 +634,7 @@ func authorized(s *state.State, f state.FID) bool {
 }
 
 func invAuthority(s *state.State, t uint64) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		id := state.EID(e)
 		era := s.Era(id)
 		if !alive(s, id, t) || era.Issuer == state.NoEra {
@@ -645,7 +646,7 @@ func invAuthority(s *state.State, t uint64) error {
 			return fmt.Errorf("live era %d is wider than its issuer %d", e, era.Issuer)
 		}
 	}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if inForce(s, f, t) && s.Fact(f).Basis != state.NoEra && !authorized(s, f) {
 			return fmt.Errorf("fact %d in force is not permitted by its basis era %d", i, s.Fact(f).Basis)
@@ -655,7 +656,7 @@ func invAuthority(s *state.State, t uint64) error {
 }
 
 func invDepth(s *state.State) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		if issuer := s.Era(state.EID(e)).Issuer; issuer != state.NoEra && s.Era(issuer).Issuer != state.NoEra {
 			return fmt.Errorf("era %d is deeper than root, admin, member", e)
 		}
@@ -668,18 +669,18 @@ func under(s *state.State, basis, x state.EID) bool {
 }
 
 func invLimits(s *state.State, t uint64) error {
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		x := state.EID(e)
 		if !alive(s, x, t) {
 			continue
 		}
 		var nodes, devices, facts uint32
-		for c := range s.Eras() {
+		for c := range s.EraCount() {
 			if child := state.EID(c); s.Era(child).Issuer == x && alive(s, child, t) {
 				facts++
 			}
 		}
-		for i := range s.Facts() {
+		for i := range s.FactCount() {
 			f := state.FID(i)
 			basis := s.Fact(f).Basis
 			if !inForce(s, f, t) || !under(s, basis, x) {
@@ -706,7 +707,7 @@ func invLimits(s *state.State, t uint64) error {
 }
 
 func invRetired(s *state.State) error {
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if k := s.Fact(f).Kind; k != state.FactTag && k != state.FactRoute {
 			continue

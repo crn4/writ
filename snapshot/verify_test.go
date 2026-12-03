@@ -290,7 +290,7 @@ func TestVerifyHonest(t *testing.T) {
 			}
 			rep := r.Report
 			if rep.Bytes != len(s.b) || rep.Ops != r.Index.Len() || rep.ControlOps != len(s.file.Control.Ops) ||
-				rep.Regenesis != len(c.in.Regenesis) || rep.Records != r.State.Keys()+r.State.Eras()+r.State.Facts() {
+				rep.Regenesis != len(c.in.Regenesis) || rep.Records != r.State.KeyCount()+r.State.EraCount()+r.State.FactCount() {
 				t.Fatalf("%s: report %+v", c.name, rep)
 			}
 		}

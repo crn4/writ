@@ -386,8 +386,8 @@ func TestBlockRejectsUndecodable(t *testing.T) {
 			t.Fatalf("operation %d: got %v, want the decode error %v", i, errs[i], want)
 		}
 	}
-	if errs[1] != nil || n.s.Keys() != 3 {
-		t.Fatalf("the valid operation must apply alone: %v, %d keys", errs[1], n.s.Keys())
+	if errs[1] != nil || n.s.KeyCount() != 3 {
+		t.Fatalf("the valid operation must apply alone: %v, %d keys", errs[1], n.s.KeyCount())
 	}
 }
 
@@ -574,7 +574,7 @@ func sameTable(t *testing.T, what string, got, want *access.Table, gs, ws *state
 	if got.Time() != want.Time() || got.ValidUntil() != want.ValidUntil() {
 		t.Fatalf("%s: time %d until %d, want %d until %d", what, got.Time(), got.ValidUntil(), want.Time(), want.ValidUntil())
 	}
-	for i := range ws.Facts() {
+	for i := range ws.FactCount() {
 		if f := state.FID(i); got.InForce(f) != want.InForce(f) {
 			t.Fatalf("%s: fact %d in force %v", what, i, got.InForce(f))
 		}

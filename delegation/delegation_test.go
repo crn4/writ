@@ -189,10 +189,10 @@ func TestVerifyRejects(t *testing.T) {
 			x.Signature, _ = other.Sign(rand.Reader, x.AppendSigned(nil))
 		}},
 		{"signed under the op domain", func(x *Delegation) {
-			x.Signature, _ = pk.Sign(rand.Reader, x.AppendBody(append([]byte(nil), opDomain...)))
+			x.Signature, _ = pk.Sign(rand.Reader, x.appendBody(append([]byte(nil), opDomain...)))
 		}},
 		{"signed without a domain", func(x *Delegation) {
-			x.Signature, _ = pk.Sign(rand.Reader, x.AppendBody(nil))
+			x.Signature, _ = pk.Sign(rand.Reader, x.appendBody(nil))
 		}},
 		{"member not a point", func(x *Delegation) {
 			x.Member = op.PubKey{Alg: sig.Ed25519, Bytes: identity}

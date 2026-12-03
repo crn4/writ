@@ -57,7 +57,7 @@ func Build(s *state.State, c *dataplane.Config, ttl uint32) *Table {
 }
 
 func Name(s *state.State, f state.FID) (string, bool) {
-	if int(f) >= s.Facts() || s.Fact(f).Kind != state.FactNode {
+	if int(f) >= s.FactCount() || s.Fact(f).Kind != state.FactNode {
 		return "", false
 	}
 	p := s.Params()

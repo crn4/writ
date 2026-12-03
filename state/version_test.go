@@ -15,7 +15,7 @@ func controlRecord(s *state.State) []byte {
 
 func restored(s *state.State, edit func([]byte) []byte) (*state.State, error) {
 	l := state.NewLoader()
-	counts := [state.Sections]int{1, s.Keys(), s.Eras(), s.Facts()}
+	counts := [state.Sections]int{1, s.KeyCount(), s.EraCount(), s.FactCount()}
 	for sec := range state.Sections {
 		for id := range counts[sec] {
 			rec := s.AppendRecord(nil, sec, uint32(id))

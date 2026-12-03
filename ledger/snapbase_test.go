@@ -307,7 +307,7 @@ func TestSnapshotBaseRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, SnapshotFile), base, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, BaseFile), []byte{0}, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, baseFile), []byte{0}, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Open(dir, fold.Ed25519P256{}); !errors.Is(err, ErrSnapshot) {

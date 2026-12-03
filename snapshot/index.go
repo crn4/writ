@@ -285,9 +285,9 @@ func (ix *Index) end() error {
 			return &OpError{Op: later, Height: ix.ops[later].Height, Err: ErrOpDuplicate}
 		}
 	}
-	ix.eras.build(ix.st.Eras())
-	ix.facts.build(ix.st.Facts())
-	ix.subjects.build(ix.st.Keys())
+	ix.eras.build(ix.st.EraCount())
+	ix.facts.build(ix.st.FactCount())
+	ix.subjects.build(ix.st.KeyCount())
 	return nil
 }
 
@@ -299,7 +299,7 @@ func (ix *Index) reset(st *state.State, c *Control, pages [][]byte, b Bounds) er
 	ix.eras.reset()
 	ix.facts.reset()
 	ix.subjects.reset()
-	n := st.Keys()
+	n := st.KeyCount()
 	ix.introAt = grow(ix.introAt, n)
 	for i := range ix.introAt {
 		ix.introAt[i] = NoOp

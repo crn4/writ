@@ -6,7 +6,7 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-func (f *Fold) fact(x *ctx, ref op.FactRef) (state.FID, error) {
+func (f *Fold) fact(ref op.FactRef) (state.FID, error) {
 	id, ok := f.s.FactByRef(ref)
 	if !ok {
 		return state.NoFact, ErrRef
@@ -83,7 +83,7 @@ func (f *Fold) enroll(x *ctx, b *op.Enroll) error {
 
 func (f *Fold) replace(x *ctx, r *op.Replace, spec *state.NodeSpec) (state.FID, error) {
 	s := f.s
-	old, err := f.fact(x, r.Node)
+	old, err := f.fact(r.Node)
 	if err != nil {
 		return state.NoFact, err
 	}
@@ -166,7 +166,7 @@ func (f *Fold) assert(x *ctx, b *op.Fact) error {
 
 func (f *Fold) retract(x *ctx, b *op.Retract) error {
 	for c := b.Facts.Cursor(); c.Next(); {
-		id, err := f.fact(x, c.FactRef())
+		id, err := f.fact(c.FactRef())
 		if err != nil {
 			return err
 		}
@@ -184,7 +184,7 @@ func (f *Fold) retract(x *ctx, b *op.Retract) error {
 
 func (f *Fold) retire(x *ctx, b *op.Retire) error {
 	s := f.s
-	id, err := f.fact(x, b.Node)
+	id, err := f.fact(b.Node)
 	if err != nil {
 		return err
 	}
@@ -229,7 +229,7 @@ func (f *Fold) adopt(x *ctx, b *op.Adopt) error {
 		return ErrRight
 	}
 	for c := b.Facts.Cursor(); c.Next(); {
-		id, err := f.fact(x, c.FactRef())
+		id, err := f.fact(c.FactRef())
 		if err != nil {
 			return err
 		}

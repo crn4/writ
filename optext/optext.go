@@ -11,7 +11,7 @@ import (
 	"github.com/crn4/writ/op"
 )
 
-type Namer func(op.KeyID) string
+type namer func(op.KeyID) string
 
 func Key(id op.KeyID) string {
 	if id.IsRoot() {
@@ -25,7 +25,7 @@ var kindNames = [...]string{op.KindGrant: "grant", op.KindExtend: "extend", op.K
 	op.KindAssert: "assert", op.KindRetract: "retract", op.KindRetire: "retire", op.KindAdopt: "adopt",
 	op.KindAnchorSet: "anchor-set", op.KindRootKeys: "root-keys", op.KindPool: "pool", op.KindUpgrade: "upgrade"}
 
-func Kind(k op.Kind) string {
+func kind(k op.Kind) string {
 	if int(k) < len(kindNames) && kindNames[k] != "" {
 		return kindNames[k]
 	}
@@ -70,11 +70,11 @@ func Path(p op.Path) string {
 	return strings.Join(labels, "/")
 }
 
-func Ref(author op.KeyID, counter uint64, name Namer) string {
+func Ref(author op.KeyID, counter uint64, name namer) string {
 	return name(author) + ":" + strconv.FormatUint(counter, 10)
 }
 
-func FactRef(r op.FactRef, name Namer) string {
+func FactRef(r op.FactRef, name namer) string {
 	return fmt.Sprintf("%s.%d", Ref(r.Author, r.Counter, name), r.Index)
 }
 
@@ -114,7 +114,7 @@ func paths(ps op.Paths) string {
 	return list(ps.Len(), func(c *op.Cursor) string { return Path(c.Path()) }, ps.List)
 }
 
-func tag(t op.Tag, name Namer) string {
+func tag(t op.Tag, name namer) string {
 	if t.Kind == op.UserTag {
 		return "@" + name(t.Subject)
 	}
@@ -162,9 +162,9 @@ func ports(ps op.PortRanges) string {
 	}, ps.List)
 }
 
-func Op(o *op.Op, name Namer) string {
+func Op(o *op.Op, name namer) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s by %s", Kind(o.Kind), name(o.Author))
+	fmt.Fprintf(&b, "%s by %s", kind(o.Kind), name(o.Author))
 	if o.HasEra {
 		fmt.Fprintf(&b, " in era %s", Ref(o.Era.Author, o.Era.Counter, name))
 	}

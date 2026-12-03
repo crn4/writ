@@ -5,6 +5,7 @@ import (
 
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 )
 
 func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
@@ -40,7 +41,7 @@ func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
 		if a.HasEndpoint != v1 {
 			return ErrState
 		}
-		if v1 && !authz.PublicAddress(&a.Endpoint.Addr, network) {
+		if v1 && !params.PublicAddress(&a.Endpoint.Addr, network) {
 			return ErrReserved
 		}
 		if present(a.Validator) || !f.newKey(a.Freshness) {

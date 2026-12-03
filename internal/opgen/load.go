@@ -941,7 +941,7 @@ func (g *loader) sign() [][]byte {
 func (g *loader) final() {
 	s, t := g.s, g.now
 	g.stats.End, g.stats.State = t, s
-	for e := range s.Eras() {
+	for e := range s.EraCount() {
 		g.stats.Records++
 		g.stats.Eras++
 		if !s.Alive(state.EID(e), t) {
@@ -949,7 +949,7 @@ func (g *loader) final() {
 			g.stats.ErasDead++
 		}
 	}
-	for f := range s.Facts() {
+	for f := range s.FactCount() {
 		fid := state.FID(f)
 		g.stats.Records++
 		if s.Fact(fid).Kind == state.FactNode {

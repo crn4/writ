@@ -192,7 +192,7 @@ const (
 	ChoiceInForce ChoiceState = iota
 	ChoiceNoNode
 	ChoiceSelf
-	ChoiceNotPeer
+	choiceNotPeer
 	ChoiceNoRoute
 	ChoiceNoAllow
 )
@@ -205,7 +205,7 @@ func (s ChoiceState) String() string {
 		return "no such node"
 	case ChoiceSelf:
 		return "this node"
-	case ChoiceNotPeer:
+	case choiceNotPeer:
 		return "not a peer"
 	case ChoiceNoRoute:
 		return "no Route in force"
@@ -230,7 +230,7 @@ func (c *Config) Explain(s *state.State, t *access.Table, choice []Choice) []Cho
 			continue
 		}
 		if _, ok := c.slot(gw); !ok {
-			out[i] = ChoiceNotPeer
+			out[i] = choiceNotPeer
 			continue
 		}
 		out[i] = ChoiceNoRoute

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/codec"
+	"github.com/crn4/writ/op"
 )
 
 func TestDecodeRoundTrip(t *testing.T) {
@@ -110,5 +111,36 @@ func TestLabel(t *testing.T) {
 	d := codec.NewDecoder(b)
 	if _, err := Decode(&d); err == nil {
 		t.Error("a network name outside the label alphabet decoded")
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	network := ULA{0xfd, 0x10, 0x20, 0x30, 0x40, 0x50}
+	v4 := func(a, b, c, d byte) op.Address { return op.Address{Addr: [16]byte{a, b, c, d}, Size: 4} }
+	v6 := func(prefix ...byte) op.Address {
+		var a op.Address
+		copy(a.Addr[:], prefix)
+		a.Size = 16
+		a.Addr[15] |= 1
+		return a
+	}
+	for _, c := range []struct {
+		name string
+		a    op.Address
+		ok   bool
+	}{
+		{"a public IPv4", v4(203, 0, 113, 7), true},
+		{"a private IPv4", v4(10, 1, 2, 3), true},
+		{"loopback", v4(127, 0, 0, 1), false},
+		{"the network's IPv4", v4(100, 64, 0, 1), false},
+		{"link-local", v4(169, 254, 1, 1), false},
+		{"0/8", v4(0, 1, 2, 3), false},
+		{"a public IPv6", v6(0x20, 0x01, 0x0d, 0xb8), true},
+		{"the network's /48", v6(0xfd, 0x10, 0x20, 0x30, 0x40, 0x50), false},
+		{"IPv6 link-local", v6(0xfe, 0x80), false},
+	} {
+		if got := PublicAddress(&c.a, network); got != c.ok {
+			t.Errorf("%s: %v", c.name, got)
+		}
 	}
 }

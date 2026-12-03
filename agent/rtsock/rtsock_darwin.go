@@ -55,7 +55,7 @@ func parse(m *route.RouteMessage) (Route, bool) {
 	if err != nil {
 		return Route{}, false
 	}
-	r := Route{Prefix: p, Index: m.Index, Static: m.Flags&unix.RTF_STATIC != 0, Gateway: m.Flags&unix.RTF_GATEWAY != 0,
+	r := Route{Prefix: p, Index: m.Index, Gateway: m.Flags&unix.RTF_GATEWAY != 0,
 		Scoped: m.Flags&unix.RTF_IFSCOPE != 0, Ours: m.Flags&unix.RTF_PROTO1 != 0}
 	if len(m.Addrs) > unix.RTAX_GATEWAY {
 		switch g := m.Addrs[unix.RTAX_GATEWAY].(type) {

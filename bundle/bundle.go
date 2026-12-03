@@ -23,16 +23,16 @@ import (
 
 const (
 	Version    = 2
-	MaxSize    = 1 << 20
+	maxSize    = 1 << 20
 	MaxKeys    = 16
-	MaxAnchors = 16
+	maxAnchors = 16
 	zoneTail   = ".internal"
 )
 
 var (
 	ErrInvalid   = errors.New("bundle: invalid network package")
 	ErrVersion1  = fmt.Errorf("%w: version 1, with a single anchor; make a new one with writ chain bundle", ErrInvalid)
-	ErrAnchors   = fmt.Errorf("%w: 1 to %d anchors, each once", ErrInvalid, MaxAnchors)
+	ErrAnchors   = fmt.Errorf("%w: 1 to %d anchors, each once", ErrInvalid, maxAnchors)
 	ErrAnchorURL = fmt.Errorf("%w: an anchor's address is not https://IP:PORT outside 100.64.0.0/10, without a path", ErrInvalid)
 	ErrRelay     = fmt.Errorf("%w: a relay is not a unicast IP:PORT outside 100.64.0.0/10", ErrInvalid)
 )
@@ -40,7 +40,7 @@ var (
 var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
 
 func CheckAnchors(as []Anchor) ([]Entry, error) {
-	if len(as) == 0 || len(as) > MaxAnchors {
+	if len(as) == 0 || len(as) > maxAnchors {
 		return nil, ErrAnchors
 	}
 	out := make([]Entry, len(as))
@@ -164,7 +164,7 @@ func Marshal(b *Bundle) ([]byte, error) {
 }
 
 func Parse(raw []byte) (*Network, error) {
-	if len(raw) > MaxSize {
+	if len(raw) > maxSize {
 		return nil, ErrInvalid
 	}
 	var v struct {
@@ -222,13 +222,13 @@ func (b *Bundle) check() (*Network, error) {
 	if a, err := netip.ParseAddr(b.Server.Address); err != nil || a != n.Address {
 		return nil, ErrInvalid
 	}
-	if !ValidName(b.Server.Name, b.Network) {
+	if !validName(b.Server.Name, b.Network) {
 		return nil, ErrInvalid
 	}
 	return n, nil
 }
 
-func ValidName(name, network string) bool {
+func validName(name, network string) bool {
 	rel, ok := strings.CutSuffix(name, "."+network+zoneTail)
 	if !ok || rel == "" || len(name) > 253 {
 		return false

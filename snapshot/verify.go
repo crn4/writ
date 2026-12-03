@@ -121,7 +121,7 @@ func (v *Verifier) Verify(b []byte, t *Trust) (*Result, error) {
 	}
 	c := &v.file.Control
 	v.res = Result{State: st, Index: &v.ix, Manifest: m, Control: c, AnchorsPrev: m.AnchorsPrev, Bound: t.HasAppHash,
-		Report: Report{Bytes: len(b), Records: st.Keys() + st.Eras() + st.Facts(), Ops: v.ix.Len(), ControlOps: len(c.Ops),
+		Report: Report{Bytes: len(b), Records: st.KeyCount() + st.EraCount() + st.FactCount(), Ops: v.ix.Len(), ControlOps: len(c.Ops),
 			Regenesis: len(c.Regenesis), ControlSigs: sigs, PageSigs: pageSigs, CheckedEras: v.rt.eras, CheckedFacts: v.rt.facts, SigTime: sigTime, Time: time.Since(begin)}}
 	return &v.res, nil
 }

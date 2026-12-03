@@ -115,7 +115,7 @@ func exercise(t *testing.T, s *state.State, tail []sentOp) {
 func TestGenesisSnapshot(t *testing.T) {
 	n := newNet(t)
 	for log := range uint8(3) {
-		if r := restore(t, n.s, log); r.AppHash() != n.s.Commit() || r.Keys() != n.s.Keys() || r.Facts() != 0 {
+		if r := restore(t, n.s, log); r.AppHash() != n.s.Commit() || r.KeyCount() != n.s.KeyCount() || r.FactCount() != 0 {
 			t.Fatalf("chunks of %d: the genesis state did not come back", 1<<log)
 		}
 	}
@@ -278,7 +278,7 @@ func TestSnapshotKeepsRouteDNS(t *testing.T) {
 		t.Fatal("the restored AppHash differs")
 	}
 	var got []string
-	for i := range r.Facts() {
+	for i := range r.FactCount() {
 		f := state.FID(i)
 		if r.Fact(f).Kind != state.FactRoute {
 			continue

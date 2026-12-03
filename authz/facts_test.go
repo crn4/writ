@@ -220,10 +220,10 @@ func TestEnrollRights(t *testing.T) {
 		{"pool with a tag outside", h.r.Pool(alice, &op.Pool{Owner: h.dev, Tags: paths(t, h.lab)}), false},
 		{"pool without the right", h.r.Pool(bob, &op.Pool{Owner: h.dev}), false},
 		{"pool by root", h.r.Pool(root, &op.Pool{Owner: h.dev}), false},
-		{"own device", h.r.OwnDevice(alice, h.device), true},
-		{"another's device", h.r.OwnDevice(bob, h.device), false},
-		{"an area node is no device", h.r.OwnDevice(alice, h.area), false},
-		{"a pool is no device", h.r.OwnDevice(alice, h.pool), false},
+		{"own device", h.r.ownDevice(alice, h.device), true},
+		{"another's device", h.r.ownDevice(bob, h.device), false},
+		{"an area node is no device", h.r.ownDevice(alice, h.area), false},
+		{"a pool is no device", h.r.ownDevice(alice, h.pool), false},
 	}
 	for _, tc := range cases {
 		if tc.got != tc.want {

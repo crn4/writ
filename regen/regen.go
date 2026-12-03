@@ -262,7 +262,7 @@ func (r *Record) AnchorsValid(current []Anchor, known func(op.KeyID) bool, netwo
 	var validators []op.ValidatorKey
 	for c := r.Anchors.Cursor(); c.Next(); {
 		a := c.Anchor()
-		if a.HasEndpoint && (r.AppVersion == 0 || !authz.PublicAddress(&a.Endpoint.Addr, network)) {
+		if a.HasEndpoint && (r.AppVersion == 0 || !params.PublicAddress(&a.Endpoint.Addr, network)) {
 			return ErrAnchors
 		}
 		id := a.Freshness.ID()

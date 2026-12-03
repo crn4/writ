@@ -26,7 +26,7 @@ func (k flowKey) String() string {
 
 func tableFlows(tb *access.Table, s *state.State) map[flowKey]bool {
 	out := map[flowKey]bool{}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		rules := tb.Rules(state.FID(i))
 		for j := range rules {
 			r := &rules[j]
@@ -88,7 +88,7 @@ func (r reference) hasTag(node state.FID, end state.TagEnd) bool {
 		n := r.s.Node(node)
 		return n.Personal && n.Subject == end.Subject
 	}
-	for i := range r.s.Facts() {
+	for i := range r.s.FactCount() {
 		f := state.FID(i)
 		if r.s.Fact(f).Kind == state.FactTag && r.s.Attached(f).Node == node && r.holds(f) &&
 			bytes.Equal(r.s.Bytes(r.s.Attached(f).Path), r.s.Bytes(end.Path)) {
@@ -100,7 +100,7 @@ func (r reference) hasTag(node state.FID, end state.TagEnd) bool {
 
 func (r reference) routed(node state.FID) []netip.Prefix {
 	var out []netip.Prefix
-	for i := range r.s.Facts() {
+	for i := range r.s.FactCount() {
 		f := state.FID(i)
 		if r.s.Fact(f).Kind != state.FactRoute || r.s.Attached(f).Node != node || !r.holds(f) {
 			continue
@@ -117,7 +117,7 @@ func (r reference) flows() map[flowKey]bool {
 	s := r.s
 	out := map[flowKey]bool{}
 	var nodes, holders []state.FID
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if !s.IsHolder(f) || !r.holds(f) {
 			continue
@@ -127,7 +127,7 @@ func (r reference) flows() map[flowKey]bool {
 			nodes = append(nodes, f)
 		}
 	}
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		al := state.FID(i)
 		if s.Fact(al).Kind != state.FactAllow || !r.holds(al) {
 			continue
@@ -190,7 +190,7 @@ func sameFlows(a, b map[flowKey]bool) (flowKey, bool) {
 }
 
 func tableShape(tb *access.Table, s *state.State) error {
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		rules := tb.Rules(state.FID(i))
 		seen := map[state.FID]bool{}
 		for j := range rules {

@@ -8,7 +8,6 @@ import (
 type Route struct {
 	Prefix  netip.Prefix
 	Index   int
-	Static  bool
 	Gateway bool
 	Scoped  bool
 	Ours    bool
@@ -65,7 +64,7 @@ func WantScoped(have []Route) []Route {
 	for _, v6 := range []bool{false, true} {
 		for _, r := range have {
 			if r.Prefix.Bits() == 0 && r.Prefix.Addr().Is6() == v6 && r.Gateway && !r.Scoped && r.Index > 0 && r.Via.IsValid() {
-				out = append(out, Route{Prefix: r.Prefix, Index: r.Index, Gateway: true, Scoped: true, Ours: true, Static: true, Via: r.Via, Zone: r.Zone})
+				out = append(out, Route{Prefix: r.Prefix, Index: r.Index, Gateway: true, Scoped: true, Ours: true, Via: r.Via, Zone: r.Zone})
 				break
 			}
 		}

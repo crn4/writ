@@ -71,13 +71,13 @@ func (v *Verifier) rights(st *state.State, t uint64) error {
 	r.cl.checked(t)
 	r.cl.run()
 	r.eras, r.facts = 0, 0
-	for i := range st.Keys() {
+	for i := range st.KeyCount() {
 		k := state.KID(i)
 		if st.Key(k).Role == state.RoleSubject && r.ix.Introduced(k) == NoOp {
 			return &RecordError{Kind: RecordSubject, ID: uint32(k), Op: NoOp, Err: ErrRecordOps}
 		}
 	}
-	for i := range st.Eras() {
+	for i := range st.EraCount() {
 		e := state.EID(i)
 		if r.cl.eras.has(uint32(e)) {
 			r.eras++
@@ -86,7 +86,7 @@ func (v *Verifier) rights(st *state.State, t uint64) error {
 			}
 		}
 	}
-	for i := range st.Facts() {
+	for i := range st.FactCount() {
 		f := state.FID(i)
 		if r.cl.facts.has(uint32(f)) {
 			r.facts++
@@ -538,7 +538,7 @@ func (r *rights) revokeSubject(p uint32, c *Carried) error {
 
 func (r *rights) narrow() error {
 	st := r.st
-	for i := range st.Eras() {
+	for i := range st.EraCount() {
 		e := state.EID(i)
 		closed := st.Era(e).ClosedAt
 		if closed == 0 {
@@ -549,7 +549,7 @@ func (r *rights) narrow() error {
 			return eraErr(e, g, ErrNarrow)
 		}
 	}
-	for i := range st.Facts() {
+	for i := range st.FactCount() {
 		f := state.FID(i)
 		gone := st.Fact(f).GoneAt
 		if gone == 0 {
@@ -560,7 +560,7 @@ func (r *rights) narrow() error {
 			return factErr(f, cr, ErrNarrow)
 		}
 	}
-	for i := range st.Keys() {
+	for i := range st.KeyCount() {
 		k := state.KID(i)
 		key := st.Key(k)
 		if key.RevokedAt > r.t || key.Counter < r.ix.LastCounter(k) {
@@ -572,7 +572,7 @@ func (r *rights) narrow() error {
 
 func (r *rights) now() error {
 	st := r.st
-	for i := range st.Eras() {
+	for i := range st.EraCount() {
 		e := state.EID(i)
 		if st.Alive(e, r.t) && !r.rules.Fits(e, r.t, authz.Need{}) {
 			return eraErr(e, NoOp, ErrLimitNow)

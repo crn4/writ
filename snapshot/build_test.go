@@ -430,7 +430,7 @@ func TestBuildLoads(t *testing.T) {
 			}
 			t.Logf("mode %d %d nodes %d ops: carried %d of %d (%.1f%%), records %d, snapshot %d B (chunks %d, pages %d)",
 				mode, g.nodes, g.ops, carried, total, 100*float64(carried)/float64(total),
-				in.State.Keys()+in.State.Eras()+in.State.Facts(), size, chunks, pages)
+				in.State.KeyCount()+in.State.EraCount()+in.State.FactCount(), size, chunks, pages)
 			if carried == 0 || carried > total {
 				t.Fatalf("carried %d of %d", carried, total)
 			}

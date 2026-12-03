@@ -51,7 +51,7 @@ type signer struct {
 
 func signersOf(s *state.State) []signer {
 	var out []signer
-	for i := range s.Keys() {
+	for i := range s.KeyCount() {
 		k := s.Key(state.KID(i))
 		if k.Dead || k.Role != state.RoleSubject && k.Role != state.RoleRoot {
 			continue

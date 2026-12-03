@@ -258,7 +258,7 @@ func (ix *Index) anchorSet(pos uint32, h, t uint64, b *op.AnchorSet) error {
 		if a.HasEndpoint != v1 || anchorPresent(tl.cur, v) {
 			return ErrTimeline
 		}
-		if v1 && !authz.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) {
+		if v1 && !params.PublicAddress(&a.Endpoint.Addr, ix.st.Params().NetworkPrefix) {
 			return ErrTimeline
 		}
 		for r := b.Remove.Cursor(); r.Next(); {

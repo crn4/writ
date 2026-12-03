@@ -145,7 +145,7 @@ func gatewayDNS(s *state.State, t *access.Table, c *dataplane.Config, choice []d
 			continue
 		}
 		gw := state.FID(s.Key(kid).Owner)
-		for j := range s.Facts() {
+		for j := range s.FactCount() {
 			f := state.FID(j)
 			if s.Fact(f).Kind != state.FactRoute || s.Attached(f).Node != gw || !s.FactInForce(f, t.Time()) {
 				continue

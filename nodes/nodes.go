@@ -32,7 +32,7 @@ type Directory struct {
 func Build(s *state.State, tb *access.Table) *Directory {
 	var ids []Node
 	var pools []Pool
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		switch kind := s.Fact(f).Kind; {
 		case kind == state.FactNode && tb.InForce(f):

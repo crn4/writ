@@ -95,7 +95,7 @@ func TestCheckpointOnlyForItsState(t *testing.T) {
 	if err := l.Tick(5, start+50); err != nil {
 		t.Fatal(err)
 	}
-	cp, err := os.ReadFile(filepath.Join(dir, CheckpointFile))
+	cp, err := os.ReadFile(filepath.Join(dir, checkpointFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestCheckpointOnlyForItsState(t *testing.T) {
 		{"time before the last block", appendCheckpoint(nil, 9, start+59, l.State().AppHash()), 6, start + 60},
 		{"ahead of the last block", appendCheckpoint(nil, 9, start+90, l.State().AppHash()), 9, start + 90},
 	} {
-		if err := os.WriteFile(filepath.Join(dir, CheckpointFile), c.file, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, checkpointFile), c.file, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if r := reopened(t, dir); r.Height() != c.height || r.Time() != c.time {
@@ -225,7 +225,7 @@ func TestCatchUp(t *testing.T) {
 	if r := reopened(t, dir); r.Height() != 2 || r.State().AppHash() != live {
 		t.Fatalf("after a crash during a catch-up: height %d", r.Height())
 	}
-	if _, err := os.Stat(filepath.Join(dir, CatchUpFile)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, catchUpFile)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a catch-up file left after a reopen: %v", err)
 	}
 
@@ -309,7 +309,7 @@ func TestCatchUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil {
+	if err := os.Remove(filepath.Join(dir, catchUpFile)); err != nil {
 		t.Fatal(err)
 	}
 	if err := broken.ApplyAt(13, nil, start+130); err != ErrBroken {
@@ -424,7 +424,7 @@ func TestPromoteAfterAMergeThatReportedFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caught, err := os.ReadFile(filepath.Join(dir, CatchUpFile))
+	caught, err := os.ReadFile(filepath.Join(dir, catchUpFile))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,5 +5,5 @@ package tmpbin
 import "os"
 
 func Dir() (string, error) {
-	return os.MkdirTemp("", Prefix)
+	return os.MkdirTemp("", prefix)
 }

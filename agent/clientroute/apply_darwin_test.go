@@ -149,7 +149,7 @@ func TestStatusHookedNeedsRdrOnlyForExit(t *testing.T) {
 func TestSettledOnOneLiveTunnel(t *testing.T) {
 	a, b := netip.MustParsePrefix("10.1.0.0/16"), netip.MustParsePrefix("10.2.0.0/16")
 	ours := func(p netip.Prefix, i int) rtsock.Route {
-		return rtsock.Route{Prefix: p, Index: i, Static: true, Ours: true}
+		return rtsock.Route{Prefix: p, Index: i, Ours: true}
 	}
 	up := func(i int) bool { return i == 9 }
 	for _, c := range []struct {

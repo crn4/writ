@@ -152,7 +152,7 @@ func (r *Rules) AdoptNeed(id state.FID) Need {
 	return n
 }
 
-func (r *Rules) OwnDevice(a Actor, id state.FID) bool {
+func (r *Rules) ownDevice(a Actor, id state.FID) bool {
 	if r.s.Fact(id).Kind != state.FactNode {
 		return false
 	}
@@ -165,7 +165,7 @@ func (r *Rules) Retire(a Actor, id state.FID, basis, issuer state.EID) bool {
 	case a.Author == r.s.HolderKey(id):
 		return true
 	case a.Era == state.NoEra && !a.Root:
-		return r.OwnDevice(a, id)
+		return r.ownDevice(a, id)
 	}
 	return Entitled(a, basis, issuer)
 }

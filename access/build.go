@@ -37,7 +37,7 @@ type Builder struct {
 	routes   []route
 	keys     []uint32
 	scratch  []op.Prefix
-	unsort   []Rule
+	unsort   []rule
 	at       []uint32
 	sizes    [3]int
 }
@@ -71,7 +71,7 @@ func (b *Builder) endKey(s *state.State, e *state.TagEnd) (uint32, bool) {
 }
 
 func (b *Builder) Build(s *state.State, t uint64) *Table {
-	n := s.Facts()
+	n := s.FactCount()
 	tb := &Table{gen: generations.Add(1), t: t, until: math.MaxUint64, inForce: make([]bool, n), ruleAt: make([]uint32, n+1),
 		groups: make([]bounds, 0, b.sizes[0]),
 		ports:  make([]op.PortRange, 0, b.sizes[1]), prefixes: make([]op.Prefix, 0, b.sizes[2])}
@@ -112,7 +112,7 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 		tb.ruleAt[i+1] += tb.ruleAt[i]
 	}
 	b.at = append(b.at[:0], tb.ruleAt[:n]...)
-	tb.rules = make([]Rule, len(b.unsort))
+	tb.rules = make([]rule, len(b.unsort))
 	for _, r := range b.unsort {
 		tb.rules[b.at[r.Dst]] = r
 		b.at[r.Dst]++
@@ -253,7 +253,7 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 	allowed, _ := op.ParsePrefixes(s.Bytes(a.Prefixes))
 	g := tb.groups[b.nodeOnly[dst]]
 	for _, node := range tb.members[g.lo:g.hi] {
-		r := Rule{Allow: f, Dst: node, src: src, ports: ports}
+		r := rule{Allow: f, Dst: node, src: src, ports: ports}
 		if n := s.Node(node); n.Personal {
 			if author != n.Subject || allowed.Len() > 0 && (!a.Source.User || a.Source.Subject != author) {
 				continue

@@ -113,7 +113,7 @@ func TestParse(t *testing.T) {
 			b.Anchors = []Anchor{{URL: "https://[2001:db8::1]:26658"}, {URL: "https://[2001:DB8::1]:26658"}}
 		}},
 		{"too many anchors", func(b *Bundle) {
-			for i := range MaxAnchors {
+			for i := range maxAnchors {
 				b.Anchors = append(b.Anchors, Anchor{URL: fmt.Sprintf("https://192.0.2.%d:26658", 100+i)})
 			}
 		}},
@@ -161,7 +161,7 @@ func TestParse(t *testing.T) {
 	}{
 		{"an unknown field", bytes.Replace(raw, []byte(`"version"`), []byte(`"extra": 1, "version"`), 1)},
 		{"a second value", append(bytes.Clone(raw), []byte(`{}`)...)},
-		{"too long", append(bytes.Clone(raw), bytes.Repeat([]byte(" "), MaxSize)...)},
+		{"too long", append(bytes.Clone(raw), bytes.Repeat([]byte(" "), maxSize)...)},
 		{"not JSON", []byte("writ")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

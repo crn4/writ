@@ -26,6 +26,7 @@ import (
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 	"github.com/crn4/writ/tint"
@@ -226,7 +227,7 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 	if _, known := s.KeyByID(a.Freshness.ID()); known {
 		return fmt.Errorf("the freshness key %x is already a key of the chain: %w", a.Freshness.Bytes, ErrValue)
 	}
-	if !authz.PublicAddress(&a.Endpoint.Addr, s.Params().NetworkPrefix) {
+	if !params.PublicAddress(&a.Endpoint.Addr, s.Params().NetworkPrefix) {
 		return fmt.Errorf("the address of %s is reserved or inside the network: %w", serviceURL(&a.Endpoint), ErrValue)
 	}
 	add, err := op.NewAnchors(*a)

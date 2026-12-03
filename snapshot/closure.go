@@ -50,10 +50,10 @@ type closure struct {
 
 func (c *closure) reset(ix *Index, st *state.State) {
 	c.ix, c.st = ix, st
-	c.eras = growBits(c.eras, st.Eras())
-	c.need = growBits(c.need, st.Eras())
-	c.facts = growBits(c.facts, st.Facts())
-	c.subjects = growBits(c.subjects, st.Keys())
+	c.eras = growBits(c.eras, st.EraCount())
+	c.need = growBits(c.need, st.EraCount())
+	c.facts = growBits(c.facts, st.FactCount())
+	c.subjects = growBits(c.subjects, st.KeyCount())
 	c.carried = growBits(c.carried, ix.Len())
 	c.eraQ, c.factQ = c.eraQ[:0], c.factQ[:0]
 }
@@ -61,7 +61,7 @@ func (c *closure) reset(ix *Index, st *state.State) {
 func (c *closure) checked(t uint64) {
 	st := c.st
 	w := st.Params().OrphanWindow
-	for i := range st.Eras() {
+	for i := range st.EraCount() {
 		e := state.EID(i)
 		if !st.OwnAlive(e, t) {
 			continue
@@ -73,7 +73,7 @@ func (c *closure) checked(t uint64) {
 			c.orphan(st.Era(e).Issuer)
 		}
 	}
-	for i := range st.Facts() {
+	for i := range st.FactCount() {
 		f := state.FID(i)
 		fact := st.Fact(f)
 		if fact.GoneAt != 0 {
@@ -86,7 +86,7 @@ func (c *closure) checked(t uint64) {
 			c.orphan(fact.Basis)
 		}
 	}
-	for i := range st.Keys() {
+	for i := range st.KeyCount() {
 		k := state.KID(i)
 		if st.Key(k).Role != state.RoleSubject {
 			continue

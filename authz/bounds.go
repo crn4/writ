@@ -41,14 +41,10 @@ func ReservedRoute(ps op.Prefixes, network params.ULA) bool {
 	return false
 }
 
-func PublicAddress(a *op.Address, network params.ULA) bool {
-	return params.PublicAddress(a, network)
-}
-
 func RouteDNS(ps op.Prefixes, dns op.Addresses, network params.ULA) bool {
 	for c := dns.Cursor(); c.Next(); {
 		a := c.Address()
-		if !PublicAddress(&a, network) {
+		if !params.PublicAddress(&a, network) {
 			return false
 		}
 		inside := false

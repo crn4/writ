@@ -159,7 +159,7 @@ func addrList(as []netip.Addr) string {
 func (e *Env) routesOn(l *ledger.Ledger, node state.FID, want *op.Fact) (bool, []string) {
 	s := l.State()
 	var old []string
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if s.Fact(f).Kind != state.FactRoute || s.Attached(f).Node != node || !s.FactInForce(f, e.chainTime(l)) {
 			continue
@@ -187,7 +187,7 @@ func routeOwnEra(s *state.State, author op.KeyID, node state.FID, t uint64) (op.
 	if !ok || !n.Personal || n.Subject != k {
 		return op.EraRef{}, fmt.Errorf("gateway publish: this Mac is not a personal device of the author; give -era")
 	}
-	for i := s.Eras() - 1; i >= 0; i-- {
+	for i := s.EraCount() - 1; i >= 0; i-- {
 		e := state.EID(i)
 		era := s.Era(e)
 		if era.Subject != k || !s.Alive(e, t) {
@@ -222,7 +222,7 @@ func statusNode(s *state.State, raw []byte) (state.FID, netip.Addr, error) {
 		return 0, netip.Addr{}, errNoAgent
 	}
 	network := s.Params().NetworkPrefix
-	for i := range s.Facts() {
+	for i := range s.FactCount() {
 		f := state.FID(i)
 		if s.Fact(f).Kind != state.FactNode {
 			continue

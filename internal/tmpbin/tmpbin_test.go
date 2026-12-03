@@ -38,15 +38,15 @@ func TestSweep(t *testing.T) {
 		age  time.Duration
 		kept bool
 	}{
-		{Prefix + "1", noLock, unlocked + time.Minute, false},
-		{Prefix + "2", noLock, unlocked - time.Minute, true},
-		{Prefix + "3", freeLock, time.Second, false},
-		{Prefix + "4", heldLock, 48 * time.Hour, true},
-		{Prefix + "5", plainFile, 48 * time.Hour, true},
-		{Prefix + "6", symlink, 48 * time.Hour, true},
-		{Prefix + "9", lockSymlink, 48 * time.Hour, true},
-		{Prefix + "x7", noLock, 48 * time.Hour, true},
-		{Prefix, noLock, 48 * time.Hour, true},
+		{prefix + "1", noLock, unlocked + time.Minute, false},
+		{prefix + "2", noLock, unlocked - time.Minute, true},
+		{prefix + "3", freeLock, time.Second, false},
+		{prefix + "4", heldLock, 48 * time.Hour, true},
+		{prefix + "5", plainFile, 48 * time.Hour, true},
+		{prefix + "6", symlink, 48 * time.Hour, true},
+		{prefix + "9", lockSymlink, 48 * time.Hour, true},
+		{prefix + "x7", noLock, 48 * time.Hour, true},
+		{prefix, noLock, 48 * time.Hour, true},
 		{"other8", noLock, 48 * time.Hour, true},
 	} {
 		p := filepath.Join(tmp, c.name)
@@ -96,7 +96,7 @@ func TestSweep(t *testing.T) {
 			}
 		}(c.name, c.kept)
 	}
-	Sweep(tmp, now)
+	sweep(tmp, now)
 	if _, err := os.Stat(filepath.Join(outside, "keep")); err != nil {
 		t.Errorf("sweep followed a symlink: %v", err)
 	}
@@ -116,7 +116,7 @@ func TestDirHeldUntilExit(t *testing.T) {
 	if err := os.Chtimes(dir, old, old); err != nil {
 		t.Fatal(err)
 	}
-	Sweep(tmp, time.Now())
+	sweep(tmp, time.Now())
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("live dir swept: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestDirHeldUntilExit(t *testing.T) {
 	held = held[:len(held)-1]
 	heldMu.Unlock()
 	f.Close()
-	Sweep(tmp, time.Now())
+	sweep(tmp, time.Now())
 	if _, err := os.Stat(dir); err == nil {
 		t.Fatal("dir of a released lock not swept")
 	}

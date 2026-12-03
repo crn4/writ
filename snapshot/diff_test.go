@@ -1610,7 +1610,7 @@ type sdRecKey struct {
 
 func sdReload(st *state.State, edits map[sdRecKey][]byte) (*state.State, error) {
 	l := state.NewLoader()
-	counts := [state.Sections]int{1, st.Keys(), st.Eras(), st.Facts()}
+	counts := [state.Sections]int{1, st.KeyCount(), st.EraCount(), st.FactCount()}
 	for sec := range state.Sections {
 		for id := range counts[sec] {
 			rec := st.AppendRecord(nil, sec, uint32(id))
@@ -1673,7 +1673,7 @@ func (c *sdCase) eraOf(id int) (state.EID, bool) {
 	if !ok {
 		return state.NoEra, false
 	}
-	for i := range c.st.Eras() {
+	for i := range c.st.EraCount() {
 		e := c.st.Era(state.EID(i))
 		if e.RefAuthor == r.kid && e.RefCounter == r.counter {
 			return state.EID(i), true
@@ -1687,7 +1687,7 @@ func (c *sdCase) factOf(id int) (state.FID, bool) {
 	if !ok {
 		return state.NoFact, false
 	}
-	for i := range c.st.Facts() {
+	for i := range c.st.FactCount() {
 		f := c.st.Fact(state.FID(i))
 		if f.RefAuthor == r.kid && f.RefCounter == r.counter && f.RefIndex == 0 {
 			return state.FID(i), true
@@ -1697,7 +1697,7 @@ func (c *sdCase) factOf(id int) (state.FID, bool) {
 }
 
 func (c *sdCase) subject(name string) (state.KID, bool) {
-	for i := range c.st.Keys() {
+	for i := range c.st.KeyCount() {
 		k := state.KID(i)
 		if c.st.Key(k).Role == state.RoleSubject && sdName(c.st, k) == name {
 			return k, true
@@ -1775,7 +1775,7 @@ func (c *sdCase) effect(tx []byte, tm uint64) string {
 	case op.KindRevokeSubject:
 		if k, ok := c.kid(b.RevokeSubject.Subject); ok {
 			st.RevokeSubject(k, tm)
-			for i := range st.Eras() {
+			for i := range st.EraCount() {
 				x := st.Era(state.EID(i))
 				if x.Subject == k && x.ClosedAt > tm && tm < x.Term {
 					st.CloseEra(state.EID(i), tm)
@@ -2136,7 +2136,7 @@ func (c *sdCase) fakeOp(s string) string {
 func (c *sdCase) cycle(a int, b state.EID) bool {
 	ea, _ := c.eraOf(a)
 	for x, n := b, 0; x != state.NoEra; x, n = c.st.Era(x).Issuer, n+1 {
-		if x == ea || n > c.st.Eras() {
+		if x == ea || n > c.st.EraCount() {
 			return true
 		}
 	}
@@ -2361,7 +2361,7 @@ func (c *sdCase) representable() string {
 	if _, err := sdReload(st, nil); err != nil {
 		seen := map[op.KeyID]bool{}
 		dup := false
-		for i := range st.Keys() {
+		for i := range st.KeyCount() {
 			id := st.Key(state.KID(i)).ID
 			dup = dup || seen[id]
 			seen[id] = true
@@ -2542,7 +2542,7 @@ func (c *sdCase) summarize() {
 		s  string
 	}
 	var es, fs []row
-	for i := range st.Eras() {
+	for i := range st.EraCount() {
 		e := st.Era(state.EID(i))
 		issuer := opgen.NoEra
 		if e.Issuer != state.NoEra {
@@ -2556,7 +2556,7 @@ func (c *sdCase) summarize() {
 		es = append(es, row{id, fmt.Sprintf("%d -> (%q, %d, %q, %s, %d, %d, %d)", id, sdName(st, e.Subject), issuer, sdName(st, e.Author),
 			c.capsLit(st.EraCaps(state.EID(i))), e.NodeLimit, sdTau(e.Term), c.tauOrNone(e.ClosedAt))})
 	}
-	for i := range st.Facts() {
+	for i := range st.FactCount() {
 		f := state.FID(i)
 		fs = append(fs, row{c.modelID(st.Fact(f).RefAuthor, st.Fact(f).RefCounter), c.factRow(f)})
 	}
@@ -2569,7 +2569,7 @@ func (c *sdCase) summarize() {
 	for _, r := range fs {
 		facts = append(facts, r.s)
 	}
-	for i := range st.Keys() {
+	for i := range st.KeyCount() {
 		k := st.Key(state.KID(i))
 		if k.Role == state.RoleSubject {
 			subjs = append(subjs, fmt.Sprintf("%q -> (%q, %d)", sdName(st, state.KID(i)), c.keyName(k.ID), c.tauOrNone(k.RevokedAt)))

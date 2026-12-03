@@ -18,10 +18,10 @@ import (
 const (
 	GenesisFile    = "genesis.json"
 	BlocksFile     = "blocks"
-	BaseFile       = "base"
+	baseFile       = "base"
 	SnapshotFile   = "snapshot"
-	CheckpointFile = "checkpoint"
-	CatchUpFile    = "catchup"
+	checkpointFile = "checkpoint"
+	catchUpFile    = "catchup"
 )
 
 var (
@@ -100,7 +100,7 @@ func OpenTrackedFor(dir string, v fold.Verifier, rules uint64) (*Ledger, error) 
 }
 
 func openLedger(dir string, v fold.Verifier, track bool, rules uint64) (*Ledger, error) {
-	if err := os.Remove(filepath.Join(dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(dir, catchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	return open(dir, v, true, track, rules)
@@ -134,7 +134,7 @@ func open(dir string, v fold.Verifier, repair, track bool, rules uint64) (*Ledge
 	} else if err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, CheckpointFile))
+	b, err := os.ReadFile(filepath.Join(dir, checkpointFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return l, nil
 	}
@@ -237,7 +237,7 @@ type opening struct {
 func startState(dir string) (opening, error) {
 	snap, err := os.ReadFile(filepath.Join(dir, SnapshotFile))
 	if err == nil {
-		if _, err := os.Stat(filepath.Join(dir, BaseFile)); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(dir, baseFile)); !errors.Is(err, os.ErrNotExist) {
 			return opening{}, ErrSnapshot
 		}
 		o, err := snapshotStart(snap)
@@ -260,7 +260,7 @@ func startState(dir string) (opening, error) {
 	if !errors.Is(err, os.ErrNotExist) {
 		return opening{}, err
 	}
-	b, err := os.ReadFile(filepath.Join(dir, BaseFile))
+	b, err := os.ReadFile(filepath.Join(dir, baseFile))
 	if errors.Is(err, os.ErrNotExist) {
 		if b, err = os.ReadFile(filepath.Join(dir, GenesisFile)); err != nil {
 			return opening{}, err
@@ -413,7 +413,7 @@ func InitBase(dir string, base *snapshot.File) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	if err := writeNew(filepath.Join(dir, BaseFile), base.Append(nil)); err != nil {
+	if err := writeNew(filepath.Join(dir, baseFile), base.Append(nil)); err != nil {
 		return err
 	}
 	return writeNew(filepath.Join(dir, BlocksFile), nil)
@@ -553,7 +553,7 @@ func (l *Ledger) Tick(height, t uint64) error {
 	if l.caught {
 		return nil
 	}
-	return replaceFile(filepath.Join(l.dir, CheckpointFile), appendCheckpoint(nil, height, t, h), false)
+	return replaceFile(filepath.Join(l.dir, checkpointFile), appendCheckpoint(nil, height, t, h), false)
 }
 
 func (l *Ledger) writable() error {
@@ -570,7 +570,7 @@ func (l *Ledger) CatchUp() (*Ledger, error) {
 	if err := l.writable(); err != nil || l.caught {
 		return nil, ErrCatchUp
 	}
-	path := filepath.Join(l.dir, CatchUpFile)
+	path := filepath.Join(l.dir, catchUpFile)
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
@@ -586,7 +586,7 @@ func (l *Ledger) CatchUp() (*Ledger, error) {
 		os.Remove(path)
 		return nil, ErrLog
 	}
-	c.log, c.caught, c.parent = CatchUpFile, true, l
+	c.log, c.caught, c.parent = catchUpFile, true, l
 	l.catching = true
 	return c, nil
 }
@@ -599,7 +599,7 @@ func (l *Ledger) Promote(c *Ledger) error {
 	if err != nil {
 		return err
 	}
-	caught, err := os.ReadFile(filepath.Join(l.dir, CatchUpFile))
+	caught, err := os.ReadFile(filepath.Join(l.dir, catchUpFile))
 	if err != nil {
 		return err
 	}
@@ -611,8 +611,8 @@ func (l *Ledger) Promote(c *Ledger) error {
 	c.broken, c.caught, c.parent = true, false, nil
 	l.s, l.chain, l.height, l.time, l.included, l.lim, l.block, l.before = c.s, c.chain, c.height, c.time, c.included, c.lim, c.block, c.before
 	l.catching = false
-	os.Remove(filepath.Join(l.dir, CatchUpFile))
-	replaceFile(filepath.Join(l.dir, CheckpointFile), appendCheckpoint(nil, l.height, l.time, l.s.AppHash()), false)
+	os.Remove(filepath.Join(l.dir, catchUpFile))
+	replaceFile(filepath.Join(l.dir, checkpointFile), appendCheckpoint(nil, l.height, l.time, l.s.AppHash()), false)
 	return nil
 }
 
@@ -621,7 +621,7 @@ func (l *Ledger) Discard() error {
 		return ErrCatchUp
 	}
 	l.broken, l.parent.catching, l.parent = true, false, nil
-	if err := os.Remove(filepath.Join(l.dir, CatchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Remove(filepath.Join(l.dir, catchUpFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil

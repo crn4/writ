@@ -9,11 +9,11 @@ import (
 func TestPlan(t *testing.T) {
 	pp := netip.MustParsePrefix
 	have := []Route{
-		{Prefix: pp("0.0.0.0/1"), Index: 9, Static: true, Ours: true},
-		{Prefix: pp("10.1.0.0/16"), Index: 9, Static: true, Ours: true},
-		{Prefix: pp("10.2.0.0/16"), Index: 4, Static: true, Ours: true},
+		{Prefix: pp("0.0.0.0/1"), Index: 9, Ours: true},
+		{Prefix: pp("10.1.0.0/16"), Index: 9, Ours: true},
+		{Prefix: pp("10.2.0.0/16"), Index: 4, Ours: true},
 		{Prefix: pp("10.3.0.0/16"), Index: 9},
-		{Prefix: pp("10.4.0.0/16"), Index: 9, Static: true},
+		{Prefix: pp("10.4.0.0/16"), Index: 9},
 	}
 	for _, c := range []struct {
 		name     string
@@ -36,7 +36,7 @@ func TestPlan(t *testing.T) {
 func TestPrimary(t *testing.T) {
 	pp := netip.MustParsePrefix
 	have := []Route{
-		{Prefix: pp("0.0.0.0/1"), Index: 9, Static: true},
+		{Prefix: pp("0.0.0.0/1"), Index: 9},
 		{Prefix: pp("0.0.0.0/0"), Index: 7, Gateway: true, Scoped: true},
 		{Prefix: pp("0.0.0.0/0"), Index: 5, Gateway: true},
 		{Prefix: pp("::/0"), Index: 6, Gateway: true},
@@ -59,7 +59,7 @@ func TestScopedDefaults(t *testing.T) {
 	pp, pa := netip.MustParsePrefix, netip.MustParseAddr
 	gw4, gw6 := pa("192.168.0.1"), pa("fe80::1")
 	have := []Route{
-		{Prefix: pp("0.0.0.0/1"), Index: 9, Static: true, Ours: true},
+		{Prefix: pp("0.0.0.0/1"), Index: 9, Ours: true},
 		{Prefix: pp("0.0.0.0/0"), Index: 7, Gateway: true, Scoped: true, Via: pa("10.0.0.1")},
 		{Prefix: pp("0.0.0.0/0"), Index: 5, Gateway: true, Via: gw4},
 		{Prefix: pp("::/0"), Index: 5, Gateway: true, Via: gw6, Zone: 5},

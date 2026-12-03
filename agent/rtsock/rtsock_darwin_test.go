@@ -21,7 +21,7 @@ func TestMessageRoundTrip(t *testing.T) {
 			t.Fatalf("%s: %v %d", s, err, len(msgs))
 		}
 		r, ok := parse(msgs[0].(*route.RouteMessage))
-		if !ok || r != (Route{Prefix: p, Index: 9, Static: true, Ours: true}) {
+		if !ok || r != (Route{Prefix: p, Index: 9, Ours: true}) {
 			t.Fatalf("%s: parsed %+v", s, r)
 		}
 		if l, ok := msgs[0].(*route.RouteMessage).Addrs[unix.RTAX_GATEWAY].(*route.LinkAddr); !ok || l.Index != 9 {
@@ -59,7 +59,7 @@ func TestScopedMessageRoundTrip(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, ok := parse(msgs[0].(*route.RouteMessage))
-		want := Route{Prefix: r.Prefix, Index: 5, Static: true, Gateway: true, Scoped: true, Ours: true, Via: r.Via, Zone: r.Zone}
+		want := Route{Prefix: r.Prefix, Index: 5, Gateway: true, Scoped: true, Ours: true, Via: r.Via, Zone: r.Zone}
 		if !ok || got != want {
 			t.Fatalf("%v: %+v", r.Prefix, got)
 		}

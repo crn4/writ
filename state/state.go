@@ -88,9 +88,9 @@ func (s *State) Control() Control {
 	return s.control
 }
 
-func (s *State) Keys() int  { return len(s.keys) }
-func (s *State) Eras() int  { return len(s.eras) }
-func (s *State) Facts() int { return len(s.facts) }
+func (s *State) KeyCount() int  { return len(s.keys) }
+func (s *State) EraCount() int  { return len(s.eras) }
+func (s *State) FactCount() int { return len(s.facts) }
 
 func (s *State) Key(k KID) Key                 { return s.keys[k] }
 func (s *State) Era(e EID) Era                 { return s.eras[e] }

@@ -123,8 +123,8 @@ func TestVerifyHonestRare(t *testing.T) {
 	if err != nil {
 		t.Fatalf("honest snapshot refused: %v", err)
 	}
-	if int(res.Report.CheckedFacts) != res.State.Facts() {
-		t.Fatalf("checked %d of %d facts", res.Report.CheckedFacts, res.State.Facts())
+	if int(res.Report.CheckedFacts) != res.State.FactCount() {
+		t.Fatalf("checked %d of %d facts", res.Report.CheckedFacts, res.State.FactCount())
 	}
 }
 

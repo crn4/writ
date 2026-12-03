@@ -32,7 +32,7 @@ func newLoadWorld(t *testing.T) *loadWorld {
 
 func load(s *state.State, edit func(sec state.Section, id uint32, rec []byte) []byte) error {
 	l := state.NewLoader()
-	counts := [state.Sections]int{1, s.Keys(), s.Eras(), s.Facts()}
+	counts := [state.Sections]int{1, s.KeyCount(), s.EraCount(), s.FactCount()}
 	for sec := range state.Sections {
 		for id := range counts[sec] {
 			rec := edit(sec, uint32(id), s.AppendRecord(nil, sec, uint32(id)))

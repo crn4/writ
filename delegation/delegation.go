@@ -43,7 +43,7 @@ type Delegation struct {
 	Signature   sig.Signature
 }
 
-func (d *Delegation) AppendBody(dst []byte) []byte {
+func (d *Delegation) appendBody(dst []byte) []byte {
 	dst = codec.AppendArray(dst, fields)
 	dst = codec.AppendBytes(dst, d.ChainID)
 	dst = d.Pool.Append(dst)
@@ -57,12 +57,12 @@ func (d *Delegation) AppendBody(dst []byte) []byte {
 
 func (d *Delegation) Append(dst []byte) []byte {
 	dst = codec.AppendArray(dst, 2)
-	dst = d.AppendBody(dst)
+	dst = d.appendBody(dst)
 	return codec.AppendBytes(dst, d.Signature[:])
 }
 
 func (d *Delegation) AppendSigned(dst []byte) []byte {
-	return d.AppendBody(append(dst, domain[:]...))
+	return d.appendBody(append(dst, domain[:]...))
 }
 
 func (d *Delegation) Sign(key *sig.PrivateKey, rand io.Reader) error {

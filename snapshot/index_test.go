@@ -406,7 +406,7 @@ func TestIndexLoad(t *testing.T) {
 				t.Fatalf("tx %d differs", i)
 			}
 		}
-		for e := range ls.st.Eras() {
+		for e := range ls.st.EraCount() {
 			era := ls.st.Era(state.EID(e))
 			got, _, ok := ix.IssuerAt(state.EID(e), uint32(ix.Len()))
 			if !ok || got != era.Issuer {
@@ -416,7 +416,7 @@ func TestIndexLoad(t *testing.T) {
 				t.Fatalf("mode %d era %d: term %d, state %d", mode, e, term, era.Term)
 			}
 		}
-		for f := range ls.st.Facts() {
+		for f := range ls.st.FactCount() {
 			fact := ls.st.Fact(state.FID(f))
 			if fact.Kind == state.FactPool || fact.Kind == state.FactNode || fact.Kind == state.FactTag {
 				got, _, ok := ix.BasisAt(state.FID(f), uint32(ix.Len()))
@@ -425,7 +425,7 @@ func TestIndexLoad(t *testing.T) {
 				}
 			}
 		}
-		for k := range ls.st.Keys() {
+		for k := range ls.st.KeyCount() {
 			key := ls.st.Key(state.KID(k))
 			if key.Role != state.RoleSubject {
 				continue
