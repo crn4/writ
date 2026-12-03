@@ -24,7 +24,6 @@ import (
 	"github.com/cometbft/cometbft/node"
 	"github.com/cometbft/cometbft/p2p"
 	"github.com/cometbft/cometbft/privval"
-	"github.com/cometbft/cometbft/types"
 	cmttypes "github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/anchortls"
@@ -422,7 +421,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 		logger.Info("snapshot written", "height", height, "took", took)
 	}
 	cfg := c.comet(home)
-	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
+	doc, err := cmttypes.GenesisDocFromFile(cfg.GenesisFile())
 	if err != nil {
 		return nil, err
 	}
@@ -555,7 +554,7 @@ func isAnchor(app *App, pv *privval.FilePV, cfg *cmtcfg.Config) bool {
 		}
 		return false
 	}
-	doc, err := types.GenesisDocFromFile(cfg.GenesisFile())
+	doc, err := cmttypes.GenesisDocFromFile(cfg.GenesisFile())
 	if err != nil {
 		return true
 	}

@@ -230,33 +230,6 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	}
 }
 
-func (tn *Testnet) Follower(i int) error {
-	home := tn.Home(i)
-	cfg := cmtcfg.DefaultConfig()
-	cfg.SetRoot(home)
-	for _, d := range []string{filepath.Dir(cfg.GenesisFile()), filepath.Dir(cfg.PrivValidatorStateFile())} {
-		if err := os.MkdirAll(d, 0o700); err != nil {
-			return err
-		}
-	}
-	src := cmtcfg.DefaultConfig()
-	src.SetRoot(tn.Home(0))
-	doc, err := types.GenesisDocFromFile(src.GenesisFile())
-	if err != nil {
-		return err
-	}
-	if err := doc.SaveAs(cfg.GenesisFile()); err != nil {
-		return err
-	}
-	privval.GenFilePV(cfg.PrivValidatorKeyFile(), cfg.PrivValidatorStateFile()).Save()
-	if _, err := p2p.LoadOrGenNodeKey(cfg.NodeKeyFile()); err != nil {
-		return err
-	}
-	nc := DefaultNodeConfig(home)
-	tn.tune(&nc, i)
-	return SaveNodeConfig(home, &nc)
-}
-
 func saveFreshness(path string, k *sig.PrivateKey) error {
 	f, err := osfile.CreatePrivate(path)
 	if err != nil {
