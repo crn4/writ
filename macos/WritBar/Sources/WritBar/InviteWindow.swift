@@ -153,7 +153,7 @@ struct InviteWindow: View {
             Text("\(r.device) \u{201C}\(r.name)\u{201D} asks to join").font(.headline)
             Text((r.personal ? "A personal device of yours" : "A server") + " · IPv4 \(r.ipv4)" + (r.newIPv4 ? " (new)" : "") + " · node key \(r.node)")
                 .foregroundStyle(.secondary)
-            if r.personal && r.platform != "ios" {
+            if r.personal && !r.phone {
                 Text("It joins as a personal device. For a server, cancel and invite it as a server in an area.")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }

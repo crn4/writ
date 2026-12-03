@@ -38,13 +38,16 @@ struct InviteRequest: Equatable {
     var device: String {
         switch platform {
         case "ios": return "iPhone"
+        case "android": return "Android phone"
         case "macos": return "Mac"
         case "linux": return "Linux device"
         default: return "device"
         }
     }
 
-    var chooses: Bool { platform == "ios" }
+    var phone: Bool { platform == "ios" || platform == "android" }
+
+    var chooses: Bool { phone }
 }
 
 enum InviteStep: Equatable {

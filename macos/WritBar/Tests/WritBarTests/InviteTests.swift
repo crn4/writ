@@ -2,6 +2,15 @@ import XCTest
 @testable import WritBar
 
 final class InviteTests: XCTestCase {
+    func testPlatforms() {
+        for (platform, device, phone) in [("ios", "iPhone", true), ("android", "Android phone", true), ("macos", "Mac", false), ("linux", "Linux device", false), ("", "device", false)] {
+            let r = InviteRequest(name: "d", platform: platform, node: "n", personal: true, ipv4: "100.64.0.2", newIPv4: false, op: "")
+            XCTAssertEqual(r.device, device, platform)
+            XCTAssertEqual(r.phone, phone, platform)
+            XCTAssertEqual(r.chooses, phone, platform)
+        }
+    }
+
     func event(_ json: String) -> InviteEvent { InviteEvent.decode(Data(json.utf8))! }
 
     func testEventsMoveTheSteps() {
