@@ -402,8 +402,8 @@ func (e *Env) readyOnce(l *ledger.Ledger, client *http.Client, url string, a *op
 	if !ok {
 		return fmt.Errorf("its pulse at block %d is not signed by more than 2/3 of the set", ans.Pulse.Height)
 	}
-	if t+pulseLag < ans.Clock || ans.Clock+pulseLag < t {
-		return fmt.Errorf("its clock %s is more than %d s off the pulse time %s", optext.Stamp(ans.Clock), pulseLag, optext.Stamp(t))
+	if t+fresh.DefaultLag < ans.Clock || ans.Clock+fresh.DefaultLag < t {
+		return fmt.Errorf("its clock %s is more than %d s off the pulse time %s", optext.Stamp(ans.Clock), fresh.DefaultLag, optext.Stamp(t))
 	}
 	return nil
 }
@@ -461,7 +461,7 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 	live := make([]bool, len(set))
 	for _, h := range answers {
 		j := slices.IndexFunc(set, func(x fresh.Anchor) bool { return x.ID == h.a.Anchor })
-		if j < 0 || !fresh.VerifyAnswer(chainID, &h.nonce, &h.a, &set[j].Key) || h.a.Clock+pulseLag < now {
+		if j < 0 || !fresh.VerifyAnswer(chainID, &h.nonce, &h.a, &set[j].Key) || h.a.Clock+fresh.DefaultLag < now {
 			continue
 		}
 		if h.a.Pulse.Height > l.Height() {
@@ -469,7 +469,7 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 				return err
 			}
 		}
-		if t, ok := pulseTime(l, &h.a.Pulse); ok && t+pulseLag >= h.a.Clock {
+		if t, ok := pulseTime(l, &h.a.Pulse); ok && t+fresh.DefaultLag >= h.a.Clock {
 			live[j] = true
 		}
 	}

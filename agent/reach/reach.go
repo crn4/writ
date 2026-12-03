@@ -33,8 +33,6 @@ var (
 	ErrNoAnswer = errors.New("reach: no anchor answered the query")
 )
 
-var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-
 type Policy struct {
 	Discover  bool
 	Skip      []string
@@ -47,7 +45,7 @@ type Policy struct {
 
 func (p *Policy) Usable(a netip.AddrPort) bool {
 	ip := a.Addr()
-	if !endpoint.Valid(a) || ip.IsLoopback() && !p.Loopback || carrierGrade.Contains(ip) || p.Public && ip.IsPrivate() {
+	if !endpoint.Valid(a) || ip.IsLoopback() && !p.Loopback || params.CarrierGrade.Contains(ip) || p.Public && ip.IsPrivate() {
 		return false
 	}
 	return !ip.Is6() || [6]byte(ip.AsSlice()[:6]) != p.Network

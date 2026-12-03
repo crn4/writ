@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/params"
 )
 
 var ErrInvalid = errors.New("agent config: invalid value")
@@ -249,7 +250,7 @@ func Default() Config {
 		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(60 * time.Second), Timeout: Duration(5 * time.Second),
 			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(40 * time.Second), Timeout: Duration(5 * time.Second),
-			Lag: Duration(20 * time.Second), Window: Duration(24 * time.Hour), PPM: 100, LogEvery: Duration(time.Minute)},
+			Lag: Duration(fresh.DefaultLag * time.Second), Window: Duration(24 * time.Hour), PPM: 100, LogEvery: Duration(time.Minute)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
@@ -417,13 +418,11 @@ func (m *Member) valid() bool {
 		m.Stall >= Duration(180*time.Second) && m.Directory >= Duration(time.Second) && m.Leave > 0 && m.Parallel >= 1 && m.Parallel <= 256
 }
 
-var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-
 func (c *Config) ExitResolvers() ([]netip.Addr, error) {
 	out := make([]netip.Addr, 0, len(c.Exit.Resolvers))
 	for _, s := range c.Exit.Resolvers {
 		a, err := netip.ParseAddr(s)
-		if err != nil || a.Zone() != "" || a.Is4In6() || !a.IsGlobalUnicast() && !a.IsPrivate() || carrierGrade.Contains(a) {
+		if err != nil || a.Zone() != "" || a.Is4In6() || !a.IsGlobalUnicast() && !a.IsPrivate() || params.CarrierGrade.Contains(a) {
 			return nil, ErrInvalid
 		}
 		out = append(out, a)
@@ -455,7 +454,7 @@ func (c *Config) addrs(field func(*Anchor) string) ([]netip.AddrPort, error) {
 			continue
 		}
 		a, err := netip.ParseAddrPort(s)
-		if err != nil || !endpoint.Valid(a) || carrierGrade.Contains(a.Addr().Unmap()) {
+		if err != nil || !endpoint.Valid(a) || params.CarrierGrade.Contains(a.Addr().Unmap()) {
 			return nil, ErrInvalid
 		}
 		out = append(out, a)
@@ -492,5 +491,5 @@ func serviceURL(s string) bool {
 		return false
 	}
 	a, err := netip.ParseAddr(u.Hostname())
-	return err == nil && !carrierGrade.Contains(a.Unmap())
+	return err == nil && !params.CarrierGrade.Contains(a.Unmap())
 }

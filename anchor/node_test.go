@@ -8,6 +8,7 @@ import (
 
 	"github.com/cometbft/cometbft/libs/log"
 
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/params"
 )
@@ -30,7 +31,7 @@ func TestAnchorWithoutFreshnessKeyRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nd.resp == nil || nd.resp.pulse == nil || nd.resp.pulse.stale != nodeLag {
+	if nd.resp == nil || nd.resp.pulse == nil || nd.resp.pulse.stale != fresh.DefaultLag {
 		t.Fatal("the anchor serves pulses without the staleness bound")
 	}
 	if err := os.Remove(filepath.Join(tn.Home(0), FreshnessFile)); err != nil {

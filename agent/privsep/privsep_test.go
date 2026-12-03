@@ -503,7 +503,7 @@ func FuzzParent(f *testing.F) {
 		}
 		for _, a := range r.added {
 			in6 := a.Addr().Is6() && a.Bits() == 48 && [6]byte(a.Addr().AsSlice()[:6]) == [6]byte(network)
-			in4 := a.Addr().Is4() && a.Bits() == 10 && carrierGrade.Contains(a.Addr())
+			in4 := a.Addr().Is4() && a.Bits() == 10 && params.CarrierGrade.Contains(a.Addr())
 			if !in6 && !in4 {
 				t.Fatalf("configured %v", a)
 			}

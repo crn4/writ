@@ -143,7 +143,7 @@ func (m *mailboxes) open(body []byte) (invite.Token, error) {
 	}
 	now := m.now()
 	exp := time.Unix(int64(min(o.Expires, 1<<62)), 0)
-	if !exp.After(now) || exp.Sub(now) > invite.Lifetime+time.Minute {
+	if !exp.After(now) || exp.Sub(now) > invite.OpenSlack {
 		return tok, ErrExpiry
 	}
 	if !o.Verify(key, m.chainID) {

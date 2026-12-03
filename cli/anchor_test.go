@@ -568,7 +568,7 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "an introduction refused", rules: 1, setup: func(r *joinRig) { r.served.introduce = http.StatusForbidden }, want: "did not take the introduction", contact: true},
 		{name: "the newcomer behind the head", rules: 1, setup: func(r *joinRig) { r.behind() }, args: []string{"-wait", "1s"}, want: "the chain at", contact: true},
 		{name: "a pulse not signed by the set", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{2, 1} }, args: []string{"-wait", "1s"}, want: "not signed by more than 2/3", contact: true},
-		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = pulseLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
+		{name: "the newcomer's clock off", rules: 1, setup: func(r *joinRig) { r.served.skew = fresh.DefaultLag + 1 }, args: []string{"-wait", "1s"}, want: "off the pulse time", contact: true},
 		{name: "a pulse without the newcomer's signature", rules: 1, setup: func(r *joinRig) { r.served.signers = []int{0} }, args: []string{"-wait", "1s"}, want: "no signature of its own", contact: true},
 		{name: "a pending Upgrade the newcomer does not implement", rules: 1, setup: func(r *joinRig) { r.pendingUpgrade() }, want: "implements rules up to 1", contact: true, cosignOnly: true},
 		{name: "a pending Upgrade and a newcomer without abci_info", rules: 1, setup: func(r *joinRig) {

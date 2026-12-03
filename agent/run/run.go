@@ -44,6 +44,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/probe"
 	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/sig"
@@ -870,7 +871,7 @@ func exitUpstream(cfg *config.Config, p *dataplane.Config, c []dataplane.Choice,
 	var own [16]byte
 	copy(own[:], p.Network[:])
 	up := &dnsd.Upstream{Resolvers: rs, V6: netip.AddrFrom16(p.IPv6), Port: cfg.Exit.Port, Timeout: time.Duration(cfg.Exit.Timeout),
-		Network: []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.PrefixFrom(netip.AddrFrom16(own), 48)}}
+		Network: []netip.Prefix{params.CarrierGrade, netip.PrefixFrom(netip.AddrFrom16(own), 48)}}
 	if p.HasIPv4 {
 		up.V4 = netip.AddrFrom4(p.IPv4)
 	}

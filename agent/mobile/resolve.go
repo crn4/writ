@@ -104,8 +104,7 @@ func (r *resolver) attach(t *tap) { r.tap = t }
 func (r *resolver) inside(a netip.Addr) bool {
 	a = a.Unmap()
 	if a.Is4() {
-		b := a.As4()
-		return b[0] == 100 && b[1]&0xc0 == 64
+		return params.CarrierGrade.Contains(a)
 	}
 	b := a.As16()
 	return [6]byte(b[:6]) == r.network

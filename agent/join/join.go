@@ -15,8 +15,6 @@ import (
 	"github.com/crn4/writ/sig"
 )
 
-const BoxGrace = 45 * time.Second
-
 var (
 	ErrStopped   = errors.New("join: stopped before the device signed; nothing was sent to the network")
 	ErrRefused   = errors.New("join: the owner's side reports the Enroll refused")
@@ -90,7 +88,7 @@ func (j *Join) Run(base context.Context) (uint64, error) {
 		return 0, errors.Join(ErrUnknown, err)
 	}
 	fmt.Fprintln(j.Out, "signed; waiting for the network…")
-	wait, done := context.WithDeadline(base, expires.Add(BoxGrace+5*time.Second))
+	wait, done := context.WithDeadline(base, expires.Add(invite.BoxGrace+5*time.Second))
 	defer done()
 	msg, err := j.Box.Get(wait, j.at(invite.HostSide, 1))
 	if err != nil {

@@ -20,8 +20,7 @@ const (
 	HelloSize     = CookieSize
 	CookieSize    = MagicSize + NonceSize + op.KeyIDSize + MACSize
 	IntroduceHead = MagicSize + op.KeyIDSize + MACSize + NonceSize
-	MinDelegation = 213
-	MinIntroduce  = IntroduceHead + MinDelegation + sig.SignatureSize
+	MinIntroduce  = IntroduceHead + delegation.MinSize + sig.SignatureSize
 	MaxIntroduce  = delegation.IntroduceSize
 	AckSize       = MagicSize + op.KeyIDSize + 8 + MACSize + NonceSize + sig.SignatureSize
 	LeaveSize     = MagicSize + op.KeyIDSize + MACSize + sig.SignatureSize

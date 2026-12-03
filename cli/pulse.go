@@ -18,7 +18,6 @@ import (
 )
 
 const (
-	pulseLag       = 20
 	notAfterMargin = 30
 	maxPulseAnswer = 1 << 18
 	pulseRetry     = 300 * time.Millisecond
@@ -119,7 +118,7 @@ func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.A
 			ahead = append(ahead, *a)
 			continue
 		}
-		if !ok || t+pulseLag < a.Clock {
+		if !ok || t+fresh.DefaultLag < a.Clock {
 			continue
 		}
 		if got = append(got, *a); covered(len(got), len(keys)) {
@@ -192,7 +191,7 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 			continue
 		}
 		t, ok := pulseTime(l, &a.Pulse)
-		if !ok || t+pulseLag < a.Clock {
+		if !ok || t+fresh.DefaultLag < a.Clock {
 			continue
 		}
 		now, n = max(now, t), n+1

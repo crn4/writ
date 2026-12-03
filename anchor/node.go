@@ -38,8 +38,6 @@ import (
 
 const NodeFile = "node.json"
 
-const nodeLag = 20
-
 const (
 	maxInboundPeers  = 1024
 	maxIntroductions = 64
@@ -112,7 +110,7 @@ func (c *NodeConfig) Validate() error {
 	if err := c.App.Validate(); err != nil {
 		return err
 	}
-	if c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= nodeLag || c.App.WakeBound > 1<<30 || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) || c.ClockAlarmSeconds <= c.App.WakeBound {
+	if c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= fresh.DefaultLag || c.App.WakeBound > 1<<30 || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) || c.ClockAlarmSeconds <= c.App.WakeBound {
 		return ErrConfig
 	}
 	return nil
@@ -515,7 +513,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			syncing: func() bool { return n.ConsensusReactor().WaitSync() },
 			synced:  clockWatch(func() (bool, error) { return clockSynced(time.Duration(app.cfg.ClockError) * time.Second) }, logger),
 			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) },
-			keys:    app.keysAt, stale: nodeLag}
+			keys:    app.keysAt, stale: fresh.DefaultLag}
 		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.peerKeys(), nil }, time.Now),
 			MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute},
 			CheckRedirect: anchortls.RefuseRedirect}

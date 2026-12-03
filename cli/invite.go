@@ -36,7 +36,6 @@ import (
 )
 
 const (
-	boxGrace    = 45
 	behindGrace = 30
 	submitGrace = 60
 )
@@ -169,7 +168,7 @@ func (r *inviter) check(head Head) (uint64, []byte, *bundle.Network, error) {
 	if next != last+1 {
 		return 0, nil, nil, errors.New("invite: this key has queued operations; submit or drop them first")
 	}
-	ahead := int64((invite.Lifetime+time.Minute)/time.Second) - boxGrace - int64(e.Config.Invite)
+	ahead := int64((invite.OpenSlack-invite.BoxGrace)/time.Second) - int64(e.Config.Invite)
 	skew := int64(e.Now()) - int64(e.chainTime(l))
 	if skew > ahead {
 		return 0, nil, nil, fmt.Errorf("invite: this clock is %d s ahead of the chain; the anchor accepts an invitation only %d s ahead", skew, ahead)
@@ -606,7 +605,7 @@ func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Durati
 			h.Close()
 			return nil, err
 		}
-		o := invite.Open{Mailbox: t.Mailbox(), Key: r.author, Height: head.Height, HeaderHash: head.Hash, Expires: t.Expires + boxGrace}
+		o := invite.Open{Mailbox: t.Mailbox(), Key: r.author, Height: head.Height, HeaderHash: head.Hash, Expires: t.Expires + uint64(invite.BoxGrace/time.Second)}
 		if err := o.Sign(r.k, s.ChainID(), e.Rand); err != nil {
 			h.Close()
 			c.Release()
@@ -621,7 +620,7 @@ func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Durati
 			errs = append(errs, fmt.Errorf("%s: %w", b.url, err))
 			continue
 		}
-		r.box, r.until = c, time.Unix(int64(t.Expires)+boxGrace, 0)
+		r.box, r.until = c, time.Unix(int64(t.Expires), 0).Add(invite.BoxGrace)
 		r.slot, r.open = invite.Slot{Mailbox: t.Mailbox(), Token: tok}, true
 		return h, nil
 	}

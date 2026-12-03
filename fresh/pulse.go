@@ -15,6 +15,7 @@ const (
 	answerDomain = "writ/fresh-answer\x00"
 	MaxSigners   = 1 << 10
 	PeerVersion  = 3
+	DefaultLag   = 20
 )
 
 type Signed struct {

@@ -19,7 +19,7 @@ const MaxUsed = 64
 var ErrUsed = errors.New("join: this invitation was already used here; ask the owner for a new one")
 
 func Fresh(t invite.Ticket, now time.Time) error {
-	if exp := time.Unix(int64(t.Expires), 0); !exp.After(now) || exp.After(now.Add(invite.Lifetime+time.Minute)) {
+	if exp := time.Unix(int64(t.Expires), 0); !exp.After(now) || exp.After(now.Add(invite.OpenSlack)) {
 		return invite.ErrExpiry
 	}
 	return nil

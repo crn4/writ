@@ -5,6 +5,7 @@ import (
 	"net/netip"
 
 	"github.com/crn4/writ/agent/nft"
+	"github.com/crn4/writ/params"
 )
 
 const (
@@ -26,7 +27,6 @@ const (
 )
 
 var (
-	carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
 	loopback4    = netip.MustParsePrefix("127.0.0.0/8")
 	loopback6    = netip.MustParsePrefix("::1/128")
 	dhcp6Servers = netip.MustParsePrefix("ff02::1:2/128")
@@ -129,7 +129,7 @@ var private = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustPars
 
 func LocalPrefix(c *Config, p netip.Prefix) bool {
 	p = p.Masked()
-	if p.Addr().Is4() && p.Bits() < 8 || p.Addr().Is6() && p.Bits() < 48 || p.Overlaps(carrierGrade) || p.Overlaps(network(c)) {
+	if p.Addr().Is4() && p.Bits() < 8 || p.Addr().Is6() && p.Bits() < 48 || p.Overlaps(params.CarrierGrade) || p.Overlaps(network(c)) {
 		return false
 	}
 	for _, q := range private {
@@ -183,7 +183,7 @@ func guard(bt *nft.Batch, c *Config, w *Want, bridges []Bridge, dhcp bool) {
 	if dhcp {
 		rule("output", fam(false), l4(protoUDP), port(0, 68), port(2, 67), then(nft.Accept))
 	}
-	for _, p := range []netip.Prefix{carrierGrade, own} {
+	for _, p := range []netip.Prefix{params.CarrierGrade, own} {
 		rule("output", addr(p, false, nft.CmpEq), then(nft.Drop))
 	}
 	if !w.Exit {
@@ -202,9 +202,9 @@ func guard(bt *nft.Batch, c *Config, w *Want, bridges []Bridge, dhcp bool) {
 			rule("arriving", addr(netip.PrefixFrom(a, a.BitLen()), false, nft.CmpEq), then(nft.Drop))
 		}
 	}
-	rule("arriving", addr(carrierGrade, true, nft.CmpEq), []nft.Expr{nft.CtState(), nft.Bitwise(u32(nft.CtEstablished | nft.CtRelated)), nft.Cmp(nft.CmpEq, u32(0))}, then(nft.Drop))
+	rule("arriving", addr(params.CarrierGrade, true, nft.CmpEq), []nft.Expr{nft.CtState(), nft.Bitwise(u32(nft.CtEstablished | nft.CtRelated)), nft.Cmp(nft.CmpEq, u32(0))}, then(nft.Drop))
 	rule("forward", ifname(nft.MetaOIFName, nft.CmpEq, c.Interface), then(nft.Accept))
-	for _, p := range []netip.Prefix{carrierGrade, own} {
+	for _, p := range []netip.Prefix{params.CarrierGrade, own} {
 		rule("forward", addr(p, false, nft.CmpEq), then(nft.Drop))
 	}
 }
@@ -266,7 +266,7 @@ func exit(bt *nft.Batch, c *Config, w *Want, k *Kernel) {
 		if r.to.Is6() {
 			f = nfprotoIPv6
 		}
-		inner := carrierGrade
+		inner := params.CarrierGrade
 		if r.to.Is6() {
 			inner = network(c)
 		}

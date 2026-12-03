@@ -18,6 +18,7 @@ import (
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 )
 
@@ -37,8 +38,6 @@ var (
 	ErrRelay     = fmt.Errorf("%w: a relay is not a unicast IP:PORT outside 100.64.0.0/10", ErrInvalid)
 )
 
-var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-
 func CheckAnchors(as []Anchor) ([]Entry, error) {
 	if len(as) == 0 || len(as) > maxAnchors {
 		return nil, ErrAnchors
@@ -51,7 +50,7 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 			return nil, ErrAnchorURL
 		}
 		h, err := netip.ParseAddrPort(u.Host)
-		if err != nil || !endpoint.Valid(h) || carrierGrade.Contains(h.Addr().Unmap()) {
+		if err != nil || !endpoint.Valid(h) || params.CarrierGrade.Contains(h.Addr().Unmap()) {
 			return nil, ErrAnchorURL
 		}
 		for j := range out[:i] {
@@ -63,7 +62,7 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 		out[i].URL = a.URL
 		if a.Relay != "" {
 			r, err := netip.ParseAddrPort(a.Relay)
-			if err != nil || !endpoint.Valid(r) || carrierGrade.Contains(r.Addr().Unmap()) {
+			if err != nil || !endpoint.Valid(r) || params.CarrierGrade.Contains(r.Addr().Unmap()) {
 				return nil, ErrRelay
 			}
 			out[i].Relay = r

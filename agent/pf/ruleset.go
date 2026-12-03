@@ -4,14 +4,15 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/crn4/writ/params"
 )
 
 const Anchor = "com.apple/000.writ"
 
 var (
-	carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-	loopback4    = netip.MustParsePrefix("127.0.0.0/8")
-	linkLocal6   = netip.MustParsePrefix("fe80::/10")
+	loopback4  = netip.MustParsePrefix("127.0.0.0/8")
+	linkLocal6 = netip.MustParsePrefix("fe80::/10")
 )
 
 type Bridge struct {
@@ -90,7 +91,7 @@ func (r *Rules) Text() string {
 		line("table <writ-local> const %s", r.local())
 	}
 	if v4 {
-		line("table <writ-nodns4> const %s", list(append([]netip.Prefix{loopback4, carrierGrade}, r.resolvers(false)...)))
+		line("table <writ-nodns4> const %s", list(append([]netip.Prefix{loopback4, params.CarrierGrade}, r.resolvers(false)...)))
 	}
 	if v6 {
 		line("table <writ-nodns6> const %s", list(append([]netip.Prefix{netip.MustParsePrefix("::1/128"), linkLocal6, r.Network}, r.resolvers(true)...)))
@@ -119,10 +120,10 @@ func (r *Rules) Text() string {
 	}
 	line("pass quick on lo0 all no state")
 	if gw != nil && gw.Forward {
-		line("pass in on %s inet from %s to any tag %s no state", r.Tun, carrierGrade, forwardTag)
-		line("pass in quick on %s inet from %s to ! <writ-local> tag %s no state", r.Tun, carrierGrade, forwardTag)
-		line("block drop out quick on ! %s inet from %s to any tagged %s", r.Tun, carrierGrade, forwardTag)
-		line("block drop out quick on ! %s inet from %s to any fragment", r.Tun, carrierGrade)
+		line("pass in on %s inet from %s to any tag %s no state", r.Tun, params.CarrierGrade, forwardTag)
+		line("pass in quick on %s inet from %s to ! <writ-local> tag %s no state", r.Tun, params.CarrierGrade, forwardTag)
+		line("block drop out quick on ! %s inet from %s to any tagged %s", r.Tun, params.CarrierGrade, forwardTag)
+		line("block drop out quick on ! %s inet from %s to any fragment", r.Tun, params.CarrierGrade)
 		line("block drop out quick on ! %s inet6 from %s to any", r.Tun, r.Network)
 	}
 	for _, a := range r.own() {
@@ -138,7 +139,7 @@ func (r *Rules) Text() string {
 		line("pass out quick on ! lo0 route-to (lo0 ::1) inet6 proto { udp tcp } from any to ! <writ-nodns6> port 53 user != %d keep state", r.Child)
 	}
 	line("pass out quick on %s all no state", r.Tun)
-	closed := append([]netip.Prefix{carrierGrade, r.Network}, r.Chosen...)
+	closed := append([]netip.Prefix{params.CarrierGrade, r.Network}, r.Chosen...)
 	if r.Exit {
 		closed = closed[:2]
 		line("pass out quick proto tcp from any to any user %d flags any keep state", r.Child)
@@ -159,18 +160,18 @@ func (r *Rules) Text() string {
 	if gw != nil {
 		to = "self"
 	}
-	line("pass in quick on ! %s inet proto icmp from %s to %s icmp-type { unreach timex } no state", r.Tun, carrierGrade, to)
+	line("pass in quick on ! %s inet proto icmp from %s to %s icmp-type { unreach timex } no state", r.Tun, params.CarrierGrade, to)
 	if gw == nil && len(own) > 0 {
 		line("block drop in quick on ! %s from any to %s", r.Tun, list(own))
 	}
-	line("block drop in quick on ! %s from %s to any", r.Tun, list([]netip.Prefix{r.Network, carrierGrade}))
+	line("block drop in quick on ! %s from %s to any", r.Tun, list([]netip.Prefix{r.Network, params.CarrierGrade}))
 	if gw != nil {
 		for _, ifc := range gw.Isolate {
 			line("pass in quick on %s inet proto udp from any port 67 to any port 68 no state", ifc)
 			line("block drop in quick on %s inet from any to ! <writ-local>", ifc)
 		}
 		for _, ifc := range gw.Virtual {
-			line("block drop in quick on %s from any to %s", ifc, list([]netip.Prefix{carrierGrade, r.Network}))
+			line("block drop in quick on %s from any to %s", ifc, list([]netip.Prefix{params.CarrierGrade, r.Network}))
 		}
 	}
 	if !r.Exit {

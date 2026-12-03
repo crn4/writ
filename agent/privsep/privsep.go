@@ -52,8 +52,6 @@ type Ops struct {
 	Child     func()
 }
 
-var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-
 type Parent struct {
 	ifname       string
 	prefix       params.ULA
@@ -167,10 +165,10 @@ func (p *Parent) address(req []byte) error {
 		}
 		have, done, pfx = &p.v6, &p.done6, netip.PrefixFrom(a, 48)
 	} else {
-		if !carrierGrade.Contains(a) {
+		if !params.CarrierGrade.Contains(a) {
 			return ErrRange
 		}
-		have, done, pfx = &p.v4, &p.done4, netip.PrefixFrom(a, carrierGrade.Bits())
+		have, done, pfx = &p.v4, &p.done4, netip.PrefixFrom(a, params.CarrierGrade.Bits())
 	}
 	if have.IsValid() && *have != a {
 		return ErrChanged

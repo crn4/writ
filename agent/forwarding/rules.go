@@ -37,12 +37,10 @@ type Config struct {
 	Mark      uint32
 }
 
-var carrierGrade = netip.MustParsePrefix("100.64.0.0/10")
-
 var backstop = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("127.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
+	params.CarrierGrade,
 	netip.MustParsePrefix("169.254.0.0/16"),
 	netip.MustParsePrefix("224.0.0.0/4"),
 	netip.MustParsePrefix("240.0.0.0/4"),
@@ -135,7 +133,7 @@ func Batch(c *Config, seq uint32) *nft.Batch {
 	own := network(c)
 	rule := func(chain string, e ...[]nft.Expr) { bt.AddRule(nft.FamilyInet, Table, chain, join(e...)...) }
 	rule("input", iif(c.Interface), matchAddr(own, false), then(nft.Accept))
-	rule("input", iif(c.Interface), matchAddr(carrierGrade, false), then(nft.Accept))
+	rule("input", iif(c.Interface), matchAddr(params.CarrierGrade, false), then(nft.Accept))
 	rule("input", iif(c.Interface), then(nft.Drop))
 	for _, dir := range [][]nft.Expr{iif(c.Interface), oif(c.Interface)} {
 		rule("forward", dir, clamp(nfprotoIPv4, uint16(c.MTU-v4Overhead)))
@@ -172,7 +170,7 @@ func Batch(c *Config, seq uint32) *nft.Batch {
 		bt.AddRule(nft.FamilyInet, Table, "arriving", nft.Meta(nft.MetaMark), nft.Bitwise(u32(^c.Mark)), nft.SetMeta(nft.MetaMark))
 	}
 	if c.SNAT {
-		for _, p := range []netip.Prefix{own, carrierGrade} {
+		for _, p := range []netip.Prefix{own, params.CarrierGrade} {
 			rule("postrouting", iif(c.Interface), notOif(c.Interface), matchAddr(p, true), []nft.Expr{nft.Masquerade()})
 		}
 	}

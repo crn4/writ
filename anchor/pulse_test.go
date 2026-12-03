@@ -94,7 +94,7 @@ func newPulser(t *testing.T, head *fixedHead) (*pulser, *privval.FilePV, *time.T
 	k := key(t, "freshness")
 	p := &pulser{chainID: []byte(chainID), key: k, id: pub(&k).ID(), gate: &signGate{pv: pv}, clock: clock,
 		now: func() time.Time { return now }, head: head, held: func(time.Time) bool { return held },
-		synced: func() bool { return synced }, halted: func(h int64) bool { return h > halt }, syncing: func() bool { return syncing }, kick: make(chan struct{}, 1), stale: nodeLag}
+		synced: func() bool { return synced }, halted: func(h int64) bool { return h > halt }, syncing: func() bool { return syncing }, kick: make(chan struct{}, 1), stale: fresh.DefaultLag}
 	return p, pv, &now, &held, &synced
 }
 

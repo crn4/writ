@@ -15,6 +15,7 @@ const (
 	IntroduceMagicSize = 4
 	CookieSize         = 16
 	NonceSize          = 16
+	MinSize            = 213
 	MaxSize            = IntroduceSize - IntroduceMagicSize - op.KeyIDSize - CookieSize - NonceSize - sig.SignatureSize
 	MaxLabel           = 64
 	MaxLifetime        = 24 * 3600

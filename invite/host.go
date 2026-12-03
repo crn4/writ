@@ -12,7 +12,11 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
-const Lifetime = 5 * time.Minute
+const (
+	Lifetime  = 5 * time.Minute
+	OpenSlack = Lifetime + time.Minute
+	BoxGrace  = 45 * time.Second
+)
 
 type hostStep uint8
 

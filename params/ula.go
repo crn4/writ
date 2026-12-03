@@ -8,6 +8,8 @@ import (
 
 var ErrULA = errors.New("params: the network prefix is not a ULA /48")
 
+var CarrierGrade = netip.MustParsePrefix("100.64.0.0/10")
+
 type ULA [6]byte
 
 func (u ULA) Valid() bool { return u[0] == 0xfd }

@@ -81,8 +81,8 @@ func TestSizes(t *testing.T) {
 	}
 	d, _ := delegated(t, sig.Ed25519, "")
 	d.ChainID, d.NotAfter, d.TrustHeight = []byte{'c'}, 1, 1
-	if n := len(d.Append(nil)); n != MinDelegation {
-		t.Fatalf("smallest delegation %d bytes, MinDelegation %d", n, MinDelegation)
+	if n := len(d.Append(nil)); n != delegation.MinSize {
+		t.Fatalf("smallest delegation %d bytes, delegation.MinSize %d", n, delegation.MinSize)
 	}
 }
 
