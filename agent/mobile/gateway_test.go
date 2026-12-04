@@ -145,7 +145,7 @@ func startRelay(t *testing.T, c *anchortest.Cluster, gen string) *relayd.Relay {
 	trustAt(c, &cfg.Light, &cfg.Freshness)
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Relay.Listen = "127.0.0.1:0"
-	r, err := relayd.Open(cfg, slog.New(slog.DiscardHandler))
+	r, err := relayd.Open(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func startGatewayNet(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Ke
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := run.Open(cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := run.Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

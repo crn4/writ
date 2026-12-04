@@ -177,7 +177,7 @@ func (t *addressed) Stale() {
 	t.Installer.Stale()
 }
 
-func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Agent, error) {
+func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func Open(cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *s
 		dialer = bound.NewDialer(rb.Interfaces())
 		cp.Dial = dialer.DialContext
 	}
-	ch, err := chain.Open(cp, log)
+	ch, err := chain.Open(ctx, cp, log)
 	if err != nil {
 		return nil, err
 	}

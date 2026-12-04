@@ -22,10 +22,13 @@ var (
 	DecodePiece   = snapstart.DecodePiece
 )
 
-func Stranded(sources []*HTTPBlocks, from uint64) bool {
+func Stranded(ctx context.Context, sources []*HTTPBlocks, from uint64) bool {
 	below := false
 	for _, s := range sources {
-		_, err := s.Through(context.Background(), int64(from), int64(from)+1)
+		if ctx.Err() != nil {
+			return false
+		}
+		_, err := s.Through(ctx, int64(from), int64(from)+1)
 		if err == nil {
 			return false
 		}

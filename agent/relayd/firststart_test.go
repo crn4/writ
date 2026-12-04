@@ -76,7 +76,7 @@ func firstStart(t *testing.T) (*anchortest.Cluster, config.Relay) {
 
 func startRelay(t *testing.T, cfg config.Relay, rec *recorded) *Relay {
 	t.Helper()
-	r, err := Open(cfg, slog.New(recorder{r: rec}))
+	r, err := Open(context.Background(), cfg, slog.New(recorder{r: rec}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestRebootClimbsOnlyAfterTheBootsFirstRound(t *testing.T) {
 	}
 	first := &recorded{}
 	ctx, cancel := context.WithCancel(context.Background())
-	r, err := Open(cfg, slog.New(recorder{r: first}))
+	r, err := Open(context.Background(), cfg, slog.New(recorder{r: first}))
 	if err != nil {
 		t.Fatal(err)
 	}

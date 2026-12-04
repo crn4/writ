@@ -41,7 +41,7 @@ func TestUpgradeHoldsTheRelayOnUnknownRules(t *testing.T) {
 	cfg.Light.TrustHeight, cfg.Light.TrustHash = 1, hex.EncodeToString(c.BlockHash(0, 1))
 	cfg.Relay.Listen = "127.0.0.1:0"
 	rec := &recorded{}
-	r, err := Open(cfg, slog.New(recorder{r: rec}))
+	r, err := Open(context.Background(), cfg, slog.New(recorder{r: rec}))
 	if err != nil {
 		t.Fatal(err)
 	}

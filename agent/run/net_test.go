@@ -69,7 +69,7 @@ func childAgent(path string) {
 	if err != nil {
 		panic(err)
 	}
-	a, err := Open(cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		panic(err)
 	}
@@ -253,7 +253,7 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent)
+	a, err := Open(context.Background(), n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent)
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -530,7 +530,12 @@ func TestAgentFromConfig(t *testing.T) {
 	other := c.G
 	other.ChainID = "another"
 	srv.cfg.Genesis = writeGenesis(t, &other)
-	if _, err := Open(srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrGenesis) {
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if _, err := Open(stopped, srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("an agent started with a stopped context: %v", err)
+	}
+	if _, err := Open(context.Background(), srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrGenesis) {
 		t.Fatalf("a ledger of another genesis opened: %v", err)
 	}
 }
@@ -762,7 +767,7 @@ func startRelay(t *testing.T, c *anchortest.Cluster, gen, host string) netip.Add
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Relay.Listen = host + ":0"
-	r, err := relayd.Open(cfg, slog.New(slog.DiscardHandler))
+	r, err := relayd.Open(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,10 +7,12 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,7 +74,7 @@ func failedRoundLogged(t *testing.T, code, size int, wantTail string) {
 	d := config.Default()
 	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 1, hex.EncodeToString(make([]byte, 32)), false
 	var buf bytes.Buffer
-	ch, err := Open(Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: srv.URL}}, Light: d.Light, Freshness: d.Freshness},
+	ch, err := Open(context.Background(), Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: srv.URL}}, Light: d.Light, Freshness: d.Freshness},
 		slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -116,12 +118,54 @@ func TestLedgerWithoutGenesisIsBuiltAgain(t *testing.T) {
 	d := config.Default()
 	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 1, hex.EncodeToString(make([]byte, 32)), false
 	var buf bytes.Buffer
-	ch, err := Open(Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://192.0.2.1:26660"}}, Light: d.Light, Freshness: d.Freshness},
+	ch, err := Open(context.Background(), Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://192.0.2.1:26660"}}, Light: d.Light, Freshness: d.Freshness},
 		slog.New(slog.NewTextHandler(&buf, nil)))
 	if err != nil {
 		t.Fatalf("%v\n%s", err, buf.String())
 	}
 	if ch.Ledger.Height() != 0 || !strings.Contains(buf.String(), "the ledger directory has no genesis") {
 		t.Fatalf("height %d:\n%s", ch.Ledger.Height(), buf.String())
+	}
+}
+
+func TestOpenStopsTheSnapshotAttemptWithItsContext(t *testing.T) {
+	g := testGenesis()
+	gb, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 5, hex.EncodeToString(make([]byte, 32)), true
+	d.Light.SnapshotFor, d.Light.Timeout = config.Duration(time.Minute), config.Duration(time.Minute)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	var buf bytes.Buffer
+	start := time.Now()
+	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://" + hold.Addr().String()}}, Light: d.Light, Freshness: d.Freshness}
+	if _, err := Open(ctx, p, slog.New(slog.NewTextHandler(&buf, nil))); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled start: %v\n%s", err, buf.String())
+	}
+	if took := time.Since(start); took > 10*time.Second {
+		t.Fatalf("the snapshot attempt ran %v after its context was cancelled:\n%s", took, buf.String())
+	}
+	for _, left := range []string{"ledger", "ledger.new", "ledger.tried"} {
+		if _, err := os.Lstat(filepath.Join(p.Dir, left)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a cancelled start left %s: %v", left, err)
+		}
+	}
+	p.Light.SnapshotFor = config.Duration(300 * time.Millisecond)
+	buf.Reset()
+	if _, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil))); err != nil || !strings.Contains(buf.String(), "not started from a snapshot") {
+		t.Fatalf("the next start does not try a snapshot again: %v\n%s", err, buf.String())
 	}
 }

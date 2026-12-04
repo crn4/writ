@@ -85,7 +85,7 @@ func Genesis(path string) (*genesis.Genesis, error) {
 	return &g, nil
 }
 
-func Open(p Params, log *slog.Logger) (*Chain, error) {
+func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	g, err := Genesis(p.Genesis)
 	if err != nil {
 		return nil, err
@@ -102,7 +102,10 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	}
 	booted := false
 	if p.Light.Snapshot && root.Height >= 2 {
-		booted = boot(p, g, root, log)
+		booted = boot(ctx, p, g, root, log)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	headPath, ledgerDir, freshPath := filepath.Join(p.Dir, headFile), filepath.Join(p.Dir, "ledger"), filepath.Join(p.Dir, freshFile)
 	saved, l, err := bind(ledgerDir, headPath, freshPath, g, root, log)
@@ -110,14 +113,17 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	marker := filepath.Join(p.Dir, strandedFile)
-	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {
+	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && strandedBelow(ctx, p, g, l.Height()) && ctx.Err() == nil {
 		log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", l.Height(), "trusted", root.Height)
 		if err := follow.Strand(marker, root, ledgerDir); err != nil {
 			return nil, errors.Join(err, follow.Unstrand(marker))
 		}
-		boot(p, g, root, log)
+		boot(ctx, p, g, root, log)
 		if err := follow.Unstrand(marker); err != nil {
 			log.Warn("removing the record of a snapshot attempt", "err", err)
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
 		if saved, l, err = bind(ledgerDir, headPath, freshPath, g, root, log); err != nil {
 			return nil, err
@@ -319,7 +325,7 @@ func pinnedKeys(anchors []config.Anchor) ([]fresh.Anchor, error) {
 	return anchortls.Pinned(pins)
 }
 
-func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) bool {
+func boot(ctx context.Context, p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) bool {
 	dir := filepath.Join(p.Dir, "ledger")
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return false
@@ -335,10 +341,14 @@ func boot(p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) boo
 	}
 	b := follow.Boot{Dir: dir, Genesis: g, Root: root, Sources: sources, Now: time.Now, Trust: time.Duration(p.Light.TrustPeriod),
 		Drift: time.Duration(p.Light.ClockDrift), Max: uint64(p.Light.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.Light.SnapshotFor))
+	try, cancel := context.WithTimeout(ctx, time.Duration(p.Light.SnapshotFor))
 	defer cancel()
 	start := time.Now()
-	h, err := b.Run(ctx)
+	h, err := b.Run(try)
+	if err != nil && ctx.Err() != nil {
+		log.Info("the snapshot attempt stopped")
+		return true
+	}
 	if err != nil {
 		log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
 		return true
@@ -378,13 +388,13 @@ func snapshotSources(p Params, g *genesis.Genesis) ([]*follow.HTTPBlocks, func()
 	return sources, client.CloseIdleConnections, nil
 }
 
-func strandedBelow(p Params, g *genesis.Genesis, from uint64) bool {
+func strandedBelow(ctx context.Context, p Params, g *genesis.Genesis, from uint64) bool {
 	sources, done, err := snapshotSources(p, g)
 	if err != nil {
 		return false
 	}
 	defer done()
-	return follow.Stranded(sources, from)
+	return follow.Stranded(ctx, sources, from)
 }
 
 func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust, log *slog.Logger) (follow.Saved, *ledger.Ledger, error) {

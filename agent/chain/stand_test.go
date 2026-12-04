@@ -420,7 +420,7 @@ func (w *watched) list() *roster.Roster {
 
 func watch(t *testing.T, ctx context.Context, p Params) (*watched, chan struct{}) {
 	t.Helper()
-	ch, err := Open(p, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	ch, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
 	if err != nil {
 		t.Fatal(err)
 	}

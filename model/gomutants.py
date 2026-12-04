@@ -2607,8 +2607,8 @@ PACKAGES["countFromZeroBase"] = "anchor:TestStoreCountsNothingWithoutBlocks$"
 BELOW_BASE_MUTANTS = {
     "blocksGoneUntyped": [("snapstart/blocks.go", "\tif res.StatusCode == http.StatusGone {\n\t\treturn Page{}, ErrBelowBase\n\t}\n", "")],
     "belowBaseSticky": [("agent/follow/pinned.go", "\t\tif Fatal(err) {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err == nil {\n\t\t\ttries, withheld, below = 0, 0, 0", "\t\tif Fatal(err) || errors.Is(err, ErrBelowBase) {\n\t\t\treturn nil, p.refuse(err)\n\t\t}\n\t\tif err == nil {\n\t\t\ttries, withheld, below = 0, 0, 0")],
-    "rebootWithoutProbe": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {", "&& !follow.StrandTried(marker, root) {")],
-    "rebootNever": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(p, g, l.Height()) {", "&& !follow.StrandTried(marker, root) && false {")],
+    "rebootWithoutProbe": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(ctx, p, g, l.Height()) && ctx.Err() == nil {", "&& !follow.StrandTried(marker, root) && ctx.Err() == nil {")],
+    "rebootNever": [("agent/chain/chain.go", "&& !follow.StrandTried(marker, root) && strandedBelow(ctx, p, g, l.Height()) && ctx.Err() == nil {", "&& !follow.StrandTried(marker, root) && false {")],
     "strandedOnAnyError": [("agent/follow/blocks.go", "\t\tbelow = below || errors.Is(err, ErrBelowBase)\n", "\t\tbelow = below || err != nil || errors.Is(err, ErrBelowBase)\n")],
     "strandedIgnoresArchive": [("agent/follow/blocks.go", "\t\tif err == nil {\n\t\t\treturn false\n\t\t}\n", "")],
     "mobileRebootNever": [("agent/mobile/mobile.go", "!follow.StrandTried(marker, want) && c.stranded(c.l.Height()) {", "!follow.StrandTried(marker, want) && false {")],
@@ -3557,7 +3557,7 @@ MUTANTS["phoneNoClearPartial"] = [("agent/mobile/mobile.go", "\tcleared, err := 
 MUTANTS["clearPartialAnyError"] = [("agent/follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); err == nil {")]
 MUTANTS["clearPartialAnyLedger"] = [("agent/follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {\n\t\treturn false, err\n\t}\n", "")]
 MUTANTS["phoneClearAfterBoot"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n", "\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
-MUTANTS["agentClearAfterBoot"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(p, g, root, log)\n\t}\n", "\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(p, g, root, log)\n\t}\n\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
+MUTANTS["agentClearAfterBoot"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(ctx, p, g, root, log)\n\t}\n", "\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(ctx, p, g, root, log)\n\t}\n\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
 PACKAGES["agentClearAfterBoot"] = "agent/relayd:TestRelayStartsFromASnapshot"
 MUTANTS["phoneClearErrorShadowed"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n", "\tcleared, cerr := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif cerr != nil {\n\t\treturn nil, cerr\n\t}\n")]
 PACKAGES["phoneClearErrorShadowed"] = "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"
@@ -3582,6 +3582,21 @@ PACKAGES.update({"phoneSettleErrorReplaces": "agent/mobile:TestRoundSettleError"
 
 MUTANTS["phoneHeadOnlyOnSuccess"] = [("agent/mobile/mobile.go", "\tif trusted {\n\t\tc.keepHead()\n\t}", "\tif trusted && err == nil {\n\t\tc.keepHead()\n\t}")]
 PACKAGES["phoneHeadOnlyOnSuccess"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
+
+MUTANTS["chainBootIgnoresContext"] = [("agent/chain/chain.go", "\ttry, cancel := context.WithTimeout(ctx, time.Duration(p.Light.SnapshotFor))", "\ttry, cancel := context.WithTimeout(context.Background(), time.Duration(p.Light.SnapshotFor))")]
+PACKAGES["chainBootIgnoresContext"] = "agent/chain:TestOpenStopsTheSnapshotAttemptWithItsContext"
+
+MUTANTS["runOpenIgnoresContext"] = [("agent/run/run.go", "\tch, err := chain.Open(ctx, cp, log)", "\tch, err := chain.Open(context.Background(), cp, log)")]
+MUTANTS["memberOpenIgnoresContext"] = [("agent/run/member.go", "\tch, err := chain.Open(ctx, chain.Params{", "\tch, err := chain.Open(context.Background(), chain.Params{")]
+MUTANTS["relayOpenIgnoresContext"] = [("agent/relayd/run.go", "\tch, err := chain.Open(ctx, chain.Params{", "\tch, err := chain.Open(context.Background(), chain.Params{")]
+MUTANTS["chainOpenOnCancelled"] = [("agent/chain/chain.go", "\tif err := ctx.Err(); err != nil {\n\t\treturn nil, err\n\t}\n\theadPath, ledgerDir", "\theadPath, ledgerDir")]
+PACKAGES.update({"runOpenIgnoresContext": "agent/run:TestAgentFromConfig", "relayOpenIgnoresContext": "agent/relayd:TestRelayStartsFromASnapshot",
+                 "chainOpenOnCancelled": "agent/chain:TestOpenStopsTheSnapshotAttemptWithItsContext", "memberOpenIgnoresContext": "agent/run:TestPoolMemberMode"})
+
+MUTANTS["strandedStopKeepsRecord"] = [("agent/chain/chain.go", "\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n", "\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n")]
+MUTANTS["bootRunOnStopped"] = [("agent/follow/boot.go", "func (b *Boot) Run(ctx context.Context) (uint64, error) {\n\tif err := ctx.Err(); err != nil {\n\t\treturn 0, err\n\t}\n", "func (b *Boot) Run(ctx context.Context) (uint64, error) {\n")]
+MUTANTS["strandedIgnoresStop"] = [("agent/follow/blocks.go", "\t\t_, err := s.Through(ctx, int64(from), int64(from)+1)", "\t\t_, err := s.Through(context.Background(), int64(from), int64(from)+1)")]
+PACKAGES.update({"strandedStopKeepsRecord": "agent/chain:TestAStoppedStartBelowTheBaseIsTriedAgain", "bootRunOnStopped": "agent/follow:TestBootAfterACrashReplays", "strandedIgnoresStop": "agent/follow:TestStranded"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -279,7 +279,7 @@ func (c *Core) stranded(from uint64) bool {
 		return false
 	}
 	defer done()
-	return follow.Stranded(srcs, from)
+	return follow.Stranded(c.ctx, srcs, from)
 }
 
 func (c *Core) boot(r *root) bool {

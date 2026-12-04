@@ -123,7 +123,12 @@ func (m *poolMember) start() {
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	a, err := OpenMember(m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if _, err := OpenMember(stopped, m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil); !errors.Is(err, context.Canceled) {
+		m.t.Fatalf("a member started with a stopped context: %v", err)
+	}
+	a, err := OpenMember(context.Background(), m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
 	if err != nil {
 		m.t.Fatal(err)
 	}

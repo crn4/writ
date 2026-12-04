@@ -81,7 +81,7 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 			cfg.Light.MaxSnapshot = 1
 		}
 		log := &logLines{}
-		r, err := Open(cfg, slog.New(log))
+		r, err := Open(context.Background(), cfg, slog.New(log))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +191,7 @@ func TestRelayAboveItsLedgerClimbsWhileTheBlocksAreHeld(t *testing.T) {
 		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 		cfg.Relay.Listen = "127.0.0.1:0"
 		log := &logLines{}
-		r, err := Open(cfg, slog.New(log))
+		r, err := Open(context.Background(), cfg, slog.New(log))
 		if err != nil {
 			t.Fatal(err)
 		}

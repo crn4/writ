@@ -55,6 +55,9 @@ func (b *Boot) staging() string { return b.Dir + ".new" }
 func (b *Boot) marker() string  { return b.Dir + ".tried" }
 
 func (b *Boot) Run(ctx context.Context) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	if _, err := os.Lstat(b.Dir); !errors.Is(err, os.ErrNotExist) {
 		return 0, errors.Join(ledger.ErrExists, err)
 	}

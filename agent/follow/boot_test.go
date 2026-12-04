@@ -203,6 +203,14 @@ func TestBootAfterACrashReplays(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(b.staging(), "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	stopped, stop := context.WithCancel(ctx)
+	stop()
+	if _, err := b.Run(stopped); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a stopped start after a crash: %v", err)
+	}
+	if _, err := os.Lstat(b.marker()); err != nil {
+		t.Fatalf("a stopped start removed the record of a crash: %v", err)
+	}
 	if _, err := b.Run(ctx); !errors.Is(err, ErrTried) || s.pieces != 0 {
 		t.Fatalf("after a crash in a check: %v, %d pieces", err, s.pieces)
 	}

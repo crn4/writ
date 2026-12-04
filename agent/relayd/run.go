@@ -34,11 +34,11 @@ type Relay struct {
 	log  *slog.Logger
 }
 
-func Open(cfg config.Relay, log *slog.Logger) (*Relay, error) {
+func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
+	ch, err := chain.Open(ctx, chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
 	if err != nil {
 		return nil, err
 	}

@@ -44,7 +44,7 @@ type Member struct {
 	addr   netip.Addr
 }
 
-func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Member, error) {
+func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Member, error) {
 	if d.Member.ID() != k.NodePublic().ID() || d.WireGuard != k.WireGuardPublic() {
 		return nil, ErrMemberKeys
 	}
@@ -58,7 +58,7 @@ func OpenMember(cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tu
 	if err := cfg.ValidateMember(); err != nil {
 		return nil, err
 	}
-	ch, err := chain.Open(chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness}, log)
+	ch, err := chain.Open(ctx, chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness}, log)
 	if err != nil {
 		return nil, err
 	}

@@ -522,8 +522,8 @@ type runner interface {
 }
 
 func childMain(cfg *config.Config) error {
-	return inChild(cfg, cfg.Keys(), func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
-		a, err := run.Open(*cfg, k, td, newBind(&cfg.Tunnel), log, parent)
+	return inChild(cfg, cfg.Keys(), func(ctx context.Context, k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
+		a, err := run.Open(ctx, *cfg, k, td, newBind(&cfg.Tunnel), log, parent)
 		if err != nil {
 			return nil, err
 		}
@@ -539,14 +539,14 @@ func childMain(cfg *config.Config) error {
 }
 
 func memberChild(cfg *config.Config, keyPath string, d *delegation.Delegation) error {
-	return inChild(cfg, keyPath, func(k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
+	return inChild(cfg, keyPath, func(ctx context.Context, k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
 		os.NewFile(routesFD, "routes").Close()
 		os.NewFile(statusFD, "status").Close()
-		return run.OpenMember(*cfg, k, d, td, newBind(&cfg.Tunnel), log, parent)
+		return run.OpenMember(ctx, *cfg, k, d, td, newBind(&cfg.Tunnel), log, parent)
 	})
 }
 
-func inChild(cfg *config.Config, keyPath string, open func(*keys.Keys, tun.Device, *privsep.Client, *slog.Logger) (runner, error)) error {
+func inChild(cfg *config.Config, keyPath string, open func(context.Context, *keys.Keys, tun.Device, *privsep.Client, *slog.Logger) (runner, error)) error {
 	signal.Ignore(syscall.SIGHUP)
 	if os.Geteuid() == 0 {
 		return errRoot
@@ -572,7 +572,11 @@ func inChild(cfg *config.Config, keyPath string, open func(*keys.Keys, tun.Devic
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
-	a, err := open(k, td, parent, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	a, err := open(ctx, k, td, parent, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if errors.Is(err, context.Canceled) {
+		td.Close()
+		return nil
+	}
 	if err != nil {
 		td.Close()
 		return err

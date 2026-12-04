@@ -114,7 +114,7 @@ func TestSnapshotStartStand(t *testing.T) {
 		cfg.Relay.Listen = "127.0.0.1:0"
 		log := &logLines{}
 		start := time.Now()
-		r, err := Open(cfg, slog.New(log))
+		r, err := Open(context.Background(), cfg, slog.New(log))
 		if err != nil {
 			t.Fatal(err)
 		}

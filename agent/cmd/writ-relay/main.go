@@ -43,12 +43,15 @@ func execute(args []string) error {
 	if err != nil {
 		return err
 	}
-	r, err := relayd.Open(cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	r, err := relayd.Open(ctx, cfg, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if errors.Is(err, context.Canceled) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if err := r.Run(ctx); !errors.Is(err, context.Canceled) {
 		return err
 	}

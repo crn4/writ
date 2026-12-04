@@ -1,7 +1,9 @@
 package follow
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -119,9 +121,24 @@ func TestStranded(t *testing.T) {
 		{"none below its base", []*HTTPBlocks{busy, busy}, false},
 		{"no anchors", nil, false},
 	} {
-		if got := Stranded(c.sources, uint64(ch.top-1)); got != c.want {
+		if got := Stranded(context.Background(), c.sources, uint64(ch.top-1)); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
+	}
+	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(hang.Close)
+	slow, err := NewHTTPBlocks(hang.URL, hang.Client(), time.Minute, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, stop)
+	start := time.Now()
+	if Stranded(stopped, []*HTTPBlocks{slow, gone}, uint64(ch.top-1)) || time.Since(start) > 10*time.Second {
+		t.Fatalf("a stopped check: %v", time.Since(start))
 	}
 }
 

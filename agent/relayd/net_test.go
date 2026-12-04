@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -155,7 +156,7 @@ func TestRelayFollowsTheChain(t *testing.T) {
 	cfg.Light.ClockDrift = config.Duration(60 * time.Second)
 	cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 	cfg.Relay.Listen = "127.0.0.1:0"
-	r, err := Open(cfg, slog.New(slog.DiscardHandler))
+	r, err := Open(context.Background(), cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +284,7 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 		cfg.Relay.Listen = "127.0.0.1:0"
 		log := &logLines{}
-		r, err := Open(cfg, slog.New(log))
+		r, err := Open(context.Background(), cfg, slog.New(log))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -293,6 +294,11 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 		within(t, 60*time.Second, "relay up", r.Up)
 		cancel()
 		<-done
+		stopped, stop := context.WithCancel(context.Background())
+		stop()
+		if _, err := Open(stopped, cfg, slog.New(slog.DiscardHandler)); !errors.Is(err, context.Canceled) {
+			t.Fatalf("a relay started with a stopped context: %v", err)
+		}
 		return cfg.Dir, log
 	}
 	snapDir, snapLog := start(true, false)
