@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,5 +202,21 @@ func TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt(t *testing.T) {
 	saved, err := follow.LoadSaved(c.headPath)
 	if err != nil || saved.Head.Height != int64(l.Height()) {
 		t.Fatalf("the trusted head is not kept while the anchors cannot be rebuilt: %+v %v", saved, err)
+	}
+}
+
+func TestAStepKeepsTheClimbsResultBesideAFailedSettle(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	rc.Upgrade(t, l)
+	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	c.light.MaxAnswer = 0
+	ok, err := c.climbed(true, nil)
+	if !ok || err == nil {
+		t.Fatalf("a climb that went up with a failed settle: %v %v", ok, err)
+	}
+	if _, err := c.climbed(false, follow.ErrDiverged); !follow.Fatal(err) || !strings.Contains(err.Error(), "anchors") {
+		t.Fatalf("a fatal climb with a failed settle: %v", err)
 	}
 }

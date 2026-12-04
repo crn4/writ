@@ -263,11 +263,11 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 	if err != nil || !timed {
 		return false, err
 	}
-	ok, err := c.Pinned.Climb(ctx, h)
-	if serr := c.settle(); serr != nil {
-		return false, serr
-	}
-	return ok, err
+	return c.climbed(c.Pinned.Climb(ctx, h))
+}
+
+func (c *Chain) climbed(ok bool, err error) (bool, error) {
+	return ok, errors.Join(err, c.settle())
 }
 
 func (c *Chain) noteTimed(timed bool) bool {

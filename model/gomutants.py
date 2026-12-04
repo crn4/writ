@@ -3635,6 +3635,10 @@ MUTANTS["agentHeadOnlyOnSuccess"] = [("agent/chain/chain.go", "\terr := c.rerost
 MUTANTS["agentSettleSwallows"] = [("agent/chain/chain.go", "\tc.keepHead()\n\treturn err\n", "\tc.keepHead()\n\t_ = err\n\treturn nil\n")]
 PACKAGES.update({"agentHeadOnlyOnSuccess": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt", "agentSettleSwallows": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt"})
 
+MUTANTS["stepSettleResetsOk"] = [("agent/chain/chain.go", "\treturn ok, errors.Join(err, c.settle())", "\tif serr := c.settle(); serr != nil {\n\t\treturn false, serr\n\t}\n\treturn ok, err")]
+MUTANTS["stepDropsSettle"] = [("agent/chain/chain.go", "\treturn ok, errors.Join(err, c.settle())", "\tc.settle()\n\treturn ok, err")]
+PACKAGES.update({"stepSettleResetsOk": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle", "stepDropsSettle": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
