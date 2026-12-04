@@ -362,6 +362,10 @@ func TestChainConfigIsChecked(t *testing.T) {
 	if c, err := s.e.chainConfig(); err != nil || len(c.RPC) != 1 {
 		t.Fatalf("one anchor: %+v %v", c, err)
 	}
+	writeChain(t, s, chainJSON(nowhere+"/"))
+	if c, err := s.e.chainConfig(); err != nil || len(c.RPC) != 1 || c.RPC[0] != nowhere {
+		t.Fatalf("an anchor with a trailing slash: %+v %v", c, err)
+	}
 }
 
 func TestParseRPC(t *testing.T) {
@@ -374,12 +378,22 @@ func TestParseRPC(t *testing.T) {
 		{nowhere, 1, nil},
 		{nowhere + "," + nowhere + "2", 2, nil},
 		{nowhere + "," + nowhere, 0, chain.ErrURL},
+		{nowhere + "," + nowhere + "/", 0, chain.ErrURL},
+		{nowhere + "/," + nowhere, 0, chain.ErrURL},
+		{nowhere + "//", 0, chain.ErrURL},
 		{"http://127.0.0.1:2", 0, chain.ErrURL},
 	} {
 		got, err := parseRPC(c.in)
 		if !errors.Is(err, c.err) || err == nil && len(got) != c.want || c.err == nil && err != nil {
 			t.Errorf("%q: %v %v", c.in, got, err)
 		}
+	}
+}
+
+func TestParseRPCNormalises(t *testing.T) {
+	got, err := parseRPC(nowhere + "/," + nowhere + "2/")
+	if err != nil || len(got) != 2 || got[0] != nowhere || got[1] != nowhere+"2" {
+		t.Fatalf("%q %v", got, err)
 	}
 }
 

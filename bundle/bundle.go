@@ -44,12 +44,8 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 	out := make([]Entry, len(as))
 	seen := make([]netip.AddrPort, len(as))
 	for i, a := range as {
-		u, err := url.Parse(a.URL)
-		if err != nil || !ValidURL(a.URL) || u.Path != "" {
-			return nil, ErrAnchorURL
-		}
-		h, err := netip.ParseAddrPort(u.Host)
-		if err != nil || !endpoint.Valid(h) || params.CarrierGrade.Contains(h.Addr().Unmap()) {
+		h, ok := AnchorAddress(a.URL)
+		if !ok {
 			return nil, ErrAnchorURL
 		}
 		for j := range out[:i] {
@@ -245,4 +241,16 @@ func ValidURL(addr string) bool {
 	u, err := url.Parse(addr)
 	return err == nil && u.Scheme == "https" && u.Host != "" && u.Port() != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" &&
 		(u.Path == "" || u.Path == "/")
+}
+
+func AnchorAddress(s string) (netip.AddrPort, bool) {
+	u, err := url.Parse(s)
+	if err != nil || !ValidURL(s) || u.Path != "" {
+		return netip.AddrPort{}, false
+	}
+	h, err := netip.ParseAddrPort(u.Host)
+	if err != nil || !endpoint.Valid(h) || params.CarrierGrade.Contains(h.Addr().Unmap()) {
+		return netip.AddrPort{}, false
+	}
+	return h, true
 }

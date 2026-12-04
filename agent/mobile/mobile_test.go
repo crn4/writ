@@ -134,6 +134,8 @@ func TestSettings(t *testing.T) {
 		ok         bool
 	}{
 		{"a short TTL", `{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s"}}`, true},
+		{"the protocol's lag", `{"freshness": {"ttl": "8s", "slack": "30s", "timeout": "2s", "lag": "20s"}}`, true},
+		{"a lag above the protocol's", `{"freshness": {"ttl": "8s", "slack": "30s", "timeout": "2s", "lag": "21s"}}`, false},
 		{"an unknown field", `{"ttl": "8s"}`, false},
 		{"a second value", `{} {}`, false},
 		{"slack below the lag", `{"freshness": {"ttl": "8s", "slack": "4s", "timeout": "2s", "lag": "8s"}}`, false},

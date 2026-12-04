@@ -118,7 +118,9 @@ func (e *Env) chainMode() bool {
 func parseRPC(s string) ([]string, error) {
 	rpc := split(s)
 	for i, u := range rpc {
-		if !bundle.ValidURL(u) || slices.Contains(rpc[:i], u) {
+		u = strings.TrimSuffix(u, "/")
+		rpc[i] = u
+		if !bundle.ValidURL(u) || strings.HasSuffix(u, "/") || slices.Contains(rpc[:i], u) {
 			return nil, chain.ErrURL
 		}
 	}
@@ -162,7 +164,7 @@ func (e *Env) chainConfig() (chainConfig, error) {
 		c.MaxAnswerBytes < 1 || (c.TrustHeight == 0) != (c.TrustHash == "") {
 		return c, ErrValue
 	}
-	if _, err := parseRPC(strings.Join(c.RPC, ",")); err != nil {
+	if c.RPC, err = parseRPC(strings.Join(c.RPC, ",")); err != nil {
 		return c, err
 	}
 	if _, _, err := c.trust(); err != nil {

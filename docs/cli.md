@@ -56,7 +56,7 @@ The `writ` command is built in the agent's module (`cd agent && go build ./cmd/w
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `rpc` | — | `https://host:port` of the TLS services of the anchors without an address in the state (the anchors of a genesis at rules 0; more than a third of the set at least), no address twice; the first contact only: the anchors with an address in the state are taken from it, and `rpc` is used only while an anchor of the set has no address (`docs/agent.md`, Anchors from the state) |
+| `rpc` | — | `https://host:port` of the TLS services of the anchors without an address in the state (the anchors of a genesis at rules 0; more than a third of the set at least), no address twice (one trailing `/` is dropped, so `X` and `X/` are the same address; any other path is refused); the first contact only: the anchors with an address in the state are taken from it, and `rpc` is used only while an anchor of the set has no address (`docs/agent.md`, Anchors from the state) |
 | `trust_height`, `trust_hash` | the next block | the follower's trusted block and its 32-byte hash in hex; both or neither |
 | `trust_period_seconds` | 2592000 | the follower's trusting period (30 days, at most 30 days: an anchor's tenure) |
 | `anchor_keys` | none | freshness public keys of anchors (`{"alg", "public"}`) whose TLS certificates are accepted besides those of the anchors in the home's state |

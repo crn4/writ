@@ -178,3 +178,35 @@ func must[T any](v T, err error) T {
 	}
 	return v
 }
+
+func TestAnchorAddress(t *testing.T) {
+	for _, c := range []struct {
+		url string
+		ok  bool
+	}{
+		{"https://192.0.2.1:26660", true},
+		{"https://[2001:db8::1]:26660", true},
+		{"https://127.0.0.1:26660", true},
+		{"https://192.0.2.1:26660/", false},
+		{"https://192.0.2.1:26660/rpc", false},
+		{"https://192.0.2.1:26660?", false},
+		{"https://192.0.2.1:26660?a=b", false},
+		{"https://192.0.2.1:26660#x", false},
+		{"https://u@192.0.2.1:26660", false},
+		{"http://192.0.2.1:26660", false},
+		{"https://192.0.2.1", false},
+		{"https://192.0.2.1:0", false},
+		{"https://0.0.0.0:26660", false},
+		{"https://[::]:26660", false},
+		{"https://[::ffff:192.0.2.1]:26660", false},
+		{"https://[fe80::1]:26660", false},
+		{"https://224.0.0.1:26660", false},
+		{"https://100.64.0.2:26660", false},
+		{"https://anchor.example:26660", false},
+		{"junk", false},
+	} {
+		if _, ok := AnchorAddress(c.url); ok != c.ok {
+			t.Errorf("%s: %v", c.url, ok)
+		}
+	}
+}

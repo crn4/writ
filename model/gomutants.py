@@ -500,8 +500,6 @@ MUTANTS = {
     'tlsNoDomain': [('anchortls/anchortls.go', '\tdst = append(dst, domain...)\n\tdst = codec.AppendBytes(dst, b.ChainID)', '\tdst = codec.AppendBytes(dst, b.ChainID)')],
     'tlsAnyCertKind': [('anchortls/anchortls.go', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); !ok {', '\tif _, ok := cert.PublicKey.(ed25519.PublicKey); false && !ok {')],
     'chainURLPlain': [('bundle/bundle.go', 'u.Scheme == "https"', '(u.Scheme == "https" || u.Scheme == "http")')],
-    'agentURLPlain': [('agent/config/config.go', 'u.Scheme != "https"', 'u.Scheme != "https" && u.Scheme != "http"')],
-    'agentURLName': [('agent/config/config.go', '\ta, err := netip.ParseAddr(u.Hostname())\n\treturn err == nil && !params.CarrierGrade.Contains(a.Unmap())', '\t_ = netip.IPv4Unspecified\n\treturn true')],
     'anchorNoRenew': [('anchor/service.go', 'now.Before(c.Leaf.NotAfter.Add(-time.Duration(n.cfg.TLSRenewHours)*time.Hour))', 'true')],
     'anchorRenewEarly': [('anchor/service.go', 'if c := n.cert.Load(); c != nil && now.Before(', 'if c := n.cert.Load(); false && c != nil && now.Before(')],
     'anchorPlainService': [('anchor/node.go', 'serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), ', 'serve(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), '), ('anchor/node.go', 'func (n *Node) handler() http.Handler {', 'var _ = anchortls.Server\n\nfunc (n *Node) handler() http.Handler {')],
@@ -964,7 +962,7 @@ PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("rou
 
 
 PACKAGES.update({name: "./anchortls/" for name in ("tlsAnyChain", "tlsNoSignature", "tlsNoExpiry", "tlsAnyKey", "tlsAnyAnchor", "tlsNoDomain", "tlsAnyCertKind")})
-PACKAGES.update({"chainURLPlain": "./chain/", "agentURLPlain": "agent/config:Test.*", "agentURLName": "agent/config:Test.*", "anchorNoRenew": "anchor:TestService.*", "anchorRenewEarly": "anchor:TestService.*", "anchorPlainService": "anchor:TestFreshnessRounds"})
+PACKAGES.update({"chainURLPlain": "./chain/", "anchorNoRenew": "anchor:TestService.*", "anchorRenewEarly": "anchor:TestService.*", "anchorPlainService": "anchor:TestFreshnessRounds"})
 
 
 PACKAGES.update({name: "anchor:TestRPCProxy.*" for name in ("proxyAnyMethod", "proxyCaseKey", "proxyNoBodyLimit", "proxyUpgrade")})
@@ -1256,13 +1254,12 @@ EXIT_MUTANTS = {
     'forwardKeptNames': [('dns/forward.go', '\tfor _, s := range kept {\n\t\tif q.under(s) {', '\tfor _, s := range kept[:0] {\n\t\tif q.under(s) {')],
     'upstreamWithoutExit': [('agent/run/run.go', '\tif !dataplane.IsExit(c) || slices.ContainsFunc(s, func(x dataplane.ChoiceState) bool { return x != dataplane.ChoiceInForce }) {', '\tif !dataplane.IsExit(c) {')],
     'resolverAnyAddress': [('agent/config/config.go', ' || !a.IsGlobalUnicast() && !a.IsPrivate() || params.CarrierGrade.Contains(a) {', ' || params.CarrierGrade.Contains(a) {')],
-    'anchorInNetwork': [('agent/config/config.go', '\treturn err == nil && !params.CarrierGrade.Contains(a.Unmap())', '\treturn err == nil && a.IsValid()')],
 }
 MUTANTS.update(EXIT_MUTANTS)
 PACKAGES.update({name: "./dataplane/" for name in ("exitAnyGateways", "exitSameFamily")})
 PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("sentinelIgnored", "noExcluded")})
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_MUTANTS if name.startswith(("guard", "chosen", "exitNo", "exitDHCP", "exitForward", "redirect", "physical", "removal", "fromRules", "blocking"))})
-PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "agent/run:TestExitUpstream", "resolverAnyAddress": "agent/config:Test.*", "anchorInNetwork": "agent/config:Test.*",
+PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "agent/run:TestExitUpstream", "resolverAnyAddress": "agent/config:Test.*",
                  "forwardKeptNames": "./dns/"})
 PACKAGES.update({name: "agent/dnsd:Test.*" for name in ("forwardAnySource", "forwardOutsideNetwork", "forwardNoQuestionCheck", "forwardNoQRCheck", "forwardKeepsID")})
 EXIT_MORE_MUTANTS = {
@@ -2196,7 +2193,6 @@ PHONE_MUTANTS = {
     "phoneWakeKeepsTunnel": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n", "")],
     "phoneNoRoundRetry": [("agent/mobile/mobile.go", "return r.force.Swap(false) || retry || r.g.Due(applied)", "return r.force.Swap(false) || retry && false || r.g.Due(applied)")],
     "phoneServerAnyPeer": [("agent/mobile/mobile.go", "\t\tif id(peers[j].Node) == server {", "\t\tif id(peers[j].Node) == server || true {")],
-    "bundleTrailingSlash": [("bundle/bundle.go", "!ValidURL(a.URL) || u.Path != \"\" {", "!ValidURL(a.URL) {")],
     "phoneForgetsHead": [("agent/mobile/mobile.go", "\tif last == c.root.trust {\n", "\tif true {\n")],
     "phoneRefusalIgnored": [("agent/mobile/mobile.go", "st == follow.Refused {\n\t\treturn false, err", "st == follow.Refused && false {\n\t\treturn false, err")],
     "bundleAnyAddress": [("bundle/bundle.go", "err != nil || a != n.Address {", "err != nil || a != n.Address && false {")],
@@ -2210,7 +2206,7 @@ PACKAGES.update({name: "agent/mobile:Test(StartingOver|PackageNever|TrustFor|Bog
 PACKAGES.update({name: "agent/mobile:TestPhoneBackAfterTheTrustingPeriod" for name in ("phonePackageNotToFollower", "phonePackageIgnoredAtStart")})
 PACKAGES.update({"phoneKeepsForeignLedger": "agent/mobile:Test(StartingOver|PackageNever|TrustFor|BogusFirst|DecodeRoot|Unverified).*", "phoneIdentityNoWireGuard": "agent/mobile:TestStartingOver",
                  "phoneEndpointAnyPeer": "agent/mobile:TestEndpointOnlyForTheServer", "phoneAnswerUnbounded": "agent/mobile:TestSettings",
-                 "phoneWakeKeepsTunnel": "agent/mobile:TestPhone", "phoneNoRoundRetry": "agent/mobile:TestRoundRetry", "phoneServerAnyPeer": "agent/mobile:TestServerKeyByNode", "bundleTrailingSlash": "./bundle/", "phoneForgetsHead": "agent/mobile:TestPhone",
+                 "phoneWakeKeepsTunnel": "agent/mobile:TestPhone", "phoneNoRoundRetry": "agent/mobile:TestRoundRetry", "phoneServerAnyPeer": "agent/mobile:TestServerKeyByNode", "phoneForgetsHead": "agent/mobile:TestPhone",
                  "phoneRefusalIgnored": "agent/mobile:TestPhoneRefusesForgedHistory",
                  "bundleAnyAddress": "./bundle/", "bundleAnyName": "./bundle/", "bundleAnyEndpoint": "./bundle/",
                  "cliBundleAnyFact": "cli:TestChainBundle", "cliBundleNoHead": "cli:TestChainBundle"})
@@ -2248,7 +2244,7 @@ STATUS_MUTANTS = {
 MUTANTS.update(STATUS_MUTANTS)
 PACKAGES.update({name: "agent/statusd:Test.*" for name in STATUS_MUTANTS if name.startswith("status")})
 PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "agent/cmd/writ-agent:TestStatusFile",
-                 
+
                  "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
                  "publicPeersByKey": "agent/statusd:TestJudge.*", "publicRelayedAny": "agent/peerview:Test.*",
                  "publicUnknownPeer": "agent/peerview:Test.*", "publicNameAnyAddress": "agent/peerview:Test.*", "publicDNSAsksParent": "agent/run:TestDNSStateIsReadNotAsked",
@@ -3527,6 +3523,24 @@ MUTANTS.update(ANCHOR_CLIENT_MUTANTS)
 PACKAGES.update({"clientNoHeaderBound": "anchortls:TestClientBounds", "postTruncates": "anchortls:TestClientBounds", "clientScanSkipsDefault": "internal/layers:TestAnchorClientsComeFromAnchortls", "clientScanSkipsAgent": "internal/layers:TestAnchorClientsComeFromAnchortls",
                  "postReadsRefusals": "agent/chain:TestFailedRoundLogged", "gateLongAnswerUnreachable": "agent/chain:TestFailedRoundLogged", "withBoundInPlace": "anchortls:TestWithBoundLeavesTheConfig", "chainHidesStatus": "./chain/",
                  "clientFollowsRedirects": "anchortls:TestClientRefusesRedirects", "freshClientFollowsRedirects": "anchortls:TestClientRefusesRedirects"})
+
+ANCHOR_URL_MUTANTS = {
+    "anchorURLAnyPath": [("bundle/bundle.go", "\tif err != nil || !ValidURL(s) || u.Path != \"\" {\n\t\treturn netip.AddrPort{}, false", "\tif err != nil || !ValidURL(s) {\n\t\treturn netip.AddrPort{}, false")],
+    "anchorURLAnyEndpoint": [("bundle/bundle.go", "\tif err != nil || !endpoint.Valid(h) || params.CarrierGrade.Contains(h.Addr().Unmap()) {\n\t\treturn netip.AddrPort{}, false", "\tif err != nil || params.CarrierGrade.Contains(h.Addr().Unmap()) {\n\t\treturn netip.AddrPort{}, false")],
+    "anchorURLCarrier": [("bundle/bundle.go", "\tif err != nil || !endpoint.Valid(h) || params.CarrierGrade.Contains(h.Addr().Unmap()) {\n\t\treturn netip.AddrPort{}, false", "\tif err != nil || !endpoint.Valid(h) {\n\t\treturn netip.AddrPort{}, false")],
+    "agentURLOwnRule": [("agent/config/config.go", "\t\tif _, ok := bundle.AnchorAddress(a.URL); !ok {", "\t\tif _, ok := bundle.AnchorAddress(a.URL); !ok && !strings.HasPrefix(a.URL, \"https://\") {")],
+    "lagUnbounded": [("agent/config/config.go", "\treturn f.Lag <= Duration(fresh.DefaultLag*time.Second)", "\treturn f.Lag > 0")],
+    "agentLagUnchecked": [("agent/config/config.go", " !f.LagWithinProtocol(),", "")],
+    "phoneLagUnchecked": [("agent/mobile/settings.go", " || !s.Freshness.LagWithinProtocol()", "")],
+    "cliRPCStoredUnnormalised": [("cli/chain.go", "\t\trpc[i] = u\n", "")],
+    "cliRPCAnyPath": [("cli/chain.go", " || strings.HasSuffix(u, \"/\") ||", " ||")],
+    "cliChainKeepsRawRPC": [("cli/chain.go", "\tif c.RPC, err = parseRPC(strings.Join(c.RPC, \",\")); err != nil {", "\tif _, err = parseRPC(strings.Join(c.RPC, \",\")); err != nil {")],
+    "cliRPCKeepsSlash": [("cli/chain.go", "\t\tu = strings.TrimSuffix(u, \"/\")\n", "")],
+}
+MUTANTS.update(ANCHOR_URL_MUTANTS)
+PACKAGES.update({"anchorURLAnyPath": "bundle:TestAnchorAddress", "anchorURLAnyEndpoint": "bundle:TestAnchorAddress", "anchorURLCarrier": "bundle:TestAnchorAddress",
+                 "agentURLOwnRule": "agent/config:Test.*", "cliRPCKeepsSlash": "cli:TestParseRPC.*", "cliRPCStoredUnnormalised": "cli:TestParseRPC.*", "cliRPCAnyPath": "cli:TestParseRPC.*", "cliChainKeepsRawRPC": "cli:TestChainConfigIsChecked",
+                 "lagUnbounded": "agent/config:Test.*", "agentLagUnchecked": "agent/config:Test.*", "phoneLagUnchecked": "agent/mobile:TestSettings"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

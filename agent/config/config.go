@@ -8,12 +8,12 @@ import (
 	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"io"
 	"math"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -80,6 +80,10 @@ func (f *Freshness) Answered() Duration {
 
 func (f *Freshness) DriftFloor() Duration {
 	return f.Lag + f.Answered() + Duration(2*time.Duration(f.PPM)*time.Duration(f.Window)/1_000_000)
+}
+
+func (f *Freshness) LagWithinProtocol() bool {
+	return f.Lag <= Duration(fresh.DefaultLag*time.Second)
 }
 
 func (f *Freshness) Rule(trust Duration) fresh.RuleParams {
@@ -333,12 +337,12 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 	case !filepath.IsAbs(dir), !filepath.IsAbs(gen), len(anchors) < 1, l.TrustHeight < 1, err != nil, l.MaxAnswer < 1, l.MaxStatus < 1, l.MaxSnapshot < 1, l.MaxSnapshot > 1<<30, l.SnapshotFor <= 0,
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout, f.LogEvery),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Answered(),
-		f.Lag%Duration(time.Second) != 0, f.Window%Duration(time.Second) != 0, f.LogEvery%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
+		f.Lag%Duration(time.Second) != 0, !f.LagWithinProtocol(), f.Window%Duration(time.Second) != 0, f.LogEvery%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
 		!pos(lp.Tick, lp.Sweep, lp.Step):
 		return ErrInvalid
 	}
 	for _, a := range anchors {
-		if !serviceURL(a.URL) {
+		if _, ok := bundle.AnchorAddress(a.URL); !ok {
 			return ErrInvalid
 		}
 		if a.Key != nil {
@@ -484,12 +488,3 @@ func (l *Light) Hash() ([]byte, error) {
 
 func (c *Config) Keys() string { return filepath.Join(c.Dir, "agent.key") }
 func (c *Config) Seq() string  { return filepath.Join(c.Dir, "endpoint.seq") }
-
-func serviceURL(s string) bool {
-	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
-		return false
-	}
-	a, err := netip.ParseAddr(u.Hostname())
-	return err == nil && !params.CarrierGrade.Contains(a.Unmap())
-}
