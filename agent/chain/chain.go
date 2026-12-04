@@ -4,15 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
-	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
@@ -49,30 +46,13 @@ type Params struct {
 }
 
 type Chain struct {
-	Genesis   *genesis.Genesis
-	ChainID   []byte
-	Ledger    *ledger.Ledger
-	Pinned    *follow.Pinned
-	Gate      *gate.Gate
-	Now       func() time.Time
-	HTTP      *http.Client
-	log       *slog.Logger
-	ask       time.Duration
-	check     time.Duration
-	headPath  string
-	saved     follow.Saved
-	published uint64
-	keys      atomic.Pointer[[]fresh.Anchor]
-	pinned    []fresh.Anchor
-	unpinned  bool
-	timed     bool
-	ctx       context.Context
-	boot      []roster.Boot
-	relayPort uint16
-	light     config.Light
-	fresh     *http.Client
-	roster    atomic.Pointer[roster.Roster]
-	onRoster  func(*roster.Roster)
+	*Live
+	Genesis  *genesis.Genesis
+	ChainID  []byte
+	log      *slog.Logger
+	ask      time.Duration
+	headPath string
+	saved    follow.Saved
 }
 
 func Genesis(path string) (*genesis.Genesis, error) {
@@ -143,22 +123,15 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{ctx: ctx, Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: bootFrom(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
-	c.pinned = snap.Pins
-	if err := c.publish(false); err != nil {
-		return nil, err
-	}
-	c.Now = func() time.Time { return c.Gate.Now() }
-	tc := anchortls.Client(c.ChainID, c.Keys, c.Now)
-	c.HTTP = anchortls.NewClient(tc, anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute})
-	c.fresh = anchortls.WithTimeout(c.HTTP, time.Duration(p.Freshness.Timeout))
-	r := c.build()
-	sources, tips, endpoints, err := c.links(&r)
+	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), saved: saved, headPath: headPath, log: log}
+	lc := p.Light
+	live, sources, tips, endpoints, err := NewLive(LiveConfig{ChainID: c.ChainID, Ledger: l, Pins: snap.Pins, Boot: bootFrom(p.Anchors), RelayPort: p.RelayPort,
+		Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute}, FreshTimeout: time.Duration(p.Freshness.Timeout),
+		Blocks: time.Duration(lc.Timeout), MaxAnswer: lc.MaxAnswer, MaxStatus: lc.MaxStatus, Check: time.Duration(lc.Timeout), Source: "configuration", Ctx: ctx, Log: log})
 	if err != nil {
 		return nil, err
 	}
-	c.roster.Store(&r)
-	lc := p.Light
+	c.Live = live
 	if c.Pinned, err = follow.NewPinned(l, root, sources, c.Now, time.Duration(lc.TrustPeriod), time.Duration(lc.ClockDrift)); err != nil {
 		return nil, err
 	}
@@ -167,14 +140,13 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	}
 	c.Pinned.SetLog(log)
 	c.Pinned.SetWitness(time.Duration(lc.HeadTimeout))
-	c.ask, c.check = time.Duration(lc.HeadTimeout), time.Duration(lc.Timeout)
-	c.published = l.Height()
+	c.ask = time.Duration(lc.HeadTimeout)
 	if saved.Root == root {
 		c.Pinned.Resume(saved.Head)
 	}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: p.Freshness.Rule(p.Light.TrustPeriod), Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile), Trusted: uint64(max(p.Light.TrustHeight, 0)), Drift: time.Duration(p.Light.ClockDrift),
 		Log: log, LogEvery: time.Duration(p.Freshness.LogEvery)},
-		endpoints, c.headerCheck, c.sets, clock.System{}, time.Now); err != nil {
+		endpoints, c.Check, c.Sets, clock.System{}, time.Now); err != nil {
 		return nil, err
 	}
 	c.Pinned.SetBase(c.Gate.Granted)
@@ -185,87 +157,11 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	return c, nil
 }
 
-func (c *Chain) Keys() ([]fresh.Anchor, error) {
-	if k := c.keys.Load(); k != nil {
-		return *k, nil
-	}
-	return nil, ErrKeys
-}
-
-func (c *Chain) publish(trusted bool) error {
-	k, err := gate.Anchors(c.Ledger.State())
-	if err != nil {
-		return err
-	}
-	if !trusted {
-		k = anchortls.With(k, c.pinned)
-	}
-	c.keys.Store(&k)
-	return nil
-}
-
-func (c *Chain) Roster() *roster.Roster { return c.roster.Load() }
-
-func (c *Chain) SetOnRoster(f func(*roster.Roster)) { c.onRoster = f }
-
-func (c *Chain) build() roster.Roster {
-	r := roster.Build(c.Ledger.State(), c.boot, c.relayPort)
-	if r.Ignored > 0 {
-		if old := c.roster.Load(); old == nil {
-			c.log.Info("the anchors of the configuration are only the first contact: every anchor of the set has an address in the state", "configured", r.Ignored)
-		} else if old.Ignored == 0 {
-			c.log.Warn("the anchors of the configuration are not used: every anchor of the set has an address in the state", "configured", r.Ignored)
-		}
-	}
-	return r
-}
-
-func (c *Chain) links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
-	sources := make([]follow.Through, 0, len(r.Entries))
-	tips := make([]follow.Tip, 0, len(r.Entries))
-	endpoints := make([]gate.Entry, 0, len(r.Entries))
-	for i := range r.Entries {
-		e := &r.Entries[i]
-		s, err := follow.NewHTTPBlocks(e.URL, c.HTTP, time.Duration(c.light.Timeout), c.light.MaxAnswer)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		tip, err := follow.NewHTTPTip(e.URL, c.HTTP, c.light.MaxStatus)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		sources, tips = append(sources, s), append(tips, tip)
-		endpoints = append(endpoints, gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fresh)})
-	}
-	return sources, tips, endpoints, nil
-}
-
-func (c *Chain) rebuild() error {
-	r := c.build()
-	if r.Same(c.roster.Load()) {
-		return nil
-	}
-	sources, tips, endpoints, err := c.links(&r)
-	if err != nil {
-		return err
-	}
-	if err := c.Pinned.SetSources(sources, tips); err != nil {
-		return err
-	}
-	c.Gate.SetEndpoints(endpoints)
-	c.roster.Store(&r)
-	c.log.Info("the anchors changed", "anchors", r.URLs())
-	if c.onRoster != nil {
-		c.onRoster(&r)
-	}
-	return nil
-}
-
 func (c *Chain) Step(ctx context.Context) (bool, error) {
 	if st, err := c.Pinned.Standing(); st == follow.Refused {
 		return false, err
 	}
-	timed := c.noteTimed(c.Gate.Timed())
+	timed := c.NoteTimed(c.Gate.Timed())
 	h, err := follow.Target(ctx, c.Pinned.Tips(), c.ask)
 	if err != nil || !timed {
 		return false, err
@@ -275,28 +171,6 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 
 func (c *Chain) climbed(ok bool, err error) (bool, error) {
 	return ok, errors.Join(err, c.settle())
-}
-
-func (c *Chain) noteTimed(timed bool) bool {
-	if timed && !c.timed {
-		c.HTTP.CloseIdleConnections()
-	}
-	c.timed = timed
-	return timed
-}
-
-func (c *Chain) sets(height uint64) ([]fresh.Signer, bool) {
-	anchors, ok := c.Ledger.AnchorsAfter(height)
-	if !ok {
-		return nil, false
-	}
-	return anchortls.Signers(c.Ledger.State(), anchors)
-}
-
-func (c *Chain) headerCheck(height uint64, hash [32]byte) (fresh.Head, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, c.check)
-	defer cancel()
-	return c.Pinned.Head(ctx, height, hash)
 }
 
 func (c *Chain) Due(applied uint64) bool { return c.Gate.Due(applied) }
@@ -311,24 +185,9 @@ func (c *Chain) Round(ctx context.Context, anchors []fresh.Anchor, height func()
 func (c *Chain) settle() error {
 	st, _ := c.Pinned.Standing()
 	trusted := st == follow.Trusted
-	err := c.reroster(trusted)
+	err := c.Reroster(trusted)
 	c.keepHead()
 	return err
-}
-
-func (c *Chain) reroster(trusted bool) error {
-	h := c.Ledger.Height()
-	if h == c.published && trusted == c.unpinned {
-		return nil
-	}
-	if err := c.publish(trusted); err != nil {
-		return fmt.Errorf("anchor keys: %w", err)
-	}
-	if err := c.rebuild(); err != nil {
-		return fmt.Errorf("anchors: %w", err)
-	}
-	c.published, c.unpinned = h, trusted
-	return nil
 }
 
 func (c *Chain) keepHead() {

@@ -82,7 +82,7 @@ func TestSettlePublishesAnchorKeys(t *testing.T) {
 	if err != nil || len(k) != 1 || k[0].ID != pub("fresh").ID() {
 		t.Fatalf("keys after an applied block: %v %v", k, err)
 	}
-	if c.pinned, err = anchortls.Pinned([]genesis.Key{genesis.KeyOf(pub("fresh")), genesis.KeyOf(pub("next"))}); err != nil {
+	if c.cfg.Pins, err = anchortls.Pinned([]genesis.Key{genesis.KeyOf(pub("fresh")), genesis.KeyOf(pub("next"))}); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Tick(2, l.Time()+1); err != nil {

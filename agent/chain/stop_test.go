@@ -113,9 +113,9 @@ func (i *idleCounter) CloseIdleConnections() { i.closed++ }
 
 func TestIdleConnectionsCloseWhenTimeIsKnown(t *testing.T) {
 	idle := &idleCounter{}
-	c := &Chain{HTTP: &http.Client{Transport: idle}}
+	c := &Live{HTTP: &http.Client{Transport: idle}}
 	for _, timed := range []bool{false, true, true, false, true} {
-		if c.noteTimed(timed) != timed {
+		if c.NoteTimed(timed) != timed {
 			t.Fatal("noteTimed changed the answer")
 		}
 	}

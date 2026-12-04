@@ -27,12 +27,12 @@ func TestRoundKeepsItsErrorBesideAFailedSettle(t *testing.T) {
 	}
 	d := config.Default()
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, Drift: time.Minute,
-		SavePath: filepath.Join(t.TempDir(), "missing", freshFile)}, endpoints, nil, c.sets, clock.System{}, time.Now); err != nil {
+		SavePath: filepath.Join(t.TempDir(), "missing", freshFile)}, endpoints, nil, c.Sets, clock.System{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.light.MaxAnswer = 0
+	c.cfg.MaxAnswer = 0
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 	keys, err := gate.Anchors(l.State())

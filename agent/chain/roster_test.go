@@ -29,21 +29,17 @@ const bootURL = "https://198.51.100.1:26660"
 func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genesis.Key) *Chain {
 	t.Helper()
 	d := config.Default()
-	c := &Chain{ctx: context.Background(), Ledger: l, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height(),
-		boot: bootFrom([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}), relayPort: 26662, light: d.Light, HTTP: &http.Client{}, fresh: &http.Client{}}
-	var err error
-	if c.pinned, err = anchortls.Pinned(pins); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.publish(false); err != nil {
-		t.Fatal(err)
-	}
-	r := c.build()
-	sources, tips, endpoints, err := c.links(&r)
+	pinned, err := anchortls.Pinned(pins)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.roster.Store(&r)
+	live, sources, tips, endpoints, err := NewLive(LiveConfig{ChainID: l.State().ChainID(), Ledger: l, Pins: pinned, Boot: bootFrom([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}),
+		RelayPort: 26662, FreshTimeout: time.Second, Blocks: time.Duration(d.Light.Timeout), MaxAnswer: d.Light.MaxAnswer, MaxStatus: d.Light.MaxStatus, Check: time.Duration(d.Light.Timeout),
+		Source: "configuration", Ctx: context.Background(), Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Chain{Live: live, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile)}
 	if c.Pinned, err = follow.NewPinned(l, root, sources, time.Now, time.Hour, time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +47,7 @@ func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genes
 		t.Fatal(err)
 	}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, Drift: time.Minute, SavePath: filepath.Join(t.TempDir(), freshFile)},
-		endpoints, nil, c.sets, clock.System{}, time.Now); err != nil {
+		endpoints, nil, c.Sets, clock.System{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
 	return c
@@ -197,7 +193,7 @@ func TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := c.Roster()
-	c.light.MaxAnswer = 0
+	c.cfg.MaxAnswer = 0
 	if err := c.settle(); err == nil || c.Roster() != before {
 		t.Fatalf("a rebuild that cannot take the new anchors: %v", err)
 	}
@@ -213,7 +209,7 @@ func TestAStepKeepsTheClimbsResultBesideAFailedSettle(t *testing.T) {
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.light.MaxAnswer = 0
+	c.cfg.MaxAnswer = 0
 	ok, err := c.climbed(true, nil)
 	if !ok || err == nil {
 		t.Fatalf("a climb that went up with a failed settle: %v %v", ok, err)
@@ -229,7 +225,7 @@ func TestRoundSettlesAfterItself(t *testing.T) {
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.light.MaxAnswer = 0
+	c.cfg.MaxAnswer = 0
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 	keys, err := gate.Anchors(l.State())
@@ -259,9 +255,9 @@ func TestHeaderCheckStopsWithTheProcess(t *testing.T) {
 	}
 	stopped, stop := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, stop)
-	c.ctx, c.check = stopped, time.Minute
+	c.cfg.Ctx, c.cfg.Check = stopped, time.Minute
 	start := time.Now()
-	if _, err := c.headerCheck(l.Height()+1, [32]byte{1}); err == nil || time.Since(start) > 10*time.Second {
+	if _, err := c.Check(l.Height()+1, [32]byte{1}); err == nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("a header check after the process stopped: %v after %v", err, time.Since(start))
 	}
 }
