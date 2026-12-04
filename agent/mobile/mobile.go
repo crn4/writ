@@ -260,16 +260,12 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		return err
 	}
 	c.Live = live
-	r := c.Roster()
-	relays := r.Relays()
-	c.relayList.Store(&relays)
+	c.followRoster(c.Roster())
 	if c.Pinned, err = follow.NewPinned(c.l, c.trust, sources, c.Now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
 		return err
 	}
 	c.Pinned.SetLog(c.log)
 	c.Pinned.SetWitness(time.Duration(s.Witness))
-	c.server = reach.New(c.serverConfig(r))
-	c.SetOnRoster(c.rosterChanged)
 	if c.Gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)), Drift: time.Duration(s.ClockDrift),
 		Log: c.log, LogEvery: time.Duration(s.Freshness.LogEvery)},
 		asked, c.Check, c.Sets, clk, time.Now); err != nil {
@@ -422,6 +418,13 @@ func bootOf(n *bundle.Network) []roster.Boot {
 		out[i] = roster.Boot{URL: n.Anchors[i].URL, Relay: n.Anchors[i].Relay}
 	}
 	return out
+}
+
+func (c *Core) followRoster(r *roster.Roster) {
+	relays := r.Relays()
+	c.relayList.Store(&relays)
+	c.server = reach.New(c.serverConfig(r))
+	c.SetOnRoster(c.rosterChanged)
 }
 
 func (c *Core) rosterChanged(r *roster.Roster) {

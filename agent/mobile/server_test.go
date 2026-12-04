@@ -2,13 +2,13 @@ package mobile
 
 import (
 	"crypto/rand"
-	"github.com/crn4/writ/agent/chain"
 	"log/slog"
 	"net/netip"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/follow"

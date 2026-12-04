@@ -50,13 +50,13 @@ type Live struct {
 
 func NewLive(cfg LiveConfig) (*Live, []follow.Through, []follow.Tip, []gate.Entry, error) {
 	l := &Live{Ledger: cfg.Ledger, Settings: cfg, rostered: cfg.Ledger.Height()}
-	if err := l.Publish(false); err != nil {
+	if err := l.publish(false); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	l.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)
 	l.fresh = anchortls.WithTimeout(l.HTTP, cfg.FreshTimeout)
 	r := l.build()
-	sources, tips, endpoints, err := l.Links(&r)
+	sources, tips, endpoints, err := l.links(&r)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -73,7 +73,7 @@ func (l *Live) Keys() ([]fresh.Anchor, error) {
 	return nil, ErrKeys
 }
 
-func (l *Live) Publish(trusted bool) error {
+func (l *Live) publish(trusted bool) error {
 	k, err := gate.Anchors(l.Ledger.State())
 	if err != nil {
 		return err
@@ -101,7 +101,7 @@ func (l *Live) build() roster.Roster {
 	return r
 }
 
-func (l *Live) Links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
+func (l *Live) links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
 	sources := make([]follow.Through, 0, len(r.Entries))
 	var tips []follow.Tip
 	endpoints := make([]gate.Entry, 0, len(r.Entries))
@@ -129,7 +129,7 @@ func (l *Live) rebuild() error {
 	if r.Same(l.roster.Load()) {
 		return nil
 	}
-	sources, tips, endpoints, err := l.Links(&r)
+	sources, tips, endpoints, err := l.links(&r)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (l *Live) Reroster(trusted bool) error {
 	if h == l.rostered && trusted == l.unpinned {
 		return nil
 	}
-	if err := l.Publish(trusted); err != nil {
+	if err := l.publish(trusted); err != nil {
 		return fmt.Errorf("anchor keys: %w", err)
 	}
 	if err := l.rebuild(); err != nil {

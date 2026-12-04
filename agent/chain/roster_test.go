@@ -101,7 +101,7 @@ func TestRosterFollowsTheState(t *testing.T) {
 		if got := len(c.Pinned.Tips()); got != len(s.urls) {
 			t.Fatalf("%s: %d tips", s.name, got)
 		}
-		if _, _, endpoints, err := c.Links(r); err != nil || !entriesMatch(endpoints, r) {
+		if _, _, endpoints, err := c.links(r); err != nil || !entriesMatch(endpoints, r) {
 			t.Fatalf("%s: the gate's entries do not carry the anchors of the list: %v", s.name, err)
 		}
 		if i > 0 && (len(seen) != i || seen[i-1] != r) {

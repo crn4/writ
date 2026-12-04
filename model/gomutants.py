@@ -3265,7 +3265,6 @@ REVIEW_ROSTER_MUTANTS = {
     "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],
     "memberRosterUnsubscribed": [("agent/run/member.go", "\tsrc.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })", "\t_, _, _, _ = src, set, client, maxAnswer")],
     "rosterChangeNoWake": [("agent/run/run.go", "\tcase a.moved <- struct{}{}:\n\tdefault:", "\tdefault:")],
-    "mobileEntryAnchorDropped": [("agent/chain/live.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, l.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, l.fresh)}")],
     "mobileSourcesNotSwapped": [("agent/chain/live.go", "\tif err := l.Pinned.SetSources(sources, tips); err != nil {", "\tif err := l.Pinned.SetSources(sources[:0:0], tips); false && err != nil {")],
     "mobileServerAnchorsStatic": [("agent/mobile/mobile.go", "\tc.server.SetAnchors(serverAnchors(r, c.HTTP))\n", "")],
     "mobileRetargetWhileStale": [("agent/mobile/mobile.go", "\tif i.installed.Load() {\n\t\ti.target(via)", "\tif true {\n\t\ti.target(via)")],
@@ -3273,7 +3272,7 @@ REVIEW_ROSTER_MUTANTS = {
 MUTANTS.update(REVIEW_ROSTER_MUTANTS)
 PACKAGES["chainEntryAnchorDropped"] = "agent/chain:TestRosterFollowsTheState"
 PACKAGES.update({name: "agent/run:TestRoster.*" for name in ("agentRosterUnsubscribed", "memberRosterUnsubscribed", "rosterChangeNoWake")})
-PACKAGES.update({name: "agent/mobile:TestPhone(FollowsTheAnchorSet|AsksTheAnchorsOfTheState)$" for name in ("mobileEntryAnchorDropped", "mobileSourcesNotSwapped", "mobileServerAnchorsStatic", "mobileRetargetWhileStale")})
+PACKAGES.update({name: "agent/mobile:TestPhone(FollowsTheAnchorSet|AsksTheAnchorsOfTheState)$" for name in ("mobileSourcesNotSwapped", "mobileServerAnchorsStatic", "mobileRetargetWhileStale")})
 
 MUTANTS["rosterWakeIgnored"] = [("agent/run/run.go", "\t\t\tcase <-a.moved:\n\t\t\t\tsoon.Reset(max(time.Until(last.Add(gap)), 0))\n", "")]
 PACKAGES["rosterWakeIgnored"] = "agent/run:TestNewAllowWithoutEndpointRound"
@@ -3611,7 +3610,7 @@ MUTANTS["agentClosesIdleEveryStep"] = [("agent/chain/live.go", "\tif timed && !l
 MUTANTS["phoneKeepsIdleAtTime"] = [("agent/chain/live.go", "\tif timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()", "\tif false && timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()")]
 PACKAGES.update({"phoneTLSWallClock": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime", "phoneTLSNeverExpires": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime",
                  "agentKeepsIdleAtTime": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown", "agentClosesIdleEveryStep": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown",
-                 "phoneKeepsIdleAtTime": "agent/mobile:TestPhoneIdleConnectionsCloseWhenTimeIsKnown"})
+                 "phoneKeepsIdleAtTime": "agent/mobile:TestPhoneSettleClosesIdleConnectionsOnceTimed"})
 
 MUTANTS["agentStepUnwired"] = [("agent/chain/chain.go", "\ttimed := c.NoteTimed(c.Gate.Timed())", "\ttimed := c.Gate.Timed()")]
 MUTANTS["phoneSettleUnwired"] = [("agent/mobile/mobile.go", "\tc.NoteTimed(c.Gate.Timed())\n\treturn err\n", "\treturn err\n")]
@@ -3658,6 +3657,9 @@ PACKAGES.update({"firstBootKeepsHead": "agent/relayd:TestRelayStartsFromASnapsho
 
 MUTANTS["phoneBootSavesOnAttempt"] = [("agent/mobile/mobile.go", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\tif started {", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\t_ = started\n\tif tried {")]
 PACKAGES["phoneBootSavesOnAttempt"] = "agent/mobile:TestPhoneKeepsNoTrustedBlockAfterAFailedSnapshot"
+
+MUTANTS["phoneRosterUnsubscribed"] = [("agent/mobile/mobile.go", "\tc.server = reach.New(c.serverConfig(r))\n\tc.SetOnRoster(c.rosterChanged)\n", "\tc.server = reach.New(c.serverConfig(r))\n")]
+PACKAGES["phoneRosterUnsubscribed"] = "agent/mobile:TestPhoneFollowsTheAnchorSet"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

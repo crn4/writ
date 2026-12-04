@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/crn4/writ/agent/chain"
+	"github.com/crn4/writ/sig"
 	"io"
 	"log"
 	"log/slog"
@@ -31,30 +32,30 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/relay"
-	"github.com/crn4/writ/roster"
 	"github.com/crn4/writ/roster/rostertest"
 	"golang.zx2c4.com/wireguard/conn"
 )
 
 func swapCore(t *testing.T, rc *rostertest.Chain, n *bundle.Network) *Core {
 	t.Helper()
+	return swapCoreWith(t, rc, n, nil, filepath.Join(t.TempDir(), freshFile))
+}
+
+func swapCoreWith(t *testing.T, rc *rostertest.Chain, n *bundle.Network, pins []fresh.Anchor, save string) *Core {
+	t.Helper()
 	c := &Core{net: n, dir: t.TempDir(), l: rc.Ledger(t, t.TempDir()), set: DefaultSettings(), log: slog.New(slog.DiscardHandler), applied: &sync.Mutex{}, ends: &endpoints{},
 		kick: make(chan struct{}, 1), ctx: context.Background()}
-	c.entry, c.relayPort = bootOf(n), relayPortOf(n, 0)
+	c.entry, c.relayPort, c.pins = bootOf(n), relayPortOf(n, 0), pins
 	live, sources, _, asked, err := chain.NewLive(c.liveConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.Live = live
-	r := c.Roster()
-	relays := r.Relays()
-	c.relayList.Store(&relays)
+	c.followRoster(c.Roster())
 	if c.Pinned, err = follow.NewPinned(c.l, follow.Trust{Height: 1}, sources, time.Now, time.Hour, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	c.server = reach.New(c.serverConfig(r))
-	c.SetOnRoster(c.rosterChanged)
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: filepath.Join(t.TempDir(), freshFile)},
+	if c.Gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: save},
 		asked, c.Check, c.Sets, clock.System{}, time.Now); err != nil {
 		t.Fatal(err)
 	}
@@ -108,13 +109,6 @@ func TestPhoneFollowsTheAnchorSet(t *testing.T) {
 		}
 		if !slices.Equal(c.relayAddrs(), s.relays) || c.relay() != s.via {
 			t.Fatalf("%s: relays %v, in use %v", s.name, c.relayAddrs(), c.relay())
-		}
-		r := c.Roster()
-		if _, _, asked, err := c.Links(r); err != nil || len(asked) != len(r.Entries) || slices.ContainsFunc(asked, func(e gate.Entry) bool {
-			i := slices.IndexFunc(r.Entries, func(x roster.Entry) bool { return x.URL == e.Name })
-			return i < 0 || r.Entries[i].Anchor != e.Anchor
-		}) {
-			t.Fatalf("%s: the gate's entries do not carry the anchors of the list: %v", s.name, err)
 		}
 		if gws := c.ends.relayed(); len(gws) != 1 || gws[0].target != relay.Target(s.via, &node) {
 			t.Fatalf("%s: gateways %+v", s.name, gws)
@@ -214,11 +208,8 @@ func TestPhoneAsksTheAnchorsOfTheState(t *testing.T) {
 	added := "203.0.113.2:443"
 	rc.Upgrade(t, c.l)
 	rc.Change(t, c.l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort(added)})
-	old, _, _, err := c.Links(c.Roster())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Pinned, err = follow.NewPinned(c.l, follow.Trust{Height: int64(c.l.Height())}, old, time.Now, time.Hour, time.Minute); err != nil {
+	var err error
+	if c.Pinned, err = follow.NewPinned(c.l, follow.Trust{Height: int64(c.l.Height())}, []follow.Through{&follow.HTTPBlocks{}}, time.Now, time.Hour, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	c.settle()
@@ -264,7 +255,6 @@ func TestPhoneSettleReportsAFailedRebuild(t *testing.T) {
 
 func TestPhoneSettleClosesIdleConnectionsOnceTimed(t *testing.T) {
 	rc := rostertest.New(t, "a")
-	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
 	boot, err := clock.System{}.Boot()
 	if err != nil {
 		t.Fatal(err)
@@ -275,14 +265,7 @@ func TestPhoneSettleClosesIdleConnectionsOnceTimed(t *testing.T) {
 	if err := os.WriteFile(save, st.Append(nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, asked, err := c.Links(c.Roster())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: save},
-		asked, c.Check, c.Sets, clock.System{}, time.Now); err != nil {
-		t.Fatal(err)
-	}
+	c := swapCoreWith(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}}, nil, save)
 	if !c.Gate.Timed() {
 		t.Fatal("a saved grant of this boot does not give the time")
 	}
@@ -295,12 +278,11 @@ func TestPhoneSettleClosesIdleConnectionsOnceTimed(t *testing.T) {
 	}
 }
 
-func gatedCore(t *testing.T, at time.Time) *Core {
+func gatedCore(t *testing.T, at time.Time, pins []fresh.Anchor) *Core {
 	t.Helper()
 	rc := rostertest.New(t, "a")
 	n := &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}}
 	n.Genesis.ChainID = "writ-test"
-	c := swapCore(t, rc, n)
 	boot, err := clock.System{}.Boot()
 	if err != nil {
 		t.Fatal(err)
@@ -314,30 +296,23 @@ func gatedCore(t *testing.T, at time.Time) *Core {
 	if err := os.WriteFile(save, st.Append(nil), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, asked, err := c.Links(c.Roster())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.Gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: save},
-		asked, c.Check, c.Sets, clock.System{}, time.Now); err != nil {
-		t.Fatal(err)
-	}
+	c := swapCoreWith(t, rc, n, pins, save)
 	if !c.Gate.Timed() {
 		t.Fatal("a saved grant of this boot does not give the time")
 	}
 	return c
 }
 
-func phoneAnchor(t *testing.T, c *Core, notAfter time.Time) string {
+func tlsAnchor(t *testing.T) (sig.PrivateKey, []fresh.Anchor) {
 	t.Helper()
 	k := rostertest.Key(t, "tls anchor")
-	cert, err := anchortls.New(&k, rostertest.Pub(&k).ID(), c.net.ChainID(), notAfter.Add(-2*time.Hour), notAfter, rand.Reader)
+	return k, []fresh.Anchor{{ID: rostertest.Pub(&k).ID(), Key: k.Public()}}
+}
+
+func serveAnchor(t *testing.T, chainID []byte, k *sig.PrivateKey, notAfter time.Time) string {
+	t.Helper()
+	cert, err := anchortls.New(k, rostertest.Pub(k).ID(), chainID, notAfter.Add(-2*time.Hour), notAfter, rand.Reader)
 	if err != nil {
-		t.Fatal(err)
-	}
-	set := []fresh.Anchor{{ID: rostertest.Pub(&k).ID(), Key: k.Public()}}
-	c.Settings.Pins = set
-	if err := c.Publish(false); err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
@@ -349,8 +324,9 @@ func phoneAnchor(t *testing.T, c *Core, notAfter time.Time) string {
 }
 
 func TestPhoneChecksAnchorsOnTheGatesTime(t *testing.T) {
-	c := gatedCore(t, time.Now().Add(-3*time.Hour))
-	url := phoneAnchor(t, c, time.Now().Add(-time.Minute))
+	k, pins := tlsAnchor(t)
+	c := gatedCore(t, time.Now().Add(-3*time.Hour), pins)
+	url := serveAnchor(t, c.net.ChainID(), &k, time.Now().Add(-time.Minute))
 	client := c.HTTP
 	defer client.CloseIdleConnections()
 	res, err := client.Get(url)
@@ -358,8 +334,8 @@ func TestPhoneChecksAnchorsOnTheGatesTime(t *testing.T) {
 		t.Fatalf("a binding expired by the wall clock but not by the gate's time is refused: %v", err)
 	}
 	res.Body.Close()
-	c = gatedCore(t, time.Now().Add(2*time.Hour))
-	url = phoneAnchor(t, c, time.Now().Add(time.Hour))
+	c = gatedCore(t, time.Now().Add(2*time.Hour), pins)
+	url = serveAnchor(t, c.net.ChainID(), &k, time.Now().Add(time.Hour))
 	client = c.HTTP
 	defer client.CloseIdleConnections()
 	if _, err := client.Get(url); !errors.Is(err, anchortls.ErrExpired) {

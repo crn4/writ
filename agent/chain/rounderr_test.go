@@ -21,7 +21,7 @@ func TestRoundKeepsItsErrorBesideAFailedSettle(t *testing.T) {
 	rc := rostertest.New(t, "a")
 	l := rc.Ledger(t, t.TempDir())
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
-	_, _, endpoints, err := c.Links(c.Roster())
+	_, _, endpoints, err := c.links(c.Roster())
 	if err != nil {
 		t.Fatal(err)
 	}
