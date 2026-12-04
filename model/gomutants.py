@@ -510,7 +510,7 @@ MUTANTS = {
     'anchorLifetimeUncapped': [('anchor/node.go', ' || c.TLSLifetimeHours > 8760', '')],
     'pinIgnored': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)', '\t\tif false && !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)')],
     'pinDuplicates': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {', '\t\tif true || !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {')],
-    "chainPinIgnored": [("agent/chain/live.go", "\t\tk = anchortls.With(k, l.cfg.Pins)\n", "")],
+    "chainPinIgnored": [("agent/chain/live.go", "\t\tk = anchortls.With(k, l.Settings.Pins)\n", "")],
     'cliPinIgnored': [('cli/chain.go', 'anchortls.With(set, k.pinned)})', 'anchortls.With(set, k.pinned[:0])})')],
     'configPinUnchecked': [('agent/config/config.go', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); err != nil {\n\t\t\t\treturn ErrInvalid', '\t\t\tif _, err := anchortls.Pinned([]genesis.Key{*a.Key}); false && err != nil {\n\t\t\t\treturn ErrInvalid')],
 }
@@ -2518,7 +2518,7 @@ BAR_MUTANTS = {
     "reachUnparkNothing": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\t_, _ = id, b\n")],
     "reachUnparkKeepsTrying": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\tb.moves, b.parked = 0, time.Time{}\n\t\tw.best[id] = b\n")],
     "reachHoldKeepsTrying": [("agent/reach/reach.go", "\t\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\t}\n\t\tswitch {", "\t\t\tb.moves, b.parked = 0, time.Time{}\n\t\t}\n\t\tswitch {")],
-    "phonePathNoLookup": [("agent/mobile/mobile.go", "\tc.client.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.client.CloseIdleConnections()\n")],
+    "phonePathNoLookup": [("agent/mobile/mobile.go", "\tc.HTTP.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.HTTP.CloseIdleConnections()\n")],
     "phoneAgainIgnored": [("agent/mobile/server.go", "l.due(now, silent, again)", "l.due(now, silent, false)")],
     "reachNewListKeepsTrying": [("agent/reach/reach.go", "\t\t} else if ok && !b.parked.IsZero() {\n\t\t\ts.trying = time.Time{}\n", "")],
     "phoneWakeNoLookup": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.reround.Store(true)\n", "\tc.d.Lapse()\n")],
@@ -3201,7 +3201,7 @@ PACKAGES.update({name: "gate:Test.*" for name in GATE_SWAP_MUTANTS})
 
 CHAIN_ROSTER_MUTANTS = {
     "rosterNotRebuilt": [("agent/chain/live.go", "\tif err := l.rebuild(); err != nil {\n\t\treturn fmt.Errorf(\"anchors", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(\"anchors")],
-    "pinsAfterTrusted": [("agent/chain/live.go", "\tif !trusted {\n\t\tk = anchortls.With(k, l.cfg.Pins)", "\tif true {\n\t\tk = anchortls.With(k, l.cfg.Pins)")],
+    "pinsAfterTrusted": [("agent/chain/live.go", "\tif !trusted {\n\t\tk = anchortls.With(k, l.Settings.Pins)", "\tif true {\n\t\tk = anchortls.With(k, l.Settings.Pins)")],
     "rosterChangeUnreported": [("agent/chain/live.go", "\tif l.onRoster != nil {", "\tif false && l.onRoster != nil {")],
 }
 MUTANTS.update(CHAIN_ROSTER_MUTANTS)
@@ -3225,7 +3225,7 @@ PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 
 PHONE_ROSTER_MUTANTS = {
     "mobileRelaysStatic": [("agent/mobile/mobile.go", "\tc.setRelays(r.Relays())\n", "")],
-    "mobileNotRebuilt": [("agent/mobile/mobile.go", "\tif err := c.rebuild(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "mobileNotRebuilt": [("agent/chain/live.go", "\tif err := l.rebuild(); err != nil {", "\tif err := error(nil); err != nil {")],
     "mobileGatewaysNotRetargeted": [("agent/mobile/mobile.go", "\t\tc.inst.retarget(c.relay())", "\t\t_ = c.inst")],
     "mobileRelayInUseLost": [("agent/mobile/mobile.go", "\tc.relayAt.Store(int32(max(slices.Index(next, cur), 0)))", "\tc.relayAt.Store(int32(0 * max(slices.Index(next, cur), 0)))")],
     "mobileRelayPortIgnored": [("agent/mobile/mobile.go", "\tif p := n.RelayPort(); p != 0 {", "\tif p := n.RelayPort(); false && p != 0 {")],
@@ -3233,7 +3233,7 @@ PHONE_ROSTER_MUTANTS = {
 MUTANTS.update(PHONE_ROSTER_MUTANTS)
 PACKAGES.update({name: "agent/mobile:TestPhoneFollowsTheAnchorSet$" for name in PHONE_ROSTER_MUTANTS})
 PACKAGES["mobileRelayPortIgnored"] = "agent/mobile:TestPhone(FollowsTheAnchorSet|TakesTheRelayPort)"
-MUTANTS["mobilePinsAfterTrusted"] = [("agent/mobile/mobile.go", "\tif !trusted {\n\t\tset = anchortls.With(set, c.pins)", "\tif true {\n\t\tset = anchortls.With(set, c.pins)")]
+MUTANTS["mobilePinsAfterTrusted"] = [("agent/chain/live.go", "\tif !trusted {\n\t\tk = anchortls.With(k, l.Settings.Pins)", "\tif true {\n\t\tk = anchortls.With(k, l.Settings.Pins)")]
 PACKAGES["mobilePinsAfterTrusted"] = "agent/mobile:TestPhonePinsOnlyUntilTrusted"
 MUTANTS["mobileTrustPeriodUnbounded"] = [("agent/mobile/settings.go", " || !config.TrustWithinTenure(s.TrustPeriod) ||", " ||")]
 PACKAGES["mobileTrustPeriodUnbounded"] = "agent/mobile:TestSettings"
@@ -3265,9 +3265,9 @@ REVIEW_ROSTER_MUTANTS = {
     "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],
     "memberRosterUnsubscribed": [("agent/run/member.go", "\tsrc.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })", "\t_, _, _, _ = src, set, client, maxAnswer")],
     "rosterChangeNoWake": [("agent/run/run.go", "\tcase a.moved <- struct{}{}:\n\tdefault:", "\tdefault:")],
-    "mobileEntryAnchorDropped": [("agent/mobile/mobile.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fc)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, c.fc)}")],
-    "mobileSourcesNotSwapped": [("agent/mobile/mobile.go", "\tif err := c.pinned.SetSources(sources, nil); err != nil {", "\tif err := c.pinned.SetSources(sources[:0:0], nil); false && err != nil {")],
-    "mobileServerAnchorsStatic": [("agent/mobile/mobile.go", "\tc.server.SetAnchors(serverAnchors(&r, c.client))\n", "")],
+    "mobileEntryAnchorDropped": [("agent/chain/live.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, l.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, l.fresh)}")],
+    "mobileSourcesNotSwapped": [("agent/chain/live.go", "\tif err := l.Pinned.SetSources(sources, tips); err != nil {", "\tif err := l.Pinned.SetSources(sources[:0:0], tips); false && err != nil {")],
+    "mobileServerAnchorsStatic": [("agent/mobile/mobile.go", "\tc.server.SetAnchors(serverAnchors(r, c.HTTP))\n", "")],
     "mobileRetargetWhileStale": [("agent/mobile/mobile.go", "\tif i.installed.Load() {\n\t\ti.target(via)", "\tif true {\n\t\ti.target(via)")],
 }
 MUTANTS.update(REVIEW_ROSTER_MUTANTS)
@@ -3380,7 +3380,7 @@ PULSE_SET_CHANGE_MUTANTS = {
     "followClimbKeepsSince": [("follow/climb.go", "\tp.f.since = 0\n", "")],
     "followBoundNoDrift": [("follow/follow.go", ".Add(f.trust + f.drift))) {", ".Add(f.trust))) {")],
     "gateDriftOptional": [("gate/gate.go", " || cfg.Drift <= 0 ||", " ||")],
-    "mobileNoLive": [("agent/mobile/mobile.go", "\tc.pinned.SetLive(c.gate.Live)\n", "")],
+    "mobileNoLive": [("agent/mobile/mobile.go", "\tc.Pinned.SetLive(c.Gate.Live)\n", "")],
     "cliClimbToHighest": [("cli/pulse.go", "\t\t\tlow = min(low, ahead[i].Pulse.Height)", "\t\t\tlow = max(low, ahead[i].Pulse.Height)")],
     "followClimbNoSince": [("follow/climb.go", "\tp.f.since = p.open()\n", "")],
     "followHeadNoSince": [("follow/pinned.go", "\t\tp.f.since = p.open()\n", "")],
@@ -3573,8 +3573,8 @@ PACKAGES.update({"staleKeepsForward": "agent/run:TestAddressed", "forwardNotWire
 
 MUTANTS["phoneSettleErrorReplaces"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())", "\tif serr := r.settle(); serr != nil {\n\t\terr = serr\n\t}")]
 MUTANTS["phoneSettleErrorRetries"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())\n\tif ok {", "\terr = errors.Join(err, r.settle())\n\tif ok && err == nil {")]
-MUTANTS["phoneRebuildErrorDropped"] = [("agent/mobile/mobile.go", "\t\treturn fmt.Errorf(\"anchors: %w\", err)\n", "\t\treturn nil\n")]
-MUTANTS["phoneSettleSwallows"] = [("agent/mobile/mobile.go", "\tc.noteTimed(c.gate.Timed())\n\treturn err\n", "\tc.noteTimed(c.gate.Timed())\n\t_ = err\n\treturn nil\n")]
+MUTANTS["phoneRebuildErrorDropped"] = [("agent/chain/live.go", "\t\treturn fmt.Errorf(\"anchors: %w\", err)\n", "\t\treturn nil\n")]
+MUTANTS["phoneSettleSwallows"] = [("agent/mobile/mobile.go", "\tc.NoteTimed(c.Gate.Timed())\n\treturn err\n", "\tc.NoteTimed(c.Gate.Timed())\n\t_ = err\n\treturn nil\n")]
 PACKAGES["phoneSettleSwallows"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
 MUTANTS["forwardNoop"] = [("agent/run/run.go", "\tinst.names, inst.forward = p.names.Set, p.names.SetUpstream\n", "\tinst.names, inst.forward = p.names.Set, func(*dnsd.Upstream) {}\n")]
 PACKAGES.update({"phoneSettleErrorReplaces": "agent/mobile:TestRoundSettleError", "phoneSettleErrorRetries": "agent/mobile:TestRoundSettleError",
@@ -3604,18 +3604,18 @@ MUTANTS["checkStatusKeepsBody"] = [("anchortls/client.go", "\tres.Body.Close()\n
 PACKAGES.update({"checkStatusPassesAll": "anchortls:TestCheckStatus", "rpcClientNoStatus": "anchor:TestRPCClientShowsTheAnchorsRefusal", "checkStatusKeepsBody": "anchortls:TestCheckStatusFreesTheConnection"})
 
 MUTANTS["agentTLSWallClock"] = [("agent/chain/live.go", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, time.Now), cfg.Options)")]
-MUTANTS["phoneTLSWallClock"] = [("agent/mobile/mobile.go", "\tnow := func() time.Time { return c.gate.Now() }\n\treturn anchortls.NewClient(", "\tnow := func() time.Time { return time.Now() }\n\treturn anchortls.NewClient(")]
-MUTANTS["phoneTLSNeverExpires"] = [("agent/mobile/mobile.go", "\tnow := func() time.Time { return c.gate.Now() }\n\treturn anchortls.NewClient(", "\tnow := func() time.Time { return time.Unix(0, 0) }\n\treturn anchortls.NewClient(")]
+MUTANTS["phoneTLSWallClock"] = [("agent/chain/live.go", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, time.Now), cfg.Options)")]
+MUTANTS["phoneTLSNeverExpires"] = [("agent/chain/live.go", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, func() time.Time { return time.Unix(0, 0) }), cfg.Options)")]
 MUTANTS["agentKeepsIdleAtTime"] = [("agent/chain/live.go", "\tif timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()", "\tif false && timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()")]
 MUTANTS["agentClosesIdleEveryStep"] = [("agent/chain/live.go", "\tif timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()", "\tif timed {\n\t\tl.HTTP.CloseIdleConnections()")]
-MUTANTS["phoneKeepsIdleAtTime"] = [("agent/mobile/mobile.go", "\tif timed && !c.timed {\n\t\tc.client.CloseIdleConnections()", "\tif false && timed && !c.timed {\n\t\tc.client.CloseIdleConnections()")]
+MUTANTS["phoneKeepsIdleAtTime"] = [("agent/chain/live.go", "\tif timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()", "\tif false && timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()")]
 PACKAGES.update({"phoneTLSWallClock": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime", "phoneTLSNeverExpires": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime",
                  "agentKeepsIdleAtTime": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown", "agentClosesIdleEveryStep": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown",
                  "phoneKeepsIdleAtTime": "agent/mobile:TestPhoneIdleConnectionsCloseWhenTimeIsKnown"})
 
 MUTANTS["agentStepUnwired"] = [("agent/chain/chain.go", "\ttimed := c.NoteTimed(c.Gate.Timed())", "\ttimed := c.Gate.Timed()")]
-MUTANTS["phoneSettleUnwired"] = [("agent/mobile/mobile.go", "\tc.noteTimed(c.gate.Timed())\n\treturn err\n", "\treturn err\n")]
-MUTANTS["phoneClosesIdleEveryRound"] = [("agent/mobile/mobile.go", "\tif timed && !c.timed {\n\t\tc.client.CloseIdleConnections()", "\tif timed {\n\t\tc.client.CloseIdleConnections()")]
+MUTANTS["phoneSettleUnwired"] = [("agent/mobile/mobile.go", "\tc.NoteTimed(c.Gate.Timed())\n\treturn err\n", "\treturn err\n")]
+MUTANTS["phoneClosesIdleEveryRound"] = [("agent/chain/live.go", "\tif timed && !l.timed {\n\t\tl.HTTP.CloseIdleConnections()", "\tif timed {\n\t\tl.HTTP.CloseIdleConnections()")]
 PACKAGES.update({"agentStepUnwired": "agent/chain:TestStepClosesIdleConnectionsOnceTimed", "phoneSettleUnwired": "agent/mobile:TestPhoneSettleClosesIdleConnectionsOnceTimed",
                  "phoneClosesIdleEveryRound": "agent/mobile:TestPhone.*IdleConnections.*"})
 PACKAGES["agentTLSWallClock"] = "agent/chain:TestNodeChecksAnchorsOnTheGatesTime"
@@ -3639,7 +3639,7 @@ MUTANTS["stepSettleResetsOk"] = [("agent/chain/chain.go", "(ok bool, err error) 
 MUTANTS["stepDropsSettle"] = [("agent/chain/chain.go", "(ok bool, err error) (bool, error) {\n\treturn ok, errors.Join(err, c.settle())", "(ok bool, err error) (bool, error) {\n\tc.settle()\n\treturn ok, err")]
 PACKAGES.update({"stepSettleResetsOk": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle", "stepDropsSettle": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle"})
 
-MUTANTS["headerCheckIgnoresStop"] = [("agent/chain/live.go", "\tctx, cancel := context.WithTimeout(l.cfg.Ctx, l.cfg.Check)", "\tctx, cancel := context.WithTimeout(context.Background(), l.cfg.Check)")]
+MUTANTS["headerCheckIgnoresStop"] = [("agent/chain/live.go", "\tctx, cancel := context.WithTimeout(l.Settings.Ctx, l.Settings.Check)", "\tctx, cancel := context.WithTimeout(context.Background(), l.Settings.Check)")]
 MUTANTS["roundSkipsSettle"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\treturn c.Gate.Round(ctx, anchors, height)")]
 PACKAGES.update({"headerCheckIgnoresStop": "agent/chain:TestHeaderCheckStopsWithTheProcess", "roundSkipsSettle": "agent/chain:TestRound.*"})
 

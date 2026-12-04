@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"github.com/crn4/writ/agent/chain"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -117,9 +118,9 @@ func (i *idleCounter) CloseIdleConnections() { i.closed++ }
 
 func TestPhoneIdleConnectionsCloseWhenTimeIsKnown(t *testing.T) {
 	idle := &idleCounter{}
-	c := &Core{client: &http.Client{Transport: idle}}
+	c := &chain.Live{HTTP: &http.Client{Transport: idle}}
 	for _, timed := range []bool{false, true, true, false, true} {
-		c.noteTimed(timed)
+		c.NoteTimed(timed)
 	}
 	if idle.closed != 2 {
 		t.Fatalf("idle connections closed %d times on two steps to a known time", idle.closed)

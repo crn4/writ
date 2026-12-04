@@ -439,7 +439,7 @@ func TestPhone(t *testing.T) {
 	asleep := p.core.Status().ServerSeen
 	clk.sleep(ttl + 2*time.Second)
 	p.core.Wake()
-	if p.core.gate.Fresh() || len(p.peers()) != 0 {
+	if p.core.Gate.Fresh() || len(p.peers()) != 0 {
 		t.Fatal("the tunnel is up after a sleep longer than the TTL")
 	}
 	took = within(t, ttl, "the server after waking", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
@@ -1073,7 +1073,7 @@ func TestWritePhoneDataDirFixture(t *testing.T) {
 		}
 		r, err := decodeRoot(raw)
 		blocks, _ := os.Stat(filepath.Join(dir, ledgerDir, "blocks"))
-		return err == nil && r.trust.Height > top && blocks != nil && blocks.Size() > 0 && p.core.gate.Granted() > 0
+		return err == nil && r.trust.Height > top && blocks != nil && blocks.Size() > 0 && p.core.Gate.Granted() > 0
 	})
 	p.core.Stop()
 	r, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))

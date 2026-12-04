@@ -33,7 +33,7 @@ func serverAnchors(r *roster.Roster, client *http.Client) []reach.Anchor {
 
 func (c *Core) serverConfig(r *roster.Roster) reach.Config {
 	s := &c.set
-	anchors := serverAnchors(r, c.client)
+	anchors := serverAnchors(r, c.HTTP)
 	return reach.Config{ChainID: c.net.ChainID(), Key: c.signer, Timeout: time.Duration(s.Freshness.Timeout), MaxTargets: 1,
 		Switch: time.Duration(s.ServerSwitch), Session: time.Duration(s.ServerSession), Hold: time.Duration(s.ServerLookup),
 		Anchors: anchors, Book: &reach.Book{}, Set: c.setServer, Routable: routable, Log: c.log,

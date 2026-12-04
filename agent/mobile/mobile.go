@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -61,6 +60,7 @@ type OpenTUN func(mtu int) (tun.Device, error)
 const tapFrames = 32
 
 type Core struct {
+	*chain.Live
 	net        *bundle.Network
 	node       op.PubKey
 	signer     *sig.PrivateKey
@@ -72,8 +72,6 @@ type Core struct {
 	log        *slog.Logger
 	logs       *ring
 	l          *ledger.Ledger
-	pinned     *follow.Pinned
-	gate       *gate.Gate
 	tun        *tunnel.Tunnel
 	bind       *reflex.Bind
 	d          *daemon.Daemon[daemon.Plan]
@@ -93,7 +91,6 @@ type Core struct {
 	reround    atomic.Bool
 	looked     atomic.Pointer[lookedAt]
 	pins       []fresh.Anchor
-	anchors    atomic.Pointer[[]fresh.Anchor]
 	root       root
 	trust      follow.Trust
 	head       atomic.Pointer[follow.Trust]
@@ -105,14 +102,8 @@ type Core struct {
 	relayAt    atomic.Int32
 	entry      []roster.Boot
 	relayPort  uint16
-	roster     atomic.Pointer[roster.Roster]
-	rostered   uint64
-	unpinned   bool
-	timed      bool
 	server     *reach.Worker
 	inst       *installer
-	client     *http.Client
-	fc         *http.Client
 	cancel     context.CancelFunc
 	done       chan struct{}
 	stop       sync.Once
@@ -216,9 +207,6 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if int64(c.l.Height()) == c.trust.Height {
 		c.head.Store(&c.trust)
 	}
-	if err = c.publish(false); err != nil {
-		return nil, err
-	}
 	c.ipv4.Store(ownIPv4(c.l.State(), c.node.ID()))
 	c.choice = newChoices(filepath.Join(dir, GatewaysFile), n.Genesis.Params.NetworkPrefix, set.RoutesMax, c.l, c.node.ID())
 	if err := c.choice.load(); err != nil {
@@ -235,18 +223,12 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	return c, nil
 }
 
-func (c *Core) check(height uint64, hash [32]byte) (fresh.Head, error) {
-	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(c.set.Check))
-	defer cancel()
-	return c.pinned.Head(ctx, height, hash)
-}
-
-func (c *Core) sets(height uint64) ([]fresh.Signer, bool) {
-	anchors, ok := c.l.AnchorsAfter(height)
-	if !ok {
-		return nil, false
-	}
-	return anchortls.Signers(c.l.State(), anchors)
+func (c *Core) liveConfig() chain.LiveConfig {
+	s := &c.set
+	return chain.LiveConfig{ChainID: c.net.ChainID(), Ledger: c.l, Pins: c.pins, Boot: c.entry, RelayPort: c.relayPort,
+		Options:      anchortls.Options{IdleConns: 2, IdleTimeout: time.Minute, MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
+		FreshTimeout: time.Duration(s.Freshness.Timeout), Blocks: time.Duration(s.Blocks), MaxAnswer: s.MaxAnswer, Check: time.Duration(s.Check),
+		Source: "network package", Ctx: c.ctx, Log: c.log}
 }
 
 func (c *Core) snapshot() *chain.Snapshot {
@@ -272,33 +254,30 @@ func (c *Core) boot(r *root) bool {
 
 func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) error {
 	s := &c.set
-	now := func() time.Time { return c.gate.Now() }
 	chainID := c.net.ChainID()
-	c.client = c.anchorClient()
-	c.fc = anchortls.WithTimeout(c.client, time.Duration(s.Freshness.Timeout))
-	r := roster.Build(c.l.State(), c.entry, c.relayPort)
-	sources, asked, err := c.links(&r)
+	live, sources, _, asked, err := chain.NewLive(c.liveConfig())
 	if err != nil {
 		return err
 	}
-	c.roster.Store(&r)
-	c.rostered = c.l.Height()
+	c.Live = live
+	r := c.Roster()
 	relays := r.Relays()
 	c.relayList.Store(&relays)
-	if c.pinned, err = follow.NewPinned(c.l, c.trust, sources, now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
+	if c.Pinned, err = follow.NewPinned(c.l, c.trust, sources, c.Now, time.Duration(s.TrustPeriod), time.Duration(s.ClockDrift)); err != nil {
 		return err
 	}
-	c.pinned.SetLog(c.log)
-	c.pinned.SetWitness(time.Duration(s.Witness))
-	c.server = reach.New(c.serverConfig(&r))
-	if c.gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)), Drift: time.Duration(s.ClockDrift),
+	c.Pinned.SetLog(c.log)
+	c.Pinned.SetWitness(time.Duration(s.Witness))
+	c.server = reach.New(c.serverConfig(r))
+	c.SetOnRoster(c.rosterChanged)
+	if c.Gate, err = gate.New(gate.Config{ChainID: chainID, Rule: s.Freshness.Rule(s.TrustPeriod), Timeout: time.Duration(s.Freshness.Timeout), SavePath: filepath.Join(c.dir, freshFile), Trusted: uint64(max(c.net.TrustHeight, 0)), Drift: time.Duration(s.ClockDrift),
 		Log: c.log, LogEvery: time.Duration(s.Freshness.LogEvery)},
-		asked, c.check, c.sets, clk, time.Now); err != nil {
+		asked, c.Check, c.Sets, clk, time.Now); err != nil {
 		return err
 	}
-	c.pinned.SetBase(c.gate.Granted)
-	c.pinned.SetLive(c.gate.Live)
-	if c.gate.Damaged() {
+	c.Pinned.SetBase(c.Gate.Granted)
+	c.Pinned.SetLive(c.Gate.Live)
+	if c.Gate.Damaged() {
 		c.log.Warn("the saved freshness round is damaged; starting stale")
 	}
 	start := time.Now()
@@ -341,7 +320,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	inst := daemon.Install{Installer: c.inst}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, follower{stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}}, inst, flt, c.log); err != nil {
+		src, follower{stepper{c.Pinned}, &rounds{g: c.Gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}}, inst, flt, c.log); err != nil {
 		c.tun.Close()
 		return err
 	}
@@ -368,7 +347,7 @@ func (c *Core) Stop() {
 		<-c.looped
 		<-c.served
 		c.tun.Close()
-		c.client.CloseIdleConnections()
+		c.HTTP.CloseIdleConnections()
 		c.logs.close()
 	})
 }
@@ -395,7 +374,7 @@ func (c *Core) PathChanged() {
 	if err := c.tun.Rebind(); err != nil {
 		c.log.Warn("rebinding the tunnel's sockets", "err", err)
 	}
-	c.client.CloseIdleConnections()
+	c.HTTP.CloseIdleConnections()
 	c.reround.Store(true)
 	c.force.Store(true)
 	c.d.Wake()
@@ -430,26 +409,6 @@ func (c *Core) Reload() error {
 	return err
 }
 
-func (c *Core) anchorClient() *http.Client {
-	now := func() time.Time { return c.gate.Now() }
-	return anchortls.NewClient(anchortls.Client(c.net.ChainID(), c.tlsKeys, now),
-		anchortls.Options{IdleConns: 2, IdleTimeout: time.Minute, MaxHeader: int64(c.set.MaxHeader), HeaderTimeout: time.Duration(c.set.Blocks)})
-}
-
-func (c *Core) tlsKeys() ([]fresh.Anchor, error) { return *c.anchors.Load(), nil }
-
-func (c *Core) publish(trusted bool) error {
-	set, err := anchortls.Anchors(c.l.State())
-	if err != nil {
-		return err
-	}
-	if !trusted {
-		set = anchortls.With(set, c.pins)
-	}
-	c.anchors.Store(&set)
-	return nil
-}
-
 func relayPortOf(n *bundle.Network, fallback uint16) uint16 {
 	if p := n.RelayPort(); p != 0 {
 		return p
@@ -465,42 +424,9 @@ func bootOf(n *bundle.Network) []roster.Boot {
 	return out
 }
 
-func (c *Core) links(r *roster.Roster) ([]follow.Through, []gate.Entry, error) {
-	s := &c.set
-	sources := make([]follow.Through, 0, len(r.Entries))
-	asked := make([]gate.Entry, 0, len(r.Entries))
-	for i := range r.Entries {
-		e := &r.Entries[i]
-		blocks, err := follow.NewHTTPBlocks(e.URL, c.client, time.Duration(s.Blocks), s.MaxAnswer)
-		if err != nil {
-			return nil, nil, err
-		}
-		sources = append(sources, blocks)
-		asked = append(asked, gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, c.fc)})
-	}
-	return sources, asked, nil
-}
-
-func (c *Core) rebuild() error {
-	r := roster.Build(c.l.State(), c.entry, c.relayPort)
-	if old := c.roster.Load(); r.Same(old) {
-		return nil
-	} else if r.Ignored > 0 && old != nil && old.Ignored == 0 {
-		c.log.Warn("the anchors of the network package are not used: every anchor of the set has an address in the state", "packaged", r.Ignored)
-	}
-	sources, asked, err := c.links(&r)
-	if err != nil {
-		return err
-	}
-	if err := c.pinned.SetSources(sources, nil); err != nil {
-		return err
-	}
-	c.gate.SetEndpoints(asked)
-	c.server.SetAnchors(serverAnchors(&r, c.client))
+func (c *Core) rosterChanged(r *roster.Roster) {
+	c.server.SetAnchors(serverAnchors(r, c.HTTP))
 	c.setRelays(r.Relays())
-	c.roster.Store(&r)
-	c.log.Info("the anchors changed", "anchors", r.URLs())
-	return nil
 }
 
 func (c *Core) setRelays(next []netip.AddrPort) {
@@ -526,40 +452,18 @@ func (c *Core) relayAddrs() []netip.AddrPort {
 }
 
 func (c *Core) settle() error {
-	st, _ := c.pinned.Standing()
+	st, _ := c.Pinned.Standing()
 	trusted := st == follow.Trusted
-	err := c.reroster(trusted)
+	err := c.Reroster(trusted)
 	if trusted {
 		c.keepHead()
 	}
-	c.noteTimed(c.gate.Timed())
+	c.NoteTimed(c.Gate.Timed())
 	return err
 }
 
-func (c *Core) noteTimed(timed bool) {
-	if timed && !c.timed {
-		c.client.CloseIdleConnections()
-	}
-	c.timed = timed
-}
-
-func (c *Core) reroster(trusted bool) error {
-	h := c.l.Height()
-	if h == c.rostered && trusted == c.unpinned {
-		return nil
-	}
-	if err := c.publish(trusted); err != nil {
-		return fmt.Errorf("anchor keys: %w", err)
-	}
-	if err := c.rebuild(); err != nil {
-		return fmt.Errorf("anchors: %w", err)
-	}
-	c.rostered, c.unpinned = h, trusted
-	return nil
-}
-
 func (c *Core) keepHead() {
-	last := c.pinned.Last()
+	last := c.Pinned.Last()
 	if last.Height == 0 || int64(c.l.Height()) != last.Height {
 		return
 	}
@@ -827,7 +731,7 @@ var standings = [...]string{follow.Pending: "pending", follow.Trusted: "trusted"
 func (c *Core) Status() Status {
 	ds := c.d.Status()
 	node, wg := c.node, c.wg
-	st := Status{Running: !c.stopped.Load(), Fresh: c.gate.Fresh(), Up: c.installed.Load(), Peers: ds.Peers, Height: ds.Height, Conflicts: c.pinned.Conflicts(),
+	st := Status{Running: !c.stopped.Load(), Fresh: c.Gate.Fresh(), Up: c.installed.Load(), Peers: ds.Peers, Height: ds.Height, Conflicts: c.Pinned.Conflicts(),
 		Node: nodeString(node), WireGuard: hex.EncodeToString(wg[:]), Address: netip.AddrFrom16(dataplane.Address(c.net.Genesis.Params.NetworkPrefix, node.Bytes)).String(),
 		Server: c.net.Address.String(), Log: c.logs.snapshot()}
 	select {
@@ -841,7 +745,7 @@ func (c *Core) Status() Status {
 	if f := c.failure.Load(); f != nil {
 		st.Error, st.Code = f.msg, f.code
 	}
-	standing, refusal := c.pinned.Standing()
+	standing, refusal := c.Pinned.Standing()
 	st.Standing = standings[standing]
 	if refusal != nil {
 		st.Refusal, st.Code = refusal.Error(), refusedCode(refusal)
@@ -872,11 +776,11 @@ func (c *Core) Status() Status {
 	st.DNS, st.DNSServers = c.res.mode()
 	st.DNSGateway = c.res.gatewayStats()
 	st.DNSAddress = VirtualDNS(c.net.Genesis.Params.NetworkPrefix).String()
-	st.Version, st.FreshLeft = buildinfo.Revision(), int64(c.gate.Left().Seconds())
-	if at, ok := c.gate.LastRound(); !at.IsZero() {
+	st.Version, st.FreshLeft = buildinfo.Revision(), int64(c.Gate.Left().Seconds())
+	if at, ok := c.Gate.LastRound(); !at.IsZero() {
 		st.LastRound, st.RoundOK = at.Unix(), ok
 	}
-	st.Anchors = statusd.Anchors(c.gate.Tries(nil))
+	st.Anchors = statusd.Anchors(c.Gate.Tries(nil))
 	st.Devices = []statusd.Peer{}
 	if v := c.devices.Load(); v != nil {
 		st.Protocol = v.Protocol

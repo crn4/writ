@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"crypto/rand"
+	"github.com/crn4/writ/agent/chain"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -133,7 +134,7 @@ func TestServerPolicyAndKnownAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg := netip.MustParseAddrPort("192.168.1.10:51820")
-	c := &Core{net: &bundle.Network{Endpoint: pkg, Server: srv}, ends: &endpoints{}, set: DefaultSettings()}
+	c := &Core{Live: &chain.Live{}, net: &bundle.Network{Endpoint: pkg, Server: srv}, ends: &endpoints{}, set: DefaultSettings()}
 	cfg := c.serverConfig(&roster.Roster{})
 	if p := cfg.Policy; !p.Public || p.Usable(netip.MustParseAddrPort("10.0.0.1:51820")) {
 		t.Fatalf("the phone's policy takes private addresses: %+v", p)

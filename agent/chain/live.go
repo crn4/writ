@@ -39,7 +39,7 @@ type Live struct {
 	Gate     *gate.Gate
 	HTTP     *http.Client
 	fresh    *http.Client
-	cfg      LiveConfig
+	Settings LiveConfig
 	keys     atomic.Pointer[[]fresh.Anchor]
 	roster   atomic.Pointer[roster.Roster]
 	onRoster func(*roster.Roster)
@@ -49,14 +49,14 @@ type Live struct {
 }
 
 func NewLive(cfg LiveConfig) (*Live, []follow.Through, []follow.Tip, []gate.Entry, error) {
-	l := &Live{Ledger: cfg.Ledger, cfg: cfg, rostered: cfg.Ledger.Height()}
-	if err := l.publish(false); err != nil {
+	l := &Live{Ledger: cfg.Ledger, Settings: cfg, rostered: cfg.Ledger.Height()}
+	if err := l.Publish(false); err != nil {
 		return nil, nil, nil, nil, err
 	}
 	l.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)
 	l.fresh = anchortls.WithTimeout(l.HTTP, cfg.FreshTimeout)
 	r := l.build()
-	sources, tips, endpoints, err := l.links(&r)
+	sources, tips, endpoints, err := l.Links(&r)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -73,13 +73,13 @@ func (l *Live) Keys() ([]fresh.Anchor, error) {
 	return nil, ErrKeys
 }
 
-func (l *Live) publish(trusted bool) error {
+func (l *Live) Publish(trusted bool) error {
 	k, err := gate.Anchors(l.Ledger.State())
 	if err != nil {
 		return err
 	}
 	if !trusted {
-		k = anchortls.With(k, l.cfg.Pins)
+		k = anchortls.With(k, l.Settings.Pins)
 	}
 	l.keys.Store(&k)
 	return nil
@@ -90,30 +90,30 @@ func (l *Live) Roster() *roster.Roster { return l.roster.Load() }
 func (l *Live) SetOnRoster(f func(*roster.Roster)) { l.onRoster = f }
 
 func (l *Live) build() roster.Roster {
-	r := roster.Build(l.Ledger.State(), l.cfg.Boot, l.cfg.RelayPort)
+	r := roster.Build(l.Ledger.State(), l.Settings.Boot, l.Settings.RelayPort)
 	if r.Ignored > 0 {
 		if old := l.roster.Load(); old == nil {
-			l.cfg.Log.Info("the anchors of the "+l.cfg.Source+" are only the first contact: every anchor of the set has an address in the state", "listed", r.Ignored)
+			l.Settings.Log.Info("the anchors of the "+l.Settings.Source+" are only the first contact: every anchor of the set has an address in the state", "listed", r.Ignored)
 		} else if old.Ignored == 0 {
-			l.cfg.Log.Warn("the anchors of the "+l.cfg.Source+" are not used: every anchor of the set has an address in the state", "listed", r.Ignored)
+			l.Settings.Log.Warn("the anchors of the "+l.Settings.Source+" are not used: every anchor of the set has an address in the state", "listed", r.Ignored)
 		}
 	}
 	return r
 }
 
-func (l *Live) links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
+func (l *Live) Links(r *roster.Roster) ([]follow.Through, []follow.Tip, []gate.Entry, error) {
 	sources := make([]follow.Through, 0, len(r.Entries))
 	var tips []follow.Tip
 	endpoints := make([]gate.Entry, 0, len(r.Entries))
 	for i := range r.Entries {
 		e := &r.Entries[i]
-		s, err := follow.NewHTTPBlocks(e.URL, l.HTTP, l.cfg.Blocks, l.cfg.MaxAnswer)
+		s, err := follow.NewHTTPBlocks(e.URL, l.HTTP, l.Settings.Blocks, l.Settings.MaxAnswer)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		sources = append(sources, s)
-		if l.cfg.MaxStatus > 0 {
-			tip, err := follow.NewHTTPTip(e.URL, l.HTTP, l.cfg.MaxStatus)
+		if l.Settings.MaxStatus > 0 {
+			tip, err := follow.NewHTTPTip(e.URL, l.HTTP, l.Settings.MaxStatus)
 			if err != nil {
 				return nil, nil, nil, err
 			}
@@ -129,7 +129,7 @@ func (l *Live) rebuild() error {
 	if r.Same(l.roster.Load()) {
 		return nil
 	}
-	sources, tips, endpoints, err := l.links(&r)
+	sources, tips, endpoints, err := l.Links(&r)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (l *Live) rebuild() error {
 	}
 	l.Gate.SetEndpoints(endpoints)
 	l.roster.Store(&r)
-	l.cfg.Log.Info("the anchors changed", "anchors", r.URLs())
+	l.Settings.Log.Info("the anchors changed", "anchors", r.URLs())
 	if l.onRoster != nil {
 		l.onRoster(&r)
 	}
@@ -150,7 +150,7 @@ func (l *Live) Reroster(trusted bool) error {
 	if h == l.rostered && trusted == l.unpinned {
 		return nil
 	}
-	if err := l.publish(trusted); err != nil {
+	if err := l.Publish(trusted); err != nil {
 		return fmt.Errorf("anchor keys: %w", err)
 	}
 	if err := l.rebuild(); err != nil {
@@ -177,7 +177,7 @@ func (l *Live) Sets(height uint64) ([]fresh.Signer, bool) {
 }
 
 func (l *Live) Check(height uint64, hash [32]byte) (fresh.Head, error) {
-	ctx, cancel := context.WithTimeout(l.cfg.Ctx, l.cfg.Check)
+	ctx, cancel := context.WithTimeout(l.Settings.Ctx, l.Settings.Check)
 	defer cancel()
 	return l.Pinned.Head(ctx, height, hash)
 }

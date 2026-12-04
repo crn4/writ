@@ -21,7 +21,7 @@ func TestRoundKeepsItsErrorBesideAFailedSettle(t *testing.T) {
 	rc := rostertest.New(t, "a")
 	l := rc.Ledger(t, t.TempDir())
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
-	_, _, endpoints, err := c.links(c.Roster())
+	_, _, endpoints, err := c.Links(c.Roster())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestRoundKeepsItsErrorBesideAFailedSettle(t *testing.T) {
 	}
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.cfg.MaxAnswer = 0
+	c.Settings.MaxAnswer = 0
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 	keys, err := gate.Anchors(l.State())

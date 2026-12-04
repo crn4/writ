@@ -101,7 +101,7 @@ func TestRosterFollowsTheState(t *testing.T) {
 		if got := len(c.Pinned.Tips()); got != len(s.urls) {
 			t.Fatalf("%s: %d tips", s.name, got)
 		}
-		if _, _, endpoints, err := c.links(r); err != nil || !entriesMatch(endpoints, r) {
+		if _, _, endpoints, err := c.Links(r); err != nil || !entriesMatch(endpoints, r) {
 			t.Fatalf("%s: the gate's entries do not carry the anchors of the list: %v", s.name, err)
 		}
 		if i > 0 && (len(seen) != i || seen[i-1] != r) {
@@ -193,7 +193,7 @@ func TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := c.Roster()
-	c.cfg.MaxAnswer = 0
+	c.Settings.MaxAnswer = 0
 	if err := c.settle(); err == nil || c.Roster() != before {
 		t.Fatalf("a rebuild that cannot take the new anchors: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestAStepKeepsTheClimbsResultBesideAFailedSettle(t *testing.T) {
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.cfg.MaxAnswer = 0
+	c.Settings.MaxAnswer = 0
 	ok, err := c.climbed(true, nil)
 	if !ok || err == nil {
 		t.Fatalf("a climb that went up with a failed settle: %v %v", ok, err)
@@ -225,7 +225,7 @@ func TestRoundSettlesAfterItself(t *testing.T) {
 	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
 	rc.Upgrade(t, l)
 	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
-	c.cfg.MaxAnswer = 0
+	c.Settings.MaxAnswer = 0
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
 	keys, err := gate.Anchors(l.State())
@@ -255,7 +255,7 @@ func TestHeaderCheckStopsWithTheProcess(t *testing.T) {
 	}
 	stopped, stop := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, stop)
-	c.cfg.Ctx, c.cfg.Check = stopped, time.Minute
+	c.Settings.Ctx, c.Settings.Check = stopped, time.Minute
 	start := time.Now()
 	if _, err := c.Check(l.Height()+1, [32]byte{1}); err == nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("a header check after the process stopped: %v after %v", err, time.Since(start))

@@ -127,7 +127,7 @@ func startsOn(t *testing.T, fixture string) {
 	if err != nil {
 		t.Fatalf("a data dir of an earlier build does not start: %v", err)
 	}
-	damaged := c.gate.Damaged()
+	damaged := c.Gate.Damaged()
 	c.Stop()
 	logs, err := os.ReadFile(filepath.Join(dir, LogFile))
 	if err != nil {
@@ -186,7 +186,7 @@ func keepsChain(t *testing.T, fixture string) {
 	if err != nil {
 		t.Fatalf("a data dir that followed a chain does not start: %v", err)
 	}
-	height, trust, used, granted := c.l.Height(), c.root.trust, c.trust, c.gate.Granted()
+	height, trust, used, granted := c.l.Height(), c.root.trust, c.trust, c.Gate.Granted()
 	c.Stop()
 	logs, err := os.ReadFile(filepath.Join(dir, LogFile))
 	if err != nil {
