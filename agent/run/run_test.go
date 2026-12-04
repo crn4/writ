@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
+	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 
@@ -53,12 +54,14 @@ func (a *applier) Stale() { a.stale++ }
 func TestAddressed(t *testing.T) {
 	var asked []netip.Addr
 	var names []*dns.Table
+	var forwards []*dnsd.Upstream
 	listened, refused := 0, 0
 	tn := &applier{}
 	a := &addressed{Installer: tn, assign: func(x netip.Addr) error {
 		asked = append(asked, x)
 		return nil
-	}, listen: func() { listened++ }, names: func(t *dns.Table) { names = append(names, t) }, refused: func() { refused++ }}
+	}, listen: func() { listened++ }, names: func(t *dns.Table) { names = append(names, t) }, refused: func() { refused++ },
+		forward: func(u *dnsd.Upstream) { forwards = append(forwards, u) }}
 	c := &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}
 	table := new(dns.Table)
 	for range 2 {
@@ -77,8 +80,8 @@ func TestAddressed(t *testing.T) {
 		t.Fatalf("asked %v, applied %d, DNS asked for %d times", asked, tn.applied, listened)
 	}
 	a.Stale()
-	if len(names) != 4 || names[2] != table || names[3] != nil || tn.stale != 1 {
-		t.Fatalf("names %v, stale %d", names, tn.stale)
+	if len(names) != 4 || names[2] != table || names[3] != nil || tn.stale != 1 || len(forwards) != 1 || forwards[0] != nil {
+		t.Fatalf("names %v, forwards %v, stale %d", names, forwards, tn.stale)
 	}
 	tn.fail = errors.New("install failed")
 	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err == nil || len(names) != 4 || refused != 3 {
@@ -300,5 +303,31 @@ func TestExitUpstream(t *testing.T) {
 	cfg.Exit.Resolvers = nil
 	if exitUpstream(&cfg, p, exit, in) != nil {
 		t.Fatal("forwarding without resolvers")
+	}
+}
+
+func TestForwardingFollowsFreshness(t *testing.T) {
+	cfg := config.Default()
+	cfg.DNS.Enabled = true
+	g := genesis.Genesis{Params: params.Default()}
+	p := &plane{}
+	tn := &applier{}
+	inst := &addressed{Installer: tn}
+	if err := p.openNames(&cfg, &g, inst); err != nil {
+		t.Fatal(err)
+	}
+	defer p.names.Close()
+	up := &dnsd.Upstream{Resolvers: []netip.Addr{netip.MustParseAddr("192.0.2.53")}, Port: 53}
+	inst.chosen = func(*dataplane.Config, []dataplane.Choice, []dataplane.ChoiceState) { p.names.SetUpstream(up) }
+	plan := daemon.Plan{Config: &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}, Names: new(dns.Table)}
+	if _, err := inst.Apply(plan); err != nil || !p.names.Forwarding() {
+		t.Fatalf("a fresh plan with an exit: forwarding %v, %v", p.names.Forwarding(), err)
+	}
+	inst.Stale()
+	if p.names.Forwarding() {
+		t.Fatal("a stale node still forwards DNS")
+	}
+	if _, err := inst.Apply(plan); err != nil || !p.names.Forwarding() {
+		t.Fatalf("fresh again: forwarding %v, %v", p.names.Forwarding(), err)
 	}
 }

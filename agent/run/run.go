@@ -115,6 +115,7 @@ type addressed struct {
 	assign  func(netip.Addr) error
 	listen  func()
 	names   func(*dns.Table)
+	forward func(*dnsd.Upstream)
 	routes  func([]op.Prefix)
 	view    func(c *dataplane.Config, names *dns.Table, protocol uint64)
 	chosen  func(p *dataplane.Config, c []dataplane.Choice, s []dataplane.ChoiceState)
@@ -169,6 +170,9 @@ func (t *addressed) Stale() {
 	}
 	if t.names != nil {
 		t.names(nil)
+	}
+	if t.forward != nil {
+		t.forward(nil)
 	}
 	t.Installer.Stale()
 }
@@ -697,7 +701,7 @@ func (p *plane) openNames(cfg *config.Config, g *genesis.Genesis, inst *addresse
 		Pause: time.Duration(cfg.DNS.Pause), Inflight: cfg.Exit.Inflight}); err != nil {
 		return err
 	}
-	inst.names = p.names.Set
+	inst.names, inst.forward = p.names.Set, p.names.SetUpstream
 	if p.parent != nil {
 		inst.listen = p.listenAndCheck
 	}

@@ -225,3 +225,30 @@ func TestPhoneAsksTheAnchorsOfTheState(t *testing.T) {
 		t.Fatalf("a relay change while not installed set gateways: %v %+v", c.relayAddrs(), c.ends.relayed())
 	}
 }
+
+func TestPhoneSettleReportsAFailedRebuild(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
+	if err := c.settle(); err != nil {
+		t.Fatal(err)
+	}
+	before := c.roster.Load()
+	rc.Upgrade(t, c.l)
+	rc.Change(t, c.l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	answer := c.set.MaxAnswer
+	c.set.MaxAnswer = 0
+	if err := c.settle(); err == nil || c.roster.Load() != before {
+		t.Fatalf("a rebuild that cannot reach the new anchors: %v", err)
+	}
+	var err error
+	if c.pinned, err = follow.NewPinned(c.l, follow.Trust{Height: int64(c.l.Height())}, []follow.Through{&follow.HTTPBlocks{}}, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.settle(); err == nil || c.root.trust.Height != int64(c.l.Height()) || c.head.Load() == nil {
+		t.Fatalf("a trusted head is not kept while the anchors cannot be rebuilt: %v, root %d of %d", err, c.root.trust.Height, c.l.Height())
+	}
+	c.set.MaxAnswer = answer
+	if err := c.settle(); err != nil || c.roster.Load() == before {
+		t.Fatalf("the change is not taken after the failure: %v", err)
+	}
+}

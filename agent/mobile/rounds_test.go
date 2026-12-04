@@ -2,10 +2,12 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
@@ -15,13 +17,14 @@ import (
 type fakeGate struct {
 	due, pass bool
 	rounds    int
+	err       error
 }
 
 func (g *fakeGate) Due(uint64) bool { return g.due }
 func (g *fakeGate) Fresh() bool     { return g.pass }
 func (g *fakeGate) Round(context.Context, []fresh.Anchor, func() uint64) (bool, error) {
 	g.rounds++
-	return g.pass, nil
+	return g.pass, g.err
 }
 
 func TestRoundRetry(t *testing.T) {
@@ -29,7 +32,7 @@ func TestRoundRetry(t *testing.T) {
 	var force atomic.Bool
 	settled := 0
 	now := time.Unix(1_800_000_000, 0)
-	r := &rounds{g: g, settle: func() { settled++ }, force: &force, now: func() time.Time { return now }, base: 40 * time.Millisecond, most: 100 * time.Millisecond}
+	r := &rounds{g: g, settle: func() error { settled++; return nil }, force: &force, now: func() time.Time { return now }, base: 40 * time.Millisecond, most: 100 * time.Millisecond}
 	if r.Due(0) {
 		t.Fatal("due before any round")
 	}
@@ -59,6 +62,24 @@ func TestRoundRetry(t *testing.T) {
 	g.due = true
 	if !r.Due(0) {
 		t.Fatal("the gate's own schedule is ignored")
+	}
+}
+
+func TestRoundSettleError(t *testing.T) {
+	broken := errors.New("anchor keys")
+	var force atomic.Bool
+	g := &fakeGate{pass: true}
+	now := time.Unix(1_800_000_000, 0)
+	r := &rounds{g: g, settle: func() error { return broken }, force: &force, now: func() time.Time { return now }, base: 40 * time.Millisecond, most: 100 * time.Millisecond}
+	ok, err := r.Round(context.Background(), nil, nil)
+	now = now.Add(time.Second)
+	if !ok || !errors.Is(err, broken) || r.Due(0) {
+		t.Fatalf("a passed round with a failed settle: %v %v, a retry due %v", ok, err, r.Due(0))
+	}
+	g = &fakeGate{err: fresh.ErrTrust}
+	r = &rounds{g: g, settle: func() error { return broken }, force: &force, now: time.Now, base: 40 * time.Millisecond, most: 100 * time.Millisecond}
+	if ok, err := r.Round(context.Background(), nil, nil); ok || !errors.Is(err, broken) || !errors.Is(err, fresh.ErrTrust) || follow.Code(err) != "expired" {
+		t.Fatalf("a round the gate refused for trust with a failed settle: %v %v", ok, err)
 	}
 }
 

@@ -566,21 +566,32 @@ func (c *Core) relayAddrs() []netip.AddrPort {
 	return nil
 }
 
-func (c *Core) settle() {
+func (c *Core) settle() error {
 	st, _ := c.pinned.Standing()
 	trusted := st == follow.Trusted
-	if h := c.l.Height(); h != c.rostered || trusted != c.unpinned {
-		if err := c.publish(trusted); err != nil {
-			c.log.Warn("anchor keys", "err", err)
-		} else if err := c.rebuild(); err != nil {
-			c.log.Warn("anchors", "err", err)
-		} else {
-			c.rostered, c.unpinned = h, trusted
-		}
+	err := c.reroster(trusted)
+	if trusted {
+		c.keepHead()
 	}
-	if !trusted {
-		return
+	return err
+}
+
+func (c *Core) reroster(trusted bool) error {
+	h := c.l.Height()
+	if h == c.rostered && trusted == c.unpinned {
+		return nil
 	}
+	if err := c.publish(trusted); err != nil {
+		return fmt.Errorf("anchor keys: %w", err)
+	}
+	if err := c.rebuild(); err != nil {
+		return fmt.Errorf("anchors: %w", err)
+	}
+	c.rostered, c.unpinned = h, trusted
+	return nil
+}
+
+func (c *Core) keepHead() {
 	last := c.pinned.Last()
 	if last.Height == 0 || int64(c.l.Height()) != last.Height {
 		return
@@ -599,7 +610,7 @@ func (c *Core) settle() {
 
 type rounds struct {
 	g       daemon.Gate
-	settle  func()
+	settle  func() error
 	force   *atomic.Bool
 	now     func() time.Time
 	base    time.Duration
@@ -617,7 +628,7 @@ func (r *rounds) Fresh() bool { return r.g.Fresh() }
 
 func (r *rounds) Round(ctx context.Context, anchors []fresh.Anchor, height func() uint64) (bool, error) {
 	ok, err := r.g.Round(ctx, anchors, height)
-	r.settle()
+	err = errors.Join(err, r.settle())
 	if ok {
 		r.wait, r.retryAt = 0, time.Time{}
 	} else {

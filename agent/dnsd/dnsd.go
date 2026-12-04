@@ -60,6 +60,8 @@ func (s *Server) Set(t *dns.Table) { s.table.Store(t) }
 
 func (s *Server) SetUpstream(u *Upstream) { s.up.Store(u) }
 
+func (s *Server) Forwarding() bool { return s.up.Load() != nil }
+
 func (s *Server) forward(from netip.Addr, q []byte) *Upstream {
 	up := s.up.Load()
 	if up == nil || !up.allowed(from) || !dns.Forwardable(q) {

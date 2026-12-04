@@ -1004,7 +1004,7 @@ DNS_MUTANTS = {
     'resolvedAnyRoute': [('agent/resolver/resolved.go', 'name == domain && route == 1', 'name == domain && route == route')],
     'resolvedNoRevert': [('agent/resolver/resolved.go', '\t_, err := r.call(resolvePath, manager, "RevertLink", "i", e.b)', '\tvar err error')],
     'resolvedOptionalDomain': [('agent/resolver/resolved.go', '\t\t{"SetLinkDomains", "ia(sb)", domains.b, true},', '\t\t{"SetLinkDomains", "ia(sb)", domains.b, false},')],
-    'runNamesKeptStale': [('agent/run/run.go', '\tif t.names != nil {\n\t\tt.names(nil)\n\t}\n\tt.Installer.Stale()', '\tt.Installer.Stale()')],
+    'runNamesKeptStale': [('agent/run/run.go', '\tif t.names != nil {\n\t\tt.names(nil)\n\t}\n\tif t.forward != nil {', '\tif t.forward != nil {')],
     'runNamesBeforeInstall': [('agent/run/run.go', '\tif err == nil && t.names != nil {', '\tif t.names != nil {')],
     'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
     'runNoListen': [('agent/run/run.go', '\t\tinst.listen = p.listenAndCheck\n', '')],
@@ -3225,7 +3225,7 @@ PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 
 PHONE_ROSTER_MUTANTS = {
     "mobileRelaysStatic": [("agent/mobile/mobile.go", "\tc.setRelays(r.Relays())\n", "")],
-    "mobileNotRebuilt": [("agent/mobile/mobile.go", "\t\t} else if err := c.rebuild(); err != nil {", "\t\t} else if err := error(nil); err != nil {")],
+    "mobileNotRebuilt": [("agent/mobile/mobile.go", "\tif err := c.rebuild(); err != nil {", "\tif err := error(nil); err != nil {")],
     "mobileGatewaysNotRetargeted": [("agent/mobile/mobile.go", "\t\tc.inst.retarget(c.relay())", "\t\t_ = c.inst")],
     "mobileRelayInUseLost": [("agent/mobile/mobile.go", "\tc.relayAt.Store(int32(max(slices.Index(next, cur), 0)))", "\tc.relayAt.Store(int32(0 * max(slices.Index(next, cur), 0)))")],
     "mobileRelayPortIgnored": [("agent/mobile/mobile.go", "\tif p := n.RelayPort(); p != 0 {", "\tif p := n.RelayPort(); false && p != 0 {")],
@@ -3563,6 +3563,25 @@ MUTANTS["phoneClearErrorShadowed"] = [("agent/mobile/mobile.go", "\tcleared, err
 PACKAGES["phoneClearErrorShadowed"] = "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"
 PACKAGES.update({"clearPartialAnyError": "agent/follow:TestClearPartial", "clearPartialAnyLedger": "agent/follow:TestClearPartial", "phoneClearAfterBoot": "agent/mobile:TestPhoneStartsFromASnapshot"})
 PACKAGES.update({"clearPartialKeeps": "agent/follow:TestClearPartial", "agentNoClearPartial": "agent/chain:TestLedgerWithoutGenesisIsBuiltAgain", "phoneNoClearPartial": "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"})
+
+MUTANTS["phoneSettleErrorDropped"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())", "\tr.settle()")]
+PACKAGES["phoneSettleErrorDropped"] = "agent/mobile:TestRoundSettleError"
+
+MUTANTS["staleKeepsForward"] = [("agent/run/run.go", "\tif t.forward != nil {\n\t\tt.forward(nil)\n\t}\n", "")]
+MUTANTS["forwardNotWired"] = [("agent/run/run.go", "\tinst.names, inst.forward = p.names.Set, p.names.SetUpstream\n", "\tinst.names = p.names.Set\n")]
+PACKAGES.update({"staleKeepsForward": "agent/run:TestAddressed", "forwardNotWired": "agent/run:TestForwardingFollowsFreshness"})
+
+MUTANTS["phoneSettleErrorReplaces"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())", "\tif serr := r.settle(); serr != nil {\n\t\terr = serr\n\t}")]
+MUTANTS["phoneSettleErrorRetries"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())\n\tif ok {", "\terr = errors.Join(err, r.settle())\n\tif ok && err == nil {")]
+MUTANTS["phoneRebuildErrorDropped"] = [("agent/mobile/mobile.go", "\t\treturn fmt.Errorf(\"anchors: %w\", err)\n", "\t\treturn nil\n")]
+MUTANTS["phoneSettleSwallows"] = [("agent/mobile/mobile.go", "\t\tc.keepHead()\n\t}\n\treturn err\n", "\t\tc.keepHead()\n\t}\n\t_ = err\n\treturn nil\n")]
+PACKAGES["phoneSettleSwallows"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
+MUTANTS["forwardNoop"] = [("agent/run/run.go", "\tinst.names, inst.forward = p.names.Set, p.names.SetUpstream\n", "\tinst.names, inst.forward = p.names.Set, func(*dnsd.Upstream) {}\n")]
+PACKAGES.update({"phoneSettleErrorReplaces": "agent/mobile:TestRoundSettleError", "phoneSettleErrorRetries": "agent/mobile:TestRoundSettleError",
+                 "phoneRebuildErrorDropped": "agent/mobile:TestPhoneSettleReportsAFailedRebuild", "forwardNoop": "agent/run:TestForwardingFollowsFreshness"})
+
+MUTANTS["phoneHeadOnlyOnSuccess"] = [("agent/mobile/mobile.go", "\tif trusted {\n\t\tc.keepHead()\n\t}", "\tif trusted && err == nil {\n\t\tc.keepHead()\n\t}")]
+PACKAGES["phoneHeadOnlyOnSuccess"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
