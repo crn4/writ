@@ -168,3 +168,17 @@ func mustTrusted(t *testing.T, l *ledger.Ledger) *follow.Pinned {
 	}
 	return p
 }
+
+func TestBootFrom(t *testing.T) {
+	got := bootFrom([]config.Anchor{
+		{URL: "https://198.51.100.1:26660", Reflect: "198.51.100.1:26660", Relay: "198.51.100.1:26662"},
+		{URL: "https://198.51.100.2:26660"},
+	})
+	want := []roster.Boot{
+		{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.1:26662")},
+		{URL: "https://198.51.100.2:26660"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%+v", got)
+	}
+}

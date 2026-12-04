@@ -70,7 +70,7 @@ type heard struct {
 	ok    bool
 }
 
-func covered(n, set int) bool { return 3*n > set }
+func covered(n, set int) bool { return fresh.OverThird(uint64(n), uint64(set)) }
 
 func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.Anchor, timeout time.Duration) ([]fresh.Answer, []fresh.Answer) {
 	ctx, cancel := context.WithCancel(context.Background())

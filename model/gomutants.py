@@ -2442,7 +2442,7 @@ INVITE_CLI_MUTANTS = {
     "inviteKeepsTheBox": [("cli/invite.go", "func (r *inviter) close() {\n\tif !r.open {", "func (r *inviter) close() {\n\tif true {")],
     "inviteEmptyCodeTried": [("cli/invite.go", "if code == \"\" {", "if code == \"-\" {")],
     "inviteNoTrial": [("cli/invite.go", "if err := r.trial(last); err != nil {\n\t\t\tc.why = err", "if err := error(nil); last+1 == 0 || err != nil {\n\t\t\tc.why = err")],
-    "inviteStaleTrust": [("cli/invite.go", "raw, _, err := e.buildBundle(l, head, cfg,", "raw, _, err := e.buildBundle(l, Head{Height: 1, Hash: head.Hash}, cfg,")],
+    "inviteStaleTrust": [("cli/invite.go", "raw, _, err = e.buildBundle(l, head, cfg,", "raw, _, err = e.buildBundle(l, Head{Height: 1, Hash: head.Hash}, cfg,")],
     "homeNotLocked": [("cli/cli.go", "unlock, err := osfile.Lock(filepath.Join(e.Config.Home, \"lock\"))", "unlock, err := func() {}, error(nil)")],
     "inviteAnchorWordFirst": [("cli/invite.go", "\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n\tcase !anchorOK:\n\t\treturn refused\n", "\tcase !anchorOK:\n\t\treturn refused\n\tcase applied:\n\t\treturn added\n\tcase syncErr != nil:\n\t\treturn unknown\n")],
     "inviteUnverifiedAdded": [("cli/invite.go", "\t\treturn refused\n\t}\n\treturn unknown\n}", "\t\treturn refused\n\t}\n\treturn added\n}")],
@@ -2454,7 +2454,7 @@ MUTANTS.update(INVITE_CLI_MUTANTS)
 CLI_ANCHORS_MUTANTS = {
     "cliPulseClimbsUnchecked": [("cli/pulse.go", "\t\tif !ok || t+fresh.DefaultLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif false && (!ok || t+fresh.DefaultLag < a.Clock) {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseNoAskTimeout": [("cli/pulse.go", "actx, acancel := context.WithTimeout(ctx, timeout)", "actx, acancel := context.WithCancel(ctx)")],
-    "cliPulseNoCoverage": [("cli/pulse.go", "func covered(n, set int) bool { return 3*n > set }", "func covered(n, set int) bool { return n > 0 }")],
+    "cliPulseNoCoverage": [("cli/pulse.go", "func covered(n, set int) bool { return fresh.OverThird(uint64(n), uint64(set)) }", "func covered(n, set int) bool { return n > 0 }")],
     "cliPulseNoRecoverage": [("cli/pulse.go", "\tif !covered(n, len(keys)) || now == 0 {", "\tif now == 0 {")],
     "cliPulseNoDedupe": [("cli/pulse.go", "if !h.ok || slices.ContainsFunc(got, same(a)) || slices.ContainsFunc(ahead, same(a)) {", "if !h.ok || false && (slices.ContainsFunc(got, same(a)) || slices.ContainsFunc(ahead, same(a))) {")],
     "cliPulseLagLate": [("cli/pulse.go", "\t\tif !ok || t+fresh.DefaultLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif !ok || t+fresh.DefaultLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
@@ -3219,8 +3219,8 @@ PACKAGES.update({name: "agent/run:TestRosterReachesRelaysAndReflectors" for name
 MUTANTS["memberAnchorsStatic"] = [("agent/member/worker.go", "\ta := slices.Clone(anchors)\n\tw.anchors.Store(&a)", "\ta := slices.Clone(anchors)\n\tw.anchors.CompareAndSwap(nil, &a)")]
 PACKAGES["memberAnchorsStatic"] = "agent/member:Test.*"
 MUTANTS["joinNoRelayPort"] = [("agent/cmd/writ-agent/join.go", "\tc.Endpoints.RelayPort = relayPort\n", "")]
-PACKAGES["joinNoRelayPort"] = "agent/cmd/writ-agent:Test.*"
-MUTANTS["bundleRelayPortMixed"] = [("bundle/bundle.go", "\t\tif port != 0 && r.Port() != port {", "\t\tif false && port != 0 && r.Port() != port {")]
+PACKAGES["joinNoRelayPort"] = "agent/cmd/writ-agent:TestJoin.*"
+MUTANTS["bundleRelayPortMixed"] = [("bundle/bundle.go", "; j >= 0 && out[j].Relay.Port() != r.Port() {", "; j >= 0 && false {")]
 PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 
 PHONE_ROSTER_MUTANTS = {
@@ -3239,14 +3239,20 @@ MUTANTS["mobileTrustPeriodUnbounded"] = [("agent/mobile/settings.go", " || !conf
 PACKAGES["mobileTrustPeriodUnbounded"] = "agent/mobile:TestSettings"
 
 CLI_ROSTER_MUTANTS = {
-    "cliRPCOnly": [("cli/roster.go", "\taddressed := stateURLs(s)\n\tif !addressless(s) {\n\t\treturn addressed\n\t}", "\taddressed := stateURLs(s)\n\tif true {\n\t\treturn boot\n\t}")],
-    "cliKeepsRPCWhenAllAddressed": [("cli/roster.go", "\taddressed := stateURLs(s)\n\tif !addressless(s) {", "\taddressed := stateURLs(s)\n\tif false {")],
-    "cliDevicesRelayOfBootOnly": [("cli/roster.go", " && port != 0 && slices.Contains(addressed, u) {", " && port != 0 && slices.Contains(addressed, u) && false {")],
+    "cliRPCOnly": [("cli/roster.go", "{ return roster.URLs(s, rpc) }", "{ _ = roster.URLs; return rpc }")],
+    "cliKeepsRPCWhenAllAddressed": [("roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
+    "cliDevicesRelayOfBootOnly": [("cli/roster.go", "\tr := roster.Build(s, boot, port)", "\tr := roster.Build(s, boot, port&0)")],
+    "cliDevicesNoBootRelay": [("cli/roster.go", "\t\tboot[i].URL, boot[i].Relay = entries[i].URL, entries[i].Relay\n", "\t\tboot[i].URL = entries[i].URL\n")],
     "cliTrustPeriodUnbounded": [("cli/chain.go", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) ||", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) && false ||")],
 }
 MUTANTS.update(CLI_ROSTER_MUTANTS)
+MUTANTS["chainBootNoReflect"] = [("agent/chain/chain.go", "\t\tout[i].Reflect, _ = netip.ParseAddrPort(a.Reflect)\n", "")]
+MUTANTS["chainBootNoRelay"] = [("agent/chain/chain.go", "\t\tout[i].Relay, _ = netip.ParseAddrPort(a.Relay)\n", "")]
+PACKAGES.update({"chainBootNoReflect": "agent/chain:TestBootFrom", "chainBootNoRelay": "agent/chain:TestBootFrom"})
+MUTANTS["freshOverThirdLoose"] = [("fresh/rule.go", "func OverThird(got, total uint64) bool { return total > 0 && 3*got > total }", "func OverThird(got, total uint64) bool { return total > 0 && 3*got >= total }")]
+PACKAGES["freshOverThirdLoose"] = "./fresh/"
 PACKAGES.update({name: "./cli/" for name in CLI_ROSTER_MUTANTS})
-MUTANTS["clichainRPCOnly"] = [("agent/clichain/clichain.go", "\tr := roster.Build(l.State(), boot, 0)\n\treturn r.URLs()", "\t_ = roster.Build\n\treturn rpc")]
+MUTANTS["clichainRPCOnly"] = [("agent/clichain/clichain.go", "{ return roster.URLs(l.State(), rpc) }", "{ _ = roster.URLs; return rpc }")]
 MUTANTS["clichainNoAgedHint"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif true || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
 MUTANTS["clichainAgedAnyError"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
 PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" for name in ("clichainRPCOnly", "clichainNoAgedHint", "clichainAgedAnyError")})

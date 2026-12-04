@@ -131,7 +131,6 @@ func TestPhoneTakesTheRelayPort(t *testing.T) {
 		want uint16
 	}{
 		{"one port in the package", entries("198.51.100.1:26662", "", "198.51.100.3:26662"), 26662},
-		{"ports differ in the package: the settings", entries("198.51.100.1:26662", "198.51.100.2:443"), 8443},
 		{"no relay in the package: the settings", entries(""), 8443},
 	} {
 		if got := relayPortOf(c.n, 8443); got != c.want {

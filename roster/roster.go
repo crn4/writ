@@ -60,6 +60,15 @@ func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
 	return out
 }
 
+func URLs(s *state.State, configured []string) []string {
+	boot := make([]Boot, len(configured))
+	for i, u := range configured {
+		boot[i].URL = u
+	}
+	r := Build(s, boot, 0)
+	return r.URLs()
+}
+
 func (r *Roster) URLs() []string {
 	out := make([]string, len(r.Entries))
 	for i := range r.Entries {

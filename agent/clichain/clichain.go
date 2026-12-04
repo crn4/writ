@@ -125,14 +125,7 @@ func keys(l *ledger.Ledger, k *cli.Link) {
 	}
 }
 
-func rosterOf(l *ledger.Ledger, rpc []string) []string {
-	boot := make([]roster.Boot, len(rpc))
-	for i, u := range rpc {
-		boot[i].URL = u
-	}
-	r := roster.Build(l.State(), boot, 0)
-	return r.URLs()
-}
+func rosterOf(l *ledger.Ledger, rpc []string) []string { return roster.URLs(l.State(), rpc) }
 
 func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli.Link) (uint64, error) {
 	hc := anchortls.NewClient(k.TLS, anchortls.Options{})

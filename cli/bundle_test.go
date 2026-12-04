@@ -65,6 +65,7 @@ func TestChainBundle(t *testing.T) {
 		{name: "an anchor in 100.64.0.0/10", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://100.64.0.1:26658", err: bundle.ErrAnchorURL},
 		{name: "an anchor twice", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.1:26658", err: bundle.ErrAnchors},
 		{name: "fewer relays than anchors", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.2:26658 -relay 192.0.2.2:26662", err: ErrValue},
+		{name: "relays on two ports", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658,https://10.0.0.2:26658 -relay 192.0.2.1:26662,192.0.2.2:443", err: bundle.ErrRelayPort},
 		{name: "a relay by name", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658 -relay relay.example:26662", err: bundle.ErrRelay},
 		{name: "an unspecified endpoint", args: "-server a:2.0 -endpoint 0.0.0.0:51820", err: ErrValue},
 		{name: "an unspecified relay", args: "-server a:2.0 -endpoint 192.0.2.1:51820 -rpc https://10.0.0.1:26658 -relay 0.0.0.0:26662", err: bundle.ErrRelay},

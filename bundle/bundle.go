@@ -35,6 +35,7 @@ var (
 	ErrAnchors   = fmt.Errorf("%w: 1 to %d anchors, each once", ErrInvalid, maxAnchors)
 	ErrAnchorURL = fmt.Errorf("%w: an anchor's address is not https://IP:PORT outside 100.64.0.0/10, without a path", ErrInvalid)
 	ErrRelay     = fmt.Errorf("%w: a relay is not a unicast IP:PORT outside 100.64.0.0/10", ErrInvalid)
+	ErrRelayPort = fmt.Errorf("%w: the relays listen on different ports; a network has one relay port", ErrInvalid)
 )
 
 func CheckAnchors(as []Anchor) ([]Entry, error) {
@@ -59,6 +60,9 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 			r, err := netip.ParseAddrPort(a.Relay)
 			if err != nil || !endpoint.Valid(r) || params.CarrierGrade.Contains(r.Addr().Unmap()) {
 				return nil, ErrRelay
+			}
+			if j := slices.IndexFunc(out[:i], func(e Entry) bool { return e.Relay.IsValid() }); j >= 0 && out[j].Relay.Port() != r.Port() {
+				return nil, ErrRelayPort
 			}
 			out[i].Relay = r
 		}
@@ -126,14 +130,12 @@ func (n *Network) Relays() []netip.AddrPort {
 }
 
 func (n *Network) RelayPort() uint16 {
-	var port uint16
-	for _, r := range n.Relays() {
-		if port != 0 && r.Port() != port {
-			return 0
+	for i := range n.Anchors {
+		if r := n.Anchors[i].Relay; r.IsValid() {
+			return r.Port()
 		}
-		port = r.Port()
 	}
-	return port
+	return 0
 }
 
 func (n *Network) HasURL(url string) bool {

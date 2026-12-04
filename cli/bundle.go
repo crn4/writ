@@ -13,6 +13,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -63,7 +64,10 @@ func (e *Env) chainBundle(args []string) error {
 	}
 	s := l.State()
 	f, ok := s.FactByRef(ref)
-	devices := rosterAnchors(s, anchors)
+	devices, err := rosterAnchors(s, anchors)
+	if err != nil {
+		return fmt.Errorf("chain bundle: %w", err)
+	}
 	raw, b, err := e.buildBundle(l, head, &cfg, devices, f, ok, ep)
 	if err != nil {
 		return fmt.Errorf("chain bundle: %s: %w", *server, err)
@@ -192,7 +196,7 @@ func anchorKeys(s *state.State, pinned []genesis.Key) ([]genesis.Key, error) {
 }
 
 func enoughAnchors(listed, set int) error {
-	if 3*listed <= set {
+	if !fresh.OverThird(uint64(listed), uint64(set)) {
 		return fmt.Errorf("the package names %d of the network's %d anchors; a device needs answers of more than a third of them: list them with writ chain bundle -rpc URL,URL,…", listed, set)
 	}
 	return nil

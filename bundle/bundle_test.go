@@ -78,7 +78,6 @@ func TestParse(t *testing.T) {
 	}{
 		{nil, 0},
 		{[]string{"192.0.2.8:26662", "", "192.0.2.9:26662"}, 26662},
-		{[]string{"192.0.2.8:26662", "", "192.0.2.9:443"}, 0},
 		{[]string{"", "[2001:db8::1]:8443", ""}, 8443},
 	} {
 		b := valid(t)
@@ -125,6 +124,9 @@ func TestParse(t *testing.T) {
 		}},
 		{"a broken anchor key", func(b *Bundle) { b.AnchorKeys[0].Public = "00" }},
 		{"another network name", func(b *Bundle) { b.Network = "other" }},
+		{"relays on two ports", func(b *Bundle) {
+			b.Anchors = []Anchor{{URL: "https://192.0.2.21:26658", Relay: "192.0.2.21:26662"}, {URL: "https://192.0.2.22:26658", Relay: "192.0.2.22:443"}}
+		}},
 		{"a broken genesis", func(b *Bundle) { b.Genesis = []byte(`{"chain_id": 1}`) }},
 		{"a genesis without time", func(b *Bundle) {
 			b.Genesis = bytes.Replace(b.Genesis, []byte(`"time": 1800000000`), []byte(`"time": 0`), 1)
@@ -207,6 +209,22 @@ func TestAnchorAddress(t *testing.T) {
 	} {
 		if _, ok := AnchorAddress(c.url); ok != c.ok {
 			t.Errorf("%s: %v", c.url, ok)
+		}
+	}
+}
+
+func TestCheckAnchorsOneRelayPort(t *testing.T) {
+	for _, c := range []struct {
+		as  []Anchor
+		err error
+	}{
+		{[]Anchor{{URL: "https://192.0.2.1:26660", Relay: "192.0.2.1:26662"}, {URL: "https://192.0.2.2:26660", Relay: "192.0.2.2:26662"}}, nil},
+		{[]Anchor{{URL: "https://192.0.2.1:26660", Relay: "192.0.2.1:26662"}, {URL: "https://192.0.2.2:26660"}, {URL: "https://192.0.2.3:26660", Relay: "192.0.2.3:26662"}}, nil},
+		{[]Anchor{{URL: "https://192.0.2.1:26660", Relay: "192.0.2.1:26662"}, {URL: "https://192.0.2.2:26660", Relay: "192.0.2.2:3478"}}, ErrRelayPort},
+		{[]Anchor{{URL: "https://192.0.2.1:26660"}, {URL: "https://192.0.2.2:26660", Relay: "192.0.2.2:26662"}, {URL: "https://192.0.2.3:26660", Relay: "192.0.2.3:3478"}}, ErrRelayPort},
+	} {
+		if _, err := CheckAnchors(c.as); !errors.Is(err, c.err) || c.err == nil && err != nil {
+			t.Errorf("%+v: %v", c.as, err)
 		}
 	}
 }

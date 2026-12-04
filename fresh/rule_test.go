@@ -245,3 +245,16 @@ func TestRuleLateAnswerRaisesTheReference(t *testing.T) {
 		})
 	}
 }
+
+func TestOverThird(t *testing.T) {
+	for _, c := range []struct {
+		got, total uint64
+		ok         bool
+	}{
+		{0, 0, false}, {1, 0, false}, {0, 1, false}, {1, 1, true}, {1, 2, true}, {1, 3, false}, {2, 3, true}, {1, 4, false}, {2, 4, true}, {2, 6, false}, {3, 6, true},
+	} {
+		if OverThird(c.got, c.total) != c.ok {
+			t.Errorf("%d of %d", c.got, c.total)
+		}
+	}
+}

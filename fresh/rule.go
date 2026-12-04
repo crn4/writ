@@ -192,8 +192,10 @@ func (r *Rule) Covered(clock uint64, set []Weight) bool {
 			}
 		}
 	}
-	return total > 0 && 3*got > total
+	return OverThird(got, total)
 }
+
+func OverThird(got, total uint64) bool { return total > 0 && 3*got > total }
 
 func (r *Rule) Round(nonce uint64, boot BootID, set []Weight, newest *Heard) bool {
 	r.onBoot(boot)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -35,8 +36,15 @@ func TestAnchorsFromTheState(t *testing.T) {
 		t.Fatalf("beside the genesis anchor: %q", got)
 	}
 	boot := []bundle.Anchor{{URL: rpc, Relay: "198.51.100.1:26662"}}
-	if got := rosterAnchors(r.ledger().State(), boot); !slices.Equal(got, []bundle.Anchor{boot[0], {URL: a1, Relay: "203.0.113.11:26662"}, {URL: a2, Relay: "203.0.113.12:26662"}}) {
-		t.Fatalf("devices' anchors %+v", got)
+	if got, err := rosterAnchors(r.ledger().State(), boot); err != nil || !slices.Equal(got, []bundle.Anchor{boot[0], {URL: a1, Relay: "203.0.113.11:26662"}, {URL: a2, Relay: "203.0.113.12:26662"}}) {
+		t.Fatalf("devices' anchors %+v %v", got, err)
+	}
+	stale := []bundle.Anchor{boot[0], {URL: a1, Relay: "198.51.100.9:26662"}}
+	if got, err := rosterAnchors(r.ledger().State(), stale); err != nil || !slices.Equal(got, []bundle.Anchor{boot[0], {URL: a1, Relay: "203.0.113.11:26662"}, {URL: a2, Relay: "203.0.113.12:26662"}}) {
+		t.Fatalf("an addressed anchor's relay comes from the state: %+v %v", got, err)
+	}
+	if _, err := rosterAnchors(r.ledger().State(), []bundle.Anchor{boot[0], {URL: a1, Relay: "203.0.113.11:3478"}}); !errors.Is(err, bundle.ErrRelayPort) {
+		t.Fatalf("relays on two ports beside an anchor without an address: %v", err)
 	}
 	l := r.ledger()
 	gone := l.State().Control().Anchors[0].Validator
@@ -53,12 +61,12 @@ func TestAnchorsFromTheState(t *testing.T) {
 	if got := synced(); !slices.Equal(got, []string{a1, a2}) {
 		t.Fatalf("rpc holding only the removed anchor: %q", got)
 	}
-	if got := rosterAnchors(r.ledger().State(), boot); !slices.Equal(got, []bundle.Anchor{{URL: a1, Relay: "203.0.113.11:26662"}, {URL: a2, Relay: "203.0.113.12:26662"}}) {
-		t.Fatalf("devices' anchors after the removal %+v", got)
+	if got, err := rosterAnchors(r.ledger().State(), boot); err != nil || !slices.Equal(got, []bundle.Anchor{{URL: a1, Relay: "203.0.113.11:26662"}, {URL: a2, Relay: "203.0.113.12:26662"}}) {
+		t.Fatalf("devices' anchors after the removal %+v %v", got, err)
 	}
 	mixed := []bundle.Anchor{{URL: rpc, Relay: "198.51.100.1:26662"}, {URL: "https://198.51.100.2:26660", Relay: "198.51.100.2:443"}}
-	if got := rosterAnchors(r.ledger().State(), mixed); !slices.Equal(got, []bundle.Anchor{{URL: a1}, {URL: a2}}) {
-		t.Fatalf("relays on different ports %+v", got)
+	if got, err := rosterAnchors(r.ledger().State(), mixed); !errors.Is(err, bundle.ErrRelayPort) {
+		t.Fatalf("relays on different ports %+v %v", got, err)
 	}
 }
 
