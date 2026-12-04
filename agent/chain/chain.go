@@ -65,6 +65,7 @@ type Chain struct {
 	keys      atomic.Pointer[[]fresh.Anchor]
 	pinned    []fresh.Anchor
 	unpinned  bool
+	timed     bool
 	boot      []roster.Boot
 	relayPort uint16
 	light     config.Light
@@ -140,7 +141,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	c.Now = func() time.Time { return c.Gate.Now() }
-	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
+	tc := anchortls.Client(c.ChainID, c.Keys, c.Now)
 	c.HTTP = anchortls.NewClient(tc, anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute})
 	c.fresh = anchortls.WithTimeout(c.HTTP, time.Duration(p.Freshness.Timeout))
 	r := c.build()
@@ -256,8 +257,9 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 	if st, err := c.Pinned.Standing(); st == follow.Refused {
 		return false, err
 	}
+	timed := c.noteTimed(c.Gate.Timed())
 	h, err := follow.Target(ctx, c.Pinned.Tips(), c.ask)
-	if err != nil || !c.Gate.Timed() {
+	if err != nil || !timed {
 		return false, err
 	}
 	ok, err := c.Pinned.Climb(ctx, h)
@@ -265,6 +267,14 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 		return false, serr
 	}
 	return ok, err
+}
+
+func (c *Chain) noteTimed(timed bool) bool {
+	if timed && !c.timed {
+		c.HTTP.CloseIdleConnections()
+	}
+	c.timed = timed
+	return timed
 }
 
 func (c *Chain) sets(height uint64) ([]fresh.Signer, bool) {

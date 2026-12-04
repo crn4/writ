@@ -174,7 +174,7 @@ MUTANTS = {
     "gateNoAnswerSig": [('gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {', '\tif j < 0 || a.Pulse.Height < 1 {')],
     "gateCountsAhead": [('gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
     "gateAheadFails": [('gate/gate.go', '\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n', '\t\t\tfailed[i] = true\n\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n')],
-    "chainClimbsUntimed": [('agent/chain/chain.go', '\tif err != nil || !c.Gate.Timed() {', '\tif err != nil || !c.Gate.Timed() && false {')],
+    "chainClimbsUntimed": [('agent/chain/chain.go', '\tif err != nil || !timed {', '\tif err != nil || !timed && false {')],
     "chainNeverClimbs": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn false && err == nil && g.rule.Granted(boot)')],
     "gateTimedAnyBoot": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
     "gateTimedAnyBootRelay": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
@@ -3574,7 +3574,7 @@ PACKAGES.update({"staleKeepsForward": "agent/run:TestAddressed", "forwardNotWire
 MUTANTS["phoneSettleErrorReplaces"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())", "\tif serr := r.settle(); serr != nil {\n\t\terr = serr\n\t}")]
 MUTANTS["phoneSettleErrorRetries"] = [("agent/mobile/mobile.go", "\terr = errors.Join(err, r.settle())\n\tif ok {", "\terr = errors.Join(err, r.settle())\n\tif ok && err == nil {")]
 MUTANTS["phoneRebuildErrorDropped"] = [("agent/mobile/mobile.go", "\t\treturn fmt.Errorf(\"anchors: %w\", err)\n", "\t\treturn nil\n")]
-MUTANTS["phoneSettleSwallows"] = [("agent/mobile/mobile.go", "\t\tc.keepHead()\n\t}\n\treturn err\n", "\t\tc.keepHead()\n\t}\n\t_ = err\n\treturn nil\n")]
+MUTANTS["phoneSettleSwallows"] = [("agent/mobile/mobile.go", "\tc.noteTimed(c.gate.Timed())\n\treturn err\n", "\tc.noteTimed(c.gate.Timed())\n\t_ = err\n\treturn nil\n")]
 PACKAGES["phoneSettleSwallows"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
 MUTANTS["forwardNoop"] = [("agent/run/run.go", "\tinst.names, inst.forward = p.names.Set, p.names.SetUpstream\n", "\tinst.names, inst.forward = p.names.Set, func(*dnsd.Upstream) {}\n")]
 PACKAGES.update({"phoneSettleErrorReplaces": "agent/mobile:TestRoundSettleError", "phoneSettleErrorRetries": "agent/mobile:TestRoundSettleError",
@@ -3602,6 +3602,27 @@ MUTANTS["checkStatusPassesAll"] = [("anchortls/client.go", "\tif err != nil || r
 MUTANTS["rpcClientNoStatus"] = [("anchor/service.go", "\treturn rpchttp.NewWithClient(addr, \"/websocket\", anchortls.CheckStatus(c))", "\treturn rpchttp.NewWithClient(addr, \"/websocket\", c)")]
 MUTANTS["checkStatusKeepsBody"] = [("anchortls/client.go", "\tres.Body.Close()\n\treturn nil, fmt.Errorf(", "\treturn nil, fmt.Errorf(")]
 PACKAGES.update({"checkStatusPassesAll": "anchortls:TestCheckStatus", "rpcClientNoStatus": "anchor:TestRPCClientShowsTheAnchorsRefusal", "checkStatusKeepsBody": "anchortls:TestCheckStatusFreesTheConnection"})
+
+MUTANTS["agentTLSWallClock"] = [("agent/chain/chain.go", "\ttc := anchortls.Client(c.ChainID, c.Keys, c.Now)", "\ttc := anchortls.Client(c.ChainID, c.Keys, time.Now)")]
+MUTANTS["phoneTLSWallClock"] = [("agent/mobile/mobile.go", "\tnow := func() time.Time { return c.gate.Now() }\n\treturn anchortls.NewClient(", "\tnow := func() time.Time { return time.Now() }\n\treturn anchortls.NewClient(")]
+MUTANTS["phoneTLSNeverExpires"] = [("agent/mobile/mobile.go", "\tnow := func() time.Time { return c.gate.Now() }\n\treturn anchortls.NewClient(", "\tnow := func() time.Time { return time.Unix(0, 0) }\n\treturn anchortls.NewClient(")]
+MUTANTS["agentKeepsIdleAtTime"] = [("agent/chain/chain.go", "\tif timed && !c.timed {\n\t\tc.HTTP.CloseIdleConnections()", "\tif false && timed && !c.timed {\n\t\tc.HTTP.CloseIdleConnections()")]
+MUTANTS["agentClosesIdleEveryStep"] = [("agent/chain/chain.go", "\tif timed && !c.timed {\n\t\tc.HTTP.CloseIdleConnections()", "\tif timed {\n\t\tc.HTTP.CloseIdleConnections()")]
+MUTANTS["phoneKeepsIdleAtTime"] = [("agent/mobile/mobile.go", "\tif timed && !c.timed {\n\t\tc.client.CloseIdleConnections()", "\tif false && timed && !c.timed {\n\t\tc.client.CloseIdleConnections()")]
+PACKAGES.update({"phoneTLSWallClock": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime", "phoneTLSNeverExpires": "agent/mobile:TestPhoneChecksAnchorsOnTheGatesTime",
+                 "agentKeepsIdleAtTime": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown", "agentClosesIdleEveryStep": "agent/chain:TestIdleConnectionsCloseWhenTimeIsKnown",
+                 "phoneKeepsIdleAtTime": "agent/mobile:TestPhoneIdleConnectionsCloseWhenTimeIsKnown"})
+
+MUTANTS["agentStepUnwired"] = [("agent/chain/chain.go", "\ttimed := c.noteTimed(c.Gate.Timed())", "\ttimed := c.Gate.Timed()")]
+MUTANTS["phoneSettleUnwired"] = [("agent/mobile/mobile.go", "\tc.noteTimed(c.gate.Timed())\n\treturn err\n", "\treturn err\n")]
+MUTANTS["phoneClosesIdleEveryRound"] = [("agent/mobile/mobile.go", "\tif timed && !c.timed {\n\t\tc.client.CloseIdleConnections()", "\tif timed {\n\t\tc.client.CloseIdleConnections()")]
+PACKAGES.update({"agentStepUnwired": "agent/chain:TestStepClosesIdleConnectionsOnceTimed", "phoneSettleUnwired": "agent/mobile:TestPhoneSettleClosesIdleConnectionsOnceTimed",
+                 "phoneClosesIdleEveryRound": "agent/mobile:TestPhone.*IdleConnections.*"})
+PACKAGES["agentTLSWallClock"] = "agent/chain:TestNodeChecksAnchorsOnTheGatesTime"
+
+MUTANTS["agentTLSNeverExpires"] = [("agent/chain/chain.go", "\ttc := anchortls.Client(c.ChainID, c.Keys, c.Now)", "\ttc := anchortls.Client(c.ChainID, c.Keys, func() time.Time { return time.Unix(0, 0) })")]
+MUTANTS["agentTLSGrantOnly"] = [("agent/chain/chain.go", "\ttc := anchortls.Client(c.ChainID, c.Keys, c.Now)", "\ttc := anchortls.Client(c.ChainID, c.Keys, func() time.Time { return time.Unix(int64(c.Gate.Granted()), 0) })")]
+PACKAGES.update({"agentTLSNeverExpires": "agent/chain:TestNode.*GatesTime", "agentTLSGrantOnly": "agent/chain:TestNode.*GatesTime"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

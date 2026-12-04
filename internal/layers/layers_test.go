@@ -222,3 +222,30 @@ func TestAnchorClientsComeFromAnchortls(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNodesCheckAnchorsOnTheGatesClock(t *testing.T) {
+	root := repoRoot(t)
+	err := filepath.WalkDir(filepath.Join(root, "agent"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fn := ""
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(line, "func ") {
+				fn = line
+			}
+			if strings.Contains(line, "anchortls.Client(") && strings.Contains(line, "time.Now") && !strings.Contains(fn, "snapshotSources(") {
+				rel, _ := filepath.Rel(root, path)
+				t.Errorf("%s:%d checks an anchor's certificate on the wall clock; a node's transport takes the gate's time (only the snapshot transport, snapshotSources, takes the wall clock)", filepath.ToSlash(rel), i+1)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

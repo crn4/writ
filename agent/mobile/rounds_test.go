@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"net/http"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -104,5 +105,23 @@ func TestServerKeyByNode(t *testing.T) {
 				t.Fatalf("%v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+type idleCounter struct{ closed int }
+
+func (i *idleCounter) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("down")
+}
+func (i *idleCounter) CloseIdleConnections() { i.closed++ }
+
+func TestPhoneIdleConnectionsCloseWhenTimeIsKnown(t *testing.T) {
+	idle := &idleCounter{}
+	c := &Core{client: &http.Client{Transport: idle}}
+	for _, timed := range []bool{false, true, true, false, true} {
+		c.noteTimed(timed)
+	}
+	if idle.closed != 2 {
+		t.Fatalf("idle connections closed %d times on two steps to a known time", idle.closed)
 	}
 }

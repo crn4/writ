@@ -2,10 +2,16 @@ package mobile
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/tls"
 	"errors"
+	"io"
+	"log"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -18,6 +24,7 @@ import (
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
@@ -250,5 +257,106 @@ func TestPhoneSettleReportsAFailedRebuild(t *testing.T) {
 	c.set.MaxAnswer = answer
 	if err := c.settle(); err != nil || c.roster.Load() == before {
 		t.Fatalf("the change is not taken after the failure: %v", err)
+	}
+}
+
+func TestPhoneSettleClosesIdleConnectionsOnceTimed(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
+	boot, err := clock.System{}.Boot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := filepath.Join(t.TempDir(), freshFile)
+	now := uint64(time.Now().Unix())
+	st := fresh.RuleState{Boot: boot, Grant: fresh.Grant{OK: true, Height: 1, Time: now, Base: fresh.Base{OK: true, Boot: boot}}}
+	if err := os.WriteFile(save, st.Append(nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, asked, err := c.links(c.roster.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: save},
+		asked, c.check, c.sets, clock.System{}, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	if !c.gate.Timed() {
+		t.Fatal("a saved grant of this boot does not give the time")
+	}
+	idle := &idleCounter{}
+	c.client.Transport = idle
+	c.settle()
+	c.settle()
+	if idle.closed != 1 {
+		t.Fatalf("idle connections closed %d times on one step to a known time", idle.closed)
+	}
+}
+
+func gatedCore(t *testing.T, at time.Time) *Core {
+	t.Helper()
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
+	c.net.Genesis.ChainID = "writ-test"
+	boot, err := clock.System{}.Boot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs, err := clock.System{}.Seconds()
+	if err != nil {
+		t.Fatal(err)
+	}
+	save := filepath.Join(t.TempDir(), freshFile)
+	st := fresh.RuleState{Boot: boot, Grant: fresh.Grant{OK: true, Height: 1, Time: uint64(time.Now().Unix()), Base: fresh.Base{OK: true, Boot: boot, Clock: secs, Offset: at.Unix() - int64(secs)}}}
+	if err := os.WriteFile(save, st.Append(nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, asked, err := c.links(c.roster.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.gate, err = gate.New(gate.Config{ChainID: c.l.State().ChainID(), Rule: c.set.Freshness.Rule(c.set.TrustPeriod), Drift: time.Minute, Timeout: time.Second, SavePath: save},
+		asked, c.check, c.sets, clock.System{}, time.Now); err != nil {
+		t.Fatal(err)
+	}
+	if !c.gate.Timed() {
+		t.Fatal("a saved grant of this boot does not give the time")
+	}
+	return c
+}
+
+func phoneAnchor(t *testing.T, c *Core, notAfter time.Time) string {
+	t.Helper()
+	k := rostertest.Key(t, "tls anchor")
+	cert, err := anchortls.New(&k, rostertest.Pub(&k).ID(), c.net.ChainID(), notAfter.Add(-2*time.Hour), notAfter, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := []fresh.Anchor{{ID: rostertest.Pub(&k).ID(), Key: k.Public()}}
+	c.anchors.Store(&set)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+func TestPhoneChecksAnchorsOnTheGatesTime(t *testing.T) {
+	c := gatedCore(t, time.Now().Add(-3*time.Hour))
+	url := phoneAnchor(t, c, time.Now().Add(-time.Minute))
+	client := c.anchorClient()
+	defer client.CloseIdleConnections()
+	res, err := client.Get(url)
+	if err != nil {
+		t.Fatalf("a binding expired by the wall clock but not by the gate's time is refused: %v", err)
+	}
+	res.Body.Close()
+	c = gatedCore(t, time.Now().Add(2*time.Hour))
+	url = phoneAnchor(t, c, time.Now().Add(time.Hour))
+	client = c.anchorClient()
+	defer client.CloseIdleConnections()
+	if _, err := client.Get(url); !errors.Is(err, anchortls.ErrExpired) {
+		t.Fatalf("a binding expired by the gate's time: %v", err)
 	}
 }

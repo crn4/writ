@@ -108,6 +108,7 @@ type Core struct {
 	roster     atomic.Pointer[roster.Roster]
 	rostered   uint64
 	unpinned   bool
+	timed      bool
 	server     *reach.Worker
 	inst       *installer
 	client     *http.Client
@@ -320,8 +321,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	s := &c.set
 	now := func() time.Time { return c.gate.Now() }
 	chainID := c.net.ChainID()
-	c.client = anchortls.NewClient(anchortls.Client(chainID, c.tlsKeys, now),
-		anchortls.Options{IdleConns: 2, IdleTimeout: time.Minute, MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)})
+	c.client = c.anchorClient()
 	c.fc = anchortls.WithTimeout(c.client, time.Duration(s.Freshness.Timeout))
 	r := roster.Build(c.l.State(), c.entry, c.relayPort)
 	sources, asked, err := c.links(&r)
@@ -477,6 +477,12 @@ func (c *Core) Reload() error {
 	return err
 }
 
+func (c *Core) anchorClient() *http.Client {
+	now := func() time.Time { return c.gate.Now() }
+	return anchortls.NewClient(anchortls.Client(c.net.ChainID(), c.tlsKeys, now),
+		anchortls.Options{IdleConns: 2, IdleTimeout: time.Minute, MaxHeader: int64(c.set.MaxHeader), HeaderTimeout: time.Duration(c.set.Blocks)})
+}
+
 func (c *Core) tlsKeys() ([]fresh.Anchor, error) { return *c.anchors.Load(), nil }
 
 func (c *Core) publish(trusted bool) error {
@@ -573,7 +579,15 @@ func (c *Core) settle() error {
 	if trusted {
 		c.keepHead()
 	}
+	c.noteTimed(c.gate.Timed())
 	return err
+}
+
+func (c *Core) noteTimed(timed bool) {
+	if timed && !c.timed {
+		c.client.CloseIdleConnections()
+	}
+	c.timed = timed
 }
 
 func (c *Core) reroster(trusted bool) error {
