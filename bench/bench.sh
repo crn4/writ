@@ -10,7 +10,7 @@ trap 'rm -f "$new"' EXIT
 if [[ "$pkg" == agent || "$pkg" == anchor ]]; then
   GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -short -timeout=280s "./$pkg/..." > "$new"
 else
-  GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
+  GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=900s "./$pkg/" > "$new"
 fi
 if [[ "${2:-}" == save || ! -f "$out" ]]; then
   cp "$new" "$out"

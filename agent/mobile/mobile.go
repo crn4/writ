@@ -388,7 +388,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	inst := daemon.Install{Installer: c.inst}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}, inst, flt, c.log); err != nil {
+		src, follower{stepper{c.pinned}, &rounds{g: c.gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}}, inst, flt, c.log); err != nil {
 		c.tun.Close()
 		return err
 	}
@@ -650,6 +650,11 @@ func (r *rounds) Round(ctx context.Context, anchors []fresh.Anchor, height func(
 		r.retryAt = r.now().Add(r.wait)
 	}
 	return ok, err
+}
+
+type follower struct {
+	stepper
+	*rounds
 }
 
 type stepper struct{ p *follow.Pinned }

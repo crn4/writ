@@ -135,7 +135,7 @@ func (w *world) Sweep() {}
 
 func (w *world) daemon(t *testing.T) *Daemon[Plan] {
 	t.Helper()
-	d, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	d, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, w, w, w, w, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestDaemon(t *testing.T) {
 
 func TestWatchdogWhileFollowerHangs(t *testing.T) {
 	w := &world{fresh: true}
-	d, err := New(Config{Tick: 10 * time.Millisecond, Sweep: time.Hour, Step: time.Hour}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	d, err := New(Config{Tick: 10 * time.Millisecond, Sweep: time.Hour, Step: time.Hour}, w, w, w, w, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,11 +411,11 @@ func TestStatusError(t *testing.T) {
 func TestNewRefuses(t *testing.T) {
 	w := &world{}
 	for _, c := range []Config{{Sweep: time.Second, Step: time.Second}, {Tick: time.Second, Step: time.Second}, {Tick: time.Second, Sweep: time.Second}} {
-		if _, err := New(c, w, w, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
+		if _, err := New(c, w, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
 			t.Fatalf("%+v: got %v", c, err)
 		}
 	}
-	if _, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, nil, w, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
+	if _, err := New(Config{Tick: time.Second, Sweep: time.Second, Step: time.Second}, nil, w, w, w, slog.New(slog.DiscardHandler)); !errors.Is(err, ErrConfig) {
 		t.Fatalf("nil source: got %v", err)
 	}
 	if _, err := NewLedger(nil, op.KeyID{}, 5, noChoice{}); !errors.Is(err, ErrConfig) {
@@ -441,7 +441,7 @@ func (w *world) applies() int {
 
 func TestWakeRebuildsAtOnce(t *testing.T) {
 	w := &world{fresh: true}
-	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +611,7 @@ func TestAdmitter(t *testing.T) {
 
 func TestReadyRunsTheAdmitter(t *testing.T) {
 	w := &world{fresh: true}
-	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, w, slog.New(slog.DiscardHandler))
+	d, err := New(Config{Tick: time.Hour, Sweep: time.Hour, Step: time.Second}, w, w, w, w, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

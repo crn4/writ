@@ -203,7 +203,10 @@ func (a *agent) start() {
 		inst = dropping{Install{tn}, func() { reg.Drop(tn.Refused()) }}
 	}
 	d, err := New(Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
-		src, f, g, inst, flt, slog.New(slog.DiscardHandler))
+		src, struct {
+			climber
+			*gate.Gate
+		}{f, g}, inst, flt, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

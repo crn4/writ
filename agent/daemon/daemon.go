@@ -21,6 +21,11 @@ type Follower interface {
 	Step(ctx context.Context) (bool, error)
 }
 
+type Chain interface {
+	Follower
+	Gate
+}
+
 type Gate interface {
 	Due(applied uint64) bool
 	Fresh() bool
@@ -85,12 +90,12 @@ type Daemon[V any] struct {
 	wake   chan struct{}
 }
 
-func New[V any](cfg Config, src Source[V], f Follower, g Gate, t Tunnel[V], sw Sweeper, log *slog.Logger) (*Daemon[V], error) {
-	if cfg.Tick <= 0 || cfg.Sweep <= 0 || cfg.Step <= 0 || src == nil || f == nil || g == nil || t == nil || sw == nil || log == nil {
+func New[V any](cfg Config, src Source[V], ch Chain, t Tunnel[V], sw Sweeper, log *slog.Logger) (*Daemon[V], error) {
+	if cfg.Tick <= 0 || cfg.Sweep <= 0 || cfg.Step <= 0 || src == nil || ch == nil || t == nil || sw == nil || log == nil {
 		return nil, ErrConfig
 	}
 	t.Stale()
-	d := &Daemon[V]{cfg: cfg, src: src, f: f, g: g, t: t, sw: sw, log: log, calls: make(chan func()), wake: make(chan struct{}, 1)}
+	d := &Daemon[V]{cfg: cfg, src: src, f: ch, g: ch, t: t, sw: sw, log: log, calls: make(chan func()), wake: make(chan struct{}, 1)}
 	d.status.Store(&Status{})
 	return d, nil
 }
