@@ -3647,6 +3647,10 @@ MUTANTS["roundSettlesFirst"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Ro
 MUTANTS["roundDropsGateError"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\tok, _ := c.Gate.Round(ctx, anchors, height)\n\treturn ok, c.settle()")]
 PACKAGES.update({"roundSettlesFirst": "agent/chain:TestRound.*", "roundDropsGateError": "agent/chain:TestRound.*"})
 
+MUTANTS["phoneIgnoresSavedRoot"] = [("agent/mobile/mobile.go", "\tc.trust = trustFor(n, r.trust, c.l.Height())", "\tc.trust = trustFor(n, follow.Trust{}, c.l.Height())")]
+MUTANTS["grantFieldsSwapped"] = [("fresh/rule.go", "\tdst = codec.AppendUint(dst, s.Grant.Height)\n\tdst = codec.AppendUint(dst, s.Grant.Time)", "\tdst = codec.AppendUint(dst, s.Grant.Time)\n\tdst = codec.AppendUint(dst, s.Grant.Height)"), ("fresh/rule.go", "\tif g.Height, err = d.Uint(); err != nil {", "\tif g.Time, err = d.Uint(); err != nil {"), ("fresh/rule.go", "\tif g.Time, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {", "\tif g.Height, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {")]
+PACKAGES.update({"phoneIgnoresSavedRoot": "agent/mobile:TestPhoneKeepsAChainItFollowed", "grantFieldsSwapped": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

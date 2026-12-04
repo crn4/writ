@@ -1,0 +1,58 @@
+{
+  "version": 2,
+  "network": "writ",
+  "genesis": {
+    "chain_id": "writ-test",
+    "time": 1796392606,
+    "params": {
+      "Limits": {
+        "MaxList": 256,
+        "MaxPathDepth": 8
+      },
+      "NotAfterWindow": 604800,
+      "OrphanWindow": 604800,
+      "Quarantine": 604800,
+      "DailyOps": 1000,
+      "NetworkPrefix": "fd00::/48",
+      "NetworkName": "writ"
+    },
+    "root_keys": [
+      {
+        "alg": "ed25519",
+        "public": "17806f3f20fcbc6910d6e792c5f27d7dffea4f1252afdfa527d742a868ed8783"
+      }
+    ],
+    "threshold": 1,
+    "anchors": [
+      {
+        "validator": "efef75acbbb813ccb4846160b64283b6b42d7f1539aa2f09877f13122e26faff",
+        "freshness": {
+          "alg": "ed25519",
+          "public": "98587c3f7db0015d274327245a86c830ee98eb79b2819ae7971bd487ffed57eb"
+        }
+      }
+    ]
+  },
+  "anchors": [
+    {
+      "url": "https://127.0.0.1:42961"
+    }
+  ],
+  "anchor_keys": [
+    {
+      "alg": "ed25519",
+      "public": "98587c3f7db0015d274327245a86c830ee98eb79b2819ae7971bd487ffed57eb"
+    }
+  ],
+  "trust_height": 15,
+  "trust_hash": "0c166f8647d786531a2f2d166081a52245511952b4780c046574b8a023d19541",
+  "server": {
+    "node": {
+      "alg": "ed25519",
+      "public": "21f5b04d0dc69d50c517f388d180c24cef67059554b015351bb7df90a870122e"
+    },
+    "endpoint": "127.0.0.1:55604",
+    "address": "fd00::9abf:4b57:fb12:3fc4:ad71",
+    "name": "server.t1.writ.internal"
+  }
+}

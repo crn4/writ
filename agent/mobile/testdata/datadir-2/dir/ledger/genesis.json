@@ -1,0 +1,32 @@
+{
+  "chain_id": "writ-test",
+  "time": 1796392606,
+  "params": {
+    "Limits": {
+      "MaxList": 256,
+      "MaxPathDepth": 8
+    },
+    "NotAfterWindow": 604800,
+    "OrphanWindow": 604800,
+    "Quarantine": 604800,
+    "DailyOps": 1000,
+    "NetworkPrefix": "fd00::/48",
+    "NetworkName": "writ"
+  },
+  "root_keys": [
+    {
+      "alg": "ed25519",
+      "public": "17806f3f20fcbc6910d6e792c5f27d7dffea4f1252afdfa527d742a868ed8783"
+    }
+  ],
+  "threshold": 1,
+  "anchors": [
+    {
+      "validator": "efef75acbbb813ccb4846160b64283b6b42d7f1539aa2f09877f13122e26faff",
+      "freshness": {
+        "alg": "ed25519",
+        "public": "98587c3f7db0015d274327245a86c830ee98eb79b2819ae7971bd487ffed57eb"
+      }
+    }
+  ]
+}

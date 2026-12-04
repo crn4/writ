@@ -1050,3 +1050,43 @@ func TestPhoneAfterAnAnchorRemoval(t *testing.T) {
 		})
 	}
 }
+
+func TestWritePhoneDataDirFixture(t *testing.T) {
+	if os.Getenv("WRIT_PHONE_FIXTURE") != "2" {
+		t.Skip("writes testdata/datadir-2 with WRIT_PHONE_FIXTURE=2")
+	}
+	n := newNetworkOn(t, anchortest.NewTuned(t, anchorBin, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 }))
+	n.c.WaitHeight(0, n.heights["allow"]+3)
+	top := n.c.Height(0) - 1
+	dir := t.TempDir()
+	b := n.bundleAt(n.c.URL(0), top)
+	p := n.startPhone(dir, b, &sleepClock{})
+	within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
+	within(t, 60*time.Second, "a trusted head above the package's block", func() bool {
+		raw, err := os.ReadFile(filepath.Join(dir, rootFile))
+		if err != nil {
+			return false
+		}
+		r, err := decodeRoot(raw)
+		return err == nil && r.trust.Height > top && p.core.gate.Granted() > 0
+	})
+	p.core.Stop()
+	st, err := fresh.DecodeRuleState(must(os.ReadFile(filepath.Join(dir, freshFile))))
+	if err != nil || !st.Grant.OK {
+		t.Fatalf("no grant saved: %v", err)
+	}
+	out := "testdata/datadir-2"
+	if err := os.RemoveAll(out); err != nil {
+		t.Fatal(err)
+	}
+	copyTree(t, dir, filepath.Join(out, "dir"))
+	if err := os.WriteFile(filepath.Join(out, "bundle"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "keys"), n.phone, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "grant"), []byte(fmt.Sprintf("%d %d\n", st.Grant.Height, st.Grant.Time)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

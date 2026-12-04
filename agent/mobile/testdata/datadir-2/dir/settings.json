@@ -1,0 +1,2 @@
+{"freshness": {"ttl": "8s", "slack": "12s", "timeout": "2s", "lag": "8s", "window": "20s"}, "loop": {"tick": "300ms", "sweep": "10s", "step": "2s"},
+"header_check_timeout": "10s", "memory_limit": 0, "procs": 0, "endpoint_loopback": true, "server_check": "500ms", "server_switch": "8s"}
