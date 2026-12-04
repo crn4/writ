@@ -3635,9 +3635,13 @@ MUTANTS["agentHeadOnlyOnSuccess"] = [("agent/chain/chain.go", "\terr := c.rerost
 MUTANTS["agentSettleSwallows"] = [("agent/chain/chain.go", "\tc.keepHead()\n\treturn err\n", "\tc.keepHead()\n\t_ = err\n\treturn nil\n")]
 PACKAGES.update({"agentHeadOnlyOnSuccess": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt", "agentSettleSwallows": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt"})
 
-MUTANTS["stepSettleResetsOk"] = [("agent/chain/chain.go", "\treturn ok, errors.Join(err, c.settle())", "\tif serr := c.settle(); serr != nil {\n\t\treturn false, serr\n\t}\n\treturn ok, err")]
-MUTANTS["stepDropsSettle"] = [("agent/chain/chain.go", "\treturn ok, errors.Join(err, c.settle())", "\tc.settle()\n\treturn ok, err")]
+MUTANTS["stepSettleResetsOk"] = [("agent/chain/chain.go", "(ok bool, err error) (bool, error) {\n\treturn ok, errors.Join(err, c.settle())", "(ok bool, err error) (bool, error) {\n\tif serr := c.settle(); serr != nil {\n\t\treturn false, serr\n\t}\n\treturn ok, err")]
+MUTANTS["stepDropsSettle"] = [("agent/chain/chain.go", "(ok bool, err error) (bool, error) {\n\treturn ok, errors.Join(err, c.settle())", "(ok bool, err error) (bool, error) {\n\tc.settle()\n\treturn ok, err")]
 PACKAGES.update({"stepSettleResetsOk": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle", "stepDropsSettle": "agent/chain:TestAStepKeepsTheClimbsResultBesideAFailedSettle"})
+
+MUTANTS["headerCheckIgnoresStop"] = [("agent/chain/chain.go", "\tctx, cancel := context.WithTimeout(c.ctx, c.check)", "\tctx, cancel := context.WithTimeout(context.Background(), c.check)")]
+MUTANTS["roundSkipsSettle"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\treturn c.Gate.Round(ctx, anchors, height)")]
+PACKAGES.update({"headerCheckIgnoresStop": "agent/chain:TestHeaderCheckStopsWithTheProcess", "roundSkipsSettle": "agent/chain:TestRoundSettlesAfterItself"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

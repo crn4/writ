@@ -93,7 +93,7 @@ func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegat
 	}
 	lp := cfg.Loop
 	if m.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		m.src, ch, ch.Gate, inst, flt, log); err != nil {
+		m.src, ch, ch, inst, flt, log); err != nil {
 		m.close()
 		return nil, err
 	}

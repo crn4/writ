@@ -1,7 +1,9 @@
 package chain
 
 import (
+	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"path/filepath"
@@ -218,5 +220,48 @@ func TestAStepKeepsTheClimbsResultBesideAFailedSettle(t *testing.T) {
 	}
 	if _, err := c.climbed(false, follow.ErrDiverged); !follow.Fatal(err) || !strings.Contains(err.Error(), "anchors") {
 		t.Fatalf("a fatal climb with a failed settle: %v", err)
+	}
+}
+
+func TestRoundSettlesAfterItself(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	rc.Upgrade(t, l)
+	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	c.light.MaxAnswer = 0
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	keys, err := gate.Anchors(l.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := c.Round(stopped, keys, l.Height); ok || err == nil || !strings.Contains(err.Error(), "anchors") {
+		t.Fatalf("a round followed by a failed settle: %v %v", ok, err)
+	}
+}
+
+func TestHeaderCheckStopsWithTheProcess(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	hold, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	src, err := follow.NewHTTPBlocks("http://"+hold.Addr().String(), &http.Client{}, time.Minute, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Pinned.SetSources([]follow.Through{src}, nil); err != nil {
+		t.Fatal(err)
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, stop)
+	c.ctx, c.check = stopped, time.Minute
+	start := time.Now()
+	if _, err := c.headerCheck(l.Height()+1, [32]byte{1}); err == nil || time.Since(start) > 10*time.Second {
+		t.Fatalf("a header check after the process stopped: %v after %v", err, time.Since(start))
 	}
 }

@@ -67,6 +67,7 @@ type Chain struct {
 	pinned    []fresh.Anchor
 	unpinned  bool
 	timed     bool
+	ctx       context.Context
 	boot      []roster.Boot
 	relayPort uint16
 	light     config.Light
@@ -134,7 +135,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: bootFrom(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
+	c := &Chain{ctx: ctx, Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: bootFrom(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
 	if c.pinned, err = pinnedKeys(p.Anchors); err != nil {
 		return nil, err
 	}
@@ -287,13 +288,18 @@ func (c *Chain) sets(height uint64) ([]fresh.Signer, bool) {
 }
 
 func (c *Chain) headerCheck(height uint64, hash [32]byte) (fresh.Head, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), c.check)
+	ctx, cancel := context.WithTimeout(c.ctx, c.check)
 	defer cancel()
-	h, err := c.Pinned.Head(ctx, height, hash)
-	if serr := c.settle(); serr != nil && err == nil {
-		c.log.Warn("anchor keys", "err", serr)
-	}
-	return h, err
+	return c.Pinned.Head(ctx, height, hash)
+}
+
+func (c *Chain) Due(applied uint64) bool { return c.Gate.Due(applied) }
+
+func (c *Chain) Fresh() bool { return c.Gate.Fresh() }
+
+func (c *Chain) Round(ctx context.Context, anchors []fresh.Anchor, height func() uint64) (bool, error) {
+	ok, err := c.Gate.Round(ctx, anchors, height)
+	return ok, errors.Join(err, c.settle())
 }
 
 func (c *Chain) settle() error {

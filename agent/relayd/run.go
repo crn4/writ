@@ -62,7 +62,7 @@ func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, erro
 	}
 	lp := cfg.Loop
 	if r.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		daemon.Source[*nodes.Directory](source{ch.Ledger}), ch, ch.Gate, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
+		daemon.Source[*nodes.Directory](source{ch.Ledger}), ch, ch, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
 		r.conn.Close()
 		return nil, err
 	}

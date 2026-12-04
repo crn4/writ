@@ -252,7 +252,7 @@ func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, b
 	}
 	lp := cfg.Loop
 	if a.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		src, ch, ch.Gate, inst, flt, log); err != nil {
+		src, ch, ch, inst, flt, log); err != nil {
 		a.close()
 		return nil, err
 	}
