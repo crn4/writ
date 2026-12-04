@@ -3627,6 +3627,10 @@ PACKAGES.update({"agentTLSNeverExpires": "agent/chain:TestNode.*GatesTime", "age
 MUTANTS["layersLibraryUsesTerm"] = [("qr/qr.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")]
 PACKAGES["layersLibraryUsesTerm"] = "internal/layers:TestLayers"
 
+MUTANTS["phoneDataDirIdentity"] = [("agent/mobile/root.go", "\tidentityTag  = \"writ/phone-ledger\\x00\"", "\tidentityTag  = \"writ/phone-ledger-2\\x00\"")]
+MUTANTS["phoneDataDirRootVersion"] = [("agent/mobile/root.go", "\trootVersion  = 2\n", "\trootVersion  = 3\n")]
+PACKAGES.update({"phoneDataDirIdentity": "agent/mobile:TestPhoneStartsOnTheDataDirOfAnEarlierBuild", "phoneDataDirRootVersion": "agent/mobile:TestPhoneStartsOnTheDataDirOfAnEarlierBuild"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
