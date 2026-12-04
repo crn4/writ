@@ -434,7 +434,7 @@ func watch(t *testing.T, ctx context.Context, p Params) (*watched, chan struct{}
 			cancel()
 			if ch.Gate.Due(ch.Ledger.Height()) {
 				if keys, err := gate.Anchors(ch.Ledger.State()); err == nil {
-					ch.Gate.Round(ctx, keys, ch.Ledger.Height)
+					ch.Round(ctx, keys, ch.Ledger.Height)
 				}
 			}
 			fresh := ch.Gate.Fresh()

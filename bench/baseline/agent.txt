@@ -1,30 +1,195 @@
-PASS
-ok  	github.com/crn4/writ/agent/clock	0.197s
-PASS
-ok  	github.com/crn4/writ/agent/daemon	0.272s
 goos: darwin
 goarch: arm64
-pkg: github.com/crn4/writ/agent/follow
+pkg: github.com/crn4/writ/agent/bound
 cpu: Apple M2 Pro
-BenchmarkStep-4   	     688	   2363020 ns/op	    8830 B/op	     167 allocs/op
-BenchmarkStep-4   	     879	   2558823 ns/op	    8823 B/op	     167 allocs/op
-BenchmarkStep-4   	     697	   2367123 ns/op	    8829 B/op	     167 allocs/op
-BenchmarkStep-4   	     466	   2682455 ns/op	    8831 B/op	     167 allocs/op
-BenchmarkStep-4   	     642	   2299990 ns/op	    8836 B/op	     167 allocs/op
-BenchmarkStep-4   	     500	   2550350 ns/op	    8826 B/op	     167 allocs/op
+BenchmarkReceive-4      	   69360	     16119 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceive-4      	   74964	     16243 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceive-4      	   74803	     16035 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceive-4      	   74337	     16019 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceive-4      	   74108	     15925 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceive-4      	   75805	     15963 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceiveStd-4   	   72398	     16693 ns/op	     148 B/op	       4 allocs/op
+BenchmarkReceiveStd-4   	   74929	     17270 ns/op	     148 B/op	       4 allocs/op
+BenchmarkReceiveStd-4   	   72812	     17346 ns/op	     148 B/op	       4 allocs/op
+BenchmarkReceiveStd-4   	   71410	     17189 ns/op	     148 B/op	       4 allocs/op
+BenchmarkReceiveStd-4   	   70358	     16845 ns/op	     148 B/op	       4 allocs/op
+BenchmarkReceiveStd-4   	   72982	     16553 ns/op	     148 B/op	       4 allocs/op
 PASS
-ok  	github.com/crn4/writ/agent/follow	33.191s
+ok  	github.com/crn4/writ/agent/bound	14.770s
 PASS
-ok  	github.com/crn4/writ/agent/gate	0.234s
+ok  	github.com/crn4/writ/agent/buildinfo	0.189s
+PASS
+ok  	github.com/crn4/writ/agent/chain	0.272s
+PASS
+ok  	github.com/crn4/writ/agent/clichain	0.392s
+PASS
+ok  	github.com/crn4/writ/agent/clientroute	0.180s
+PASS
+ok  	github.com/crn4/writ/agent/clock	0.298s
+PASS
+ok  	github.com/crn4/writ/agent/cmd/writ	0.234s
+PASS
+ok  	github.com/crn4/writ/agent/cmd/writ-agent	0.261s
+PASS
+ok  	github.com/crn4/writ/agent/cmd/writ-android	0.190s
+PASS
+ok  	github.com/crn4/writ/agent/cmd/writ-ios	0.254s
+?   	github.com/crn4/writ/agent/cmd/writ-relay	[no test files]
+PASS
+ok  	github.com/crn4/writ/agent/config	0.222s
+PASS
+ok  	github.com/crn4/writ/agent/control	0.190s
+PASS
+ok  	github.com/crn4/writ/agent/daemon	0.438s
+PASS
+ok  	github.com/crn4/writ/agent/dnsd	0.193s
+PASS
+ok  	github.com/crn4/writ/agent/forwarding	0.209s
+PASS
+ok  	github.com/crn4/writ/agent/join	0.207s
+?   	github.com/crn4/writ/agent/join/jointest	[no test files]
+PASS
+ok  	github.com/crn4/writ/agent/keys	0.199s
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/agent/member
+cpu: Apple M2 Pro
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 154144084 ns/op	         0.6673 MB	         9.882 alloc-MB	        43.53 commit-ms	         0.4871 decode-ms	         0.2484 file-MB	       151.7 follow-ms	         1.561 kept-MB	       500.0 opblocks	        89.61 opsig-ms	      1500 opsigs	         1.000 pages	         3.822 peak-MB	         0.2644 plan-ms	         0.08904 table1-ms	 9882197 B/op	    4231 allocs/op
+--- BENCH: BenchmarkColdStart/ops=1000/member-cold-4
+    cold_bench_test.go:360: built 1000 operations in 500 blocks with operations, 223514 tx bytes, kinds map[1:10 6:450 8:300 9:200 14:40], in 259.789875ms
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 153111542 ns/op	         0.6673 MB	         9.882 alloc-MB	        43.06 commit-ms	         0.5033 decode-ms	         0.2484 file-MB	       150.2 follow-ms	         1.560 kept-MB	       500.0 opblocks	        90.03 opsig-ms	      1500 opsigs	         1.000 pages	         3.423 peak-MB	         0.2547 plan-ms	         0.08600 table1-ms	 9882171 B/op	    4230 allocs/op
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 152893738 ns/op	         0.6673 MB	         9.882 alloc-MB	        43.38 commit-ms	         0.5102 decode-ms	         0.2484 file-MB	       150.3 follow-ms	         1.560 kept-MB	       500.0 opblocks	        89.40 opsig-ms	      1500 opsigs	         1.000 pages	         3.423 peak-MB	         0.2624 plan-ms	         0.08542 table1-ms	 9882213 B/op	    4230 allocs/op
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 159565857 ns/op	         0.6673 MB	         9.884 alloc-MB	        43.84 commit-ms	         0.1953 decode-ms	         0.2484 file-MB	       191.0 follow-ms	         1.561 kept-MB	       500.0 opblocks	       112.2 opsig-ms	      1500 opsigs	         1.000 pages	         4.418 peak-MB	         0.2681 plan-ms	         0.08529 table1-ms	 9882538 B/op	    4237 allocs/op
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 153242786 ns/op	         0.6673 MB	         9.881 alloc-MB	        43.08 commit-ms	         0.5128 decode-ms	         0.2484 file-MB	       148.4 follow-ms	         1.560 kept-MB	       500.0 opblocks	        89.49 opsig-ms	      1500 opsigs	         1.000 pages	         3.423 peak-MB	         0.2721 plan-ms	         0.09500 table1-ms	 9882118 B/op	    4230 allocs/op
+BenchmarkColdStart/ops=1000/member-cold-4         	       7	 154361250 ns/op	         0.6673 MB	         9.882 alloc-MB	        44.03 commit-ms	         0.5113 decode-ms	         0.2484 file-MB	       152.7 follow-ms	         1.560 kept-MB	       500.0 opblocks	        89.61 opsig-ms	      1500 opsigs	         1.000 pages	         3.542 peak-MB	         0.2606 plan-ms	         0.08329 table1-ms	 9882260 B/op	    4232 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      12	  94937226 ns/op	        93.00 open-ms	        89.78 opsig-ms	         0.03667 plan-ms	 2456076 B/op	    2239 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      12	  94415979 ns/op	        94.67 open-ms	        91.10 opsig-ms	         0.04013 plan-ms	 2455499 B/op	    2237 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      13	  93442346 ns/op	        93.44 open-ms	        90.22 opsig-ms	         0.03896 plan-ms	 2456568 B/op	    2240 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      12	  92922622 ns/op	        93.75 open-ms	        90.24 opsig-ms	         0.04200 plan-ms	 2455499 B/op	    2237 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      12	  92908306 ns/op	        92.76 open-ms	        89.77 opsig-ms	         0.03396 plan-ms	 2455992 B/op	    2238 allocs/op
+BenchmarkColdStart/ops=1000/node-warm-4           	      12	  92942667 ns/op	        92.86 open-ms	        89.67 opsig-ms	         0.03592 plan-ms	 2455010 B/op	    2235 allocs/op
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	4024692500 ns/op	         6.689 MB	        84.54 alloc-MB	       455.2 commit-ms	         2.174 decode-ms	         2.509 file-MB	      1453 follow-ms	         6.712 kept-MB	      5000 opblocks	       897.8 opsig-ms	     15000 opsigs	        10.00 pages	        23.25 peak-MB	         0.5593 plan-ms	         0.6847 table1-ms	244751264 B/op	 1811948 allocs/op
+--- BENCH: BenchmarkColdStart/ops=10000/member-cold-4
+    cold_bench_test.go:360: built 10000 operations in 5000 blocks with operations, 2259076 tx bytes, kinds map[1:100 6:4500 8:3000 9:2000 14:400], in 2.553081709s
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	1463793375 ns/op	         6.689 MB	        84.54 alloc-MB	       442.5 commit-ms	         2.520 decode-ms	         2.509 file-MB	      1446 follow-ms	         8.219 kept-MB	      5000 opblocks	       894.2 opsig-ms	     15000 opsigs	        10.00 pages	        26.45 peak-MB	         0.5414 plan-ms	         0.6939 table1-ms	84547112 B/op	   34150 allocs/op
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	1461678501 ns/op	         6.689 MB	        84.54 alloc-MB	       437.2 commit-ms	         2.305 decode-ms	         2.509 file-MB	      1444 follow-ms	         8.220 kept-MB	      5000 opblocks	       894.8 opsig-ms	     15000 opsigs	        10.00 pages	        21.69 peak-MB	         0.5517 plan-ms	         0.6903 table1-ms	84547224 B/op	   34150 allocs/op
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	1453299583 ns/op	         6.689 MB	        84.54 alloc-MB	       437.9 commit-ms	         2.514 decode-ms	         2.509 file-MB	      1435 follow-ms	         8.220 kept-MB	      5000 opblocks	       890.9 opsig-ms	     15000 opsigs	        10.00 pages	        22.05 peak-MB	         0.5486 plan-ms	         0.6995 table1-ms	84546840 B/op	   34142 allocs/op
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	1455359208 ns/op	         6.689 MB	        84.54 alloc-MB	       434.0 commit-ms	         2.545 decode-ms	         2.509 file-MB	      1437 follow-ms	         8.219 kept-MB	      5000 opblocks	       886.6 opsig-ms	     15000 opsigs	        10.00 pages	        21.45 peak-MB	         0.5501 plan-ms	         0.6751 table1-ms	84546712 B/op	   34142 allocs/op
+BenchmarkColdStart/ops=10000/member-cold-4        	       1	1462340542 ns/op	         6.689 MB	        84.54 alloc-MB	       435.6 commit-ms	         2.844 decode-ms	         2.509 file-MB	      1444 follow-ms	         8.219 kept-MB	      5000 opblocks	       895.0 opsig-ms	     15000 opsigs	        10.00 pages	        21.42 peak-MB	         0.5491 plan-ms	         0.7033 table1-ms	84546984 B/op	   34148 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 924995958 ns/op	       927.0 open-ms	       894.8 opsig-ms	         0.1883 plan-ms	28409872 B/op	   16942 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 928684208 ns/op	       930.5 open-ms	       899.3 opsig-ms	         0.1837 plan-ms	28409872 B/op	   16942 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 944661626 ns/op	       964.5 open-ms	       925.6 opsig-ms	         0.1884 plan-ms	28409864 B/op	   16942 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 923790250 ns/op	       922.4 open-ms	       889.2 opsig-ms	         0.1885 plan-ms	28406920 B/op	   16932 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 932687332 ns/op	       930.6 open-ms	       898.6 opsig-ms	         0.1859 plan-ms	28409864 B/op	   16942 allocs/op
+BenchmarkColdStart/ops=10000/node-warm-4          	       2	 924843020 ns/op	       924.4 open-ms	       891.1 opsig-ms	         0.1757 plan-ms	28409864 B/op	   16942 allocs/op
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	12017000000 ns/op	        20.12 MB	       260.3 alloc-MB	      1349 commit-ms	         6.437 decode-ms	         7.563 file-MB	      4316 follow-ms	        18.76 kept-MB	     15000 opblocks	      2678 opsig-ms	     45000 opsigs	        30.00 pages	        76.06 peak-MB	         1.205 plan-ms	         2.168 table1-ms	753206368 B/op	 5430476 allocs/op
+--- BENCH: BenchmarkColdStart/ops=30000/member-cold-4
+    cold_bench_test.go:360: built 30000 operations in 15000 blocks with operations, 6796906 tx bytes, kinds map[1:300 6:13500 8:9000 9:6000 14:1200], in 7.68179425s
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	4368714959 ns/op	        20.12 MB	       259.7 alloc-MB	      1336 commit-ms	         6.457 decode-ms	         7.563 file-MB	      4350 follow-ms	        22.96 kept-MB	     15000 opblocks	      2702 opsig-ms	     45000 opsigs	        30.00 pages	        72.79 peak-MB	         1.191 plan-ms	         2.093 table1-ms	259707688 B/op	  100021 allocs/op
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	4348101291 ns/op	        20.12 MB	       259.5 alloc-MB	      1329 commit-ms	         6.550 decode-ms	         7.563 file-MB	      4329 follow-ms	        22.85 kept-MB	     15000 opblocks	      2689 opsig-ms	     45000 opsigs	        30.00 pages	        75.13 peak-MB	         1.187 plan-ms	         2.037 table1-ms	259493912 B/op	  100002 allocs/op
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	4342619667 ns/op	        20.12 MB	       260.0 alloc-MB	      1332 commit-ms	         6.894 decode-ms	         7.563 file-MB	      4324 follow-ms	        23.10 kept-MB	     15000 opblocks	      2686 opsig-ms	     45000 opsigs	        30.00 pages	        81.12 peak-MB	         1.160 plan-ms	         2.101 table1-ms	259980936 B/op	  100006 allocs/op
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	4498333500 ns/op	        20.12 MB	       260.1 alloc-MB	      1332 commit-ms	         7.034 decode-ms	         7.563 file-MB	      4479 follow-ms	        23.17 kept-MB	     15000 opblocks	      2768 opsig-ms	     45000 opsigs	        30.00 pages	        79.74 peak-MB	         1.326 plan-ms	         2.160 table1-ms	260134856 B/op	  100143 allocs/op
+BenchmarkColdStart/ops=30000/member-cold-4        	       1	4368542792 ns/op	        20.12 MB	       260.0 alloc-MB	      1335 commit-ms	         6.444 decode-ms	         7.563 file-MB	      4350 follow-ms	        23.13 kept-MB	     15000 opblocks	      2707 opsig-ms	     45000 opsigs	        30.00 pages	        74.34 peak-MB	         1.185 plan-ms	         2.078 table1-ms	260047752 B/op	  100033 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2769688625 ns/op	      2769 open-ms	      2667 opsig-ms	         0.5115 plan-ms	95451512 B/op	   49006 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2817779625 ns/op	      2817 open-ms	      2713 opsig-ms	         0.5222 plan-ms	95599032 B/op	   49010 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2794107625 ns/op	      2794 open-ms	      2691 opsig-ms	         0.4994 plan-ms	95599032 B/op	   49010 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2770715501 ns/op	      2770 open-ms	      2670 opsig-ms	         0.5057 plan-ms	95533496 B/op	   49010 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2788802167 ns/op	      2788 open-ms	      2687 opsig-ms	         0.5175 plan-ms	95488696 B/op	   49011 allocs/op
+BenchmarkColdStart/ops=30000/node-warm-4          	       1	2786671417 ns/op	      2786 open-ms	      2686 opsig-ms	         0.5053 plan-ms	95763000 B/op	   49018 allocs/op
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	40029479042 ns/op	        67.29 MB	       870.3 alloc-MB	      4517 commit-ms	        23.09 decode-ms	        25.40 file-MB	     14511 follow-ms	        58.98 kept-MB	     50000 opblocks	      8979 opsig-ms	    150000 opsigs	        98.00 pages	       245.9 peak-MB	         3.424 plan-ms	         7.165 table1-ms	2513588648 B/op	18110914 allocs/op
+--- BENCH: BenchmarkColdStart/ops=100000/member-cold-4
+    cold_bench_test.go:360: built 100000 operations in 50000 blocks with operations, 22813594 tx bytes, kinds map[1:1000 6:45000 8:30000 9:20000 14:4000], in 25.496831125s
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	14506337084 ns/op	        67.29 MB	       870.3 alloc-MB	      4486 commit-ms	        23.07 decode-ms	        25.40 file-MB	     14485 follow-ms	        73.75 kept-MB	     50000 opblocks	      8961 opsig-ms	    150000 opsigs	        98.00 pages	       246.4 peak-MB	         3.438 plan-ms	         7.441 table1-ms	870353256 B/op	  330224 allocs/op
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	14471922334 ns/op	        67.29 MB	       870.3 alloc-MB	      4554 commit-ms	        23.08 decode-ms	        25.40 file-MB	     14450 follow-ms	        73.74 kept-MB	     50000 opblocks	      8953 opsig-ms	    150000 opsigs	        98.00 pages	       246.8 peak-MB	         3.575 plan-ms	         7.181 table1-ms	870350952 B/op	  330180 allocs/op
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	14501095500 ns/op	        67.29 MB	       870.3 alloc-MB	      4555 commit-ms	        22.30 decode-ms	        25.40 file-MB	     14479 follow-ms	        73.74 kept-MB	     50000 opblocks	      8988 opsig-ms	    150000 opsigs	        98.00 pages	       245.8 peak-MB	         3.419 plan-ms	         7.666 table1-ms	870352360 B/op	  330208 allocs/op
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	14697400459 ns/op	        67.29 MB	       870.4 alloc-MB	      4448 commit-ms	        22.57 decode-ms	        25.40 file-MB	     14676 follow-ms	        73.74 kept-MB	     50000 opblocks	      9081 opsig-ms	    150000 opsigs	        98.00 pages	       252.4 peak-MB	         3.490 plan-ms	         7.482 table1-ms	870360632 B/op	  330379 allocs/op
+BenchmarkColdStart/ops=100000/member-cold-4       	       1	14495918334 ns/op	        67.29 MB	       870.3 alloc-MB	      4460 commit-ms	        22.76 decode-ms	        25.40 file-MB	     14475 follow-ms	        73.74 kept-MB	     50000 opblocks	      8974 opsig-ms	    150000 opsigs	        98.00 pages	       252.6 peak-MB	         3.494 plan-ms	         7.202 table1-ms	870351816 B/op	  330198 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9341064084 ns/op	      9339 open-ms	      8969 opsig-ms	         1.636 plan-ms	323966616 B/op	  160933 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9275518084 ns/op	      9274 open-ms	      8890 opsig-ms	         1.478 plan-ms	323966616 B/op	  160933 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9328766875 ns/op	      9327 open-ms	      8937 opsig-ms	         1.653 plan-ms	323966616 B/op	  160933 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9324888584 ns/op	      9323 open-ms	      8947 opsig-ms	         1.604 plan-ms	323966616 B/op	  160933 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9546195917 ns/op	      9545 open-ms	      9154 opsig-ms	         1.638 plan-ms	323966616 B/op	  160933 allocs/op
+BenchmarkColdStart/ops=100000/node-warm-4         	       1	9323268583 ns/op	      9322 open-ms	      8955 opsig-ms	         1.611 plan-ms	323966616 B/op	  160933 allocs/op
+PASS
+ok  	github.com/crn4/writ/agent/member	268.959s
+PASS
+ok  	github.com/crn4/writ/agent/members	0.243s
+PASS
+ok  	github.com/crn4/writ/agent/mobile	0.441s
+PASS
+ok  	github.com/crn4/writ/agent/mobile/bridge	0.264s
+PASS
+ok  	github.com/crn4/writ/agent/netcfg	0.189s
+PASS
+ok  	github.com/crn4/writ/agent/netwatch	0.227s
+PASS
+ok  	github.com/crn4/writ/agent/nft	0.184s
+?   	github.com/crn4/writ/agent/nft/nfttest	[no test files]
+PASS
+ok  	github.com/crn4/writ/agent/peerview	0.220s
+PASS
+ok  	github.com/crn4/writ/agent/pf	0.185s
+PASS
+ok  	github.com/crn4/writ/agent/privsep	0.204s
+PASS
+ok  	github.com/crn4/writ/agent/reach	0.235s
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/agent/reflex
+cpu: Apple M2 Pro
+BenchmarkWrapWithIntroductions-4   	  276033	      4350 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapWithIntroductions-4   	  272396	      4398 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapWithIntroductions-4   	  270949	      4417 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapWithIntroductions-4   	  271797	      4419 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapWithIntroductions-4   	  270225	      4415 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrapWithIntroductions-4   	  270351	      4401 ns/op	       0 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  156558	      7737 ns/op	      10 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  152872	      8003 ns/op	      10 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  157336	      7670 ns/op	      10 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  155323	      7702 ns/op	      10 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  154252	      7743 ns/op	      10 B/op	       0 allocs/op
+BenchmarkInvalidIntroduceFlood-4   	  156796	      7636 ns/op	      10 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6739695	       179.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6480980	       181.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6629154	       185.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6625290	       180.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6782158	       177.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkWrap-4                    	 6595773	       180.5 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/agent/reflex	22.295s
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/agent/relayd
+cpu: Apple M2 Pro
+BenchmarkForward-4   	17458258	        68.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkForward-4   	17561275	        68.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkForward-4   	17593555	        68.51 ns/op	       0 B/op	       0 allocs/op
+BenchmarkForward-4   	17753644	        68.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkForward-4   	17609508	        68.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkForward-4   	17472578	        68.07 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/agent/relayd	7.629s
+PASS
+ok  	github.com/crn4/writ/agent/resolver	0.207s
+PASS
+ok  	github.com/crn4/writ/agent/routes	0.248s
+PASS
+ok  	github.com/crn4/writ/agent/rtnl	0.192s
+PASS
+ok  	github.com/crn4/writ/agent/rtsock	0.202s
+PASS
+ok  	github.com/crn4/writ/agent/run	0.469s
+PASS
+ok  	github.com/crn4/writ/agent/statusd	0.200s
 goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/agent/tunnel
 cpu: Apple M2 Pro
-BenchmarkGuard-4   	 8175493	       125.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGuard-4   	 9800074	       123.8 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGuard-4   	 9695330	       124.7 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGuard-4   	 9722929	       124.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGuard-4   	 9131539	       125.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkGuard-4   	 9568690	       127.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13318165	        91.25 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13102308	        91.24 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13452474	        91.20 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13181356	        91.36 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13100602	        91.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGuard-4   	13045321	        90.95 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/crn4/writ/agent/tunnel	7.306s
+ok  	github.com/crn4/writ/agent/tunnel	7.448s

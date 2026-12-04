@@ -3641,7 +3641,11 @@ PACKAGES.update({"stepSettleResetsOk": "agent/chain:TestAStepKeepsTheClimbsResul
 
 MUTANTS["headerCheckIgnoresStop"] = [("agent/chain/chain.go", "\tctx, cancel := context.WithTimeout(c.ctx, c.check)", "\tctx, cancel := context.WithTimeout(context.Background(), c.check)")]
 MUTANTS["roundSkipsSettle"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\treturn c.Gate.Round(ctx, anchors, height)")]
-PACKAGES.update({"headerCheckIgnoresStop": "agent/chain:TestHeaderCheckStopsWithTheProcess", "roundSkipsSettle": "agent/chain:TestRoundSettlesAfterItself"})
+PACKAGES.update({"headerCheckIgnoresStop": "agent/chain:TestHeaderCheckStopsWithTheProcess", "roundSkipsSettle": "agent/chain:TestRound.*"})
+
+MUTANTS["roundSettlesFirst"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\tserr := c.settle()\n\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, serr)")]
+MUTANTS["roundDropsGateError"] = [("agent/chain/chain.go", "\tok, err := c.Gate.Round(ctx, anchors, height)\n\treturn ok, errors.Join(err, c.settle())", "\tok, _ := c.Gate.Round(ctx, anchors, height)\n\treturn ok, c.settle()")]
+PACKAGES.update({"roundSettlesFirst": "agent/chain:TestRound.*", "roundDropsGateError": "agent/chain:TestRound.*"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

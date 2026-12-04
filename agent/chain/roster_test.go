@@ -29,7 +29,7 @@ const bootURL = "https://198.51.100.1:26660"
 func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genesis.Key) *Chain {
 	t.Helper()
 	d := config.Default()
-	c := &Chain{Ledger: l, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height(),
+	c := &Chain{ctx: context.Background(), Ledger: l, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height(),
 		boot: bootFrom([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}), relayPort: 26662, light: d.Light, HTTP: &http.Client{}, fresh: &http.Client{}}
 	var err error
 	if c.pinned, err = anchortls.Pinned(pins); err != nil {
@@ -263,5 +263,37 @@ func TestHeaderCheckStopsWithTheProcess(t *testing.T) {
 	start := time.Now()
 	if _, err := c.headerCheck(l.Height()+1, [32]byte{1}); err == nil || time.Since(start) > 10*time.Second {
 		t.Fatalf("a header check after the process stopped: %v after %v", err, time.Since(start))
+	}
+}
+
+type changing struct{ change func() }
+
+func (c changing) Ask(context.Context, []byte) ([]byte, error) {
+	c.change()
+	return nil, context.Canceled
+}
+
+func TestRoundTakesTheAnchorsItApplied(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	rc.Upgrade(t, l)
+	b := "https://203.0.113.2:443"
+	c.Gate.SetEndpoints([]gate.Entry{{Name: bootURL, Endpoint: changing{func() {
+		rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	}}}})
+	keys, err := gate.Anchors(l.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Round(context.Background(), keys, l.Height); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(c.Roster().URLs(), b) || !slices.Contains(tryNames(c.Gate), b) {
+		t.Fatalf("the anchor added inside the round is not taken after it: %v", c.Roster().URLs())
+	}
+	k, err := c.Keys()
+	if err != nil || len(k) != 2 {
+		t.Fatalf("the anchor keys after the round: %v %v", k, err)
 	}
 }
