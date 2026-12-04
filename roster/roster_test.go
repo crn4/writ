@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -63,10 +62,10 @@ func addressed(name string, v byte, ip string, port uint16) op.Anchor {
 }
 
 func TestBuild(t *testing.T) {
-	boot := FromConfig([]config.Anchor{
-		{URL: "https://198.51.100.1:26660", Reflect: "198.51.100.1:26660", Relay: "198.51.100.1:26662"},
+	boot := []Boot{
+		{URL: "https://198.51.100.1:26660", Reflect: netip.MustParseAddrPort("198.51.100.1:26660"), Relay: netip.MustParseAddrPort("198.51.100.1:26662")},
 		{URL: "https://198.51.100.2:26660"},
-	})
+	}
 	idOf := func(name string) op.KeyID { return pub(name).ID() }
 	cases := []struct {
 		name    string
@@ -147,7 +146,7 @@ func TestLists(t *testing.T) {
 }
 
 func TestBuildFromAnAddressedGenesis(t *testing.T) {
-	boot := FromConfig([]config.Anchor{{URL: "https://198.51.100.1:26660"}})
+	boot := []Boot{{URL: "https://198.51.100.1:26660"}}
 	var anchors []op.Anchor
 	for i, name := range []string{"a", "b", "c"} {
 		anchors = append(anchors, addressed(name, byte(i+1), "203.0.113."+string(rune('1'+i)), 26668))

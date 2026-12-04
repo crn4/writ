@@ -171,34 +171,34 @@ MUTANTS = {
     "ruleGrantUncovered": [('fresh/rule.go', '\tif newest == nil || !r.Covered(nonce, set) {', '\tif newest == nil {')],
     "pulseTimeAny": [('fresh/verify.go', '\t\tif 3*acc > 2*total {', '\t\tif acc > 0 {')],
     "pulseTimeNoSig": [('fresh/verify.go', '\t\tif !set[j].Anchor.Key.Verify(msg, &s.Sig) {', '\t\tif false {')],
-    "gateNoAnswerSig": [('agent/gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {', '\tif j < 0 || a.Pulse.Height < 1 {')],
-    "gateCountsAhead": [('agent/gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
-    "gateAheadFails": [('agent/gate/gate.go', '\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n', '\t\t\tfailed[i] = true\n\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n')],
+    "gateNoAnswerSig": [('gate/gate.go', '\tif j < 0 || !fresh.VerifyAnswer(g.cfg.ChainID, &nonce, &a, &anchors[j].Key) || a.Pulse.Height < 1 {', '\tif j < 0 || a.Pulse.Height < 1 {')],
+    "gateCountsAhead": [('gate/gate.go', '\t\tif height() < h.Height {', '\t\tif false {')],
+    "gateAheadFails": [('gate/gate.go', '\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n', '\t\t\tfailed[i] = true\n\t\t\tg.record(eps[i].Name, CodeAhead, 0)\n')],
     "chainClimbsUntimed": [('agent/chain/chain.go', '\tif err != nil || !c.Gate.Timed() {', '\tif err != nil || !c.Gate.Timed() && false {')],
-    "chainNeverClimbs": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn false && err == nil && g.rule.Granted(boot)')],
-    "gateTimedAnyBoot": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
-    "gateTimedAnyBootRelay": [('agent/gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
+    "chainNeverClimbs": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn false && err == nil && g.rule.Granted(boot)')],
+    "gateTimedAnyBoot": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
+    "gateTimedAnyBootRelay": [('gate/gate.go', '\treturn err == nil && g.rule.Granted(boot)', '\treturn err == nil && g.rule.State().Grant.OK && boot == boot')],
     "chainSnapshotAtOne": [('agent/chain/chain.go', '\tif p.Light.Snapshot && root.Height >= 2 {', '\tif p.Light.Snapshot {')],
-    "gateFailsOffline": [('agent/gate/gate.go', '\tif online {', '\tif online || len(failed) > 0 {')],
-    "gateSetsAhead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeStale,', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeAhead,')],
-    "gateRetriesEveryTick": [('agent/gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
-    "gateHidesTrustExpiry": [('agent/gate/gate.go', '\tif !passed && g.rule.Human() {', '\tif false && g.rule.Human() {')],
-    "gateNeverSaves": [('agent/gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
-    "gateKeepsOldGrant": [('agent/gate/gate.go', '\tif saved.Grant.OK && saved.Grant.Height < cfg.Trusted {', '\tif false {')],
+    "gateFailsOffline": [('gate/gate.go', '\tif online {', '\tif online || len(failed) > 0 {')],
+    "gateSetsAhead": [('gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeStale,', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n\tif !ok {\n\t\treturn nil, nil, miss{code: CodeAhead,')],
+    "gateRetriesEveryTick": [('gate/gate.go', 'g.rule.Failed() && (applied > g.failedAt || clock >= g.failedClock+max(retry, 1))', 'g.rule.Failed() && retry < 1<<62')],
+    "gateHidesTrustExpiry": [('gate/gate.go', '\tif !passed && g.rule.Human() {', '\tif false && g.rule.Human() {')],
+    "gateNeverSaves": [('gate/gate.go', '\t\tif err := save(g.cfg.SavePath, b); err != nil {', '\t\tif err := error(nil); err != nil {')],
+    "gateKeepsOldGrant": [('gate/gate.go', '\tif saved.Grant.OK && saved.Grant.Height < cfg.Trusted {', '\tif false {')],
     "exchangeNoVerify": [('anchor/pulse.go', '\t\t\t\tif keys[j].Key.Verify(msg, &s.Sig) {', '\t\t\t\tif true {')],
     "exchangeOtherHash": [('anchor/pulse.go', '\tif height < p.at || height == p.at && hash != p.atHash {', '\tif height < p.at {')],
     "exchangeKeepsOld": [('anchor/pulse.go', '\t\tp.at, p.atHash, p.peerSigs = height, hash, map[op.KeyID]fresh.Signed{}', '\t\tp.at, p.atHash = height, hash')],
-    "gateNowFromAnswer": [('agent/gate/gate.go', '\tg.provisional = t0\n', '\tg.provisional = a.Clock\n')],
-    "gateSetsAtHead": [('agent/gate/gate.go', '\tset, ok := g.sets(a.Pulse.Height - 1)\n', '\tset, ok := g.sets(a.Pulse.Height)\n')],
-    "gateKnownSetAtHead": [('agent/gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n', '\tknown, ok := g.sets(a.Pulse.Height)\n')],
+    "gateNowFromAnswer": [('gate/gate.go', '\tg.provisional = t0\n', '\tg.provisional = a.Clock\n')],
+    "gateSetsAtHead": [('gate/gate.go', '\tset, ok := g.sets(a.Pulse.Height - 1)\n', '\tset, ok := g.sets(a.Pulse.Height)\n')],
+    "gateKnownSetAtHead": [('gate/gate.go', '\tknown, ok := g.sets(a.Pulse.Height - 1)\n', '\tknown, ok := g.sets(a.Pulse.Height)\n')],
     "refusalSameBoot": [('fresh/refusal.go', '\tif r.s.Boot != boot {', '\tif false {')],
-    "gateReferenceExempt": [('agent/gate/gate.go', '\t\t\tm := refused(why)\n\t\t\tfailed[i] = true\n', '\t\t\tm := refused(why)\n\t\t\tfailed[i] = m.code != CodeReference\n')],
+    "gateReferenceExempt": [('gate/gate.go', '\t\t\tm := refused(why)\n\t\t\tfailed[i] = true\n', '\t\t\tm := refused(why)\n\t\t\tfailed[i] = m.code != CodeReference\n')],
     "refusalOnLiveRule": [('fresh/refusal.go', '\t\tc := *r\n\t\tc.onBoot(boot)\n\t\treturn c.Refusal(h, boot, anchorClock)', '\t\tr.onBoot(boot)\n\t\treturn r.Refusal(h, boot, anchorClock)')],
     "refusalReferenceFirst": [('fresh/refusal.go', '\tcase !r.heightOK(h):\n\t\treturn RefusedHeight\n\tcase !r.timeOK(h, boot):\n\t\treturn RefusedReference\n', '\tcase !r.timeOK(h, boot):\n\t\treturn RefusedReference\n\tcase !r.heightOK(h):\n\t\treturn RefusedHeight\n')],
-    "gateLateBlamesAnchor": [('agent/gate/gate.go', ' && code != CodeLate }', ' }')],
-    "gateNoLateDrop": [('agent/gate/gate.go', '\tif g.late(clock, back) {', '\tif g.late(clock, back) && false {')],
-    "gateLateAfterCheck": [('agent/gate/gate.go', '\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n', ''), ('agent/gate/gate.go', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n')],
-    "gateSavesOnlyGrants": [('agent/gate/gate.go', '\tif b := after.Append(nil); !bytes.Equal(b, before) {', '\tif b := after.Append(nil); passed && !bytes.Equal(b, before) {')],
+    "gateLateBlamesAnchor": [('gate/gate.go', ' && code != CodeLate }', ' }')],
+    "gateNoLateDrop": [('gate/gate.go', '\tif g.late(clock, back) {', '\tif g.late(clock, back) && false {')],
+    "gateLateAfterCheck": [('gate/gate.go', '\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n', ''), ('gate/gate.go', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n', '\tif head.Height != a.Pulse.Height {\n\t\treturn nil, nil, invalid(errHead)\n\t}\n\tback, err := g.clock.Seconds()\n\tif err != nil {\n\t\treturn nil, nil, miss{class: classOther, err: err}\n\t}\n\tif g.late(clock, back) {\n\t\treturn nil, nil, miss{code: CodeLate, class: classLate, err: errLate}\n\t}\n')],
+    "gateSavesOnlyGrants": [('gate/gate.go', '\tif b := after.Append(nil); !bytes.Equal(b, before) {', '\tif b := after.Append(nil); passed && !bytes.Equal(b, before) {')],
     "ruleSameHeadAnyBoot": [('fresh/rule.go', 'h.Time == g.Time && g.Base.Boot == r.s.Boot)', 'h.Time == g.Time)')],
     "pinnedAgedFromLedger": [('agent/follow/pinned.go', '\tif p.base != nil {\n\t\tbase = max(base, p.base())\n\t}\n', '\t_ = p.base\n')],
     "anchorNoMarkAtStart": [('anchor/app.go', '\ta.publish()\n\ta.mark()\n\treturn a, nil', '\ta.publish()\n\treturn a, nil')],
@@ -529,7 +529,7 @@ PACKAGES.update({name: "anchor:TestNoOpsInASecondTaken" for name in ("sameSecond
 PACKAGES["bootKeepsStaleHead"] = "agent/relayd:TestRelayStartsFromASnapshot"
 PACKAGES["chainClimbsUntimed"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
 PACKAGES["chainNeverClimbs"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
-PACKAGES["gateTimedAnyBoot"] = "agent/gate:TestTimedPerBoot"
+PACKAGES["gateTimedAnyBoot"] = "gate:TestTimedPerBoot"
 PACKAGES["gateTimedAnyBootRelay"] = "agent/relayd:TestRebootClimbsOnlyAfterTheBootsFirstRound"
 PACKAGES["chainSnapshotAtOne"] = "agent/relayd:TestFirstStartAtBlockOneClimbsOnlyAfterTheFirstRound"
 PACKAGES.update({name: "agent/mobile:TestPhoneStartsFromASnapshot" for name in ("phoneBootNoTrust", "phoneBootOff", "phoneBootNoSave", "phoneSnapshotAlways")})
@@ -658,7 +658,7 @@ PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "refl
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
-PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "agent/gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
+PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachNoRotate", "reachRotatesFresh", "reachInheritsSession", "reachWallClock", "reachRotatesIdle", "reachRotatesEarly", "reachResetsCursor", "reachKeepsFirstOnly")})
 PACKAGES.update({"tunnelHandshakeZero": "agent/tunnel:TestSetEndpoint.*", "tunnelNoCounters": "agent/tunnel:TestSetEndpoint.*", "configSwitchFloor": "agent/config:Test.*", "configSessionFloor": "agent/config:Test.*"})
@@ -703,18 +703,18 @@ PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseAft
 PACKAGES["memberWindowAtHead"] = "anchor:TestMemberDelegationByClockOnAQuietChain"
 PACKAGES.update({name: "anchor:TestNextBlock.*|TestRestartFromSnapshot|TestPaceConfig.*" for name in ("paceNoValidUntil", "paceNoHalt", "paceRenewOverflow", "paceUpdateLostOnStart", "paceWakeUnchecked")})
 PACKAGES["probesNoFloor"] = "fold:TestProbes"
-PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNowFromAnswer", "gateSetsAtHead", "gateKnownSetAtHead", "gateSavesOnlyGrants")})
+PACKAGES.update({name: "gate:Test.*" for name in ("gateNowFromAnswer", "gateSetsAtHead", "gateKnownSetAtHead", "gateSavesOnlyGrants")})
 PACKAGES["ruleSameHeadAnyBoot"] = "./fresh/"
 PACKAGES["refusalSameBoot"] = "./fresh/"
 PACKAGES["refusalOnLiveRule"] = "./fresh/"
 PACKAGES["refusalReferenceFirst"] = "./fresh/"
 PACKAGES["pinnedAgedFromLedger"] = "agent/follow:TestPinned.*"
 PACKAGES["anchorNoMarkAtStart"] = "anchor:Test.*"
-PACKAGES["gateKeepsOldGrant"] = "agent/gate:Test.*"
-PACKAGES["gateHidesTrustExpiry"] = "agent/gate:Test.*"
+PACKAGES["gateKeepsOldGrant"] = "gate:Test.*"
+PACKAGES["gateHidesTrustExpiry"] = "gate:Test.*"
 PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify", "exchangeOtherHash", "exchangeKeepsOld")})
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
-PACKAGES.update({name: "agent/gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails", "gateNoLateDrop", "gateLateAfterCheck", "gateLateBlamesAnchor", "gateReferenceExempt")})
+PACKAGES.update({name: "gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails", "gateNoLateDrop", "gateLateAfterCheck", "gateLateBlamesAnchor", "gateReferenceExempt")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
@@ -799,7 +799,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart", "docs")
+        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "gate", "roster", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart", "docs")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "assets")
 
 
@@ -3172,13 +3172,13 @@ MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 
 ROSTER_MUTANTS = {
-    "rosterConfigOnly": [("agent/roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()")],
-    "rosterKeepsConfigWhenAllAddressed": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
-    "rosterDropsAddressless": [("agent/roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless && false {\n\t\tfor _, b := range boot {")],
-    "rosterRelayPortIgnored": [("agent/roster/roster.go", "\t\tif relayPort != 0 {", "\t\tif relayPort != 0 && false {")],
+    "rosterConfigOnly": [("roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()")],
+    "rosterKeepsConfigWhenAllAddressed": [("roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
+    "rosterDropsAddressless": [("roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless && false {\n\t\tfor _, b := range boot {")],
+    "rosterRelayPortIgnored": [("roster/roster.go", "\t\tif relayPort != 0 {", "\t\tif relayPort != 0 && false {")],
 }
 MUTANTS.update(ROSTER_MUTANTS)
-PACKAGES.update({name: "agent/roster:Test.*" for name in ROSTER_MUTANTS})
+PACKAGES.update({name: "roster:Test.*" for name in ROSTER_MUTANTS})
 MUTANTS["reflectPortUnchecked"] = [("anchor/node.go", "\t\tif err := reflectOnService(c.Reflect, c.Service); err != nil {", "\t\tif err := reflectOnService(c.Reflect, c.Service); false && err != nil {")]
 PACKAGES["reflectPortUnchecked"] = "anchor:TestOwnAnchorFromTheConfig"
 
@@ -3191,13 +3191,13 @@ SWAP_MUTANTS = {
 MUTANTS.update(SWAP_MUTANTS)
 PACKAGES.update({name: "agent/follow:Test(SourcesSwap|Until)" for name in SWAP_MUTANTS})
 GATE_SWAP_MUTANTS = {
-    "gateRoundLiveSlice": [("agent/gate/gate.go", "\t\th, a, m := g.ask(ctx, &eps[i], anchors, height())", "\t\th, a, m := g.ask(ctx, &g.endpoints[i], anchors, height())")],
-    "triesLostOnSwap": [("agent/gate/gate.go", "return t.Name == endpoints[i].Name }); j >= 0 {", "return t.Name == endpoints[i].Name }); j >= 0 && false {")],
-    "statusByIndex": [("agent/gate/gate.go", "\t\tif j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == endpoints[i].Name }); j >= 0 {\n\t\t\tnext[i] = g.tries[j]\n\t\t}", "\t\tif i < len(g.tries) {\n\t\t\tnext[i] = g.tries[i]\n\t\t\tnext[i].Name = endpoints[i].Name\n\t\t}")],
-    "answerSignerNotEntry": [("agent/gate/gate.go", "\tif e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {", "\tif false && e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {")],
+    "gateRoundLiveSlice": [("gate/gate.go", "\t\th, a, m := g.ask(ctx, &eps[i], anchors, height())", "\t\th, a, m := g.ask(ctx, &g.endpoints[i], anchors, height())")],
+    "triesLostOnSwap": [("gate/gate.go", "return t.Name == endpoints[i].Name }); j >= 0 {", "return t.Name == endpoints[i].Name }); j >= 0 && false {")],
+    "statusByIndex": [("gate/gate.go", "\t\tif j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == endpoints[i].Name }); j >= 0 {\n\t\t\tnext[i] = g.tries[j]\n\t\t}", "\t\tif i < len(g.tries) {\n\t\t\tnext[i] = g.tries[i]\n\t\t\tnext[i].Name = endpoints[i].Name\n\t\t}")],
+    "answerSignerNotEntry": [("gate/gate.go", "\tif e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {", "\tif false && e.Anchor != (op.KeyID{}) && a.Anchor != e.Anchor {")],
 }
 MUTANTS.update(GATE_SWAP_MUTANTS)
-PACKAGES.update({name: "agent/gate:Test.*" for name in GATE_SWAP_MUTANTS})
+PACKAGES.update({name: "gate:Test.*" for name in GATE_SWAP_MUTANTS})
 
 CHAIN_ROSTER_MUTANTS = {
     "rosterNotRebuilt": [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")],
@@ -3359,21 +3359,21 @@ PACKAGES.update({n: "anchor:TestInit$" for n in ("initIgnoresGenesisEndpoint", "
 PACKAGES.update({n: "cli:TestChainGenesis$" for n in ("cliGenesisRulesIgnored", "cliGenesisUnknownRules")})
 
 PULSE_SET_CHANGE_MUTANTS = {
-    "gateNoClimbPastChange": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif true {\n")],
-    "gateClimbAtApplied": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif a.Pulse.Height < applied || !g.saved() {\n")],
-    "gateHeadNotBound": [("agent/gate/gate.go", "\tif head.Time > t+uint64(g.cfg.Drift/time.Second) {", "\tif false && head.Time > t+uint64(g.cfg.Drift/time.Second) {")],
-    "gateHeadBoundLoose": [("agent/gate/gate.go", "head.Time > t+uint64(g.cfg.Drift/time.Second) {", "head.Time > t+uint64(g.cfg.Drift/time.Second)+1 {")],
-    "gateLiveWithoutPulse": [("agent/gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn err == nil && g.rule.Granted(boot)")],
-    "gateLiveAlways": [("agent/gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn true || g.provisional != 0 || err == nil && g.rule.Granted(boot)")],
+    "gateNoClimbPastChange": [("gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif true {\n")],
+    "gateClimbAtApplied": [("gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {\n", "\t\tif a.Pulse.Height < applied || !g.saved() {\n")],
+    "gateHeadNotBound": [("gate/gate.go", "\tif head.Time > t+uint64(g.cfg.Drift/time.Second) {", "\tif false && head.Time > t+uint64(g.cfg.Drift/time.Second) {")],
+    "gateHeadBoundLoose": [("gate/gate.go", "head.Time > t+uint64(g.cfg.Drift/time.Second) {", "head.Time > t+uint64(g.cfg.Drift/time.Second)+1 {")],
+    "gateLiveWithoutPulse": [("gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn err == nil && g.rule.Granted(boot)")],
+    "gateLiveAlways": [("gate/gate.go", "\treturn g.provisional != 0 || err == nil && g.rule.Granted(boot)", "\treturn true || g.provisional != 0 || err == nil && g.rule.Granted(boot)")],
     "followNoTrustBound": [("agent/follow/follow.go", "\t\treturn ErrOld\n\t}\n\treturn nil\n}", "\t\treturn nil\n\t}\n\treturn nil\n}")],
     "followBoundNotFatal": [("agent/follow/follow.go", "\t\treturn ErrOld\n\t}\n\treturn nil\n}", "\t\treturn ErrSource\n\t}\n\treturn nil\n}")],
     "followOpenIgnoresLive": [("agent/follow/pinned.go", "\tif p.f.live == nil || p.base == nil || p.f.live() {\n\t\treturn 0\n", "\tif p.f.live == nil || p.base == nil {\n\t\treturn 0\n")],
     "followOpenFromLedger": [("agent/follow/pinned.go", "\t\treturn 0\n\t}\n\treturn p.base()\n", "\t\treturn 0\n\t}\n\treturn p.since()\n")],
-    "gateNoSavedGrant": [("agent/gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {", "\t\tif a.Pulse.Height <= applied {")],
+    "gateNoSavedGrant": [("gate/gate.go", "\t\tif a.Pulse.Height <= applied || !g.saved() {", "\t\tif a.Pulse.Height <= applied {")],
     "followHeadKeepsSince": [("agent/follow/pinned.go", "\t\ttop, err = p.reach(ctx, p.f.l, to, aimExact)\n\t\tp.f.since = 0\n", "\t\ttop, err = p.reach(ctx, p.f.l, to, aimExact)\n")],
     "followClimbKeepsSince": [("agent/follow/climb.go", "\tp.f.since = 0\n", "")],
     "followBoundNoDrift": [("agent/follow/follow.go", ".Add(f.trust + f.drift))) {", ".Add(f.trust))) {")],
-    "gateDriftOptional": [("agent/gate/gate.go", " || cfg.Drift <= 0 ||", " ||")],
+    "gateDriftOptional": [("gate/gate.go", " || cfg.Drift <= 0 ||", " ||")],
     "mobileNoLive": [("agent/mobile/mobile.go", "\tc.pinned.SetLive(c.gate.Live)\n", "")],
     "cliClimbToHighest": [("cli/pulse.go", "\t\t\tlow = min(low, ahead[i].Pulse.Height)", "\t\t\tlow = max(low, ahead[i].Pulse.Height)")],
     "followClimbNoSince": [("agent/follow/climb.go", "\tp.f.since = p.open()\n", "")],
@@ -3382,9 +3382,9 @@ PULSE_SET_CHANGE_MUTANTS = {
     "cliClimbAheadFirst": [("cli/pulse.go", "\tcase covered(len(got), len(keys)):\n", "\tcase covered(len(got), len(keys)) && len(ahead) == 0:\n")],
 }
 MUTANTS.update(PULSE_SET_CHANGE_MUTANTS)
-PACKAGES.update({n: "agent/gate:Test.*" for n in ("gateNoClimbPastChange", "gateClimbAtApplied", "gateHeadNotBound", "gateHeadBoundLoose", "gateLiveWithoutPulse", "gateLiveAlways")})
+PACKAGES.update({n: "gate:Test.*" for n in ("gateNoClimbPastChange", "gateClimbAtApplied", "gateHeadNotBound", "gateHeadBoundLoose", "gateLiveWithoutPulse", "gateLiveAlways")})
 PACKAGES.update({n: "agent/follow:TestHeadWithoutALiveTime" for n in ("followNoTrustBound", "followBoundNotFatal", "followOpenIgnoresLive", "followOpenFromLedger", "followClimbNoSince", "followHeadNoSince", "followHeadKeepsSince", "followClimbKeepsSince", "followBoundNoDrift")})
-PACKAGES.update({n: "agent/gate:Test.*" for n in ("gateNoSavedGrant", "gateDriftOptional")})
+PACKAGES.update({n: "gate:Test.*" for n in ("gateNoSavedGrant", "gateDriftOptional")})
 PACKAGES["mobileNoLive"] = "agent/mobile:TestPhoneAfterAnAnchorRemoval"
 PACKAGES["cliClimbToHighest"] = "cli:TestPulseFromSeveralAnchors"
 PACKAGES.update({n: "cli:TestPulseFromSeveralAnchors" for n in ("cliNoClimbAhead", "cliClimbAheadFirst")})
@@ -3515,7 +3515,7 @@ ANCHOR_CLIENT_MUTANTS = {
     "clientScanSkipsDefault": [("chain/chain.go", "func New(addr string,", "var _ = http.DefaultClient\n\nfunc New(addr string,")],
     "clientScanSkipsAgent": [("agent/clichain/clichain.go", "\treturn anchortls.NewClient(k.TLS, anchortls.Options{})\n", "\treturn &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}\n")],
     "postReadsRefusals": [("anchortls/client.go", "\tif res.StatusCode != http.StatusOK {\n\t\treturn nil, res.StatusCode, nil\n\t}\n", "")],
-    "gateLongAnswerUnreachable": [("agent/gate/gate.go", "\t\tif errors.Is(err, anchortls.ErrTooLong) {\n\t\t\treturn nil, nil, invalid(err)\n\t\t}\n", "")],
+    "gateLongAnswerUnreachable": [("gate/gate.go", "\t\tif errors.Is(err, anchortls.ErrTooLong) {\n\t\t\treturn nil, nil, invalid(err)\n\t\t}\n", "")],
     "withBoundInPlace": [("anchortls/client.go", "\ttc = tc.Clone()\n", "")],
     "chainHidesStatus": [("chain/chain.go", "\t\tif res.StatusCode != http.StatusOK {\n\t\t\treturn fmt.Errorf(\"%w: the anchor answered %d %s\", ErrRPC, res.StatusCode, http.StatusText(res.StatusCode))\n\t\t}\n", "")],
 }

@@ -12,13 +12,13 @@ import (
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/gate"
-	"github.com/crn4/writ/agent/roster"
-	"github.com/crn4/writ/agent/roster/rostertest"
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/roster"
+	"github.com/crn4/writ/roster/rostertest"
 )
 
 const bootURL = "https://198.51.100.1:26660"
@@ -27,7 +27,7 @@ func rosterChain(t *testing.T, l *ledger.Ledger, root follow.Trust, pins []genes
 	t.Helper()
 	d := config.Default()
 	c := &Chain{Ledger: l, ChainID: l.State().ChainID(), log: slog.New(slog.DiscardHandler), headPath: filepath.Join(t.TempDir(), headFile), published: l.Height(),
-		boot: roster.FromConfig([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}), relayPort: 26662, light: d.Light, HTTP: &http.Client{}, fresh: &http.Client{}}
+		boot: bootFrom([]config.Anchor{{URL: bootURL, Reflect: "198.51.100.1:26660"}}), relayPort: 26662, light: d.Light, HTTP: &http.Client{}, fresh: &http.Client{}}
 	var err error
 	if c.pinned, err = anchortls.Pinned(pins); err != nil {
 		t.Fatal(err)

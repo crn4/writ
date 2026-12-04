@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/reach"
-	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/agent/tunnel"
+	"github.com/crn4/writ/roster"
 	"github.com/crn4/writ/sig"
 )
 

@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/gate"
 )
 
 type source struct {

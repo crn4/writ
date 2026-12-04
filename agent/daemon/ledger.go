@@ -1,12 +1,12 @@
 package daemon
 
 import (
-	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/control"
-	"github.com/crn4/writ/agent/gate"
+	"github.com/crn4/writ/gate"
 )
 
 const (

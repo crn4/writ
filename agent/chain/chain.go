@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,13 +18,13 @@ import (
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/gate"
-	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
+	"github.com/crn4/writ/roster"
 )
 
 var (
@@ -121,7 +122,7 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: roster.FromConfig(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
+	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: bootFrom(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
 	if c.pinned, err = pinnedKeys(p.Anchors); err != nil {
 		return nil, err
 	}
@@ -430,4 +431,15 @@ func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
 		return nil, ErrGenesis
 	}
 	return l, nil
+}
+
+func bootFrom(anchors []config.Anchor) []roster.Boot {
+	out := make([]roster.Boot, len(anchors))
+	for i := range anchors {
+		a := &anchors[i]
+		out[i].URL = a.URL
+		out[i].Reflect, _ = netip.ParseAddrPort(a.Reflect)
+		out[i].Relay, _ = netip.ParseAddrPort(a.Relay)
+	}
+	return out
 }

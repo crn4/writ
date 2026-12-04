@@ -26,14 +26,14 @@ import (
 	cmtcfg "github.com/cometbft/cometbft/config"
 
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/gate"
-	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/roster"
 	"github.com/crn4/writ/sig"
 )
 

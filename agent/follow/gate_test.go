@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	iosPackages = []string{".", "../daemon", "../gate"}
+	iosPackages = []string{".", "../daemon", "github.com/crn4/writ/gate"}
 	iosAllowed  = []string{
 		"github.com/crn4/writ/",
 		"filippo.io/edwards25519",

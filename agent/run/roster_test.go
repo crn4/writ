@@ -9,7 +9,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/agent/reach"
-	"github.com/crn4/writ/agent/roster"
+	"github.com/crn4/writ/roster"
 )
 
 func TestRosterReachesRelaysAndReflectors(t *testing.T) {

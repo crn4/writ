@@ -18,10 +18,10 @@ import (
 	"github.com/crn4/writ/agent/member"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
-	"github.com/crn4/writ/agent/roster"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
+	"github.com/crn4/writ/roster"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/tun"
 )

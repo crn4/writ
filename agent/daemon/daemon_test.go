@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/follow"
-	"github.com/crn4/writ/agent/roster/rostertest"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/fold"
@@ -21,6 +20,7 @@ import (
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/roster/rostertest"
 )
 
 type world struct {

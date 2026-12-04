@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/gate"
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/sig"
 )

@@ -57,6 +57,8 @@ Every Go package of the three modules, by layer. `internal/layers` (a test of th
 | `relay` | the relay's packet format |
 | `probe` | address probes |
 | `anchortls` | anchor certificates, TLS pinning, and the only HTTP clients to anchors |
+| `roster` | which anchors a client asks |
+| `gate` | the freshness gate |
 | `bundle` | the network package a device joins with |
 | `invite` | invitations |
 | `invite/mailbox` | the anchor mailbox client |
@@ -94,8 +96,6 @@ Every Go package of the three modules, by layer. `internal/layers` (a test of th
 | `agent/resolver` | the system resolver configuration |
 | `agent/routes` | the chosen routes file |
 | `agent/keys` | node and WireGuard keys |
-| `agent/gate` | the freshness gate |
-| `agent/roster` | which anchors a client asks |
 | `agent/follow` | following the chain from anchors |
 | `agent/chain` | the agent's and relay's chain |
 | `agent/clichain` | the CLI's chain |
@@ -135,6 +135,6 @@ Every Go package of the three modules, by layer. `internal/layers` (a test of th
 | `internal/tmpbin` | building binaries for tests |
 | `internal/layers` | the checks of this map and of the anchor clients |
 | `agent/nft/nfttest` | nftables test helpers |
-| `agent/roster/rostertest` | roster test helpers |
+| `roster/rostertest` | roster test helpers |
 | `agent/join/jointest` | join test helpers |
 | `anchor/anchortest` | anchor networks for tests |

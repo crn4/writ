@@ -4,7 +4,6 @@ import (
 	"net/netip"
 	"slices"
 
-	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
@@ -26,17 +25,6 @@ type Entry struct {
 type Roster struct {
 	Entries []Entry
 	Ignored int
-}
-
-func FromConfig(anchors []config.Anchor) []Boot {
-	out := make([]Boot, len(anchors))
-	for i := range anchors {
-		a := &anchors[i]
-		out[i].URL = a.URL
-		out[i].Reflect, _ = netip.ParseAddrPort(a.Reflect)
-		out[i].Relay, _ = netip.ParseAddrPort(a.Relay)
-	}
-	return out
 }
 
 func Build(s *state.State, boot []Boot, relayPort uint16) Roster {
