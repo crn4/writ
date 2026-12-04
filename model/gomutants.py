@@ -403,7 +403,7 @@ MUTANTS = {
     "snapPruneBeforeState": [("anchor/snap.go", "\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n", "\told, bytes, err := a.store.Prune(a.height, a.time, a.window(), a.checked.Load(), a.budget())\n\tif a.onBytes != nil && a.budget() > 0 {\n\t\ta.onBytes(old, bytes, a.budget())\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"%w: %v\", ErrSnapshotPrune, err)\n\t}\n\tsn.prev, sn.file, sn.applied, sn.arena = carried, b, sn.applied[:0], sn.arena[:0]\n\tsn.last, sn.lastAt = a.height, a.time\n")],
     "keepCountsOldFiles": [("anchor/store.go", "\t\tif m, err := s.head(h); err == nil && m.Height == uint64(h) && m.Regenesis == 0 {", "\t\tif m, _ := s.head(h); true {")],
     "snapRegenRecords": [("anchor/regenesis.go", "\ta.snaps.off = true\n", "")],
-    "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\ts.served.Store(&s.good)\n")],
+    "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\tall := make([]int64, len(s.good))\n\tfor i := range s.good {\n\t\tall[i] = s.good[i].height\n\t}\n\ts.served.Store(&all)\n")],
     "serveAtBelow": [("anchor/snapserve.go", "\t\tif uint64(served[i]) < below {", "\t\tif uint64(served[i]) <= below {")],
     "serveAnyHeight": [("anchor/snapserve.go", "\t\t\tif uint64(h) == height {", "\t\t\tif uint64(h) >= height {")],
     "servePieceNoCap": [("anchor/snapserve.go", "\tn := min(s.piece, size-int64(off))", "\tn := size - int64(off)")],
@@ -907,7 +907,7 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
                 return "not run: a stand test, Linux as root only"
             if only:
                 cmd, rel, limit = ["go", "test", "-count=1", "-tags", tags, "-run", f"^{only}$", "."], pkg, 900 if tags else 400
-            elif os.path.exists(os.path.join(module, "go.mod")):
+            elif not pkg.startswith(".") and os.path.isdir(module):
                 cmd, rel, limit = ["go", "test", "-short", "-count=1", "./..."], pkg, 200
             else:
                 cmd, rel, limit = ["go", "test", "-count=1", pkg], "", 200
@@ -1183,7 +1183,7 @@ CHILD_ROUTES_MUTANTS = {
     'routesTrailing': [('agent/routes/routes.go', '\tif _, err := d.Token(); err != io.EOF {\n\t\treturn nil, ErrFile\n\t}\n', '\t_ = io.EOF\n')],
     'routesUnknownFields': [('agent/routes/routes.go', '\td.DisallowUnknownFields()\n', '')],
     'routesUnchecked': [('agent/routes/routes.go', '\tif err := dataplane.CheckChoice(network, choice, max); err != nil {\n\t\treturn nil, err\n\t}\n', '')],
-    'routesWriteWorldDir': [('agent/routes/file_unix.go', '\tdir := filepath.Dir(path)\n\tif err := checkDir(dir, owner); err != nil {\n\t\treturn err\n\t}\n', '\tdir := filepath.Dir(path)\n')],
+    'routesWriteWorldDir': [('agent/routes/file_unix.go', '\tdir := filepath.Dir(path)\n\tif err := checkDir(dir, owner); err != nil {\n\t\treturn err\n\t}\n', '\tdir := filepath.Dir(path)\n\t_ = dir\n')],
 }
 ROUTES_MUTANTS.update(CHILD_ROUTES_MUTANTS)
 MUTANTS.update(CHILD_ROUTES_MUTANTS)
@@ -2578,7 +2578,7 @@ RETAIN_MUTANTS = {
     "retainWindowWhenOff": [("anchor/retain.go", "\tif !a.cfg.Retain {\n\t\treturn 0\n\t}\n\treturn a.cfg.RetainSeconds", "\treturn a.cfg.RetainSeconds")],
     "retentionNoRung": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == old+1 {\n\t\t\tkept = append(kept, f)", "\t\tif i >= fresh || i == old {\n\t\t\tkept = append(kept, f)")],
     "retentionNoOld": [("anchor/store.go", "\t\tif i >= fresh || i == old || i == old+1 {\n\t\t\tkept = append(kept, f)", "\t\tif i >= fresh || i == old+1 {\n\t\t\tkept = append(kept, f)")],
-    "retentionOldestOld": [("anchor/store.go", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = i", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = max(old, 0)")],
+    "retentionOldestOld": [("anchor/store.go", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told = i", "\t\tif newest >= window && f.time <= newest-window {\n\t\t\told, _ = max(old, 0), i")],
     "retainNoStartCheck": [("anchor/retain.go", "\t_, old, _ := retention(a.store.good, a.store.keep, a.window(), a.budget(), a.store.cum)\n\treturn a.retainFrom(old)", "\treturn nil")],
     "retainFloorAny": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor || ", "c.Retain && (")],
     "retainBoundsWhenOff": [("anchor/config.go", "c.Retain && (c.RetainSeconds < retainFloor", "(c.RetainSeconds < retainFloor")],
@@ -3399,7 +3399,7 @@ FIRST_SNAPSHOT_MUTANTS = {
     "firstSnapshotNever": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif setChanged {")],
     "firstSnapshotAfterLoad": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif !s.tried || setChanged {")],
     "firstSnapshotEveryBlock": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif s.last == 0 || setChanged {")],
-    "firstSnapshotNotMarked": [("anchor/snap.go", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, true\n", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, sn.tried\n")],
+    "firstSnapshotNotMarked": [("anchor/snap.go", "\tsn.ops, sn.triedAt, sn.tried = 0, a.time, true\n", "\tsn.ops, sn.triedAt = 0, a.time\n")],
     "setChangeNoSnapshot": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif s.last == 0 && !s.tried {")],
     "setChangeAnyBlock": [("anchor/app.go", "\tif a.snaps.due(&a.cfg, a.time, a.update == a.height) {", "\tif a.snaps.due(&a.cfg, a.time, a.update > 0) {")],
     "cosignNoRetry": [("cli/anchor.go", "\tfor errors.Is(err, errNotUp) && time.Now().Before(deadline) {", "\tfor false && errors.Is(err, errNotUp) && time.Now().Before(deadline) {")],
@@ -3623,6 +3623,9 @@ PACKAGES["agentTLSWallClock"] = "agent/chain:TestNodeChecksAnchorsOnTheGatesTime
 MUTANTS["agentTLSNeverExpires"] = [("agent/chain/chain.go", "\ttc := anchortls.Client(c.ChainID, c.Keys, c.Now)", "\ttc := anchortls.Client(c.ChainID, c.Keys, func() time.Time { return time.Unix(0, 0) })")]
 MUTANTS["agentTLSGrantOnly"] = [("agent/chain/chain.go", "\ttc := anchortls.Client(c.ChainID, c.Keys, c.Now)", "\ttc := anchortls.Client(c.ChainID, c.Keys, func() time.Time { return time.Unix(int64(c.Gate.Granted()), 0) })")]
 PACKAGES.update({"agentTLSNeverExpires": "agent/chain:TestNode.*GatesTime", "agentTLSGrantOnly": "agent/chain:TestNode.*GatesTime"})
+
+MUTANTS["layersLibraryUsesTerm"] = [("qr/qr.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")]
+PACKAGES["layersLibraryUsesTerm"] = "internal/layers:TestLayers"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

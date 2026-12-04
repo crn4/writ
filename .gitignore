@@ -9,3 +9,7 @@ model/snapdiff_gen*.qnt
 model/__pycache__/
 *.exe
 agent/writ-agent
+/writ
+/writ-agent
+/writ-relay
+/writ-anchor

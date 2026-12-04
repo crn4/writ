@@ -73,33 +73,31 @@ type pkg struct {
 func list(t *testing.T, root string) []pkg {
 	t.Helper()
 	seen := map[string]pkg{}
-	for _, dir := range []string{".", "agent", "anchor"} {
-		for _, goos := range []string{"darwin", "linux", "android", "ios", "windows"} {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-			cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", "live,stand,nat,macstand,snapstand,retainshort", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
-			cmd.Dir = filepath.Join(root, dir)
-			cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=-p=1")
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
-			out, err := cmd.Output()
-			cancel()
-			if err != nil {
-				t.Fatalf("go list in %s for %s: %v\n%s", dir, goos, err, stderr.String())
+	for _, goos := range []string{"darwin", "linux", "android", "ios", "windows"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", "live,stand,nat,macstand,snapstand,retainshort", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=-p=1")
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
+		cancel()
+		if err != nil {
+			t.Fatalf("go list for %s: %v\n%s", goos, err, stderr.String())
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			f := strings.Fields(line)
+			if len(f) == 0 || f[0] != module && !strings.HasPrefix(f[0], module+"/") {
+				continue
 			}
-			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-				f := strings.Fields(line)
-				if len(f) == 0 || f[0] != module && !strings.HasPrefix(f[0], module+"/") {
-					continue
+			p := seen[f[0]]
+			p.path = f[0]
+			for _, i := range f[1:] {
+				if !slices.Contains(p.imports, i) {
+					p.imports = append(p.imports, i)
 				}
-				p := seen[f[0]]
-				p.path = f[0]
-				for _, i := range f[1:] {
-					if !slices.Contains(p.imports, i) {
-						p.imports = append(p.imports, i)
-					}
-				}
-				seen[f[0]] = p
 			}
+			seen[f[0]] = p
 		}
 	}
 	out := make([]pkg, 0, len(seen))
@@ -156,6 +154,8 @@ func TestLayers(t *testing.T) {
 				t.Errorf("%s imports %s; only the anchor may use CometBFT", name, imp)
 			case strings.HasPrefix(imp, "golang.zx2c4.com/wireguard") && own < 6:
 				t.Errorf("%s (layer %d) imports %s; only applications use WireGuard", name, own, imp)
+			case own <= 5 && thirdParty(imp) && !slices.ContainsFunc(libraryModules, func(m string) bool { return imp == m || strings.HasPrefix(imp, m+"/") }):
+				t.Errorf("%s (layer %d) imports %s; the library layers use only %v besides the standard library", name, own, imp, libraryModules)
 			}
 		}
 	}
@@ -183,6 +183,13 @@ func TestLayers(t *testing.T) {
 			t.Errorf("%s: layer %d, but in the fold's closure: %v; the core is exactly the fold and what it imports", name, l, closure[name])
 		}
 	}
+}
+
+var libraryModules = []string{"filippo.io/edwards25519", "github.com/hdevalence/ed25519consensus", "github.com/oasisprotocol/curve25519-voi", "golang.org/x/crypto", "golang.org/x/sys"}
+
+func thirdParty(imp string) bool {
+	first, _, _ := strings.Cut(imp, "/")
+	return strings.Contains(first, ".")
 }
 
 var anchorClientCalls = []string{"http.Client{", "http.Transport{", "new(http.Client)", "new(http.Transport)", "http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout(", "rpchttp.NewWithClient("}

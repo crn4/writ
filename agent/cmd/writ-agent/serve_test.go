@@ -216,7 +216,12 @@ func TestStatusFile(t *testing.T) {
 	if err := os.Chmod(shared, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	good := filepath.Join(t.TempDir(), "status.sock")
+	sockets, err := os.MkdirTemp("/tmp", "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockets) })
+	good := filepath.Join(sockets, "status.sock")
 	me := strconv.Itoa(os.Geteuid())
 	for _, c := range []struct {
 		name   string

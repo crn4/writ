@@ -1,6 +1,6 @@
 # writ anchor
 
-An anchor is a CometBFT validator running the writ application in the same process (`anchor/`, a module of its own; the core never imports CometBFT). Build it with `cd anchor && go build ./cmd/writ-anchor`.
+An anchor is a CometBFT validator running the writ application in the same process (`anchor/`; only the anchor's packages import CometBFT, as `internal/layers` checks). Build it with `go build ./anchor/cmd/writ-anchor`.
 
 ```
 writ-anchor run HOME

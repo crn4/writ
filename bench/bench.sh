@@ -7,8 +7,8 @@ out="bench/baseline/$pkg.txt"
 mkdir -p "$(dirname "$out")"
 new="$(mktemp)"
 trap 'rm -f "$new"' EXIT
-if [[ -f "$pkg/go.mod" ]]; then
-  (cd "$pkg" && GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -short -timeout=280s ./... ) > "$new"
+if [[ "$pkg" == agent || "$pkg" == anchor ]]; then
+  GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -short -timeout=280s "./$pkg/..." > "$new"
 else
   GOMAXPROCS=4 go test -run='^$' -bench=. -benchmem -count=6 -timeout=280s "./$pkg/" > "$new"
 fi
