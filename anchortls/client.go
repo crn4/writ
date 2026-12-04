@@ -16,7 +16,10 @@ import (
 
 const DefaultMaxHeader = 16 << 10
 
-var ErrTooLong = errors.New("anchortls: the answer is longer than allowed")
+var (
+	ErrTooLong = errors.New("anchortls: the answer is longer than allowed")
+	ErrStatus  = errors.New("anchortls: the anchor answered")
+)
 
 type Options struct {
 	Dial          func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -39,6 +42,21 @@ func NewClient(tc *tls.Config, o Options) *http.Client {
 
 func WithTimeout(c *http.Client, d time.Duration) *http.Client {
 	return &http.Client{Transport: c.Transport, Timeout: d, CheckRedirect: refuseRedirect}
+}
+
+func CheckStatus(c *http.Client) *http.Client {
+	return &http.Client{Transport: statusChecked{c.Transport}, Timeout: c.Timeout, CheckRedirect: refuseRedirect}
+}
+
+type statusChecked struct{ rt http.RoundTripper }
+
+func (s statusChecked) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := s.rt.RoundTrip(r)
+	if err != nil || res.StatusCode == http.StatusOK {
+		return res, err
+	}
+	res.Body.Close()
+	return nil, fmt.Errorf("%w %d %s", ErrStatus, res.StatusCode, http.StatusText(res.StatusCode))
 }
 
 func WithBound(tc *tls.Config, record func(op.KeyID)) *tls.Config {

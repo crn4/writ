@@ -185,7 +185,7 @@ func TestLayers(t *testing.T) {
 	}
 }
 
-var anchorClientCalls = []string{"http.Client{", "http.Transport{", "new(http.Client)", "new(http.Transport)", "http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout("}
+var anchorClientCalls = []string{"http.Client{", "http.Transport{", "new(http.Client)", "new(http.Transport)", "http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout(", "rpchttp.NewWithClient("}
 
 var anchorClientOwners = []string{"anchortls/client.go", "anchor/service.go"}
 

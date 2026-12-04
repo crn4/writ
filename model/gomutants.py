@@ -3598,6 +3598,11 @@ MUTANTS["bootRunOnStopped"] = [("agent/follow/boot.go", "func (b *Boot) Run(ctx 
 MUTANTS["strandedIgnoresStop"] = [("agent/follow/blocks.go", "\t\t_, err := s.Through(ctx, int64(from), int64(from)+1)", "\t\t_, err := s.Through(context.Background(), int64(from), int64(from)+1)")]
 PACKAGES.update({"strandedStopKeepsRecord": "agent/chain:TestAStoppedStartBelowTheBaseIsTriedAgain", "bootRunOnStopped": "agent/follow:TestBootAfterACrashReplays", "strandedIgnoresStop": "agent/follow:TestStranded"})
 
+MUTANTS["checkStatusPassesAll"] = [("anchortls/client.go", "\tif err != nil || res.StatusCode == http.StatusOK {\n\t\treturn res, err\n\t}", "\tif true {\n\t\treturn res, err\n\t}")]
+MUTANTS["rpcClientNoStatus"] = [("anchor/service.go", "\treturn rpchttp.NewWithClient(addr, \"/websocket\", anchortls.CheckStatus(c))", "\treturn rpchttp.NewWithClient(addr, \"/websocket\", c)")]
+MUTANTS["checkStatusKeepsBody"] = [("anchortls/client.go", "\tres.Body.Close()\n\treturn nil, fmt.Errorf(", "\treturn nil, fmt.Errorf(")]
+PACKAGES.update({"checkStatusPassesAll": "anchortls:TestCheckStatus", "rpcClientNoStatus": "anchor:TestRPCClientShowsTheAnchorsRefusal", "checkStatusKeepsBody": "anchortls:TestCheckStatusFreesTheConnection"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

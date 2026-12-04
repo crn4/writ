@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,5 +97,55 @@ func TestWithBoundLeavesTheConfig(t *testing.T) {
 	}
 	if err := base.VerifyConnection(tls.ConnectionState{}); called != 2 || !errors.Is(err, ErrCert) {
 		t.Fatal("the base config changed")
+	}
+}
+
+func TestCheckStatus(t *testing.T) {
+	var code atomic.Int64
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(int(code.Load()))
+		w.Write([]byte("busy"))
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	defer srv.Close()
+	c := CheckStatus(NewClient(&tls.Config{InsecureSkipVerify: true}, Options{Timeout: 5 * time.Second}))
+	for _, want := range []int{http.StatusOK, http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusTemporaryRedirect} {
+		code.Store(int64(want))
+		res, err := c.Get(srv.URL)
+		if want == http.StatusOK {
+			if err != nil {
+				t.Fatalf("200: %v", err)
+			}
+			res.Body.Close()
+			continue
+		}
+		if !errors.Is(err, ErrStatus) || !strings.Contains(err.Error(), strconv.Itoa(want)) {
+			t.Fatalf("%d: %v", want, err)
+		}
+	}
+	if c.Timeout != 5*time.Second || c.CheckRedirect == nil {
+		t.Fatalf("the checked client lost its timeout or redirect policy: %+v", c)
+	}
+}
+
+func TestCheckStatusFreesTheConnection(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte("busy"))
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	defer srv.Close()
+	base := NewClient(&tls.Config{InsecureSkipVerify: true}, Options{MaxConns: 1})
+	defer base.CloseIdleConnections()
+	c := CheckStatus(base)
+	first, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, nil)
+	if _, err := c.Do(first); !errors.Is(err, ErrStatus) {
+		t.Fatalf("first: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	second, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if _, err := c.Do(second); !errors.Is(err, ErrStatus) {
+		t.Fatalf("the second request over the only connection: %v", err)
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
+
 	"github.com/crn4/writ/anchortls"
 )
 
@@ -81,4 +83,8 @@ func (n *Node) rotate() {
 			}
 		}
 	}
+}
+
+func rpcClient(addr string, c *http.Client) (*rpchttp.HTTP, error) {
+	return rpchttp.NewWithClient(addr, "/websocket", anchortls.CheckStatus(c))
 }

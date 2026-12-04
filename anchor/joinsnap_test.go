@@ -3,9 +3,16 @@ package anchor
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/tls"
 	"errors"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,8 +24,10 @@ import (
 	"github.com/cometbft/cometbft/store"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/snapstart"
 )
@@ -496,5 +505,33 @@ func TestUnfinishedJoinDoesNotStart(t *testing.T) {
 		if !errors.Is(err, c.want) || c.want == nil && err != nil {
 			t.Errorf("%s: %v", c.name, err)
 		}
+	}
+}
+
+func TestRPCClientShowsTheAnchorsRefusal(t *testing.T) {
+	k := key(t, "busy anchor")
+	chainID := []byte("writ-test")
+	cert, err := anchortls.New(&k, pub(&k).ID(), chainID, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		w.Write([]byte("busy"))
+	}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	defer srv.Close()
+	keys := []fresh.Anchor{{ID: pub(&k).ID(), Key: k.Public()}}
+	client := anchortls.NewClient(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now), anchortls.Options{Timeout: 5 * time.Second})
+	defer client.CloseIdleConnections()
+	rc, err := rpcClient(srv.URL, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := int64(1)
+	if _, err := rc.Validators(context.Background(), &h, nil, nil); !errors.Is(err, anchortls.ErrStatus) || !strings.Contains(err.Error(), "429 Too Many Requests") {
+		t.Fatalf("an anchor answering 429: %v", err)
 	}
 }

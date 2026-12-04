@@ -204,7 +204,7 @@ func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.
 	if t := uint64(c.At.Header.Time.Seconds); c.Result.State.Version(t) > fold.Rules {
 		return nil, rulesError(c.Result.State.Control(), t)
 	}
-	rc, err := rpchttp.NewWithClient(url, "/websocket", client)
+	rc, err := rpcClient(url, client)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +315,7 @@ func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []by
 	tc := anchortls.WithBound(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now), func(k op.KeyID) { bound.Store(&k) })
 	client := anchortls.NewClient(tc, anchortls.Options{})
 	defer client.CloseIdleConnections()
-	rc, err := rpchttp.NewWithClient(url, "/websocket", client)
+	rc, err := rpcClient(url, client)
 	if err != nil {
 		return false, op.KeyID{}, err
 	}
