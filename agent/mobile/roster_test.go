@@ -5,8 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"github.com/crn4/writ/agent/chain"
-	"github.com/crn4/writ/sig"
 	"io"
 	"log"
 	"log/slog"
@@ -20,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
@@ -33,6 +32,7 @@ import (
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/roster/rostertest"
+	"github.com/crn4/writ/sig"
 	"golang.zx2c4.com/wireguard/conn"
 )
 
