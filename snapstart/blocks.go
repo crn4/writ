@@ -13,14 +13,14 @@ import (
 )
 
 var (
-	ErrAnswer       = errors.New("follow: the anchor's blocks answer does not decode")
-	ErrConfig       = errors.New("follow: invalid config")
-	ErrTooLong      = errors.New("follow: the answer is too long")
-	ErrSource       = errors.New("follow: the source's blocks do not verify")
-	ErrNoSnapshot   = errors.New("follow: no snapshot below the trusted block")
-	ErrSnapshotGone = errors.New("follow: the snapshot is no longer served")
-	ErrSnapshotHead = errors.New("follow: the snapshot does not match the signed headers")
-	ErrBelowBase    = errors.New("follow: the anchor no longer holds the blocks above this ledger's height; a newer trusted block is needed")
+	ErrAnswer       = errors.New("snapstart: the anchor's blocks answer does not decode")
+	ErrConfig       = errors.New("snapstart: invalid config")
+	ErrTooLong      = errors.New("snapstart: the answer is too long")
+	ErrSource       = errors.New("snapstart: the source's blocks do not verify")
+	ErrNoSnapshot   = errors.New("snapstart: no snapshot below the trusted block")
+	ErrSnapshotGone = errors.New("snapstart: the snapshot is no longer served")
+	ErrSnapshotHead = errors.New("snapstart: the snapshot does not match the signed headers")
+	ErrBelowBase    = errors.New("snapstart: the anchor no longer holds the blocks above this ledger's height; a newer trusted block is needed")
 )
 
 type Delivered = block.Record
@@ -93,7 +93,7 @@ func (b *HTTPBlocks) Piece(ctx context.Context, below, height, off uint64) (Piec
 	case http.StatusGone:
 		return Piece{}, ErrSnapshotGone
 	default:
-		return Piece{}, errors.New("follow: snapshot: " + res.Status)
+		return Piece{}, errors.New("snapstart: snapshot: " + res.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, b.max+1))
 	if err != nil {
@@ -146,7 +146,7 @@ func (b *HTTPBlocks) fetch(ctx context.Context, from, to int64, withTo bool) (Pa
 		return Page{}, ErrBelowBase
 	}
 	if res.StatusCode != http.StatusOK {
-		return Page{}, errors.New("follow: blocks: " + res.Status)
+		return Page{}, errors.New("snapstart: blocks: " + res.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, b.max+1))
 	if err != nil {
