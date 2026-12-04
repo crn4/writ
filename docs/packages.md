@@ -97,7 +97,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `agent/resolver` | the system resolver configuration |
 | `agent/routes` | the chosen routes file |
 | `agent/keys` | node and WireGuard keys |
-| `agent/chain` | the agent's and relay's chain |
+| `agent/chain` | the agent's and relay's chain, and the start from a snapshot the phone shares |
 | `agent/clichain` | the CLI's chain |
 | `agent/tunnel` | the WireGuard tunnel |
 | `agent/reflex` | the bind that reaches peers through relays |

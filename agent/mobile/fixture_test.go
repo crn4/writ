@@ -216,3 +216,21 @@ func keepsChain(t *testing.T, fixture string) {
 		t.Fatalf("the fixture's head %d is not above the package's trusted block: %v", saved.trust.Height, err)
 	}
 }
+
+func TestPhoneKeepsNoTrustedBlockAfterAFailedSnapshot(t *testing.T) {
+	b, k := offline(t, 5), newKeys(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(fixtureSettings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addr := address(t, b, k)
+	c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Stop()
+	r, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
+	if err != nil || r.trust.Height != 0 {
+		t.Fatalf("a failed snapshot left a trusted block %+v: %v", r.trust, err)
+	}
+}

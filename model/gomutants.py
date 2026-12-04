@@ -3656,6 +3656,9 @@ MUTANTS["strandedBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif _, started 
 MUTANTS["bootOverALedger"] = [("agent/chain/start.go", "\tif _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false", "\tif _, err := os.Lstat(dir); false && !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false")]
 PACKAGES.update({"firstBootKeepsHead": "agent/relayd:TestRelayStartsFromASnapshot", "strandedBootKeepsHead": "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot", "bootOverALedger": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
 
+MUTANTS["phoneBootSavesOnAttempt"] = [("agent/mobile/mobile.go", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\tif started {", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\t_ = started\n\tif tried {")]
+PACKAGES["phoneBootSavesOnAttempt"] = "agent/mobile:TestPhoneKeepsNoTrustedBlockAfterAFailedSnapshot"
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
