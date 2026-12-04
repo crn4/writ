@@ -59,7 +59,6 @@ var (
 	ErrGenesis  = chain.ErrGenesis
 	ErrForeign  = errors.New("agent: not an operation this node signs")
 	ErrEnrolled = errors.New("agent: this node key is already in the state")
-	ErrPartial  = chain.ErrPartial
 
 	errDNSSocket = errors.New("agent: the parent's DNS descriptors are not a UDP socket and a TCP listener")
 )

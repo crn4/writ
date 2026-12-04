@@ -856,6 +856,17 @@ func TestPhoneStartsFromASnapshot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, ledgerDir, ledger.SnapshotFile)); err != nil {
 		t.Fatal(err)
 	}
+	again.core.Stop()
+	if err := os.Remove(filepath.Join(dir, ledgerDir, ledger.GenesisFile)); err != nil {
+		t.Fatal(err)
+	}
+	partial := n.startPhone(dir, b, &sleepClock{})
+	defer partial.core.Stop()
+	within(t, 10*time.Second, "the server after a ledger without a genesis", func() bool { return partial.get(n.srvAddr, 300*time.Millisecond) })
+	if logs := thisRun(partial.core.logs.snapshot()); !started(logs) || !strings.Contains(strings.Join(logs, "\n"), "has no genesis") {
+		t.Fatalf("a ledger without a genesis did not start again from a snapshot:\n%s", strings.Join(logs, "\n"))
+	}
+	partial.core.Stop()
 	off := t.TempDir()
 	if err := os.WriteFile(filepath.Join(off, SettingsFile), []byte(strings.TrimSuffix(settings, "}")+`, "snapshot": false}`), 0o600); err != nil {
 		t.Fatal(err)

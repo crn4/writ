@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"time"
@@ -35,6 +36,19 @@ type Boot struct {
 	Drift   time.Duration
 	Max     uint64
 	Threads int
+}
+
+func ClearPartial(dir string) (bool, error) {
+	if _, err := os.Lstat(dir); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	return true, os.RemoveAll(dir)
 }
 
 func (b *Boot) staging() string { return b.Dir + ".new" }
@@ -69,8 +83,8 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 	}
 	var h uint64
 	err = ErrNoSnapshot
-	for _, s := range b.Sources {
-		if h, err = b.from(ctx, s, sources, sha256.Sum256(canon)); err == nil {
+	for _, i := range rand.Perm(len(b.Sources)) {
+		if h, err = b.from(ctx, b.Sources[i], sources, sha256.Sum256(canon)); err == nil {
 			break
 		}
 		os.RemoveAll(b.staging())

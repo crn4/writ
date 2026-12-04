@@ -264,9 +264,14 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 	if err := os.WriteFile(gen, gb, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	start := func(snapshot bool) (string, *logLines) {
+	start := func(snapshot, partial bool) (string, *logLines) {
 		cfg := config.DefaultRelay()
 		cfg.Dir, cfg.Genesis = t.TempDir(), gen
+		if partial {
+			if err := os.MkdirAll(filepath.Join(cfg.Dir, "ledger"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
 		if err := follow.SaveSaved(filepath.Join(cfg.Dir, "head"), follow.Saved{Root: follow.Trust{Height: 1, Hash: [32]byte{1}}}); err != nil {
 			t.Fatal(err)
 		}
@@ -290,14 +295,17 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 		<-done
 		return cfg.Dir, log
 	}
-	snapDir, snapLog := start(true)
+	snapDir, snapLog := start(true, false)
 	if !snapLog.has("started from a snapshot") {
 		t.Fatalf("the relay did not start from a snapshot: %v", snapLog.lines)
+	}
+	if _, partialLog := start(true, true); !partialLog.has("the ledger directory has no genesis") || !partialLog.has("started from a snapshot") {
+		t.Fatalf("a relay with a ledger without a genesis did not start from a snapshot: %v", partialLog.lines)
 	}
 	if _, err := os.Stat(filepath.Join(snapDir, "ledger", ledger.SnapshotFile)); err != nil {
 		t.Fatal(err)
 	}
-	fullDir, fullLog := start(false)
+	fullDir, fullLog := start(false, false)
 	if fullLog.has("started from a snapshot") {
 		t.Fatal("a relay with snapshots off started from one")
 	}

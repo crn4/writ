@@ -133,10 +133,7 @@ func trustFor(n *bundle.Network, saved follow.Trust, ledger uint64) follow.Trust
 }
 
 func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
-	if _, err := os.Stat(filepath.Join(dir, ledger.GenesisFile)); errors.Is(err, fs.ErrNotExist) {
-		if err := os.RemoveAll(dir); err != nil {
-			return nil, err
-		}
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := ledger.Init(dir, g); err != nil {
 			return nil, err
 		}

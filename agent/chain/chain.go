@@ -29,7 +29,6 @@ import (
 
 var (
 	ErrGenesis = errors.New("agent: the ledger was made from another genesis")
-	ErrPartial = errors.New("agent: the ledger directory has no genesis; remove it to start anew")
 	ErrKeys    = errors.New("agent: no anchor keys from the state")
 )
 
@@ -96,6 +95,11 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	root := follow.Trust{Height: p.Light.TrustHeight, Hash: [32]byte(hash)}
+	if cleared, err := follow.ClearPartial(filepath.Join(p.Dir, "ledger")); err != nil {
+		return nil, err
+	} else if cleared {
+		log.Warn("the ledger directory has no genesis; it is removed and built again")
+	}
 	booted := false
 	if p.Light.Snapshot && root.Height >= 2 {
 		booted = boot(p, g, root, log)
@@ -413,12 +417,12 @@ func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust
 }
 
 func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
-	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := ledger.Init(dir, g); err != nil {
 			return nil, err
 		}
-	} else if _, err := os.Stat(filepath.Join(dir, ledger.GenesisFile)); errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrPartial
+	} else if err != nil {
+		return nil, err
 	}
 	l, err := ledger.Open(dir, fold.Ed25519P256{})
 	if err != nil {

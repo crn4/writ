@@ -410,15 +410,24 @@ func TestBootTriesTheNextSource(t *testing.T) {
 	at := c.top - 3
 	c.quiet(2)
 	file := c.snapshotAt(at, 0)
-	down := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: errors.New("down")}
-	up := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20}
-	b, dir := c.boot(t, c.trust(c.top), down, up)
-	b.Dir = filepath.Join(t.TempDir(), "missing", "ledger")
-	dir = b.Dir
-	if h, err := b.Run(ctx); err != nil || h != uint64(at) || down.pieces != 1 || up.pieces != 1 {
-		t.Fatalf("boot: %d %v, pieces %d %d", h, err, down.pieces, up.pieces)
+	afterDown := 0
+	for range 64 {
+		down := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: errors.New("down")}
+		up := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20}
+		b, _ := c.boot(t, c.trust(c.top), down, up)
+		b.Dir = filepath.Join(t.TempDir(), "missing", "ledger")
+		if h, err := b.Run(ctx); err != nil || h != uint64(at) || down.pieces > 1 || up.pieces != 1 {
+			t.Fatalf("boot: %d %v, pieces %d %d", h, err, down.pieces, up.pieces)
+		}
+		afterDown += down.pieces
+		c.same(t, opened(t, b.Dir))
+		if afterDown > 0 {
+			break
+		}
 	}
-	c.same(t, opened(t, dir))
+	if afterDown == 0 {
+		t.Fatal("the source that is down was never asked first")
+	}
 }
 
 func TestBootRefusesAnotherNextSet(t *testing.T) {
@@ -439,4 +448,68 @@ func TestBootRefusesAnotherNextSet(t *testing.T) {
 		t.Fatalf("a header after H naming another next set: %v", err)
 	}
 	absent(t, dir, b.staging(), b.marker())
+}
+
+type firstAsked struct {
+	name  int
+	order *[]int
+}
+
+func (f *firstAsked) Through(context.Context, int64, int64) (Page, error) {
+	*f.order = append(*f.order, f.name)
+	return Page{}, errors.New("down")
+}
+
+func (f *firstAsked) Piece(context.Context, uint64, uint64, uint64) (Piece, error) {
+	*f.order = append(*f.order, f.name)
+	return Piece{}, errors.New("down")
+}
+
+func TestBootShufflesSources(t *testing.T) {
+	c := busyChain(t)
+	c.quiet(4)
+	firsts := [2]int{}
+	for range 64 {
+		var order []int
+		b, _ := c.boot(t, c.trust(c.top-2), &firstAsked{0, &order}, &firstAsked{1, &order})
+		if _, err := b.Run(context.Background()); err == nil || len(order) != 2 || order[0] == order[1] {
+			t.Fatalf("a boot from sources that are down: %v %v", order, err)
+		}
+		firsts[order[0]]++
+	}
+	if firsts[0] == 0 || firsts[1] == 0 {
+		t.Fatalf("the first source asked: %v", firsts)
+	}
+}
+
+func TestClearPartial(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "ledger")
+	if cleared, err := ClearPartial(dir); cleared || err != nil {
+		t.Fatalf("no ledger: %v %v", cleared, err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ledger.GenesisFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := ClearPartial(dir); cleared || err != nil {
+		t.Fatalf("a ledger with a genesis: %v %v", cleared, err)
+	}
+	if err := os.Remove(filepath.Join(dir, ledger.GenesisFile)); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := ClearPartial(dir); !cleared || err != nil {
+		t.Fatalf("a ledger without a genesis: %v %v", cleared, err)
+	}
+	absent(t, dir)
+	if err := os.WriteFile(dir, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cleared, err := ClearPartial(dir); cleared || err == nil {
+		t.Fatalf("a file in place of the ledger: %v %v", cleared, err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatal(err)
+	}
 }

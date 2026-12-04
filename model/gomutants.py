@@ -3548,6 +3548,22 @@ PACKAGES.update({"anchorURLAnyPath": "bundle:TestAnchorAddress", "anchorURLAnyEn
                  "agentURLOwnRule": "agent/config:Test.*", "cliRPCKeepsSlash": "cli:TestParseRPC.*", "cliRPCStoredUnnormalised": "cli:TestParseRPC.*", "cliRPCAnyPath": "cli:TestParseRPC.*", "cliChainKeepsRawRPC": "cli:TestChainConfigIsChecked",
                  "lagUnbounded": "agent/config:Test.*", "agentLagUnchecked": "agent/config:Test.*", "phoneLagUnchecked": "agent/mobile:TestSettings"})
 
+MUTANTS["bootInOrder"] = [("agent/follow/boot.go", "\tfor _, i := range rand.Perm(len(b.Sources)) {", "\tfor i := range b.Sources {\n\t\t_ = rand.Perm")]
+PACKAGES["bootInOrder"] = "agent/follow:TestBootShufflesSources"
+
+MUTANTS["clearPartialKeeps"] = [("agent/follow/boot.go", "\treturn true, os.RemoveAll(dir)\n}", "\treturn false, nil\n}")]
+MUTANTS["agentNoClearPartial"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {", "\tif cleared, err := false, error(nil); err != nil {")]
+MUTANTS["phoneNoClearPartial"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n", "\tcleared, err := false, error(nil)\n")]
+MUTANTS["clearPartialAnyError"] = [("agent/follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); err == nil {")]
+MUTANTS["clearPartialAnyLedger"] = [("agent/follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {\n\t\treturn false, err\n\t}\n", "")]
+MUTANTS["phoneClearAfterBoot"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n", "\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
+MUTANTS["agentClearAfterBoot"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(p, g, root, log)\n\t}\n", "\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tbooted = boot(p, g, root, log)\n\t}\n\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
+PACKAGES["agentClearAfterBoot"] = "agent/relayd:TestRelayStartsFromASnapshot"
+MUTANTS["phoneClearErrorShadowed"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n", "\tcleared, cerr := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif cerr != nil {\n\t\treturn nil, cerr\n\t}\n")]
+PACKAGES["phoneClearErrorShadowed"] = "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"
+PACKAGES.update({"clearPartialAnyError": "agent/follow:TestClearPartial", "clearPartialAnyLedger": "agent/follow:TestClearPartial", "phoneClearAfterBoot": "agent/mobile:TestPhoneStartsFromASnapshot"})
+PACKAGES.update({"clearPartialKeeps": "agent/follow:TestClearPartial", "agentNoClearPartial": "agent/chain:TestLedgerWithoutGenesisIsBuiltAgain", "phoneNoClearPartial": "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

@@ -721,3 +721,43 @@ func FuzzDecodeRoot(f *testing.F) {
 		}
 	})
 }
+
+func TestPhoneRebuildsALedgerWithoutGenesis(t *testing.T) {
+	b, k := offline(t, 5), newKeys(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addr := address(t, b, k)
+	c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Stop()
+	if err := os.Remove(filepath.Join(dir, ledgerDir, ledger.GenesisFile)); err != nil {
+		t.Fatal(err)
+	}
+	c, err = start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
+	if err != nil {
+		t.Fatalf("a ledger without a genesis is not built again: %v", err)
+	}
+	c.Stop()
+	if _, err := os.Stat(filepath.Join(dir, ledgerDir, ledger.GenesisFile)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(dir, ledgerDir)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ledgerDir), []byte("not a ledger"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{}); err == nil {
+		t.Fatal("a core started with a file in place of its ledger")
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, ledgerDir)); err != nil || string(raw) != "not a ledger" {
+		t.Fatalf("the file in place of the ledger: %q %v", raw, err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, LogFile)); err != nil || !strings.Contains(string(raw), "the core did not start") {
+		t.Fatalf("the log of a failed start: %v\n%s", err, raw)
+	}
+}

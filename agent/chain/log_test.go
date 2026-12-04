@@ -91,3 +91,37 @@ func failedRoundLogged(t *testing.T, code, size int, wantTail string) {
 		t.Fatalf("%d lines %q in the log:\n%s", n, want, buf.String())
 	}
 }
+
+func TestLedgerWithoutGenesisIsBuiltAgain(t *testing.T) {
+	g := testGenesis()
+	gb, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ledgerDir := filepath.Join(dir, "chain", "ledger")
+	if err := os.MkdirAll(ledgerDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ledgerDir, "blocks"), []byte("torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "chain", headFile), []byte("old head"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 1, hex.EncodeToString(make([]byte, 32)), false
+	var buf bytes.Buffer
+	ch, err := Open(Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://192.0.2.1:26660"}}, Light: d.Light, Freshness: d.Freshness},
+		slog.New(slog.NewTextHandler(&buf, nil)))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, buf.String())
+	}
+	if ch.Ledger.Height() != 0 || !strings.Contains(buf.String(), "the ledger directory has no genesis") {
+		t.Fatalf("height %d:\n%s", ch.Ledger.Height(), buf.String())
+	}
+}

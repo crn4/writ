@@ -80,7 +80,7 @@ func TestBootStopsAtUnknownRules(t *testing.T) {
 	if _, err := b.Run(ctx); !errors.Is(err, ErrUpgrade) {
 		t.Fatalf("a snapshot under unknown rules: %v", err)
 	}
-	if first.pieces == 0 || second.pieces != 0 {
+	if (first.pieces == 0) == (second.pieces == 0) {
 		t.Fatalf("pieces asked: %d, then %d", first.pieces, second.pieces)
 	}
 	absent(t, b.staging(), b.marker())

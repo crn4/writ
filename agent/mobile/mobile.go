@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"net/http"
 	"net/netip"
 	"os"
@@ -170,6 +169,13 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if fresh {
 		c.log.Info("a new ledger for this network package and these keys", "trusted", n.TrustHeight)
 	}
+	cleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))
+	if err != nil {
+		return nil, err
+	}
+	if cleared {
+		c.log.Warn("the ledger directory has no genesis; it is removed and built again")
+	}
 	booted := false
 	if set.Snapshot {
 		booted = c.boot(&r)
@@ -291,7 +297,6 @@ func (c *Core) boot(r *root) bool {
 	for i, b := range blocks {
 		srcs[i] = b
 	}
-	rand.Shuffle(len(srcs), func(i, j int) { srcs[i], srcs[j] = srcs[j], srcs[i] })
 	trust := trustFor(n, r.trust, 0)
 	b := follow.Boot{Dir: dir, Genesis: &n.Genesis, Root: trust, Sources: srcs, Now: time.Now,
 		Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
