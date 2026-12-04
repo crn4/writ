@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -103,9 +102,16 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	} else if cleared {
 		log.Warn("the ledger directory has no genesis; it is removed and built again")
 	}
+	snap, err := snapshotOf(&p, g, log)
+	if err != nil {
+		return nil, err
+	}
 	booted := false
 	if p.Light.Snapshot && root.Height >= 2 {
-		booted = boot(ctx, p, g, root, log)
+		var started bool
+		if booted, started = snap.Boot(ctx, filepath.Join(p.Dir, "ledger"), root); started {
+			removeHead(filepath.Join(p.Dir, headFile), log)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -116,12 +122,14 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	marker := filepath.Join(p.Dir, strandedFile)
-	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && strandedBelow(ctx, p, g, l.Height()) && ctx.Err() == nil {
+	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && snap.Stranded(ctx, l.Height()) && ctx.Err() == nil {
 		log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", l.Height(), "trusted", root.Height)
 		if err := follow.Strand(marker, root, ledgerDir); err != nil {
 			return nil, errors.Join(err, follow.Unstrand(marker))
 		}
-		boot(ctx, p, g, root, log)
+		if _, started := snap.Boot(ctx, ledgerDir, root); started {
+			removeHead(headPath, log)
+		}
 		if err := follow.Unstrand(marker); err != nil {
 			log.Warn("removing the record of a snapshot attempt", "err", err)
 		}
@@ -353,80 +361,8 @@ func pinnedKeys(anchors []config.Anchor) ([]fresh.Anchor, error) {
 	return anchortls.Pinned(pins)
 }
 
-func boot(ctx context.Context, p Params, g *genesis.Genesis, root follow.Trust, log *slog.Logger) bool {
-	dir := filepath.Join(p.Dir, "ledger")
-	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-	blocks, done, err := snapshotSources(p, g)
-	if err != nil {
-		return false
-	}
-	defer done()
-	sources := make([]follow.SnapshotSource, len(blocks))
-	for i, b := range blocks {
-		sources[i] = b
-	}
-	b := follow.Boot{Dir: dir, Genesis: g, Root: root, Sources: sources, Now: time.Now, Trust: time.Duration(p.Light.TrustPeriod),
-		Drift: time.Duration(p.Light.ClockDrift), Max: uint64(p.Light.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
-	try, cancel := context.WithTimeout(ctx, time.Duration(p.Light.SnapshotFor))
-	defer cancel()
-	start := time.Now()
-	h, err := b.Run(try)
-	if err != nil && ctx.Err() != nil {
-		log.Info("the snapshot attempt stopped")
-		return true
-	}
-	if err != nil {
-		log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
-		return true
-	}
-	log.Info("started from a snapshot", "height", h, "trusted", root.Height, "took", time.Since(start))
-	if err := os.Remove(filepath.Join(p.Dir, headFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Warn("removing a trusted head left without a ledger", "err", err)
-	}
-	return true
-}
-
-func snapshotSources(p Params, g *genesis.Genesis) ([]*follow.HTTPBlocks, func(), error) {
-	st, err := g.State()
-	if err != nil {
-		return nil, nil, err
-	}
-	keys, err := gate.Anchors(st)
-	if err != nil {
-		return nil, nil, err
-	}
-	pinned, err := pinnedKeys(p.Anchors)
-	if err != nil {
-		return nil, nil, err
-	}
-	keys = anchortls.With(keys, pinned)
-	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
-	client := anchortls.NewClient(tc, anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute})
-	var sources []*follow.HTTPBlocks
-	for _, an := range p.Anchors {
-		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
-		if err != nil {
-			client.CloseIdleConnections()
-			return nil, nil, err
-		}
-		sources = append(sources, s)
-	}
-	return sources, client.CloseIdleConnections, nil
-}
-
-func strandedBelow(ctx context.Context, p Params, g *genesis.Genesis, from uint64) bool {
-	sources, done, err := snapshotSources(p, g)
-	if err != nil {
-		return false
-	}
-	defer done()
-	return follow.Stranded(ctx, sources, from)
-}
-
 func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust, log *slog.Logger) (follow.Saved, *ledger.Ledger, error) {
-	l, err := openLedger(dir, g)
+	l, err := OpenLedger(dir, g)
 	if err != nil {
 		return follow.Saved{}, nil, err
 	}
@@ -450,11 +386,11 @@ func bind(dir, headPath, freshPath string, g *genesis.Genesis, root follow.Trust
 			return follow.Saved{}, nil, err
 		}
 	}
-	l, err = openLedger(dir, g)
+	l, err = OpenLedger(dir, g)
 	return follow.Saved{}, l, err
 }
 
-func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
+func OpenLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		if err := ledger.Init(dir, g); err != nil {
 			return nil, err
@@ -484,4 +420,24 @@ func bootFrom(anchors []config.Anchor) []roster.Boot {
 		out[i].Relay, _ = netip.ParseAddrPort(a.Relay)
 	}
 	return out
+}
+
+func snapshotOf(p *Params, g *genesis.Genesis, log *slog.Logger) (*Snapshot, error) {
+	pinned, err := pinnedKeys(p.Anchors)
+	if err != nil {
+		return nil, err
+	}
+	urls := make([]string, len(p.Anchors))
+	for i := range p.Anchors {
+		urls[i] = p.Anchors[i].URL
+	}
+	return &Snapshot{Genesis: g, Pins: pinned, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
+		Timeout: time.Duration(p.Light.Timeout), MaxAnswer: p.Light.MaxAnswer, Trust: time.Duration(p.Light.TrustPeriod), Drift: time.Duration(p.Light.ClockDrift),
+		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Log: log}, nil
+}
+
+func removeHead(path string, log *slog.Logger) {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Warn("removing a trusted head left without a ledger", "err", err)
+	}
 }
