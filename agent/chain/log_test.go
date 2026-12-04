@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -26,6 +27,21 @@ import (
 )
 
 func TestFailedRoundLogged(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		code int
+		body int
+		want string
+	}{
+		{"503", http.StatusServiceUnavailable, 0, "http=1 first=\"%s: gate: the anchor answered 503\""},
+		{"503 with a long body", http.StatusServiceUnavailable, 1<<18 + 10, "http=1 first=\"%s: gate: the anchor answered 503\""},
+		{"200 with a body over the bound", http.StatusOK, 1<<18 + 10, "invalid=1 first=\"%s: anchortls: the answer is longer than allowed: over 262144 bytes\""},
+	} {
+		t.Run(c.name, func(t *testing.T) { failedRoundLogged(t, c.code, c.body, c.want) })
+	}
+}
+
+func failedRoundLogged(t *testing.T, code, size int, wantTail string) {
 	g := testGenesis()
 	s := sha256.Sum256([]byte("fresh"))
 	key, err := sig.NewPrivateKey(sig.Ed25519, s[:])
@@ -36,7 +52,10 @@ func TestFailedRoundLogged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(code)
+		w.Write(bytes.Repeat([]byte{'x'}, size))
+	}))
 	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
@@ -64,10 +83,10 @@ func TestFailedRoundLogged(t *testing.T) {
 	}
 	for range 2 {
 		if ok, err := ch.Gate.Round(context.Background(), keys, ch.Ledger.Height); ok || err != nil {
-			t.Fatalf("a round against an anchor answering 503: %v %v", ok, err)
+			t.Fatalf("a round against an anchor answering %d: %v %v", code, ok, err)
 		}
 	}
-	want := `level=WARN msg="freshness round failed" asked=1 answered=1 counted=0 http=1 first="` + srv.URL + `: gate: the anchor answered 503"`
+	want := `level=WARN msg="freshness round failed" asked=1 answered=1 counted=0 ` + fmt.Sprintf(wantTail, srv.URL)
 	if n := strings.Count(buf.String(), want); n != 1 {
 		t.Fatalf("%d lines %q in the log:\n%s", n, want, buf.String())
 	}

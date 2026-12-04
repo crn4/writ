@@ -253,4 +253,4 @@ func With(set, pinned []fresh.Anchor) []fresh.Anchor {
 	return out
 }
 
-func RefuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

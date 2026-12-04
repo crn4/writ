@@ -130,8 +130,8 @@ func Open(p Params, log *slog.Logger) (*Chain, error) {
 	}
 	c.Now = func() time.Time { return c.Gate.Now() }
 	tc := anchortls.Client(c.ChainID, c.Keys, time.Now)
-	c.HTTP = &http.Client{Transport: &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}, CheckRedirect: anchortls.RefuseRedirect}
-	c.fresh = &http.Client{Transport: c.HTTP.Transport, Timeout: time.Duration(p.Freshness.Timeout), CheckRedirect: anchortls.RefuseRedirect}
+	c.HTTP = anchortls.NewClient(tc, anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute})
+	c.fresh = anchortls.WithTimeout(c.HTTP, time.Duration(p.Freshness.Timeout))
 	r := c.build()
 	sources, tips, endpoints, err := c.links(&r)
 	if err != nil {
@@ -360,18 +360,17 @@ func snapshotSources(p Params, g *genesis.Genesis) ([]*follow.HTTPBlocks, func()
 	}
 	keys = anchortls.With(keys, pinned)
 	tc := anchortls.Client([]byte(g.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
-	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 4, IdleConnTimeout: time.Minute, DialContext: p.Dial}
-	client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}
+	client := anchortls.NewClient(tc, anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute})
 	var sources []*follow.HTTPBlocks
 	for _, an := range p.Anchors {
 		s, err := follow.NewHTTPBlocks(an.URL, client, time.Duration(p.Light.Timeout), p.Light.MaxAnswer)
 		if err != nil {
-			tr.CloseIdleConnections()
+			client.CloseIdleConnections()
 			return nil, nil, err
 		}
 		sources = append(sources, s)
 	}
-	return sources, tr.CloseIdleConnections, nil
+	return sources, client.CloseIdleConnections, nil
 }
 
 func strandedBelow(p Params, g *genesis.Genesis, from uint64) bool {

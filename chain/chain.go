@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
 )
 
@@ -33,7 +34,7 @@ func New(addr string, timeout time.Duration, maxAnswer int64, tc *tls.Config) (*
 	if maxAnswer < 1 || tc == nil || !bundle.ValidURL(addr) {
 		return nil, ErrURL
 	}
-	return &Client{base: strings.TrimSuffix(addr, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}}, max: maxAnswer}, nil
+	return &Client{base: strings.TrimSuffix(addr, "/"), http: anchortls.NewClient(tc, anchortls.Options{Timeout: timeout}), max: maxAnswer}, nil
 }
 
 func NewClient(addr string, hc *http.Client, maxAnswer int64) (*Client, error) {
@@ -70,6 +71,9 @@ func (c *Client) call(ctx context.Context, method string, q url.Values, out any)
 		Error  *rpcError       `json:"error"`
 	}
 	if err := json.Unmarshal(b, &env); err != nil {
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("%w: the anchor answered %d %s", ErrRPC, res.StatusCode, http.StatusText(res.StatusCode))
+		}
 		return fmt.Errorf("%w: %s", ErrRPC, err)
 	}
 	if env.Error != nil {

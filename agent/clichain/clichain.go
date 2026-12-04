@@ -30,7 +30,7 @@ func New() *Chain {
 }
 
 func client(k *cli.Link) *http.Client {
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}
+	return anchortls.NewClient(k.TLS, anchortls.Options{})
 }
 
 func (c *Chain) Root(ctx context.Context, l *ledger.Ledger, k *cli.Link) (cli.Head, error) {
@@ -135,7 +135,7 @@ func rosterOf(l *ledger.Ledger, rpc []string) []string {
 }
 
 func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli.Link) (uint64, error) {
-	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}, CheckRedirect: anchortls.RefuseRedirect}
+	hc := anchortls.NewClient(k.TLS, anchortls.Options{})
 	defer hc.CloseIdleConnections()
 	sources := make([]follow.SnapshotSource, 0, len(k.RPC))
 	for _, u := range k.RPC {

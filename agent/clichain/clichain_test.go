@@ -190,3 +190,21 @@ func TestRootBelowTheBaseOnlyWhenEveryAnchorSaysSo(t *testing.T) {
 		})
 	}
 }
+
+func TestClientRefusesRedirects(t *testing.T) {
+	reached := make(chan struct{}, 1)
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached <- struct{}{} }))
+	defer target.Close()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	res, err := client(&cli.Link{TLS: &tls.Config{InsecureSkipVerify: true}}).Get(srv.URL + "/blocks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusTemporaryRedirect || len(reached) != 0 {
+		t.Fatalf("a redirect followed: %d", res.StatusCode)
+	}
+}

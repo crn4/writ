@@ -93,7 +93,6 @@ type Core struct {
 	served     chan struct{}
 	reround    atomic.Bool
 	looked     atomic.Pointer[lookedAt]
-	http       *http.Transport
 	pins       []fresh.Anchor
 	anchors    atomic.Pointer[[]fresh.Anchor]
 	root       root
@@ -254,18 +253,18 @@ func (c *Core) snapshotSources() ([]*follow.HTTPBlocks, func(), error) {
 		return nil, nil, err
 	}
 	keys = anchortls.With(keys, c.pins)
-	tr := &http.Transport{TLSClientConfig: anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
-		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
+	client := anchortls.NewClient(anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
+		anchortls.Options{MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)})
 	var srcs []*follow.HTTPBlocks
 	for _, u := range n.URLs() {
-		src, err := follow.NewHTTPBlocks(u, &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}, time.Duration(s.Blocks), s.MaxAnswer)
+		src, err := follow.NewHTTPBlocks(u, client, time.Duration(s.Blocks), s.MaxAnswer)
 		if err != nil {
-			tr.CloseIdleConnections()
+			client.CloseIdleConnections()
 			return nil, nil, err
 		}
 		srcs = append(srcs, src)
 	}
-	return srcs, tr.CloseIdleConnections, nil
+	return srcs, client.CloseIdleConnections, nil
 }
 
 func (c *Core) stranded(from uint64) bool {
@@ -316,10 +315,9 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	s := &c.set
 	now := func() time.Time { return c.gate.Now() }
 	chainID := c.net.ChainID()
-	c.http = &http.Transport{TLSClientConfig: anchortls.Client(chainID, c.tlsKeys, now), MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute,
-		MaxResponseHeaderBytes: int64(s.MaxHeader), ResponseHeaderTimeout: time.Duration(s.Blocks)}
-	c.client = &http.Client{Transport: c.http, CheckRedirect: anchortls.RefuseRedirect}
-	c.fc = &http.Client{Transport: c.http, Timeout: time.Duration(s.Freshness.Timeout), CheckRedirect: anchortls.RefuseRedirect}
+	c.client = anchortls.NewClient(anchortls.Client(chainID, c.tlsKeys, now),
+		anchortls.Options{IdleConns: 2, IdleTimeout: time.Minute, MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)})
+	c.fc = anchortls.WithTimeout(c.client, time.Duration(s.Freshness.Timeout))
 	r := roster.Build(c.l.State(), c.entry, c.relayPort)
 	sources, asked, err := c.links(&r)
 	if err != nil {
@@ -412,7 +410,7 @@ func (c *Core) Stop() {
 		<-c.looped
 		<-c.served
 		c.tun.Close()
-		c.http.CloseIdleConnections()
+		c.client.CloseIdleConnections()
 		c.logs.close()
 	})
 }
@@ -439,7 +437,7 @@ func (c *Core) PathChanged() {
 	if err := c.tun.Rebind(); err != nil {
 		c.log.Warn("rebinding the tunnel's sockets", "err", err)
 	}
-	c.http.CloseIdleConnections()
+	c.client.CloseIdleConnections()
 	c.reround.Store(true)
 	c.force.Store(true)
 	c.d.Wake()

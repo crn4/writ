@@ -3,6 +3,7 @@ package layers
 import (
 	"bufio"
 	"context"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -181,5 +182,43 @@ func TestLayers(t *testing.T) {
 		if (l == 1) != closure[name] {
 			t.Errorf("%s: layer %d, but in the fold's closure: %v; the core is exactly the fold and what it imports", name, l, closure[name])
 		}
+	}
+}
+
+var anchorClientCalls = []string{"http.Client{", "http.Transport{", "new(http.Client)", "new(http.Transport)", "http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout("}
+
+var anchorClientOwners = []string{"anchortls/client.go", "anchor/service.go"}
+
+func TestAnchorClientsComeFromAnchortls(t *testing.T) {
+	root := repoRoot(t)
+	layers := readMap(t, root)
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		if d.IsDir() {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_") || d.Name() == "testdata" || rel == "private" || rel == "model" || layers[filepath.ToSlash(rel)] == 8) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") || slices.Contains(anchorClientOwners, rel) {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, c := range anchorClientCalls {
+			if strings.Contains(string(b), c) {
+				t.Errorf("%s uses %s; HTTP clients come from anchortls.NewClient", rel, c)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

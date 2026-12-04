@@ -3,12 +3,10 @@ package anchor
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,8 +171,7 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 }
 
 func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: late.Config()},
-		CheckRedirect: anchortls.RefuseRedirect}
+	client := anchortls.NewClient(late.Config(), anchortls.Options{})
 	defer client.CloseIdleConnections()
 	src, err := snapstart.NewHTTPBlocks(url, client, j.Timeout, int64(j.MaxSnapshot))
 	if err != nil {
@@ -315,18 +312,8 @@ func crossCheck(urls []string, from int, source []op.KeyID, same func(url string
 
 func sameSets(ctx context.Context, url string, keys []fresh.Anchor, chainID []byte, jn *joined, timeout time.Duration) (bool, op.KeyID, error) {
 	var bound atomic.Pointer[op.KeyID]
-	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now)
-	verify := tc.VerifyConnection
-	tc.VerifyConnection = func(cs tls.ConnectionState) error {
-		if err := verify(cs); err != nil {
-			return err
-		}
-		b, err := anchortls.Bound(cs.PeerCertificates[0])
-		bound.Store(&b.Anchor)
-		return err
-	}
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: tc},
-		CheckRedirect: anchortls.RefuseRedirect}
+	tc := anchortls.WithBound(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return keys, nil }, time.Now), func(k op.KeyID) { bound.Store(&k) })
+	client := anchortls.NewClient(tc, anchortls.Options{})
 	defer client.CloseIdleConnections()
 	rc, err := rpchttp.NewWithClient(url, "/websocket", client)
 	if err != nil {

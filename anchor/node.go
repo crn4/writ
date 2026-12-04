@@ -526,9 +526,8 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 			synced:  clockWatch(func() (bool, error) { return clockSynced(time.Duration(app.cfg.ClockError) * time.Second) }, logger),
 			held:    func(now time.Time) bool { return app.heldWith(now, func() cmttypes.Txs { return pool.ReapMaxTxs(-1) }) },
 			keys:    app.keysAt, stale: fresh.DefaultLag}
-		pc := &http.Client{Transport: &http.Transport{TLSClientConfig: anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.peerKeys(), nil }, time.Now),
-			MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: time.Minute},
-			CheckRedirect: anchortls.RefuseRedirect}
+		pc := anchortls.NewClient(anchortls.Client(nd.resp.chainID, func() ([]fresh.Anchor, error) { return app.peerKeys(), nil }, time.Now),
+			anchortls.Options{MaxConns: 1, IdleConns: 1, IdleTimeout: time.Minute})
 		nd.pulseClient = pc
 		app.guards = true
 		nd.resp.pulse = p

@@ -834,16 +834,7 @@ func (e *Env) anchorsImplement(l *ledger.Ledger, version uint64) error {
 	var problems []error
 	for _, u := range rosterURLs(l.State(), c.RPC) {
 		var bound op.KeyID
-		tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
-		verify := tc.VerifyConnection
-		tc.VerifyConnection = func(cs tls.ConnectionState) error {
-			if err := verify(cs); err != nil {
-				return err
-			}
-			b, err := anchortls.Bound(cs.PeerCertificates[0])
-			bound = b.Anchor
-			return err
-		}
+		tc := anchortls.WithBound(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now), func(k op.KeyID) { bound = k })
 		cl, err := chain.New(u, time.Duration(c.TimeoutSeconds)*time.Second, c.MaxAnswerBytes, tc)
 		if err != nil {
 			return err

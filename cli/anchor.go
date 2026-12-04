@@ -3,7 +3,6 @@ package cli
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -244,10 +243,6 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 	return nil
 }
 
-func (e *Env) transport(tc *tls.Config) *http.Transport {
-	return &http.Transport{TLSClientConfig: tc, DialContext: e.Dial}
-}
-
 func (e *Env) pinnedClient(chainID []byte, a *op.Anchor, timeout time.Duration) (*http.Client, sig.PublicKey, error) {
 	key, err := sig.ParsePublicKey(a.Freshness.Alg, a.Freshness.Bytes)
 	if err != nil {
@@ -255,7 +250,7 @@ func (e *Env) pinnedClient(chainID []byte, a *op.Anchor, timeout time.Duration) 
 	}
 	pinned := []fresh.Anchor{{ID: a.Freshness.ID(), Key: key}}
 	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)
-	return &http.Client{Transport: e.transport(tc), CheckRedirect: anchortls.RefuseRedirect, Timeout: timeout}, key, nil
+	return anchortls.NewClient(tc, anchortls.Options{Dial: e.Dial, Timeout: timeout}), key, nil
 }
 
 var errNotUp = errors.New("the new anchor is not up yet")
@@ -317,20 +312,10 @@ func (e *Env) introduce(l *ledger.Ledger, c *chainConfig, tx []byte) error {
 	var problems []error
 	for _, u := range rosterURLs(s, c.RPC) {
 		var bound op.KeyID
-		tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
-		verify := tc.VerifyConnection
-		tc.VerifyConnection = func(cs tls.ConnectionState) error {
-			if err := verify(cs); err != nil {
-				return err
-			}
-			b, err := anchortls.Bound(cs.PeerCertificates[0])
-			bound = b.Anchor
-			return err
-		}
-		tr := e.transport(tc)
-		client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect, Timeout: time.Duration(c.TimeoutSeconds) * time.Second}
+		tc := anchortls.WithBound(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now), func(k op.KeyID) { bound = k })
+		client := anchortls.NewClient(tc, anchortls.Options{Dial: e.Dial, Timeout: time.Duration(c.TimeoutSeconds) * time.Second})
 		_, err := post(client, u+"/introduce", tx, maxRefusalLog)
-		tr.CloseIdleConnections()
+		client.CloseIdleConnections()
 		if err != nil {
 			problems = append(problems, fmt.Errorf("%s: %w", u, err))
 			continue
@@ -436,10 +421,8 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 	}
 	cur := s.Control().Anchors
 	chainID := s.ChainID()
-	tc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now)
-	tr := e.transport(tc)
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}
+	client := anchortls.NewClient(anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return set, nil }, time.Now), anchortls.Options{Dial: e.Dial})
+	defer client.CloseIdleConnections()
 	urls := rosterURLs(s, c.RPC)
 	heardc := make(chan heard, len(urls))
 	timeout := time.Duration(c.AnchorTimeoutMS) * time.Millisecond

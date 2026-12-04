@@ -570,7 +570,7 @@ MUTANTS.update({
     "cliGateAnyAnchor": [("cli/chain.go", "\t\tif !ready[a.ID] {", "\t\tif false {")],
     "cliGateOldAnchor": [("cli/chain.go", "\t\tcase v < version:", "\t\tcase v < 0:")],
     "cliNoAnchorGate": [("cli/ops.go", "\t\tif err := b.e.anchorsImplement(b.l, *version); err != nil {", "\t\tif false {")],
-    "cliGateNoVerify": [("cli/chain.go", "\t\t\tif err := verify(cs); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tb, err := anchortls.Bound(", "\t\t\t_ = verify\n\t\t\tb, err := anchortls.Bound(")],
+    "cliGateNoVerify": [("anchortls/client.go", "\t\tif err := verify(cs); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tb, err := Bound(", "\t\t_ = verify\n\t\tb, err := Bound(")],
     "cliGateAnyBound": [("cli/chain.go", "\t\tdefault:\n\t\t\tready[bound] = true\n", "\t\tdefault:\n\t\t\t_ = bound\n\t\t\tfor _, a := range set {\n\t\t\t\tready[a.ID] = true\n\t\t\t}\n")],
     "cliUpgradeOpAt": [("cli/ops.go", "op.Upgrade{Version: *version, At: t}", "op.Upgrade{Version: *version, At: t + 1}")],
     "cliSubmitNoRegate": [("cli/chain.go", "\t\t\t\terr = e.anchorsImplement(l, p.d.Op.Body.Upgrade.Version)", "\t\t\t\terr = nil")],
@@ -2434,7 +2434,6 @@ MAILBOX_MUTANTS = {
 MUTANTS.update(MAILBOX_MUTANTS)
 PACKAGES.update({name: "anchor:TestMailbox.*" for name in MAILBOX_MUTANTS})
 CLIENT_MUTANTS = {
-    "clientFollowsRedirects": [("invite/mailbox/mailbox.go", ", CheckRedirect: anchortls.RefuseRedirect}}", "}}")],
     "clientTimeoutFatal": [("invite/mailbox/mailbox.go", "errors.As(err, &ne) && ne.Timeout():", "errors.As(err, &ne) && ne == nil:")],
     "clientBusyFatal": [("invite/mailbox/mailbox.go", " && code != http.StatusTooManyRequests", "")],
 }
@@ -2465,7 +2464,6 @@ CLI_ANCHORS_MUTANTS = {
     "cliPulseLagLate": [("cli/pulse.go", "\t\tif !ok || t+fresh.DefaultLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif !ok || t+fresh.DefaultLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseFewAddresses": [("cli/pulse.go", "\tif urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {", "\tif urls := rosterURLs(l.State(), c.RPC); false && !covered(len(urls), len(keys)) {")],
     "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
-    "cliPulseFollowsRedirects": [("cli/pulse.go", "client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}", "client := &http.Client{Transport: tr}")],
     "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\tcontinue", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\treturn nil, errors.Join(errs...)")],
     "inviteOneMailbox": [("cli/invite.go", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc,", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs()[:1], tc,")],
 }
@@ -2494,7 +2492,7 @@ PACKAGES.update({name: "anchor:TestInit$" for name in ("initAnyGenesis", "initPe
 PACKAGES["redialConnected"] = "anchor:TestRedial$"
 PACKAGES["redialNotStarted"] = "anchor:TestAnchorRedialsItsPeers$"
 PACKAGES.update({name: "anchor:TestInit$" for name in ("initPeerScheme", "initSingleOpen")})
-PACKAGES.update({name: "cli:TestPulseFromSeveralAnchors" for name in ("cliPulseClimbsUnchecked", "cliPulseNoAskTimeout", "cliPulseSequential", "cliPulseFollowsRedirects", "cliPulseNoCoverage", "cliPulseNoRecoverage", "cliPulseNoDedupe", "cliPulseLagLate", "cliPulseFewAddresses")})
+PACKAGES.update({name: "cli:TestPulseFromSeveralAnchors" for name in ("cliPulseClimbsUnchecked", "cliPulseNoAskTimeout", "cliPulseSequential", "cliPulseNoCoverage", "cliPulseNoRecoverage", "cliPulseNoDedupe", "cliPulseLagLate", "cliPulseFewAddresses")})
 PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteOneMailbox", "inviteNoFallbackAfterOpen")})
 BAR_MUTANTS = {
     "secretAnyStdin": [("agent/cmd/writ/secret_stdin.go", "\tif !term.IsTerminal(int(os.Stdin.Fd())) {\n\t\treturn ask(name, false, \"\")\n\t}", "\tif !term.IsTerminal(int(os.Stdin.Fd())) && false {\n\t\treturn ask(name, false, \"\")\n\t}")],
@@ -2524,7 +2522,7 @@ BAR_MUTANTS = {
     "reachUnparkNothing": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\t_, _ = id, b\n")],
     "reachUnparkKeepsTrying": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\tb.moves, b.parked = 0, time.Time{}\n\t\tw.best[id] = b\n")],
     "reachHoldKeepsTrying": [("agent/reach/reach.go", "\t\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\t}\n\t\tswitch {", "\t\t\tb.moves, b.parked = 0, time.Time{}\n\t\t}\n\t\tswitch {")],
-    "phonePathNoLookup": [("agent/mobile/mobile.go", "\tc.http.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.http.CloseIdleConnections()\n")],
+    "phonePathNoLookup": [("agent/mobile/mobile.go", "\tc.client.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.client.CloseIdleConnections()\n")],
     "phoneAgainIgnored": [("agent/mobile/server.go", "l.due(now, silent, again)", "l.due(now, silent, false)")],
     "reachNewListKeepsTrying": [("agent/reach/reach.go", "\t\t} else if ok && !b.parked.IsZero() {\n\t\t\ts.trying = time.Time{}\n", "")],
     "phoneWakeNoLookup": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.reround.Store(true)\n", "\tc.d.Lapse()\n")],
@@ -3161,7 +3159,6 @@ ANCHOR_CLI_MUTANTS = {
 }
 ANCHOR_CLI_MUTANTS.update({
     "addIntroduceAnyShare": [("cli/anchor.go", "\tif !overTwoThirds(n, len(set)) {", "\tif n == 0 {")],
-    "addIntroduceUnverified": [("cli/anchor.go", "\t\t\tif err := verify(cs); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tb, err := anchortls.Bound(", "\t\t\t_ = verify\n\t\t\tb, err := anchortls.Bound(")],
     "addIntroduceAnyBound": [("cli/anchor.go", "\t\ttook[bound] = true\n", "\t\t_ = bound\n\t\tfor _, a := range set {\n\t\t\ttook[a.ID] = true\n\t\t}\n")],
     "addReadyNoOwnSignature": [("cli/anchor.go", "\tif !signedBy(chainID, &ans.Pulse, a.Freshness.ID(), key) {", "\tif false {")],
     "addReadyStartHead": [("cli/anchor.go", "\tif _, err := e.sync(l, 0); err != nil {\n\t\treturn err\n\t}\n\thead := l.Height()", "\thead := l.Height()")],
@@ -3513,6 +3510,23 @@ LAYER_MUTANTS = {
 }
 MUTANTS.update(LAYER_MUTANTS)
 PACKAGES.update({n: "internal/layers:TestLayers" for n in LAYER_MUTANTS})
+
+ANCHOR_CLIENT_MUTANTS = {
+    "clientFollowsRedirects": [("anchortls/client.go", "\treturn &http.Client{Transport: tr, Timeout: o.Timeout, CheckRedirect: refuseRedirect}", "\treturn &http.Client{Transport: tr, Timeout: o.Timeout}")],
+    "freshClientFollowsRedirects": [("anchortls/client.go", "\treturn &http.Client{Transport: c.Transport, Timeout: d, CheckRedirect: refuseRedirect}", "\treturn &http.Client{Transport: c.Transport, Timeout: d}")],
+    "clientNoHeaderBound": [("anchortls/client.go", "\tif o.MaxHeader <= 0 {\n\t\to.MaxHeader = DefaultMaxHeader\n\t}\n", "")],
+    "postTruncates": [("anchortls/client.go", "\tif int64(len(b)) > limit {", "\tif false {")],
+    "clientScanSkipsDefault": [("chain/chain.go", "func New(addr string,", "var _ = http.DefaultClient\n\nfunc New(addr string,")],
+    "clientScanSkipsAgent": [("agent/clichain/clichain.go", "\treturn anchortls.NewClient(k.TLS, anchortls.Options{})\n", "\treturn &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}\n")],
+    "postReadsRefusals": [("anchortls/client.go", "\tif res.StatusCode != http.StatusOK {\n\t\treturn nil, res.StatusCode, nil\n\t}\n", "")],
+    "gateLongAnswerUnreachable": [("agent/gate/gate.go", "\t\tif errors.Is(err, anchortls.ErrTooLong) {\n\t\t\treturn nil, nil, invalid(err)\n\t\t}\n", "")],
+    "withBoundInPlace": [("anchortls/client.go", "\ttc = tc.Clone()\n", "")],
+    "chainHidesStatus": [("chain/chain.go", "\t\tif res.StatusCode != http.StatusOK {\n\t\t\treturn fmt.Errorf(\"%w: the anchor answered %d %s\", ErrRPC, res.StatusCode, http.StatusText(res.StatusCode))\n\t\t}\n", "")],
+}
+MUTANTS.update(ANCHOR_CLIENT_MUTANTS)
+PACKAGES.update({"clientNoHeaderBound": "anchortls:TestClientBounds", "postTruncates": "anchortls:TestClientBounds", "clientScanSkipsDefault": "internal/layers:TestAnchorClientsComeFromAnchortls", "clientScanSkipsAgent": "internal/layers:TestAnchorClientsComeFromAnchortls",
+                 "postReadsRefusals": "agent/chain:TestFailedRoundLogged", "gateLongAnswerUnreachable": "agent/chain:TestFailedRoundLogged", "withBoundInPlace": "anchortls:TestWithBoundLeavesTheConfig", "chainHidesStatus": "./chain/",
+                 "clientFollowsRedirects": "anchortls:TestClientRefusesRedirects", "freshClientFollowsRedirects": "anchortls:TestClientRefusesRedirects"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

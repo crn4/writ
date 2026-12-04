@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -23,6 +22,7 @@ import (
 	"github.com/cometbft/cometbft/store"
 	cmttypes "github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -138,20 +138,11 @@ type peerHTTP struct {
 }
 
 func (h *peerHTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/fresh", bytes.NewReader(req))
-	if err != nil {
-		return nil, err
-	}
-	r.Header.Set("Content-Type", "application/cbor")
-	res, err := h.client.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
+	b, code, err := anchortls.Post(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxPeerAnswer)
+	if err == nil && code != http.StatusOK {
 		return nil, ErrNoPulse
 	}
-	return io.ReadAll(io.LimitReader(res.Body, maxPeerAnswer))
+	return b, err
 }
 
 type signedPulse struct {

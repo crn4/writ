@@ -38,7 +38,7 @@ func New(t invite.Ticket, timeout time.Duration, now func() time.Time) (*Client,
 }
 
 func WithTLS(url string, timeout time.Duration, tc *tls.Config) *Client {
-	return &Client{base: strings.TrimSuffix(url, "/"), http: &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: tc}, CheckRedirect: anchortls.RefuseRedirect}}
+	return &Client{base: strings.TrimSuffix(url, "/"), http: anchortls.NewClient(tc, anchortls.Options{Timeout: timeout})}
 }
 
 func (c *Client) Release() { c.http.CloseIdleConnections() }

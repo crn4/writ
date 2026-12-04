@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -447,6 +446,9 @@ func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor, applie
 		if handshake(err) {
 			return nil, nil, miss{code: CodeTLS, class: classTLS, err: err}
 		}
+		if errors.Is(err, anchortls.ErrTooLong) {
+			return nil, nil, invalid(err)
+		}
 		return nil, nil, miss{code: CodeUnreachable, class: classNoAnswer, err: err}
 	}
 	back, err := g.clock.Seconds()
@@ -515,18 +517,9 @@ func NewHTTP(url string, client *http.Client) *HTTP {
 }
 
 func (h *HTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
-	r, err := http.NewRequestWithContext(ctx, http.MethodPost, h.url+"/fresh", bytes.NewReader(req))
-	if err != nil {
-		return nil, err
+	b, code, err := anchortls.Post(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxAnswer)
+	if err == nil && code != http.StatusOK {
+		return nil, HTTPStatus(code)
 	}
-	r.Header.Set("Content-Type", "application/cbor")
-	res, err := h.client.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, HTTPStatus(res.StatusCode)
-	}
-	return io.ReadAll(io.LimitReader(res.Body, maxAnswer))
+	return b, err
 }

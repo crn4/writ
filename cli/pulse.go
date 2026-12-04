@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -32,22 +30,12 @@ func askPulse(ctx context.Context, client *http.Client, url string) (fresh.Answe
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return fresh.Answer{}, nonce, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/fresh", bytes.NewReader(fresh.AppendPulseRequest(nil, &nonce)))
+	b, code, err := anchortls.Post(ctx, client, url+"/fresh", "application/cbor", fresh.AppendPulseRequest(nil, &nonce), maxPulseAnswer)
 	if err != nil {
 		return fresh.Answer{}, nonce, err
 	}
-	req.Header.Set("Content-Type", "application/cbor")
-	res, err := client.Do(req)
-	if err != nil {
-		return fresh.Answer{}, nonce, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return fresh.Answer{}, nonce, errors.New(res.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxPulseAnswer))
-	if err != nil {
-		return fresh.Answer{}, nonce, err
+	if code != http.StatusOK {
+		return fresh.Answer{}, nonce, fmt.Errorf("%d %s", code, http.StatusText(code))
 	}
 	a, err := fresh.DecodeAnswer(b)
 	return a, nonce, err
@@ -152,9 +140,8 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 	}
 	known := anchortls.With(keys, pinned)
 	tc := anchortls.Client([]byte(l.State().ChainID()), func() ([]fresh.Anchor, error) { return known, nil }, time.Now)
-	tr := &http.Transport{TLSClientConfig: tc, MaxIdleConnsPerHost: 1}
-	defer tr.CloseIdleConnections()
-	client := &http.Client{Transport: tr, CheckRedirect: anchortls.RefuseRedirect}
+	client := anchortls.NewClient(tc, anchortls.Options{IdleConns: 1})
+	defer client.CloseIdleConnections()
 	var synced error
 	got, ahead := gather(l, client, rosterURLs(l.State(), c.RPC), keys, timeout)
 	var top uint64

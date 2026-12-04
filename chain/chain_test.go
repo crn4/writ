@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -119,5 +121,30 @@ func TestRules(t *testing.T) {
 		if (err == nil) != c.ok || got != c.want || !c.ok && !errors.Is(err, ErrRPC) {
 			t.Fatalf("%s: %d %v", c.name, got, err)
 		}
+	}
+}
+
+func TestRedirectsAndRefusalsShown(t *testing.T) {
+	var plain atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { plain.Store(true) }))
+	defer target.Close()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/status" {
+			http.Error(w, "busy", http.StatusTooManyRequests)
+			return
+		}
+		http.Redirect(w, r, target.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, 5*time.Second, 1<<20, &tls.Config{InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out json.RawMessage
+	if err := c.call(context.Background(), "block", nil, &out); !errors.Is(err, ErrRPC) || !strings.Contains(err.Error(), "307") || plain.Load() {
+		t.Fatalf("a redirect: %v, plain server reached %v", err, plain.Load())
+	}
+	if err := c.call(context.Background(), "status", nil, &out); !errors.Is(err, ErrRPC) || !strings.Contains(err.Error(), "429") {
+		t.Fatalf("a refusal: %v", err)
 	}
 }

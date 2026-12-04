@@ -1,6 +1,6 @@
 # Package map
 
-Every Go package of the three modules, by layer. `internal/layers` (a test of the root module, so part of `./check.sh`) checks, for the code built on darwin, linux, android, ios and windows for arm64 with cgo and the build tags `live`, `stand`, `nat`, `macstand`, `snapstand` and `retainshort` (test files excluded): every package is listed here, every listed package exists, and every package imported from this module is listed; a package imports only packages of its own layer or of a lower one; the core (layer 1) is exactly the fold and what it imports, imports nothing outside the core and only an allowed set of standard and crypto packages; only the `writ` command and `agent/clichain` use the CLI's packages, and only the `writ` command uses `agent/clichain`; only the anchor uses CometBFT, and only the anchor and test helpers use the anchor's packages; WireGuard is used from layer 6 up; test helpers are imported by no package outside layer 8. A change in the core goes through the full check (model, mutants, differential test).
+Every Go package of the three modules, by layer. `internal/layers` (a test of the root module, so part of `./check.sh`) checks, for the code built on darwin, linux, android, ios and windows for arm64 with cgo and the build tags `live`, `stand`, `nat`, `macstand`, `snapstand` and `retainshort` (test files excluded): every package is listed here, every listed package exists, and every package imported from this module is listed; a package imports only packages of its own layer or of a lower one; the core (layer 1) is exactly the fold and what it imports, imports nothing outside the core and only an allowed set of standard and crypto packages; only the `writ` command and `agent/clichain` use the CLI's packages, and only the `writ` command uses `agent/clichain`; only the anchor uses CometBFT, and only the anchor and test helpers use the anchor's packages; WireGuard is used from layer 6 up; test helpers are imported by no package outside layer 8. It also checks that no file (test files and layer 8 aside) outside `anchortls/client.go` (and the anchor's local RPC proxy) builds an HTTP client, a transport or a redirect policy, or uses the default ones: every client to an anchor comes from `anchortls.NewClient`, which never follows a redirect and bounds response headers. A change in the core goes through the full check (model, mutants, differential test).
 
 ## 0. Base
 
@@ -56,7 +56,7 @@ Every Go package of the three modules, by layer. `internal/layers` (a test of th
 | `intro` | pool member introductions |
 | `relay` | the relay's packet format |
 | `probe` | address probes |
-| `anchortls` | anchor certificates and TLS pinning |
+| `anchortls` | anchor certificates, TLS pinning, and the only HTTP clients to anchors |
 | `bundle` | the network package a device joins with |
 | `invite` | invitations |
 | `invite/mailbox` | the anchor mailbox client |
@@ -133,7 +133,7 @@ Every Go package of the three modules, by layer. `internal/layers` (a test of th
 |---|---|
 | `internal/opgen` | operation scenarios for tests |
 | `internal/tmpbin` | building binaries for tests |
-| `internal/layers` | this map's check |
+| `internal/layers` | the checks of this map and of the anchor clients |
 | `agent/nft/nfttest` | nftables test helpers |
 | `agent/roster/rostertest` | roster test helpers |
 | `agent/join/jointest` | join test helpers |
