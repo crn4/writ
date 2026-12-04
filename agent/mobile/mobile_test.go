@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/crn4/writ/agent/chain"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -226,7 +227,7 @@ func TestStartingOver(t *testing.T) {
 	if err != nil || !fresh || r.trust != (follow.Trust{}) {
 		t.Fatalf("first: %+v %v %v", r, fresh, err)
 	}
-	if _, err := openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+	if _, err := chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(dir, freshFile)
@@ -266,7 +267,7 @@ func TestStartingOver(t *testing.T) {
 			if _, _, err := prepare(dir, n, pk); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+			if _, err := chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 				t.Fatal(err)
 			}
 			write()
@@ -322,7 +323,7 @@ func TestPackageNeverRewritesTheRoot(t *testing.T) {
 	if !fresh {
 		t.Fatal("a new directory was not fresh")
 	}
-	if _, err := openLedger(filepath.Join(dir, ledgerDir), g); err != nil {
+	if _, err := chain.OpenLedger(filepath.Join(dir, ledgerDir), g); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(marker, []byte("x"), 0o600); err != nil {
@@ -641,7 +642,7 @@ func TestBogusFirstPackageDoesNotStick(t *testing.T) {
 		if _, fresh, err := prepare(dir, bogus, pk); err != nil || !fresh {
 			t.Fatal(fresh, err)
 		}
-		l, err := openLedger(filepath.Join(dir, ledgerDir), g)
+		l, err := chain.OpenLedger(filepath.Join(dir, ledgerDir), g)
 		if err != nil {
 			t.Fatal(err)
 		}

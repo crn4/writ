@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -12,11 +11,9 @@ import (
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/codec"
-	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
-	"github.com/crn4/writ/ledger"
 )
 
 const (
@@ -130,25 +127,4 @@ func trustFor(n *bundle.Network, saved follow.Trust, ledger uint64) follow.Trust
 		return follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}
 	}
 	return saved
-}
-
-func openLedger(dir string, g *genesis.Genesis) (*ledger.Ledger, error) {
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		if err := ledger.Init(dir, g); err != nil {
-			return nil, err
-		}
-	} else if err != nil {
-		return nil, err
-	}
-	l, err := ledger.Open(dir, fold.Ed25519P256{})
-	if err != nil {
-		return nil, err
-	}
-	lg := l.Genesis()
-	have, err1 := genesis.Marshal(&lg)
-	want, err2 := genesis.Marshal(g)
-	if err1 != nil || err2 != nil || !bytes.Equal(have, want) {
-		return nil, errGenesis
-	}
-	return l, nil
 }

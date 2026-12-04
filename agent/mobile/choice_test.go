@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"github.com/crn4/writ/agent/chain"
 	"net"
 	"net/netip"
 	"os"
@@ -414,7 +415,7 @@ func TestStartStopWithRoutes(t *testing.T) {
 
 func TestChoiceCachedWithoutAllocations(t *testing.T) {
 	g := testGenesis(t)
-	l, err := openLedger(filepath.Join(t.TempDir(), ledgerDir), g)
+	l, err := chain.OpenLedger(filepath.Join(t.TempDir(), ledgerDir), g)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +450,7 @@ func TestChoiceCachedWithoutAllocations(t *testing.T) {
 
 func TestOwnGateway(t *testing.T) {
 	g := testGenesis(t)
-	l, err := openLedger(filepath.Join(t.TempDir(), ledgerDir), g)
+	l, err := chain.OpenLedger(filepath.Join(t.TempDir(), ledgerDir), g)
 	if err != nil {
 		t.Fatal(err)
 	}

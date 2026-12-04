@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/crn4/writ/agent/chain"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -48,7 +49,6 @@ import (
 
 var (
 	ErrStopped = errors.New("mobile: the core is stopped")
-	errGenesis = errors.New("mobile: the ledger was made from another genesis")
 )
 
 type Clock interface {
@@ -182,7 +182,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		booted = c.boot(&r)
 	}
 	c.root = r
-	if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+	if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		return nil, err
 	}
 	want, marker := follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}, filepath.Join(dir, strandedFile)
@@ -196,7 +196,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 			c.log.Warn("removing the record of a snapshot attempt", "err", err)
 		}
 		c.root = r
-		if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+		if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 			return nil, err
 		}
 	}
@@ -205,7 +205,7 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		if err = os.RemoveAll(filepath.Join(dir, ledgerDir)); err != nil {
 			return nil, err
 		}
-		if c.l, err = openLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
+		if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 			return nil, err
 		}
 	}
@@ -249,72 +249,25 @@ func (c *Core) sets(height uint64) ([]fresh.Signer, bool) {
 	return anchortls.Signers(c.l.State(), anchors)
 }
 
-func (c *Core) snapshotSources() ([]*follow.HTTPBlocks, func(), error) {
+func (c *Core) snapshot() *chain.Snapshot {
 	n, s := c.net, &c.set
-	st, err := n.Genesis.State()
-	if err != nil {
-		return nil, nil, err
-	}
-	keys, err := anchortls.Anchors(st)
-	if err != nil {
-		return nil, nil, err
-	}
-	keys = anchortls.With(keys, c.pins)
-	client := anchortls.NewClient(anchortls.Client(n.ChainID(), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now),
-		anchortls.Options{MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)})
-	var srcs []*follow.HTTPBlocks
-	for _, u := range n.URLs() {
-		src, err := follow.NewHTTPBlocks(u, client, time.Duration(s.Blocks), s.MaxAnswer)
-		if err != nil {
-			client.CloseIdleConnections()
-			return nil, nil, err
-		}
-		srcs = append(srcs, src)
-	}
-	return srcs, client.CloseIdleConnections, nil
+	return &chain.Snapshot{Genesis: &n.Genesis, Pins: c.pins, URLs: n.URLs(), Options: anchortls.Options{MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
+		Timeout: time.Duration(s.Blocks), MaxAnswer: s.MaxAnswer, Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot),
+		For: time.Duration(s.SnapshotFor), Log: c.log}
 }
 
-func (c *Core) stranded(from uint64) bool {
-	srcs, done, err := c.snapshotSources()
-	if err != nil {
-		return false
-	}
-	defer done()
-	return follow.Stranded(c.ctx, srcs, from)
-}
+func (c *Core) stranded(from uint64) bool { return c.snapshot().Stranded(c.ctx, from) }
 
 func (c *Core) boot(r *root) bool {
-	dir := filepath.Join(c.dir, ledgerDir)
-	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-		return false
+	trust := trustFor(c.net, r.trust, 0)
+	tried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)
+	if started {
+		r.trust = trust
+		if err := saveRoot(c.dir, r); err != nil {
+			c.log.Warn("saving the trusted block", "err", err)
+		}
 	}
-	n, s := c.net, &c.set
-	blocks, done, err := c.snapshotSources()
-	if err != nil {
-		return false
-	}
-	defer done()
-	srcs := make([]follow.SnapshotSource, len(blocks))
-	for i, b := range blocks {
-		srcs[i] = b
-	}
-	trust := trustFor(n, r.trust, 0)
-	b := follow.Boot{Dir: dir, Genesis: &n.Genesis, Root: trust, Sources: srcs, Now: time.Now,
-		Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot), Threads: min(4, runtime.GOMAXPROCS(0))}
-	ctx, cancel := context.WithTimeout(c.ctx, time.Duration(s.SnapshotFor))
-	defer cancel()
-	begin := time.Now()
-	h, err := b.Run(ctx)
-	if err != nil {
-		c.log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
-		return true
-	}
-	r.trust = trust
-	if err := saveRoot(c.dir, r); err != nil {
-		c.log.Warn("saving the trusted block", "err", err)
-	}
-	c.log.Info("started from a snapshot", "height", h, "trusted", trust.Height, "took", time.Since(begin))
-	return true
+	return tried
 }
 
 func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) error {
