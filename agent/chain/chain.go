@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -298,15 +299,27 @@ func (c *Chain) headerCheck(height uint64, hash [32]byte) (fresh.Head, error) {
 func (c *Chain) settle() error {
 	st, _ := c.Pinned.Standing()
 	trusted := st == follow.Trusted
-	if h := c.Ledger.Height(); h != c.published || trusted != c.unpinned {
-		if err := c.publish(trusted); err != nil {
-			return err
-		}
-		if err := c.rebuild(); err != nil {
-			return err
-		}
-		c.published, c.unpinned = h, trusted
+	err := c.reroster(trusted)
+	c.keepHead()
+	return err
+}
+
+func (c *Chain) reroster(trusted bool) error {
+	h := c.Ledger.Height()
+	if h == c.published && trusted == c.unpinned {
+		return nil
 	}
+	if err := c.publish(trusted); err != nil {
+		return fmt.Errorf("anchor keys: %w", err)
+	}
+	if err := c.rebuild(); err != nil {
+		return fmt.Errorf("anchors: %w", err)
+	}
+	c.published, c.unpinned = h, trusted
+	return nil
+}
+
+func (c *Chain) keepHead() {
 	if next := c.Pinned.Saved(c.saved); next != c.saved {
 		if err := follow.SaveSaved(c.headPath, next); err != nil {
 			c.log.Warn("saving the trusted head", "err", err)
@@ -314,7 +327,6 @@ func (c *Chain) settle() error {
 			c.saved = next
 		}
 	}
-	return nil
 }
 
 func (c *Chain) Trusted() (uint64, [32]byte, error) {

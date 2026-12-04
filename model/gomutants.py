@@ -2156,7 +2156,7 @@ CLIMB_MUTANTS = {
     "chainDamagedTrusted": [("agent/chain/chain.go", "\t\tsaved, have = follow.Saved{}, &follow.Saved{}\n", "\t\tsaved = follow.Saved{Root: root}\n")],
     "cliNoBound": [("agent/clichain/clichain.go", "\tcase err == nil:\n\t\thave = &saved\n", "\tcase err == nil:\n")],
     "cliTrustBelow": [("cli/chain.go", "\tif h <= l.Height() {", "\tif h < l.Height() {")],
-    "chainKeysStale": [("agent/chain/chain.go", "\tif h := c.Ledger.Height(); h != c.published || trusted != c.unpinned {", "\tif h := c.Ledger.Height(); false && (h != c.published || trusted != c.unpinned) {")],
+    "chainKeysStale": [("agent/chain/chain.go", "\tif h == c.published && trusted == c.unpinned {\n\t\treturn nil", "\tif true || h == c.published && trusted == c.unpinned {\n\t\treturn nil")],
     "chainHeadNotSaved": [("agent/chain/chain.go", "\t\tif err := follow.SaveSaved(c.headPath, next); err != nil {", "\t\tif err := error(nil); err != nil {")],
     "chainTrustedEmpty": [("agent/chain/chain.go", "\tif last.Height < 1 {\n\t\treturn 0, [32]byte{}, follow.ErrBlock", "\tif false {\n\t\treturn 0, [32]byte{}, follow.ErrBlock")],
     "agentImportsComet": [("agent/chain/chain.go", "\t\"github.com/crn4/writ/follow\"\n", "\t\"github.com/crn4/writ/follow\"\n\t_ \"github.com/cometbft/cometbft/types\"\n")],
@@ -3200,7 +3200,7 @@ MUTANTS.update(GATE_SWAP_MUTANTS)
 PACKAGES.update({name: "gate:Test.*" for name in GATE_SWAP_MUTANTS})
 
 CHAIN_ROSTER_MUTANTS = {
-    "rosterNotRebuilt": [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")],
+    "rosterNotRebuilt": [("agent/chain/chain.go", "\tif err := c.rebuild(); err != nil {\n\t\treturn fmt.Errorf(\"anchors", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(\"anchors")],
     "pinsAfterTrusted": [("agent/chain/chain.go", "\tif !trusted {\n\t\tk = anchortls.With(k, c.pinned)", "\tif true {\n\t\tk = anchortls.With(k, c.pinned)")],
     "rosterChangeUnreported": [("agent/chain/chain.go", "\tif c.onRoster != nil {", "\tif false && c.onRoster != nil {")],
 }
@@ -3257,7 +3257,7 @@ MUTANTS["clichainNoAgedHint"] = [("agent/clichain/clichain.go", "\tif !errors.Is
 MUTANTS["clichainAgedAnyError"] = [("agent/clichain/clichain.go", "\tif !errors.Is(err, cli.ErrUnreachable) || c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {", "\tif c.Now().Unix()-int64(l.Time()) <= int64(authz.AnchorTenure) {")]
 PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" for name in ("clichainRPCOnly", "clichainNoAgedHint", "clichainAgedAnyError")})
 
-MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/chain.go", "\t\tif err := c.rebuild(); err != nil {", "\t\tif err := error(nil); err != nil {")]
+MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/chain.go", "\tif err := c.rebuild(); err != nil {\n\t\treturn fmt.Errorf(\"anchors", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(\"anchors")]
 PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand"
 
 REVIEW_ROSTER_MUTANTS = {
@@ -3630,6 +3630,10 @@ PACKAGES["layersLibraryUsesTerm"] = "internal/layers:TestLayers"
 MUTANTS["phoneDataDirIdentity"] = [("agent/mobile/root.go", "\tidentityTag  = \"writ/phone-ledger\\x00\"", "\tidentityTag  = \"writ/phone-ledger-2\\x00\"")]
 MUTANTS["phoneDataDirRootVersion"] = [("agent/mobile/root.go", "\trootVersion  = 2\n", "\trootVersion  = 3\n")]
 PACKAGES.update({"phoneDataDirIdentity": "agent/mobile:TestPhoneStartsOnTheDataDirOfAnEarlierBuild", "phoneDataDirRootVersion": "agent/mobile:TestPhoneStartsOnTheDataDirOfAnEarlierBuild"})
+
+MUTANTS["agentHeadOnlyOnSuccess"] = [("agent/chain/chain.go", "\terr := c.reroster(trusted)\n\tc.keepHead()\n", "\terr := c.reroster(trusted)\n\tif err == nil {\n\t\tc.keepHead()\n\t}\n")]
+MUTANTS["agentSettleSwallows"] = [("agent/chain/chain.go", "\tc.keepHead()\n\treturn err\n", "\tc.keepHead()\n\t_ = err\n\treturn nil\n")]
+PACKAGES.update({"agentHeadOnlyOnSuccess": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt", "agentSettleSwallows": "agent/chain:TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt"})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

@@ -182,3 +182,24 @@ func TestBootFrom(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestSettleKeepsTheHeadWhenTheAnchorsCannotBeRebuilt(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	l := rc.Ledger(t, t.TempDir())
+	c := rosterChain(t, l, follow.Trust{Height: 1}, nil)
+	rc.Upgrade(t, l)
+	rc.Change(t, l, nil, rostertest.Added{Name: "b", At: netip.MustParseAddrPort("203.0.113.2:443")})
+	var err error
+	if c.Pinned, err = follow.NewPinned(l, follow.Trust{Height: int64(l.Height())}, []follow.Through{&follow.HTTPBlocks{}}, time.Now, time.Hour, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	before := c.Roster()
+	c.light.MaxAnswer = 0
+	if err := c.settle(); err == nil || c.Roster() != before {
+		t.Fatalf("a rebuild that cannot take the new anchors: %v", err)
+	}
+	saved, err := follow.LoadSaved(c.headPath)
+	if err != nil || saved.Head.Height != int64(l.Height()) {
+		t.Fatalf("the trusted head is not kept while the anchors cannot be rebuilt: %+v %v", saved, err)
+	}
+}
