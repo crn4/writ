@@ -1,6 +1,6 @@
 {
   "chain_id": "writ-test",
-  "time": 1796392606,
+  "time": 1796396741,
   "params": {
     "Limits": {
       "MaxList": 256,
@@ -22,10 +22,10 @@
   "threshold": 1,
   "anchors": [
     {
-      "validator": "efef75acbbb813ccb4846160b64283b6b42d7f1539aa2f09877f13122e26faff",
+      "validator": "2b63f3f4010c5ea055282e91efbb7ee1b900e2d6a3f6450fd7f50f11de4a0e64",
       "freshness": {
         "alg": "ed25519",
-        "public": "98587c3f7db0015d274327245a86c830ee98eb79b2819ae7971bd487ffed57eb"
+        "public": "d040009b15e051bf508b0768ce587e47e6302698375a57f4643fff302b3f7b03"
       }
     }
   ]

@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -17,8 +18,6 @@ import (
 	"github.com/crn4/writ/fresh"
 )
 
-const dataDirFixture = "testdata/datadir-1"
-
 const fixtureSettings = `{"memory_limit": 0, "procs": 0, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`
 
 func copyTree(t *testing.T, from, to string) {
@@ -32,7 +31,7 @@ func copyTree(t *testing.T, from, to string) {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o700)
 		}
-		if d.Name() == LogFile {
+		if d.Name() == LogFile || d.Name() == SettingsFile {
 			return nil
 		}
 		b, err := os.ReadFile(path)
@@ -46,42 +45,79 @@ func copyTree(t *testing.T, from, to string) {
 	}
 }
 
+type fixtureClock struct{}
+
+var fixtureStart = time.Now()
+
+func (fixtureClock) Seconds() (uint64, error) {
+	return 1_000_000_000 + uint64(time.Since(fixtureStart)/time.Second), nil
+}
+
+func (fixtureClock) Boot() (fresh.BootID, error) { return fresh.BootID{0x77, 0x72, 0x69, 0x74}, nil }
+
+func nextFixtureDir(t *testing.T) string {
+	t.Helper()
+	for i := 1; ; i++ {
+		dir := fmt.Sprintf("testdata/datadir-%d", i)
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			return dir
+		}
+	}
+}
+
 func TestPhoneStartsOnTheDataDirOfAnEarlierBuild(t *testing.T) {
-	if os.Getenv("WRIT_PHONE_FIXTURE") == "1" {
+	if os.Getenv("WRIT_PHONE_FIXTURE") == "offline" {
 		b, k := offline(t, 5), newKeys(t)
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(fixtureSettings), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		addr := address(t, b, k)
-		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
+		c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), fixtureClock{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		time.Sleep(300 * time.Millisecond)
 		c.Stop()
-		if err := os.RemoveAll(dataDirFixture); err != nil {
+		out := nextFixtureDir(t)
+		copyTree(t, dir, filepath.Join(out, "dir"))
+		if err := os.WriteFile(filepath.Join(out, "bundle"), b, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		copyTree(t, dir, filepath.Join(dataDirFixture, "dir"))
-		if err := os.WriteFile(filepath.Join(dataDirFixture, "bundle"), b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dataDirFixture, "keys"), k, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(out, "keys"), k, 0o600); err != nil {
 			t.Fatal(err)
 		}
 		t.Skip("the data dir fixture is written")
 	}
-	b, err := os.ReadFile(filepath.Join(dataDirFixture, "bundle"))
+	fixtures := allFixtures(t)
+	for _, fixture := range fixtures {
+		t.Run(filepath.Base(fixture), func(t *testing.T) { startsOn(t, fixture) })
+	}
+}
+
+func allFixtures(t *testing.T) []string {
+	t.Helper()
+	fixtures, err := filepath.Glob("testdata/datadir-*")
+	if err != nil || len(fixtures) < 2 {
+		t.Fatalf("phone data directory fixtures: %v %v", fixtures, err)
+	}
+	return fixtures
+}
+
+func startsOn(t *testing.T, fixture string) {
+	b, err := os.ReadFile(filepath.Join(fixture, "bundle"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := os.ReadFile(filepath.Join(dataDirFixture, "keys"))
+	k, err := os.ReadFile(filepath.Join(fixture, "keys"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	copyTree(t, filepath.Join(dataDirFixture, "dir"), dir)
+	copyTree(t, filepath.Join(fixture, "dir"), dir)
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(fixtureSettings), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	root, err := os.ReadFile(filepath.Join(dir, rootFile))
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +146,20 @@ func TestPhoneStartsOnTheDataDirOfAnEarlierBuild(t *testing.T) {
 }
 
 func TestPhoneKeepsAChainItFollowed(t *testing.T) {
-	const fixture = "testdata/datadir-2"
+	chains := 0
+	for _, fixture := range allFixtures(t) {
+		if _, err := os.Stat(filepath.Join(fixture, "grant")); err != nil {
+			continue
+		}
+		chains++
+		t.Run(filepath.Base(fixture), func(t *testing.T) { keepsChain(t, fixture) })
+	}
+	if chains == 0 {
+		t.Fatal("no fixture of a phone that followed a chain")
+	}
+}
+
+func keepsChain(t *testing.T, fixture string) {
 	b, err := os.ReadFile(filepath.Join(fixture, "bundle"))
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +204,9 @@ func TestPhoneKeepsAChainItFollowed(t *testing.T) {
 	st, err := fresh.DecodeRuleState(must(os.ReadFile(filepath.Join(fixture, "dir", freshFile))))
 	if got := fmt.Sprintf("%d %d\n", st.Grant.Height, st.Grant.Time); err != nil || !st.Grant.OK || got != string(want) || granted != st.Grant.Time {
 		t.Fatalf("the saved grant read as %q (the gate's at %d), written as %q: %v", got, granted, want, err)
+	}
+	if blocks, err := os.Stat(filepath.Join(dir, ledgerDir, "blocks")); err != nil || blocks.Size() == 0 {
+		t.Fatalf("the fixture has no blocks of its own above its snapshot: %v", err)
 	}
 	if height != uint64(saved.trust.Height) || trust != saved.trust || used != saved.trust {
 		t.Fatalf("height %d, root %+v, trusted %+v; want the saved %+v", height, trust, used, saved.trust)

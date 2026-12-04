@@ -3651,6 +3651,11 @@ MUTANTS["phoneIgnoresSavedRoot"] = [("agent/mobile/mobile.go", "\tc.trust = trus
 MUTANTS["grantFieldsSwapped"] = [("fresh/rule.go", "\tdst = codec.AppendUint(dst, s.Grant.Height)\n\tdst = codec.AppendUint(dst, s.Grant.Time)", "\tdst = codec.AppendUint(dst, s.Grant.Time)\n\tdst = codec.AppendUint(dst, s.Grant.Height)"), ("fresh/rule.go", "\tif g.Height, err = d.Uint(); err != nil {", "\tif g.Time, err = d.Uint(); err != nil {"), ("fresh/rule.go", "\tif g.Time, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {", "\tif g.Height, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {")]
 PACKAGES.update({"phoneIgnoresSavedRoot": "agent/mobile:TestPhoneKeepsAChainItFollowed", "grantFieldsSwapped": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
 
+MUTANTS["firstBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}", "\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t}")]
+MUTANTS["strandedBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif _, started := snap.Boot(ctx, ledgerDir, root); started {\n\t\t\tremoveHead(headPath, log)\n\t\t}", "\t\tif _, started := snap.Boot(ctx, ledgerDir, root); started {\n\t\t}")]
+MUTANTS["bootOverALedger"] = [("agent/chain/start.go", "\tif _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false", "\tif _, err := os.Lstat(dir); false && !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false")]
+PACKAGES.update({"firstBootKeepsHead": "agent/relayd:TestRelayStartsFromASnapshot", "strandedBootKeepsHead": "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot", "bootOverALedger": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()

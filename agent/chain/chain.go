@@ -144,9 +144,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
 	c := &Chain{ctx: ctx, Genesis: g, ChainID: []byte(g.ChainID), Ledger: l, saved: saved, headPath: headPath, boot: bootFrom(p.Anchors), relayPort: p.RelayPort, light: p.Light, log: log}
-	if c.pinned, err = pinnedKeys(p.Anchors); err != nil {
-		return nil, err
-	}
+	c.pinned = snap.Pins
 	if err := c.publish(false); err != nil {
 		return nil, err
 	}

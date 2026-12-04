@@ -10,13 +10,14 @@ import (
 )
 
 var (
-	iosPackages = []string{".", "github.com/crn4/writ/agent/daemon", "github.com/crn4/writ/gate"}
+	iosPackages = []string{".", "github.com/crn4/writ/agent/daemon", "github.com/crn4/writ/agent/chain", "github.com/crn4/writ/gate"}
 	iosAllowed  = []string{
 		"github.com/crn4/writ/",
 		"filippo.io/edwards25519",
 		"github.com/hdevalence/ed25519consensus",
 		"github.com/oasisprotocol/curve25519-voi",
 		"golang.org/x/crypto/",
+		"golang.org/x/sys/",
 	}
 	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto"}
 	binaries  = []string{"../agent/cmd/writ-agent", "../agent/cmd/writ", "../agent/cmd/writ-relay"}

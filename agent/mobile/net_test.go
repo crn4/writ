@@ -40,6 +40,7 @@ import (
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
@@ -1052,32 +1053,43 @@ func TestPhoneAfterAnAnchorRemoval(t *testing.T) {
 }
 
 func TestWritePhoneDataDirFixture(t *testing.T) {
-	if os.Getenv("WRIT_PHONE_FIXTURE") != "2" {
-		t.Skip("writes testdata/datadir-2 with WRIT_PHONE_FIXTURE=2")
+	if os.Getenv("WRIT_PHONE_FIXTURE") != "chain" {
+		t.Skip("writes the next testdata/datadir-N from a phone that followed a chain, with WRIT_PHONE_FIXTURE=chain")
 	}
+	out := nextFixtureDir(t)
 	n := newNetworkOn(t, anchortest.NewTuned(t, anchorBin, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 }))
 	n.c.WaitHeight(0, n.heights["allow"]+3)
 	top := n.c.Height(0) - 1
 	dir := t.TempDir()
 	b := n.bundleAt(n.c.URL(0), top)
-	p := n.startPhone(dir, b, &sleepClock{})
+	p := n.startPhone(dir, b, fixtureClock{})
 	within(t, 10*time.Second, "the server by address", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
-	within(t, 60*time.Second, "a trusted head above the package's block", func() bool {
+	k := anchortest.Key(t, "fixture member")
+	n.c.Submit(0, n.c.Grant(&k, 2))
+	within(t, 60*time.Second, "a trusted head at the ledger's height, above the package's block, over blocks of its own", func() bool {
 		raw, err := os.ReadFile(filepath.Join(dir, rootFile))
 		if err != nil {
 			return false
 		}
 		r, err := decodeRoot(raw)
-		return err == nil && r.trust.Height > top && p.core.gate.Granted() > 0
+		blocks, _ := os.Stat(filepath.Join(dir, ledgerDir, "blocks"))
+		return err == nil && r.trust.Height > top && blocks != nil && blocks.Size() > 0 && p.core.gate.Granted() > 0
 	})
 	p.core.Stop()
+	r, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Open(filepath.Join(dir, ledgerDir), fold.Ed25519P256{})
+	if err != nil || l.Height() != uint64(r.trust.Height) {
+		t.Fatalf("the ledger stopped at another height than its trusted head %d; write the fixture again: %v", r.trust.Height, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ledgerDir, ledger.SnapshotFile)); err != nil {
+		t.Fatalf("the phone did not start from a snapshot: %v", err)
+	}
 	st, err := fresh.DecodeRuleState(must(os.ReadFile(filepath.Join(dir, freshFile))))
 	if err != nil || !st.Grant.OK {
 		t.Fatalf("no grant saved: %v", err)
-	}
-	out := "testdata/datadir-2"
-	if err := os.RemoveAll(out); err != nil {
-		t.Fatal(err)
 	}
 	copyTree(t, dir, filepath.Join(out, "dir"))
 	if err := os.WriteFile(filepath.Join(out, "bundle"), b, 0o600); err != nil {

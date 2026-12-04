@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/crn4/writ/agent/chain"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/buildinfo"
+	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/keys"

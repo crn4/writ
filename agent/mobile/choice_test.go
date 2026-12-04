@@ -3,7 +3,6 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
-	"github.com/crn4/writ/agent/chain"
 	"net"
 	"net/netip"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/routes"
 	"github.com/crn4/writ/bundle"
