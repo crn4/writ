@@ -19,11 +19,11 @@ import (
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
@@ -26,6 +25,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/filter"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/internal/tmpbin"

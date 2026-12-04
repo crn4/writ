@@ -31,7 +31,6 @@ import (
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/run"
 	"github.com/crn4/writ/anchor"
@@ -41,6 +40,7 @@ import (
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/tmpbin"

@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"

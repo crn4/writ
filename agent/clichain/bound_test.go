@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/cli"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"

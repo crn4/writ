@@ -10,7 +10,7 @@ import (
 )
 
 var (
-	iosPackages = []string{".", "../daemon", "github.com/crn4/writ/gate"}
+	iosPackages = []string{".", "github.com/crn4/writ/agent/daemon", "github.com/crn4/writ/gate"}
 	iosAllowed  = []string{
 		"github.com/crn4/writ/",
 		"filippo.io/edwards25519",
@@ -19,7 +19,7 @@ var (
 		"golang.org/x/crypto/",
 	}
 	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto"}
-	binaries  = []string{"../cmd/writ-agent", "../cmd/writ", "../cmd/writ-relay"}
+	binaries  = []string{"../agent/cmd/writ-agent", "../agent/cmd/writ", "../agent/cmd/writ-relay"}
 )
 
 func iosTool(t *testing.T, args ...string) string {

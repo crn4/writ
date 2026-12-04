@@ -11,7 +11,7 @@ import (
 	"github.com/crn4/writ/agent/chain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
-	"github.com/crn4/writ/agent/follow"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/ledger"

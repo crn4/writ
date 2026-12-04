@@ -59,6 +59,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `anchortls` | anchor certificates, TLS pinning, and the only HTTP clients to anchors |
 | `roster` | which anchors a client asks |
 | `gate` | the freshness gate |
+| `follow` | following the chain from anchors |
 | `bundle` | the network package a device joins with |
 | `invite` | invitations |
 | `invite/mailbox` | the anchor mailbox client |
@@ -96,7 +97,6 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `agent/resolver` | the system resolver configuration |
 | `agent/routes` | the chosen routes file |
 | `agent/keys` | node and WireGuard keys |
-| `agent/follow` | following the chain from anchors |
 | `agent/chain` | the agent's and relay's chain |
 | `agent/clichain` | the CLI's chain |
 | `agent/tunnel` | the WireGuard tunnel |

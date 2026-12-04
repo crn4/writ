@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"

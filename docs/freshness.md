@@ -1,6 +1,6 @@
 # Freshness messages
 
-The rule is in `docs/architecture.md`, "Freshness"; the models are `model/pulse.qnt` and `model/anchorpulse.qnt`; the code is the package `fresh` (the rule and the messages), `anchor/pulse.go` and `anchor/freshness.go` for the anchors' pulse and answers, `gate` for the round and `agent/follow` for the header check (`docs/agent.md`). All messages are deterministic CBOR.
+The rule is in `docs/architecture.md`, "Freshness"; the models are `model/pulse.qnt` and `model/anchorpulse.qnt`; the code is the package `fresh` (the rule and the messages), `anchor/pulse.go` and `anchor/freshness.go` for the anchors' pulse and answers, `gate` for the round and `follow` for the header check (`docs/agent.md`). All messages are deterministic CBOR.
 
 ## Saved state
 

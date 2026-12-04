@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/params"

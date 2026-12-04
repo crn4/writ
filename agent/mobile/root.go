@@ -9,11 +9,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/ledger"

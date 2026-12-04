@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/mobile"
 	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/invite"
 )
 

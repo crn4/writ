@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/roster"
 	"github.com/crn4/writ/sig"

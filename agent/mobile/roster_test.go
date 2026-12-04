@@ -19,11 +19,11 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
-	"github.com/crn4/writ/agent/follow"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
