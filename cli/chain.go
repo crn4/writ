@@ -23,7 +23,8 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/bundle"
-	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/cli/chain"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
@@ -34,7 +35,6 @@ import (
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regenfile"
 	"github.com/crn4/writ/state"
-	"github.com/crn4/writ/tint"
 )
 
 const (

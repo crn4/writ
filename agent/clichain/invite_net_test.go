@@ -25,7 +25,7 @@ import (
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/cli"
-	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/cli/config"
 	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/invite/mailbox"
 	"github.com/crn4/writ/keyfile"

@@ -21,7 +21,7 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
-	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/cli/chain"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"

@@ -69,11 +69,11 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 
 | Package | Purpose |
 |---|---|
-| `chain` | CometBFT RPC client of the CLI |
-| `config` | the CLI configuration |
-| `queue` | the queue of drafts |
-| `qr` | QR codes |
-| `tint` | terminal colours |
+| `cli/chain` | CometBFT RPC client of the CLI |
+| `cli/config` | the CLI configuration |
+| `cli/queue` | the queue of drafts |
+| `cli/qr` | QR codes |
+| `cli/tint` | terminal colours |
 | `cli` | the `writ` commands |
 
 ## 6. Applications

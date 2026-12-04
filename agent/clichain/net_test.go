@@ -21,7 +21,7 @@ import (
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/cli"
-	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/cli/config"
 	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/op"

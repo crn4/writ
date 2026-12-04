@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/cli/config"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"

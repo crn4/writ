@@ -799,7 +799,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "config", "draft", "delegation", "intro", "queue", "ledger", "cli", "internal", "genesis", "anchor", "chain", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "gate", "roster", "follow", "dns", "prefix", "optext", "tint", "invite", "qr", "snapstart", "docs")
+        "keyfile", "draft", "delegation", "intro", "ledger", "cli", "internal", "genesis", "anchor", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "gate", "roster", "follow", "dns", "prefix", "optext", "invite", "snapstart", "docs")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "assets")
 
 
@@ -962,7 +962,7 @@ PACKAGES.update({name: "fold:TestRouteRefusesReservedPrefixes" for name in ("rou
 
 
 PACKAGES.update({name: "./anchortls/" for name in ("tlsAnyChain", "tlsNoSignature", "tlsNoExpiry", "tlsAnyKey", "tlsAnyAnchor", "tlsNoDomain", "tlsAnyCertKind")})
-PACKAGES.update({"chainURLPlain": "./chain/", "anchorNoRenew": "anchor:TestService.*", "anchorRenewEarly": "anchor:TestService.*", "anchorPlainService": "anchor:TestFreshnessRounds"})
+PACKAGES.update({"chainURLPlain": "./cli/chain/", "anchorNoRenew": "anchor:TestService.*", "anchorRenewEarly": "anchor:TestService.*", "anchorPlainService": "anchor:TestFreshnessRounds"})
 
 
 PACKAGES.update({name: "anchor:TestRPCProxy.*" for name in ("proxyAnyMethod", "proxyCaseKey", "proxyNoBodyLimit", "proxyUpgrade")})
@@ -1080,7 +1080,7 @@ KERNEL_MUTANTS.update({
 })
 PACKAGES.update({name: "agent/forwarding:Test.*" for name in ("rulesMarkNotCleared", "rulesMarkNotClearedOnArrival", "fwdBornInterfaceKept", "fwdStaleBridgeKept")})
 MUTANTS.update(KERNEL_MUTANTS)
-PACKAGES.update({name: "agent/forwarding:Test.*" for name in KERNEL_MUTANTS if not name.startswith(("nft", "hash", "config"))})
+PACKAGES.update({name: "agent/forwarding:Test.*" for name in KERNEL_MUTANTS if not name.startswith(("nft", "hash", "cli/config"))})
 PACKAGES.update({name: "agent/nft:Test.*" for name in KERNEL_MUTANTS if name.startswith("nft")})
 MUTANTS.update(GATEWAY_MUTANTS)
 GATEWAY_FIXES = {
@@ -2559,11 +2559,11 @@ PACKAGES.update({"shownKeepsEscape": "agent/cmd/writ:TestShownError", "poolHello
 PACKAGES.update({name: "agent/clichain:TestInviteOnChain" for name in INVITE_CLI_MUTANTS})
 PACKAGES.update({name: "./cli/" for name in ("inviteAnchorWordFirst", "inviteUnverifiedAdded", "inviteCodeNoDeadline", "inviteAddedByCounter")})
 QR_MUTANTS = {
-    "qrFormatOtherMask": [("qr/qr.go", "\t\tc.format(mask)\n", "\t\tc.format((mask + 1) % 8)\n")],
+    "qrFormatOtherMask": [("cli/qr/qr.go", "\t\tc.format(mask)\n", "\t\tc.format((mask + 1) % 8)\n")],
     "wipeKeepsSeed": [("sig/sign.go", "\tclear(k.ed)\n\tif k.p256", "\tif k.p256")],
 }
 MUTANTS.update(QR_MUTANTS)
-PACKAGES.update({"qrFormatOtherMask": "./qr/", "wipeKeepsSeed": "./sig/"})
+PACKAGES.update({"qrFormatOtherMask": "./cli/qr/", "wipeKeepsSeed": "./sig/"})
 
 
 RETAIN_MUTANTS = {
@@ -3500,9 +3500,9 @@ PACKAGES.update({n: "anchor:TestHeavyRequestsLimited|TestSlowBodyHoldsNoSlot|Tes
 
 LAYER_MUTANTS = {
     "layersCoreOnTop": [("docs/packages.md", "## 1. Core", "## 9. Core")],
-    "layersCLIBelowLedger": [("docs/packages.md", "| `queue` | the queue of drafts |\n", ""), ("docs/packages.md", "| `merkle` | the hash tree over facts |\n", "| `merkle` | the hash tree over facts |\n| `queue` | the queue of drafts |\n")],
-    "layersMissingPackage": [("docs/packages.md", "| `tint` | terminal colours |\n", "")],
-    "layersGhostPackage": [("docs/packages.md", "| `tint` | terminal colours |\n", "| `tint` | terminal colours |\n| `ghost` | nothing |\n")],
+    "layersCLIBelowLedger": [("docs/packages.md", "| `cli/queue` | the queue of drafts |\n", ""), ("docs/packages.md", "| `merkle` | the hash tree over facts |\n", "| `merkle` | the hash tree over facts |\n| `cli/queue` | the queue of drafts |\n")],
+    "layersMissingPackage": [("docs/packages.md", "| `cli/tint` | terminal colours |\n", "")],
+    "layersGhostPackage": [("docs/packages.md", "| `cli/tint` | terminal colours |\n", "| `cli/tint` | terminal colours |\n| `ghost` | nothing |\n")],
     "layersCoreUsesBase": [("merkle/merkle.go", "import (\n\t\"crypto/sha256\"\n", "import (\n\t\"crypto/sha256\"\n\t_ \"github.com/crn4/writ/internal/osfile\"\n")],
     "layersCoreUsesTime": [("merkle/merkle.go", "import (\n\t\"crypto/sha256\"\n", "import (\n\t\"crypto/sha256\"\n\t_ \"time\"\n")],
     "layersAgentUsesAnchor": [("agent/keys/keys.go", "\t\"github.com/crn4/writ/codec\"\n", "\t\"github.com/crn4/writ/codec\"\n\t_ \"github.com/crn4/writ/anchor/cmtblock\"\n")],
@@ -3517,16 +3517,16 @@ ANCHOR_CLIENT_MUTANTS = {
     "freshClientFollowsRedirects": [("anchortls/client.go", "\treturn &http.Client{Transport: c.Transport, Timeout: d, CheckRedirect: refuseRedirect}", "\treturn &http.Client{Transport: c.Transport, Timeout: d}")],
     "clientNoHeaderBound": [("anchortls/client.go", "\tif o.MaxHeader <= 0 {\n\t\to.MaxHeader = DefaultMaxHeader\n\t}\n", "")],
     "postTruncates": [("anchortls/client.go", "\tif int64(len(b)) > limit {", "\tif false {")],
-    "clientScanSkipsDefault": [("chain/chain.go", "func New(addr string,", "var _ = http.DefaultClient\n\nfunc New(addr string,")],
+    "clientScanSkipsDefault": [("cli/chain/chain.go", "func New(addr string,", "var _ = http.DefaultClient\n\nfunc New(addr string,")],
     "clientScanSkipsAgent": [("agent/clichain/clichain.go", "\treturn anchortls.NewClient(k.TLS, anchortls.Options{})\n", "\treturn &http.Client{Transport: &http.Transport{TLSClientConfig: k.TLS}}\n")],
     "postReadsRefusals": [("anchortls/client.go", "\tif res.StatusCode != http.StatusOK {\n\t\treturn nil, res.StatusCode, nil\n\t}\n", "")],
     "gateLongAnswerUnreachable": [("gate/gate.go", "\t\tif errors.Is(err, anchortls.ErrTooLong) {\n\t\t\treturn nil, nil, invalid(err)\n\t\t}\n", "")],
     "withBoundInPlace": [("anchortls/client.go", "\ttc = tc.Clone()\n", "")],
-    "chainHidesStatus": [("chain/chain.go", "\t\tif res.StatusCode != http.StatusOK {\n\t\t\treturn fmt.Errorf(\"%w: the anchor answered %d %s\", ErrRPC, res.StatusCode, http.StatusText(res.StatusCode))\n\t\t}\n", "")],
+    "chainHidesStatus": [("cli/chain/chain.go", "\t\tif res.StatusCode != http.StatusOK {\n\t\t\treturn fmt.Errorf(\"%w: the anchor answered %d %s\", ErrRPC, res.StatusCode, http.StatusText(res.StatusCode))\n\t\t}\n", "")],
 }
 MUTANTS.update(ANCHOR_CLIENT_MUTANTS)
 PACKAGES.update({"clientNoHeaderBound": "anchortls:TestClientBounds", "postTruncates": "anchortls:TestClientBounds", "clientScanSkipsDefault": "internal/layers:TestAnchorClientsComeFromAnchortls", "clientScanSkipsAgent": "internal/layers:TestAnchorClientsComeFromAnchortls",
-                 "postReadsRefusals": "agent/chain:TestFailedRoundLogged", "gateLongAnswerUnreachable": "agent/chain:TestFailedRoundLogged", "withBoundInPlace": "anchortls:TestWithBoundLeavesTheConfig", "chainHidesStatus": "./chain/",
+                 "postReadsRefusals": "agent/chain:TestFailedRoundLogged", "gateLongAnswerUnreachable": "agent/chain:TestFailedRoundLogged", "withBoundInPlace": "anchortls:TestWithBoundLeavesTheConfig", "chainHidesStatus": "./cli/chain/",
                  "clientFollowsRedirects": "anchortls:TestClientRefusesRedirects", "freshClientFollowsRedirects": "anchortls:TestClientRefusesRedirects"})
 
 ANCHOR_URL_MUTANTS = {
@@ -3623,7 +3623,7 @@ MUTANTS["agentTLSNeverExpires"] = [("agent/chain/live.go", "\tl.HTTP = anchortls
 MUTANTS["agentTLSGrantOnly"] = [("agent/chain/live.go", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, l.Now), cfg.Options)", "\tl.HTTP = anchortls.NewClient(anchortls.Client(cfg.ChainID, l.Keys, func() time.Time { return time.Unix(int64(l.Gate.Granted()), 0) }), cfg.Options)")]
 PACKAGES.update({"agentTLSNeverExpires": "agent/chain:TestNode.*GatesTime", "agentTLSGrantOnly": "agent/chain:TestNode.*GatesTime"})
 
-MUTANTS["layersLibraryUsesTerm"] = [("qr/qr.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")]
+MUTANTS["layersLibraryUsesTerm"] = [("cli/qr/qr.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")]
 PACKAGES["layersLibraryUsesTerm"] = "internal/layers:TestLayers"
 
 MUTANTS["phoneDataDirIdentity"] = [("agent/mobile/root.go", "\tidentityTag  = \"writ/phone-ledger\\x00\"", "\tidentityTag  = \"writ/phone-ledger-2\\x00\"")]

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/crn4/writ/cli/queue"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
@@ -13,9 +15,7 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/params"
-	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/state"
-	"github.com/crn4/writ/tint"
 )
 
 func (e *Env) dev(args []string) error {

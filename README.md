@@ -11,10 +11,10 @@ Status: architecture 2.85; the fold is checked against a Quint + TLC model, fres
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
-- `keyfile/`, `config/`, `draft/`, `queue/`, `ledger/`, `cli/`, `internal/osfile/` — key files, config, operation drafts, offline queue, local chain, the CLI and owner-only files on Unix and Windows. `invite/` — the device invitation protocol; `qr/` — the QR encoder for invitations in the terminal. The `writ` command lives in `agent/cmd/writ`, which gives the CLI the agent's verifying follower.
+- `keyfile/`, `draft/`, `ledger/`, `cli/` (with `cli/config/`, `cli/queue/`, `cli/chain/`, `cli/qr/`, `cli/tint/`), `internal/osfile/` — key files, operation drafts, local chain, the CLI with its config, offline queue, RPC client, QR codes and colours, and owner-only files on Unix and Windows. `invite/` — the device invitation protocol; `cli/qr/` — the QR encoder for invitations in the terminal. The `writ` command lives in `agent/cmd/writ`, which gives the CLI the agent's verifying follower.
 - `genesis/` — the genesis file.
 - `anchor/` — the anchor: ABCI application, snapshots, the `writ-anchor` command (`docs/anchor.md`); the only packages that import CometBFT outside tests.
-- `chain/` — RPC client the CLI uses to submit operations and to fetch the last block of a halted chain at a Regenesis.
+- `cli/chain/` — RPC client the CLI uses to submit operations and to fetch the last block of a halted chain at a Regenesis.
 - `fresh/` — the freshness round: saved round, time check, messages and quorum.
 - `regen/` — the Regenesis record: signing, check, apply; the export of the state at H.
 - `dataplane/` — a node's addresses and peers from the state and the access table.

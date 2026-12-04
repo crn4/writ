@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/tint"
 )
 
 func TestHandoverInOneBlock(t *testing.T) {

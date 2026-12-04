@@ -15,9 +15,9 @@ import (
 
 	"github.com/crn4/writ/agent/clichain"
 	"github.com/crn4/writ/cli"
-	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/cli/config"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/keyfile"
-	"github.com/crn4/writ/tint"
 )
 
 func main() {

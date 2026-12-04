@@ -9,12 +9,12 @@ import (
 	"time"
 
 	"github.com/crn4/writ/authz"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/optext"
 	"github.com/crn4/writ/state"
-	"github.com/crn4/writ/tint"
 )
 
 const opUsage = `writ op grant -as NAME [-era REF] -subject NAME -label L -caps CAPS -limit N [-facts N] -term DUR

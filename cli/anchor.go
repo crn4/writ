@@ -18,7 +18,8 @@ import (
 
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/authz"
-	"github.com/crn4/writ/chain"
+	"github.com/crn4/writ/cli/chain"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fresh"
@@ -28,7 +29,6 @@ import (
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
-	"github.com/crn4/writ/tint"
 )
 
 const anchorUsage = `writ anchor add SPEC -key ROOT-KEYS [-wait DUR] | anchor remove VALIDATOR -key ROOT-KEYS | anchor list

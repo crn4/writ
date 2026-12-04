@@ -12,16 +12,16 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/crn4/writ/config"
+	"github.com/crn4/writ/cli/config"
+	"github.com/crn4/writ/cli/queue"
+	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/sig"
-	"github.com/crn4/writ/tint"
 )
 
 var (

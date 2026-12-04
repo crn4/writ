@@ -22,13 +22,13 @@ import (
 	"time"
 
 	"github.com/crn4/writ/anchortls"
+	"github.com/crn4/writ/cli/queue"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
-	"github.com/crn4/writ/queue"
 	"github.com/crn4/writ/sig"
 )
 
