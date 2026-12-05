@@ -73,7 +73,7 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 		anchorBin = filepath.Join(dir, "writ-anchor")
-		build := exec.Command("go", "build", "-o", anchorBin, "./cmd/writ-anchor")
+		build := exec.Command("go", "build", "-o", anchorBin, "github.com/crn4/writ/cmd/writ-anchor")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {
 			panic(err)

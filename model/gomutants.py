@@ -236,7 +236,7 @@ MUTANTS = {
     "controlNoCap": [("agent/control/control.go", "\t\tdefault:\n\t\t\tc.Close()\n", "\t\tdefault:\n\t\t\tgo s.serve(c)\n")],
     "runAllowAny": [("agent/run/run.go", "\treturn uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)", "\treturn true || uid == 0 || uid == uint32(os.Getuid()) || slices.Contains(a.cfg.Control.Allow, uid)")],
     "signReenroll": [("agent/run/run.go", "\t\tif _, known := s.KeyByID(own); known {", "\t\tif _, known := s.KeyByID(own); false && known {")],
-    "signerAcceptsOtherDraft": [("agent/cmd/writ-agent/main.go", "|| count(back) != count(d)+1 {", "&& false {")],
+    "signerAcceptsOtherDraft": [("cmd/writ-agent/main.go", "|| count(back) != count(d)+1 {", "&& false {")],
     "privsepAnyIPv6": [("agent/privsep/privsep.go", "\t\tif [6]byte(b[:6]) != [6]byte(p.prefix) {", "\t\tif false && [6]byte(b[:6]) != [6]byte(p.prefix) {")],
     "privsepAnyIPv4": [("agent/privsep/privsep.go", "\t\tif !params.CarrierGrade.Contains(a) {", "\t\tif false && !params.CarrierGrade.Contains(a) {")],
     "privsepChangeable": [("agent/privsep/privsep.go", "\tif have.IsValid() && *have != a {", "\tif false && have.IsValid() && *have != a {")],
@@ -643,7 +643,7 @@ PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestDaemon"
-PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "agent"})
+PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "cmd"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
 PACKAGES.update({name: "agent" for name in ("privsepAnyIPv6", "privsepAnyIPv4", "privsepChangeable", "privsepPinAfterAdd", "privsepEmptyStops", "spawnGroupRoot", "spawnAsRoot", "spawnUnsealed", "assignSkipped", "assignErrorIgnored", "netcfgMaskShift")})
 PACKAGES.update({name: "agent/run:TestAgentFromConfig" for name in ("signAnyEnroll", "signAnyChain", "signAnyKind", "runAnyGenesis")})
@@ -799,7 +799,7 @@ def generate(work):
 
 
 TREE = ("codec", "sig", "op", "merkle", "params", "state", "authz", "fold", "access", "snapshot",
-        "keyfile", "draft", "delegation", "intro", "ledger", "cli", "internal", "genesis", "anchor", "block", "bundle", "fresh", "regen", "regenfile", "agent", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "gate", "roster", "follow", "dns", "prefix", "optext", "invite", "snapstart", "docs")
+        "keyfile", "draft", "delegation", "intro", "ledger", "cli", "internal", "genesis", "anchor", "block", "bundle", "fresh", "regen", "regenfile", "agent", "cmd", "dataplane", "filter", "endpoint", "probe", "relay", "nodes", "anchortls", "gate", "roster", "follow", "dns", "prefix", "optext", "invite", "snapstart", "docs")
 NOT_COPIED = ("model", "private", "ios", "macos", "bench", "assets")
 
 
@@ -1356,35 +1356,35 @@ MAC_MUTANTS.update({
     'rebindEveryTime': [('agent/run/bound.go', '\tif s.done != nil && *s.done == now {\n\t\treturn nil\n\t}\n', '')],
 })
 MAC_MUTANTS.update({
-    'epochIgnored': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on')],
+    'epochIgnored': [('cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on')],
     'readNoConfirm': [('agent/run/bound.go', '\tif s.done == nil {\n\t\treturn nil\n\t}\n\treturn s.apply()\n}', '\treturn nil\n}')],
     'readConfirmsChanged': [('agent/run/bound.go', '\tif changed || s.pending != nil {', '\tif false {')],
     'watchEpochLate': [('agent/routes/watch.go', '\tepoch := byte(w.epoch.Load())\n\tc, err := Read(w.path, w.owner, w.network, w.max)', '\tc, err := Read(w.path, w.owner, w.network, w.max)\n\tepoch := byte(w.epoch.Load() + 1)')],
     'settledAlwaysV4': [('agent/clientroute/apply_darwin.go', '\tif strings.Contains(loaded, "<writ-nodns4>") {', '\tif true {')],
-    'startAnyHook': [('agent/cmd/writ-agent/routes_parent.go', '\t\tif !only(e, target) {\n\t\t\treturn false\n\t\t}', '\t\tif errors.Is(e, target) {\n\t\t\treturn true\n\t\t}')],
+    'startAnyHook': [('cmd/writ-agent/routes_parent.go', '\t\tif !only(e, target) {\n\t\t\treturn false\n\t\t}', '\t\tif errors.Is(e, target) {\n\t\t\treturn true\n\t\t}')],
     'dialAfterReset': [('agent/bound/dialer.go', '\tif gen != d.gen {', '\tif gen != d.gen && false {')],
 })
 MAC_MUTANTS.update({
     'unbindBeforeAnswer': [('agent/run/bound.go', '\t\tif s.report != nil {\n\t\t\tif err := s.report(false, s.epoch); err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t}\n\t\tifc.Set(0, 0)\n\t\treturn s.rebind(boundAs{})', '\t\tifc.Set(0, 0)\n\t\tif err := s.rebind(boundAs{}); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif s.report != nil {\n\t\t\treturn s.report(false, s.epoch)\n\t\t}\n\t\treturn nil')],
-    'unboundNeedsEpoch': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on && epoch == r.epoch')],
+    'unboundNeedsEpoch': [('cmd/writ-agent/routes_parent.go', '\treturn r.want.Bound != on && (!on || epoch == r.epoch)', '\treturn r.want.Bound != on && epoch == r.epoch')],
     'pendingAdoptedEarly': [('agent/run/bound.go', '\tif changed || s.pending != nil {\n\t\ts.pending = &epoch\n\t\treturn nil\n\t}\n\ts.epoch = epoch', '\ts.epoch = epoch\n\tif changed {\n\t\treturn nil\n\t}')],
 })
 MAC_MUTANTS['refreshSkipsRefusedOff'] = [('agent/run/bound.go', '\tif !s.on && s.done != nil && *s.done == (boundAs{}) {', '\tif !s.on && (s.done == nil || *s.done == boundAs{}) {')]
 PACKAGES["refreshSkipsRefusedOff"] = "agent/run:TestBound.*"
-PACKAGES.update({"unbindBeforeAnswer": "agent/run:TestBound.*", "unboundNeedsEpoch": "agent/cmd/writ-agent:TestParent.*", "pendingAdoptedEarly": "agent/run:TestBound.*"})
+PACKAGES.update({"unbindBeforeAnswer": "agent/run:TestBound.*", "unboundNeedsEpoch": "cmd/writ-agent:TestParent.*", "pendingAdoptedEarly": "agent/run:TestBound.*"})
 MAC_MUTANTS.update({
     'scopedAlways': [('agent/clientroute/apply_darwin.go', '\tif len(routes) == 0 {\n\t\treturn nil\n\t}\n\treturn rtsock.WantScoped(have)', '\treturn rtsock.WantScoped(have)')],
     'scopedFromScoped': [('agent/rtsock/rtsock.go', 'r.Prefix.Addr().Is6() == v6 && r.Gateway && !r.Scoped && r.Index > 0 && r.Via.IsValid() {', 'r.Prefix.Addr().Is6() == v6 && r.Gateway && r.Index > 0 && r.Via.IsValid() {')],
     'scopedNoZone': [('agent/rtsock/rtsock.go', 'Via: r.Via, Zone: r.Zone})\n\t\t\t\tbreak', 'Via: r.Via})\n\t\t\t\tbreak')],
     'scopedNeverDropped': [('agent/rtsock/rtsock.go', '\tfor i := range own {\n\t\tif !slices.ContainsFunc(want, func(r Route) bool { return same(&r, &own[i]) }) {\n\t\t\tdel = append(del, own[i])\n\t\t}\n\t}', '')],
     'scopedCountedAsTunnel': [('agent/rtsock/rtsock.go', '\t\tif r.Ours && !r.Scoped && r.Index == index {', '\t\tif r.Ours && r.Index == index {')],
-    'exitOnMac': [('agent/cmd/writ-agent/routes_parent.go', '\tcase "darwin":\n\t\treturn errExitMac\n', '')],
-    'oursAnyUser': [('agent/cmd/writ-agent/instance_darwin.go', ' || p.Eproc.Ucred.Uid != 0 {', ' {')],
-    'procPathOffset': [('agent/cmd/writ-agent/instance_darwin.go', '\treturn string(args[4 : 4+end]), true', '\treturn string(args[:4+end]), true')],
+    'exitOnMac': [('cmd/writ-agent/routes_parent.go', '\tcase "darwin":\n\t\treturn errExitMac\n', '')],
+    'oursAnyUser': [('cmd/writ-agent/instance_darwin.go', ' || p.Eproc.Ucred.Uid != 0 {', ' {')],
+    'procPathOffset': [('cmd/writ-agent/instance_darwin.go', '\treturn string(args[4 : 4+end]), true', '\treturn string(args[:4+end]), true')],
 })
 PACKAGES.update({"scopedAlways": "agent/clientroute:Test.*", "scopedFromScoped": "agent/rtsock:Test.*", "scopedNoZone": "agent/rtsock:Test.*", "scopedNeverDropped": "agent/rtsock:Test.*",
                  "scopedCountedAsTunnel": "agent/rtsock:Test.*",
-                 "exitOnMac": "agent/cmd/writ-agent:TestExit.*", "oursAnyUser": "agent/cmd/writ-agent:Test(Ours|ProcPath).*", "procPathOffset": "agent/cmd/writ-agent:Test(Ours|ProcPath).*"})
+                 "exitOnMac": "cmd/writ-agent:TestExit.*", "oursAnyUser": "cmd/writ-agent:Test(Ours|ProcPath).*", "procPathOffset": "cmd/writ-agent:Test(Ours|ProcPath).*"})
 MAC_MUTANTS.update({
     'displacedLate': [('agent/rtsock/rtsock.go', '\t\tif slices.ContainsFunc(add, func(a Route) bool { return a.Prefix == d.Prefix && a.Index == d.Index }) {', '\t\tif false {')],
     'zoneNotEmbedded': [('agent/rtsock/rtsock_darwin.go', '\t\tb[2], b[3] = byte(zone>>8), byte(zone)\n', '')],
@@ -1392,8 +1392,8 @@ MAC_MUTANTS.update({
 })
 PACKAGES.update({"displacedLate": "agent/rtsock:Test.*", "zoneNotEmbedded": "agent/rtsock:Test.*", "watchTakesExit": "agent/routes:Test.*"})
 AGENT_PLATFORM_MUTANTS = {
-    'startIgnoresRefused': [('agent/cmd/writ-agent/routes_parent.go', 'errors.Is(err, errExitResolvers) || errors.Is(err, errExitMac)', 'errors.Is(err, errExitMac)')],
-    'neverReannounce': [('agent/cmd/writ-agent/routes_parent.go', '\treturn r.confirms && r.known && len(r.want.Prefixes) > 0 && !r.want.Bound', '\treturn false')],
+    'startIgnoresRefused': [('cmd/writ-agent/routes_parent.go', 'errors.Is(err, errExitResolvers) || errors.Is(err, errExitMac)', 'errors.Is(err, errExitMac)')],
+    'neverReannounce': [('cmd/writ-agent/routes_parent.go', '\treturn r.confirms && r.known && len(r.want.Prefixes) > 0 && !r.want.Bound', '\treturn false')],
     'rulesByPriority': [('agent/clientroute/plan.go', '\t\tif r.Table == c.Table || r.Table == mainTable && r.Proto == rulesProtocol {', '\t\tif r.Table == c.Table || r.Table == mainTable && (r.Priority == c.Priority-2 || r.Priority == c.Priority-3) {')],
     'ruleProtoDropped': [('agent/rtnl/rtnl.go', '\t\tif r.Proto != 0 {\n\t\t\tw.attr(ruleAttrProtocol, []byte{r.Proto})\n\t\t}\n', '')],
     'portlessVirtual': [('agent/clientroute/plan.go', 'func Virtual(physicalPort, anyPort bool) bool { return anyPort && !physicalPort }', 'func Virtual(physicalPort, anyPort bool) bool { return !physicalPort }')],
@@ -1407,23 +1407,23 @@ AGENT_PLATFORM_MUTANTS = {
     'endpointOneWay': [('agent/bound/bind_darwin.go', '\tfor i := range s.slot {\n\t\te := s.slot[i].Load()', '\tfor i := range s.slot[:1] {\n\t\te := s.slot[i].Load()')],
 }
 AGENT_PLATFORM_MUTANTS.update({
-    'reloadAnnouncesFailure': [('agent/cmd/writ-agent/routes_parent.go', '\t\tr.want, r.known = prev, known\n\t\tif err := r.apply(); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, "writ-agent: routes:", err)\n\t\t}\n\t\treturn\n', '\t\t_, _ = prev, known\n')],
-    'startSkipsVerify': [('agent/cmd/writ-agent/routes_parent.go', '\t\treturn r.verify(&r.cfg, &r.want)', '\t\treturn nil')],
+    'reloadAnnouncesFailure': [('cmd/writ-agent/routes_parent.go', '\t\tr.want, r.known = prev, known\n\t\tif err := r.apply(); err != nil {\n\t\t\tfmt.Fprintln(os.Stderr, "writ-agent: routes:", err)\n\t\t}\n\t\treturn\n', '\t\t_, _ = prev, known\n')],
+    'startSkipsVerify': [('cmd/writ-agent/routes_parent.go', '\t\treturn r.verify(&r.cfg, &r.want)', '\t\treturn nil')],
 })
-PACKAGES.update({"reloadAnnouncesFailure": "agent/cmd/writ-agent:Test.*", "startSkipsVerify": "agent/cmd/writ-agent:Test.*"})
-AGENT_PLATFORM_MUTANTS['settleSkipped'] = [('agent/cmd/writ-agent/serve.go', '\t\t\tt.Reset(settle)', '\t\t\tthen()')]
-PACKAGES["settleSkipped"] = "agent/cmd/writ-agent:TestNudge.*"
+PACKAGES.update({"reloadAnnouncesFailure": "cmd/writ-agent:Test.*", "startSkipsVerify": "cmd/writ-agent:Test.*"})
+AGENT_PLATFORM_MUTANTS['settleSkipped'] = [('cmd/writ-agent/serve.go', '\t\t\tt.Reset(settle)', '\t\t\tthen()')]
+PACKAGES["settleSkipped"] = "cmd/writ-agent:TestNudge.*"
 MUTANTS.update(AGENT_PLATFORM_MUTANTS)
-PACKAGES.update({"startIgnoresRefused": "agent/cmd/writ-agent:TestParent.*", "neverReannounce": "agent/cmd/writ-agent:TestParent.*", "rulesByPriority": "agent/clientroute:Test.*",
+PACKAGES.update({"startIgnoresRefused": "cmd/writ-agent:TestParent.*", "neverReannounce": "cmd/writ-agent:TestParent.*", "rulesByPriority": "agent/clientroute:Test.*",
                  "ruleProtoDropped": "agent/rtnl:Test.*", "portlessVirtual": "agent/clientroute:Test.*", "guardNoDHCP": "agent/clientroute:Test.*", "nudgeIgnored": "agent/privsep:Test.*",
                  "kernelTimeoutUnchecked": "agent/config:Test.*", "hookedNeedsRdr": "agent/clientroute:Test.*", "settledAnyTunnel": "agent/clientroute:Test.*", "zoneStrict": "agent/rtsock:Test.*",
                  "handoverNever": "agent/rtsock:Test.*", "endpointOneWay": "agent/bound:Test.*"})
 MAC_MUTANTS.update({
-    'dnsLoopbackNotWired': [('agent/cmd/writ-agent/serve.go', '\t\tops.Loopback, port = lo.Addr(), lo.Port()\n', '\t\t_ = lo\n')],
-    'dnsLoopbackPortIgnored': [('agent/cmd/writ-agent/serve.go', 'newIntegrator(&cfg.DNS, ifname, label, port)', 'newIntegrator(&cfg.DNS, ifname, label, cfg.DNS.Port)')],
-    'staleResolverKept': [('agent/cmd/writ-agent/resolver_darwin.go', '\tif err == nil {\n\t\terr = f.Close()\n\t}\n', '')],
+    'dnsLoopbackNotWired': [('cmd/writ-agent/serve.go', '\t\tops.Loopback, port = lo.Addr(), lo.Port()\n', '\t\t_ = lo\n')],
+    'dnsLoopbackPortIgnored': [('cmd/writ-agent/serve.go', 'newIntegrator(&cfg.DNS, ifname, label, port)', 'newIntegrator(&cfg.DNS, ifname, label, cfg.DNS.Port)')],
+    'staleResolverKept': [('cmd/writ-agent/resolver_darwin.go', '\tif err == nil {\n\t\terr = f.Close()\n\t}\n', '')],
 })
-PACKAGES.update({"dnsLoopbackNotWired": "agent/cmd/writ-agent:TestDNSOnLoopback", "dnsLoopbackPortIgnored": "agent/cmd/writ-agent:TestDNSOnLoopback", "staleResolverKept": "agent/cmd/writ-agent:TestDNSOnLoopback"})
+PACKAGES.update({"dnsLoopbackNotWired": "cmd/writ-agent:TestDNSOnLoopback", "dnsLoopbackPortIgnored": "cmd/writ-agent:TestDNSOnLoopback", "staleResolverKept": "cmd/writ-agent:TestDNSOnLoopback"})
 MUTANTS.update({
     'dnsLoopbackIgnored': [('agent/privsep/privsep.go', '\tif p.ops.Loopback.IsValid() {\n\t\ttargets', '\tif false {\n\t\ttargets')],
     'dnsLoopbackAnyAddress': [('agent/privsep/privsep.go', '\tif ops.Loopback.IsValid() && (ops.Loopback.Is4In6() || !ops.Loopback.IsLoopback()) {\n\t\treturn nil, ErrOps\n\t}\n', '')],
@@ -1437,7 +1437,7 @@ PACKAGES.update({"dnsLoopbackIgnored": "agent/privsep:TestDNSOnLoopback", "dnsLo
                  "dnsLoopbackOpenPort": "agent/config:TestLoadRefuses", "dnsLoopbackNotLoopback": "agent/config:TestLoadRefuses", "dnsLoopbackConfigMapped": "agent/config:TestLoadRefuses",
                  "dnsLoopbackUnchecked": "agent/config:TestLoadRefuses"})
 MUTANTS.update(MAC_MUTANTS)
-PACKAGES.update({"epochIgnored": "agent/cmd/writ-agent:TestParent.*", "startAnyHook": "agent/cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
+PACKAGES.update({"epochIgnored": "cmd/writ-agent:TestParent.*", "startAnyHook": "cmd/writ-agent:TestStart.*", "readNoConfirm": "agent/run:TestBound.*",
                  "readConfirmsChanged": "agent/run:TestBound.*", "watchEpochLate": "agent/routes:Test.*", "settledAlwaysV4": "agent/clientroute:Test.*", "dialAfterReset": "agent/bound:Test.*"})
 PACKAGES.update({name: "agent/pf:Test.*" for name in MAC_MUTANTS if name.startswith("pf")})
 PACKAGES.update({name: "agent/rtsock:Test.*" for name in MAC_MUTANTS if name.startswith("rtsock")})
@@ -1754,12 +1754,12 @@ PACKAGES.update({name: "anchor:TestMember.*" for name, e in MODE_MUTANTS.items()
 PACKAGES.update({"memberModeAccepts": "agent/run:TestMemberBindSilent", "memberConfigUnchecked": "agent/config:Test.*", "memberKeepaliveUnchecked": "agent/config:Test.*", "memberStallBelowKeepalive": "agent/config:Test.*"})
 
 OWNER_MUTANTS = {
-    'memberDirUnchecked': [('agent/cmd/writ-agent/serve.go', '\t\t{"member dir", dir, "directory", fmt.Sprintf("chown -R %s %s && chmod -R go-w %s", name, dir, dir), 0o022},\n', '')],
-    'memberKeyShared': [('agent/cmd/writ-agent/serve.go', 'errors.Is(err, errOwner) || err == nil && mode.Perm()&f.shut != 0 {', 'errors.Is(err, errOwner) {')],
-    'memberPreflightAlways': [('agent/cmd/writ-agent/serve.go', '\tif euid != 0 {\n\t\treturn nil\n\t}\n', '')],
-    'delegationFollowsLinks': [('agent/cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NONBLOCK')],
-    'delegationBlocks': [('agent/cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NOFOLLOW')],
-    'delegationAnyFile': [('agent/cmd/writ-agent/serve.go', 'if err == nil && !info.Mode().IsRegular() {', 'if err == nil && info == nil {')],
+    'memberDirUnchecked': [('cmd/writ-agent/serve.go', '\t\t{"member dir", dir, "directory", fmt.Sprintf("chown -R %s %s && chmod -R go-w %s", name, dir, dir), 0o022},\n', '')],
+    'memberKeyShared': [('cmd/writ-agent/serve.go', 'errors.Is(err, errOwner) || err == nil && mode.Perm()&f.shut != 0 {', 'errors.Is(err, errOwner) {')],
+    'memberPreflightAlways': [('cmd/writ-agent/serve.go', '\tif euid != 0 {\n\t\treturn nil\n\t}\n', '')],
+    'delegationFollowsLinks': [('cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NONBLOCK')],
+    'delegationBlocks': [('cmd/writ-agent/serve.go', 'os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK', 'os.O_RDONLY|syscall.O_NOFOLLOW')],
+    'delegationAnyFile': [('cmd/writ-agent/serve.go', 'if err == nil && !info.Mode().IsRegular() {', 'if err == nil && info == nil {')],
 }
 MUTANTS.update(OWNER_MUTANTS)
 
@@ -1768,7 +1768,7 @@ ENDED_MUTANTS = {
     'exitWhenStale': [('agent/member/worker.go', '\tif snap.Fresh && snap.Ended != nil {\n', '\tif snap.Ended != nil {\n')],
     'noExitOnRetire': [('agent/member/source.go', ' && st.Key(kid).Role == state.RolePool && !st.KeyUsable(kid, t) {', ' && st.Key(kid).Role == state.RolePool && false {')],
     'noExitOnRegenesis': [('agent/member/source.go', '\tif !bytes.Equal(st.ChainID(), d.ChainID) || st.Control().Regenesis != regen {\n', '\tif false {\n')],
-    'wrongExitCode': [('agent/cmd/writ-agent/main.go', '\texitEnded     = 3\n', '\texitEnded     = 1\n')],
+    'wrongExitCode': [('cmd/writ-agent/main.go', '\texitEnded     = 3\n', '\texitEnded     = 1\n')],
     'noLeaveOnRetireExit': [('agent/member/worker.go', '\tw.wg.Wait()\n\tw.leave()\n', '\tw.wg.Wait()\n\tif cause == nil {\n\t\tw.leave()\n\t}\n')],
 }
 MUTANTS.update(ENDED_MUTANTS)
@@ -1785,8 +1785,8 @@ LAZY_TABLE_MUTANTS = {
 MUTANTS.update(LAZY_TABLE_MUTANTS)
 PACKAGES.update({'generationPerBuilder': './ledger/', 'followFirstSourceFixed': 'follow:TestFirstSourceIsRandom'})
 PACKAGES.update({name: "agent/member:Test(Ended|Worker).*" for name in ENDED_MUTANTS})
-PACKAGES.update({"wrongExitCode": "agent/cmd/writ-agent:TestExitCode"})
-PACKAGES.update({name: "agent/cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})
+PACKAGES.update({"wrongExitCode": "cmd/writ-agent:TestExitCode"})
+PACKAGES.update({name: "cmd/writ-agent:Test(MemberFiles|MemberPreflight|DelegationOnly).*" for name in OWNER_MUTANTS})
 
 
 SNAPSHOT_FORMAT_MUTANTS = {
@@ -1964,20 +1964,20 @@ MUTANTS.update(V1_MUTANTS)
 PACKAGES.update({name: "./state/" for name in V1_MUTANTS if name.startswith("restore")})
 
 DEPLOY_MUTANTS = {
-    'runDirAnyOwner': [('agent/cmd/writ-agent/instance.go', 'st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != owner || st.Mode&0o022 != 0 {', 'st.Mode&unix.S_IFMT != unix.S_IFDIR {')],
-    'runDirFollowsLinks': [('agent/cmd/writ-agent/instance.go', '\tif err := unix.Lstat(d, &st); err != nil {', '\tif err := unix.Stat(d, &st); err != nil {')],
-    'runDirNotMade': [('agent/cmd/writ-agent/instance.go', '\tif err := unix.Mkdir(d, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {', '\tif err := error(nil); err != nil {')],
-    'runDirAnyDepth': [('agent/cmd/writ-agent/instance.go', '\tif d == base || filepath.Dir(d) != base {', '\tif d == base {')],
-    'signLosesMode': [('agent/cmd/writ-agent/main.go', '\t\terr = tmp.Chmod(info.Mode().Perm())', '\t\terr = tmp.Chmod(0o600)')],
-    'signLosesGroup': [('agent/cmd/writ-agent/main.go', '\t\tif err = keepOwner(tmp, info); err != nil {', '\t\tif err = error(nil); err != nil {')],
-    'signDraftUnbounded': [('agent/cmd/writ-agent/main.go', '\tif err == nil && len(b) > maxDraft {', '\tif false {')],
+    'runDirAnyOwner': [('cmd/writ-agent/instance.go', 'st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Uid != owner || st.Mode&0o022 != 0 {', 'st.Mode&unix.S_IFMT != unix.S_IFDIR {')],
+    'runDirFollowsLinks': [('cmd/writ-agent/instance.go', '\tif err := unix.Lstat(d, &st); err != nil {', '\tif err := unix.Stat(d, &st); err != nil {')],
+    'runDirNotMade': [('cmd/writ-agent/instance.go', '\tif err := unix.Mkdir(d, 0o755); err != nil && !errors.Is(err, unix.EEXIST) {', '\tif err := error(nil); err != nil {')],
+    'runDirAnyDepth': [('cmd/writ-agent/instance.go', '\tif d == base || filepath.Dir(d) != base {', '\tif d == base {')],
+    'signLosesMode': [('cmd/writ-agent/main.go', '\t\terr = tmp.Chmod(info.Mode().Perm())', '\t\terr = tmp.Chmod(0o600)')],
+    'signLosesGroup': [('cmd/writ-agent/main.go', '\t\tif err = keepOwner(tmp, info); err != nil {', '\t\tif err = error(nil); err != nil {')],
+    'signDraftUnbounded': [('cmd/writ-agent/main.go', '\tif err == nil && len(b) > maxDraft {', '\tif false {')],
     'anchorLogUnfiltered': [('anchor/log.go', '\treturn log.NewFilter(next, opt)', '\t_ = opt\n\treturn next')],
     'anchorLogInfoAsDebug': [('anchor/log.go', '\tcase LogInfo:\n\t\treturn log.AllowInfo(), true', '\tcase LogInfo:\n\t\treturn log.AllowDebug(), true')],
     'controlSplitWrite': [('agent/control/control.go', '\t_, err := w.Write(append(m, b...))\n\treturn err', '\tif _, err := w.Write(m); err != nil {\n\t\treturn err\n\t}\n\t_, err := w.Write(b)\n\treturn err')],
     'anchorLogAnyLevel': [('anchor/node.go', '\tif _, ok := c.LogLevel.option(); !ok || c.Moniker == ""', '\tif c.Moniker == ""')],
 }
 MUTANTS.update(DEPLOY_MUTANTS)
-PACKAGES.update({name: "agent/cmd/writ-agent:Test(RunDir|WriteBack|ReadDraft).*" for name in DEPLOY_MUTANTS if not name.startswith("anchor")})
+PACKAGES.update({name: "cmd/writ-agent:Test(RunDir|WriteBack|ReadDraft).*" for name in DEPLOY_MUTANTS if not name.startswith("anchor")})
 PACKAGES.update({name: "anchor:TestLogLevel.*" for name in DEPLOY_MUTANTS if name.startswith("anchor")})
 PACKAGES["controlSplitWrite"] = "agent/control:Test(OneWrite|EmptyCall).*"
 
@@ -2229,7 +2229,7 @@ STATUS_MUTANTS = {
     "statusNullPeers": [("agent/statusd/statusd.go", "\tif st.Peers == nil {\n\t\tst.Peers = []Peer{}\n\t}\n", "")],
     "statusNoCache": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif false {")],
     "statusCacheForever": [("agent/statusd/statusd.go", "\tif s.last != nil && time.Since(s.at) < s.cfg.Refresh {", "\tif s.last != nil {")],
-    "statusForMembers": [("agent/cmd/writ-agent/serve.go", "\tif !serves || path == \"\" {", "\tif path == \"\" {")],
+    "statusForMembers": [("cmd/writ-agent/serve.go", "\tif !serves || path == \"\" {", "\tif path == \"\" {")],
     "daemonFollowErrSticky": [("agent/daemon/daemon.go", "\t\td.errs[0] = err\n", "\t\tif err != nil {\n\t\t\td.errs[0] = err\n\t\t}\n")],
     "daemonRoundErrSticky": [("agent/daemon/daemon.go", "\t\tif d.errs[1] = err; err != nil {", "\t\tif err != nil {\n\t\t\td.errs[1] = err")],
     "publicPeersByKey": [("agent/statusd/peers.go", "\tslices.SortStableFunc(peers, order)\n", "\tslices.SortStableFunc(peers[:0], order)\n")],
@@ -2243,7 +2243,7 @@ STATUS_MUTANTS = {
 }
 MUTANTS.update(STATUS_MUTANTS)
 PACKAGES.update({name: "agent/statusd:Test.*" for name in STATUS_MUTANTS if name.startswith("status")})
-PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "agent/cmd/writ-agent:TestStatusFile",
+PACKAGES.update({"statusConfigUnchecked": "agent/config:Test.*", "statusSocketAnyDepth": "agent/config:Test.*", "statusForMembers": "cmd/writ-agent:TestStatusFile",
 
                  "daemonFollowErrSticky": "agent/daemon:TestStatusError", "daemonRoundErrSticky": "agent/daemon:TestStatusError",
                  "publicPeersByKey": "agent/statusd:TestJudge.*", "publicRelayedAny": "agent/peerview:Test.*",
@@ -2287,21 +2287,21 @@ MAC_GATEWAY_MUTANTS = {
     'ipv4SuspendOnBefore': [('agent/forwarding/ipv4.go', '\tif err != nil || now == "0" {\n\t\treturn false, err\n\t}\n\tif err := f.k.write("0")', '\tif err != nil || now == "0" || f.rec.Before == "1" {\n\t\treturn false, err\n\t}\n\tif err := f.k.write("0")')],
     'ipv4RestoreFailDropsRecord': [('agent/forwarding/ipv4.go', '\t\tif err := k.write(rec.Before); err != nil {\n\t\t\treturn err\n\t\t}', '\t\tk.write(rec.Before)')],
     'ipv4SuspendMarksFirst': [('agent/forwarding/ipv4.go', '\tif err := f.k.write("0"); err != nil {\n\t\treturn false, err\n\t}\n\treturn true, f.mark("0")\n', '\tif err := f.mark("0"); err != nil {\n\t\treturn false, err\n\t}\n\treturn true, f.k.write("0")\n')],
-    'startFailureKeepsLinked': [('agent/cmd/writ-agent/serve.go', '\t\ts.stopped(s.restore() == nil)\n', '')],
-    'startFailureAssumesRestored': [('agent/cmd/writ-agent/serve.go', '\t\ts.stopped(s.restore() == nil)\n', '\t\ts.stopped(true)\n')],
-    'startInstallsUnready': [('agent/cmd/writ-agent/serve.go', '\tif err == nil {\n\t\tgw, err = s.install()', '\tif true {\n\t\tgw, err = s.install()')],
-    'stopAlwaysDropsIsolation': [('agent/cmd/writ-agent/serve.go', '\ts.stopped(err == nil)\n', '\ts.stopped(true)\n')],
-    'stopAlwaysKeepsIsolation': [('agent/cmd/writ-agent/serve.go', '\ts.stopped(err == nil)\n', '\ts.stopped(false)\n')],
-    'stoppedInverted': [('agent/cmd/writ-agent/gateway_darwin.go', 'rt.unlink(!restored)', 'rt.unlink(restored)')],
-    'unlinkKeepsGateway': [('agent/cmd/writ-agent/routes_parent.go', '\tr.cfg.Gateway = gateway\n', '')],
-    'unlinkKeepsTunnel': [('agent/cmd/writ-agent/routes_parent.go', '\tr.want.Link = 0\n\tr.cfg.Gateway = gateway\n', '\tr.cfg.Gateway = gateway\n')],
-    'tickNoSuspend': [('agent/cmd/writ-agent/serve.go', '\toff, serr := gw.Suspend()', '\toff, serr := false, error(nil)')],
-    'tickRecheckAlways': [('agent/cmd/writ-agent/serve.go', '\tif err == nil && ok {\n\t\twas, err := gw.Recheck()', '\tif true || ok {\n\t\twas, err := gw.Recheck()')],
-    'tickSuspendsOnPfError': [('agent/cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; false {')],
-    'tickNeverSuspendsOnPfError': [('agent/cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; true {')],
-    'tickFailuresNotReset': [('agent/cmd/writ-agent/serve.go', '\t} else {\n\t\ts.failed = 0\n\t}\n', '\t}\n')],
+    'startFailureKeepsLinked': [('cmd/writ-agent/serve.go', '\t\ts.stopped(s.restore() == nil)\n', '')],
+    'startFailureAssumesRestored': [('cmd/writ-agent/serve.go', '\t\ts.stopped(s.restore() == nil)\n', '\t\ts.stopped(true)\n')],
+    'startInstallsUnready': [('cmd/writ-agent/serve.go', '\tif err == nil {\n\t\tgw, err = s.install()', '\tif true {\n\t\tgw, err = s.install()')],
+    'stopAlwaysDropsIsolation': [('cmd/writ-agent/serve.go', '\ts.stopped(err == nil)\n', '\ts.stopped(true)\n')],
+    'stopAlwaysKeepsIsolation': [('cmd/writ-agent/serve.go', '\ts.stopped(err == nil)\n', '\ts.stopped(false)\n')],
+    'stoppedInverted': [('cmd/writ-agent/gateway_darwin.go', 'rt.unlink(!restored)', 'rt.unlink(restored)')],
+    'unlinkKeepsGateway': [('cmd/writ-agent/routes_parent.go', '\tr.cfg.Gateway = gateway\n', '')],
+    'unlinkKeepsTunnel': [('cmd/writ-agent/routes_parent.go', '\tr.want.Link = 0\n\tr.cfg.Gateway = gateway\n', '\tr.cfg.Gateway = gateway\n')],
+    'tickNoSuspend': [('cmd/writ-agent/serve.go', '\toff, serr := gw.Suspend()', '\toff, serr := false, error(nil)')],
+    'tickRecheckAlways': [('cmd/writ-agent/serve.go', '\tif err == nil && ok {\n\t\twas, err := gw.Recheck()', '\tif true || ok {\n\t\twas, err := gw.Recheck()')],
+    'tickSuspendsOnPfError': [('cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; false {')],
+    'tickNeverSuspendsOnPfError': [('cmd/writ-agent/serve.go', '\t\tif s.failed++; s.failed < s.unread {', '\t\tif s.failed++; true {')],
+    'tickFailuresNotReset': [('cmd/writ-agent/serve.go', '\t} else {\n\t\ts.failed = 0\n\t}\n', '\t}\n')],
     'tickUnreadUnchecked': [('agent/config/config.go', ' c.Gateway.Unread < 1,', '')],
-    'startUnhooked': [('agent/cmd/writ-agent/serve.go', '\tif err == nil && !ok {\n\t\terr = errGatewayUnhooked', '\tif false && !ok {\n\t\terr = errGatewayUnhooked')],
+    'startUnhooked': [('cmd/writ-agent/serve.go', '\tif err == nil && !ok {\n\t\terr = errGatewayUnhooked', '\tif false && !ok {\n\t\terr = errGatewayUnhooked')],
     'gwForwardUnlinked': [('agent/clientroute/gateway_darwin.go', '\tg := &pf.Gateway{Forward: linked}', '\tg := &pf.Gateway{Forward: true}')],
     'gwTunnelIsolated': [('agent/clientroute/gateway_darwin.go', 'if ifc.Loopback || !pfName(ifc.Name) || linked && ifc.Name == tun {', 'if ifc.Loopback || !pfName(ifc.Name) {')],
     'gwLoopbackIncluded': [('agent/clientroute/gateway_darwin.go', 'if ifc.Loopback || !pfName(ifc.Name) || linked && ifc.Name == tun {', 'if !pfName(ifc.Name) || linked && ifc.Name == tun {')],
@@ -2329,7 +2329,7 @@ MUTANTS.update(MAC_GATEWAY_MUTANTS)
 PACKAGES.update({name: "agent/pf:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("pf")})
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("gw") and not name in ("gwMacWithoutSNAT", "gwAnySystem", "gwMacIPv6Routes")})
 PACKAGES.update({name: "agent/forwarding:Test.*" for name in MAC_GATEWAY_MUTANTS if name.startswith("ipv4")})
-PACKAGES.update({name: "agent/cmd/writ-agent:Test(Gateway|Unlink).*" for name in ("tickNoSuspend", "tickRecheckAlways", "tickSuspendsOnPfError", "tickNeverSuspendsOnPfError", "tickFailuresNotReset", "startUnhooked", "startFailureKeepsLinked",
+PACKAGES.update({name: "cmd/writ-agent:Test(Gateway|Unlink).*" for name in ("tickNoSuspend", "tickRecheckAlways", "tickSuspendsOnPfError", "tickNeverSuspendsOnPfError", "tickFailuresNotReset", "startUnhooked", "startFailureKeepsLinked",
                                                                            "startFailureAssumesRestored", "startInstallsUnready", "stopAlwaysDropsIsolation",
                                                                            "stopAlwaysKeepsIsolation", "stoppedInverted", "unlinkKeepsGateway", "unlinkKeepsTunnel")})
 PACKAGES.update({"gwMacWithoutSNAT": "agent/config:Test.*", "gwAnySystem": "agent/config:Test.*", "gwMacIPv6Routes": "agent/run:TestGateway.*", "tickUnreadUnchecked": "agent/config:Test.*"})
@@ -2491,11 +2491,11 @@ PACKAGES.update({name: "anchor:TestInit$" for name in ("initPeerScheme", "initSi
 PACKAGES.update({name: "cli:TestPulseFromSeveralAnchors" for name in ("cliPulseClimbsUnchecked", "cliPulseNoAskTimeout", "cliPulseSequential", "cliPulseNoCoverage", "cliPulseNoRecoverage", "cliPulseNoDedupe", "cliPulseLagLate", "cliPulseFewAddresses")})
 PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteOneMailbox", "inviteNoFallbackAfterOpen")})
 BAR_MUTANTS = {
-    "secretAnyStdin": [("agent/cmd/writ/secret_stdin.go", "\tif !term.IsTerminal(int(os.Stdin.Fd())) {\n\t\treturn ask(name, false, \"\")\n\t}", "\tif !term.IsTerminal(int(os.Stdin.Fd())) && false {\n\t\treturn ask(name, false, \"\")\n\t}")],
-    "secretEchoOn": [("agent/cmd/writ/secret_stdin.go", "\tt.Lflag &^= unix.ECHO\n", "")],
-    "secretSpinsOnEOF": [("agent/cmd/writ/secret_stdin.go", "\t\tif err == nil || err == unix.EIO {\n\t\t\terr = io.EOF\n\t\t}\n\t\tclear(line[:cap(line)])", "\t\tif err == nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = io.EOF\n\t\tclear(line[:cap(line)])")],
-    "secretClosesStdin": [("agent/cmd/writ/secret_stdin.go", "\tf := os.NewFile(uintptr(fd), \"stdin\")", "\tsyscall.Close(fd)\n\tf := os.Stdin")],
-    "shownKeepsEscape": [("agent/cmd/writ/main.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
+    "secretAnyStdin": [("cmd/writ/secret_stdin.go", "\tif !term.IsTerminal(int(os.Stdin.Fd())) {\n\t\treturn ask(name, false, \"\")\n\t}", "\tif !term.IsTerminal(int(os.Stdin.Fd())) && false {\n\t\treturn ask(name, false, \"\")\n\t}")],
+    "secretEchoOn": [("cmd/writ/secret_stdin.go", "\tt.Lflag &^= unix.ECHO\n", "")],
+    "secretSpinsOnEOF": [("cmd/writ/secret_stdin.go", "\t\tif err == nil || err == unix.EIO {\n\t\t\terr = io.EOF\n\t\t}\n\t\tclear(line[:cap(line)])", "\t\tif err == nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = io.EOF\n\t\tclear(line[:cap(line)])")],
+    "secretClosesStdin": [("cmd/writ/secret_stdin.go", "\tf := os.NewFile(uintptr(fd), \"stdin\")", "\tsyscall.Close(fd)\n\tf := os.Stdin")],
+    "shownKeepsEscape": [("cmd/writ/main.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
     "reachTxAnyChange": [("agent/reach/reach.go", "sent := st.Tx > b.tx", "sent := st.Tx != b.tx")],
     "reachNoSendGap": [("agent/reach/reach.go", " || now.Sub(b.sent) > 2*w.cfg.Switch", "")],
     "reachSentNotKept": [("agent/reach/reach.go", "tx: b.tx, sent: b.sent, ", "tx: b.tx, ")],
@@ -2541,7 +2541,7 @@ BAR_MUTANTS = {
     "phoneDNSSilent": [("agent/mobile/resolve.go", "\tif fail := dns.ServFail(q, out[:]); fail != nil {", "\tif fail := dns.ServFail(q, out[:]); fail != nil && false {")],
 }
 MUTANTS.update(BAR_MUTANTS)
-PACKAGES.update({n: "agent/cmd/writ:TestPassphrase.*" for n in ("secretAnyStdin", "secretEchoOn", "secretSpinsOnEOF", "secretClosesStdin")})
+PACKAGES.update({n: "cmd/writ:TestPassphrase.*" for n in ("secretAnyStdin", "secretEchoOn", "secretSpinsOnEOF", "secretClosesStdin")})
 PACKAGES.update({n: "agent/reach:TestRotate.*" for n in ("reachSentEveryTick", "reachRouteBeforeSession", "reachTxAnyChange", "reachNoSendGap", "reachSentNotKept", "reachIgnoresUnroutable", "reachAdvanceAnyTarget", "reachRoutesKeptForever", "reachRoutesUncached")})
 PACKAGES.update({"runUnroutableAnyErrno": "agent/reach:TestNoRoute", "reachPrivateForPublic": "agent/reach:TestPublicPolicy",
                  "phoneServerNoLookup": "agent/mobile:TestPhoneFindsTheServer", "phoneServerNotShown": "agent/mobile:TestSetServer.*", "phoneServerAnyKey": "agent/mobile:TestSetServer.*",
@@ -2552,7 +2552,7 @@ PACKAGES.update({n: "agent/mobile:TestPhone$" for n in ("phonePathNoLookup", "ph
 PACKAGES.update({"phoneAgainKeepsWait": "agent/mobile:TestLookups", "phoneNoKnownAddress": "agent/mobile:TestServerPolicyAndKnownAddress", "phoneNoHold": "agent/mobile:TestServerPolicyAndKnownAddress", "phonePrivateServer": "agent/mobile:TestServerPolicyAndKnownAddress"})
 PACKAGES.update({"phoneIdleIsSilent": "agent/mobile:TestServerSilent"})
 PACKAGES.update({"routableUnbound": "agent/run:TestRoutable.*"})
-PACKAGES.update({"shownKeepsEscape": "agent/cmd/writ:TestShownError", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
+PACKAGES.update({"shownKeepsEscape": "cmd/writ:TestShownError", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
                  "inviteJSONNoCodeEvent": "agent/clichain:TestInviteOnChain", "inviteJSONNoSigned": "agent/clichain:TestInviteOnChain",
                  "phoneDNSLocalSlot": "agent/mobile:TestResolverStates", "phoneDNSRepeats": "agent/mobile:TestResolverStates",
                  "phoneDNSSilent": "agent/mobile:TestResolverStates"})
@@ -2691,17 +2691,17 @@ JOIN_MUTANTS = {
     "joinRefusedIsAdded": [("agent/join/join.go", "\tcase invite.Refused:\n\t\treturn 0, ErrRefused", "\tcase invite.Refused:\n\t\treturn 1, nil")],
     "joinUsedTwice": [("agent/join/files.go", "\t\tif m == mark {", "\t\tif m == mark && false {")],
     "joinOverwrites": [("agent/join/place_other.go", "func placeNew(tmp, path string) error { return os.Link(tmp, path) }", "func placeNew(tmp, path string) error { return os.Rename(tmp, path) }")],
-    "joinUndoesUnknown": [("agent/cmd/writ-agent/join.go", "return err == nil || errors.Is(err, join.ErrUnknown)", "return err == nil")],
-    "joinOpenConfigDir": [("agent/cmd/writ-agent/join.go", "\t\tif err := owned(d, s.root); err != nil {", "\t\tif err := owned(d, s.root); err != nil && false {")],
+    "joinUndoesUnknown": [("cmd/writ-agent/join.go", "return err == nil || errors.Is(err, join.ErrUnknown)", "return err == nil")],
+    "joinOpenConfigDir": [("cmd/writ-agent/join.go", "\t\tif err := owned(d, s.root); err != nil {", "\t\tif err := owned(d, s.root); err != nil && false {")],
     "joinNoExpiryBound": [("agent/join/files.go", "!exp.After(now) || exp.After(now.Add(invite.OpenSlack))", "!exp.After(now)")],
-    "joinNoAddressCheck": [("agent/cmd/writ-agent/join.go", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil {", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil && false {")],
-    "joinNoValidate": [("agent/cmd/writ-agent/join.go", "\tif err := check.Validate(); err != nil {", "\tif err := error(nil); err != nil {")],
-    "joinNotMarked": [("agent/cmd/writ-agent/join.go", "\tif err := join.MarkUsed(s.used, s.t, now); err != nil {", "\tif err := error(nil); err != nil {")],
-    "joinNoLock": [("agent/cmd/writ-agent/join.go", "\tif !ok {\n\t\treturn errors.New(\"another join is running\")", "\tif !ok && false {\n\t\treturn errors.New(\"another join is running\")")],
-    "joinUndoesRefused": [("agent/cmd/writ-agent/join.go", " || errors.Is(err, join.ErrRefused)\n}", "\n}")],
-    "joinRunSavesNothing": [("agent/cmd/writ-agent/join.go", "\t\treturn s.save(o)", "\t\treturn nil")],
-    "joinRunKeepsNothing": [("agent/cmd/writ-agent/join.go", "\tcase keepFiles(err):", "\tcase false:")],
-    "joinRunNoUndo": [("agent/cmd/writ-agent/join.go", "\tdefault:\n\t\ts.undo()", "\tdefault:")],
+    "joinNoAddressCheck": [("cmd/writ-agent/join.go", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil {", "if _, err := s.agentConfig([]bundle.Entry{{URL: s.t.URL}}, 0, 1, [32]byte{}); err != nil && false {")],
+    "joinNoValidate": [("cmd/writ-agent/join.go", "\tif err := check.Validate(); err != nil {", "\tif err := error(nil); err != nil {")],
+    "joinNotMarked": [("cmd/writ-agent/join.go", "\tif err := join.MarkUsed(s.used, s.t, now); err != nil {", "\tif err := error(nil); err != nil {")],
+    "joinNoLock": [("cmd/writ-agent/join.go", "\tif !ok {\n\t\treturn errors.New(\"another join is running\")", "\tif !ok && false {\n\t\treturn errors.New(\"another join is running\")")],
+    "joinUndoesRefused": [("cmd/writ-agent/join.go", " || errors.Is(err, join.ErrRefused)\n}", "\n}")],
+    "joinRunSavesNothing": [("cmd/writ-agent/join.go", "\t\treturn s.save(o)", "\t\treturn nil")],
+    "joinRunKeepsNothing": [("cmd/writ-agent/join.go", "\tcase keepFiles(err):", "\tcase false:")],
+    "joinRunNoUndo": [("cmd/writ-agent/join.go", "\tdefault:\n\t\ts.undo()", "\tdefault:")],
     "joinLostSIsStopped": [("agent/join/join.go", "Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "Payload: s}); err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
     "joinGarbledIsStopped": [("agent/join/join.go", "\tn, err := g.Notice(msg)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrUnknown, err)", "\tn, err := g.Notice(msg)\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrStopped, err)")],
     "phoneNotPersonal": [("agent/mobile/join.go", "\tif !o.Op.Body.Enroll.Owner.Personal {", "\tif false {")],
@@ -2718,14 +2718,14 @@ JOIN_MUTANTS = {
     "joinSignsAfterCancel": [("agent/join/join.go", "\tif err := ctx.Err(); err != nil {\n\t\treturn 0, stopped(err)\n\t}\n\ts, err := g.Sign", "\ts, err := g.Sign")],
     "phoneKeepsUnsigned": [("agent/mobile/join.go", "errors.Is(err, join.ErrCancelled) || errors.Is(err, join.ErrStopped) && wrote", "errors.Is(err, join.ErrCancelled)")],
     "phoneNameAfterMark": [("agent/mobile/join.go", "\tif !codec.ValidLabel([]byte(name)) {", "\tif !codec.ValidLabel([]byte(name)) && false {")],
-    "joinExistingDir": [("agent/cmd/writ-agent/join.go", "\tfor _, p := range []string{s.config, s.genesis, s.dir} {", "\tfor _, p := range []string{s.config, s.genesis} {")],
+    "joinExistingDir": [("cmd/writ-agent/join.go", "\tfor _, p := range []string{s.config, s.genesis, s.dir} {", "\tfor _, p := range []string{s.config, s.genesis} {")],
 }
 MUTANTS.update(JOIN_MUTANTS)
 PACKAGES.update({name: "agent/join:Test.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/join/")})
-PACKAGES.update({name: "agent/cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/cmd/writ-agent/")})
+PACKAGES.update({name: "cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("cmd/writ-agent/")})
 PACKAGES.update({name: "agent/mobile:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/mobile/")})
 PACKAGES.update({name: "agent/mobile/bridge:TestBridge(Join|Confirm).*" for name, e in JOIN_MUTANTS.items() if e[0][0].startswith("agent/mobile/bridge/")})
-PACKAGES.update({name: "agent/cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0] == "agent/join/files.go"})
+PACKAGES.update({name: "cmd/writ-agent:TestJoin.*" for name, e in JOIN_MUTANTS.items() if e[0][0] == "agent/join/files.go"})
 
 
 RIGHTS_MUTANTS = {
@@ -3218,8 +3218,8 @@ MUTANTS["agentReflectStatic"] = [("agent/run/run.go", "\ta.reflect.Store(&reflec
 PACKAGES.update({name: "agent/run:TestRosterReachesRelaysAndReflectors" for name in ("agentRelaysStatic", "agentReflectStatic")})
 MUTANTS["memberAnchorsStatic"] = [("agent/member/worker.go", "\ta := slices.Clone(anchors)\n\tw.anchors.Store(&a)", "\ta := slices.Clone(anchors)\n\tw.anchors.CompareAndSwap(nil, &a)")]
 PACKAGES["memberAnchorsStatic"] = "agent/member:Test.*"
-MUTANTS["joinNoRelayPort"] = [("agent/cmd/writ-agent/join.go", "\tc.Endpoints.RelayPort = relayPort\n", "")]
-PACKAGES["joinNoRelayPort"] = "agent/cmd/writ-agent:TestJoin.*"
+MUTANTS["joinNoRelayPort"] = [("cmd/writ-agent/join.go", "\tc.Endpoints.RelayPort = relayPort\n", "")]
+PACKAGES["joinNoRelayPort"] = "cmd/writ-agent:TestJoin.*"
 MUTANTS["bundleRelayPortMixed"] = [("bundle/bundle.go", "; j >= 0 && out[j].Relay.Port() != r.Port() {", "; j >= 0 && false {")]
 PACKAGES["bundleRelayPortMixed"] = "./bundle/"
 

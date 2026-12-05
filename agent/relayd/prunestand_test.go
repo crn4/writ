@@ -32,7 +32,7 @@ func TestPrunedAnchorsStand(t *testing.T) {
 		t.Fatal(err)
 	}
 	cliBin := filepath.Join(t.TempDir(), "writ")
-	build := exec.Command("go", "build", "-o", cliBin, "../cmd/writ")
+	build := exec.Command("go", "build", "-o", cliBin, "github.com/crn4/writ/cmd/writ")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		t.Fatal(err)

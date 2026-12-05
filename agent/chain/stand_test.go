@@ -90,7 +90,7 @@ func newRosterStand(t *testing.T, n int) *rosterStand {
 	if os.Geteuid() != 0 {
 		t.Skip("needs root for network namespaces")
 	}
-	s := &rosterStand{t: t, anchor: binary(t, "WRIT_ANCHOR_BIN", "./cmd/writ-anchor", "../../anchor"), writ: binary(t, "WRIT_BIN", "./cmd/writ", "..")}
+	s := &rosterStand{t: t, anchor: binary(t, "WRIT_ANCHOR_BIN", "github.com/crn4/writ/cmd/writ-anchor", "."), writ: binary(t, "WRIT_BIN", "github.com/crn4/writ/cmd/writ", ".")}
 	tag := fmt.Sprintf("%05d", os.Getpid()%100000)
 	bridge := "wrb" + tag
 	standCmd(t, "ip", "link", "add", bridge, "type", "bridge")

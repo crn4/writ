@@ -23,7 +23,7 @@ var (
 	coreAllowed = []string{"bytes", "cmp", "crypto", "crypto/ecdsa", "crypto/ed25519", "crypto/elliptic", "crypto/sha256", "encoding/asn1", "encoding/binary",
 		"encoding/hex", "errors", "filippo.io/edwards25519", "github.com/hdevalence/ed25519consensus", "hash", "io", "math", "math/big", "math/bits", "net/netip",
 		"slices", "strconv", "strings", "sync/atomic"}
-	cliUsers = []string{"agent/clichain", "agent/cmd/writ"}
+	cliUsers = []string{"agent/clichain", "cmd/writ"}
 )
 
 func repoRoot(t *testing.T) string {
@@ -128,7 +128,7 @@ func TestLayers(t *testing.T) {
 			t.Errorf("%s is not in docs/packages.md", name)
 			continue
 		}
-		anchor := name == "anchor" || strings.HasPrefix(name, "anchor/")
+		anchor := name == "anchor" || strings.HasPrefix(name, "anchor/") || name == "cmd/writ-anchor"
 		for _, imp := range p.imports {
 			switch {
 			case imp == module || strings.HasPrefix(imp, module+"/"):
@@ -137,7 +137,7 @@ func TestLayers(t *testing.T) {
 				switch {
 				case !ok:
 					t.Errorf("%s imports %s, which is not in docs/packages.md", name, dep)
-				case dep == "agent/clichain" && name != "agent/cmd/writ":
+				case dep == "agent/clichain" && name != "cmd/writ":
 					t.Errorf("%s imports agent/clichain; only the writ command uses it", name)
 				case ok && l > own:
 					t.Errorf("%s (layer %d) imports %s (layer %d)", name, own, dep, l)

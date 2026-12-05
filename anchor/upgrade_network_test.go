@@ -15,7 +15,7 @@ import (
 func buildRules(t *testing.T, tag string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "writ-anchor-"+tag)
-	build := exec.Command("go", "build", "-tags", tag, "-o", bin, "./cmd/writ-anchor")
+	build := exec.Command("go", "build", "-tags", tag, "-o", bin, "github.com/crn4/writ/cmd/writ-anchor")
 	build.Stdout, build.Stderr = os.Stderr, os.Stderr
 	if err := build.Run(); err != nil {
 		t.Fatal(err)

@@ -20,7 +20,7 @@ func TestRetainOnANetwork(t *testing.T) {
 	c := newCluster(t, 1, 0, 1)
 	c.waitHeight(0, 3)
 	short := filepath.Join(t.TempDir(), "writ-anchor")
-	build := exec.Command("go", "build", "-tags", "retainshort", "-o", short, "./cmd/writ-anchor")
+	build := exec.Command("go", "build", "-tags", "retainshort", "-o", short, "github.com/crn4/writ/cmd/writ-anchor")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}

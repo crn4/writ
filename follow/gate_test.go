@@ -20,7 +20,7 @@ var (
 		"golang.org/x/sys/",
 	}
 	iosBanned = []string{"cometbft", "prometheus", "goleveldb", "gogoproto"}
-	binaries  = []string{"../agent/cmd/writ-agent", "../agent/cmd/writ", "../agent/cmd/writ-relay"}
+	binaries  = []string{"../cmd/writ-agent", "../cmd/writ", "../cmd/writ-relay"}
 )
 
 func iosTool(t *testing.T, args ...string) string {

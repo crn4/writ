@@ -38,9 +38,9 @@ On the Mac, in the repository (Go as in `go.mod`):
 
 ```sh
 mkdir -p ~/writ-build/linux
-go build -o ~/writ-build/writ ./agent/cmd/writ && go build -o ~/writ-build/writ-agent ./agent/cmd/writ-agent
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-agent ./agent/cmd/writ-agent
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-anchor ./anchor/cmd/writ-anchor
+go build -o ~/writ-build/writ ./cmd/writ && go build -o ~/writ-build/writ-agent ./cmd/writ-agent
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-agent ./cmd/writ-agent
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-anchor ./cmd/writ-anchor
 sudo mkdir -p /usr/local/bin
 sudo install -m 0755 ~/writ-build/writ /usr/local/bin/
 sudo install -d -m 0755 -o root -g wheel /usr/local/libexec
@@ -430,7 +430,7 @@ Only the owner can open a personal device as a gateway, and only to the owner's 
 Build it on the Mac with the other Linux binaries (step 1) and write its config, as for the server's agent (step 5):
 
 ```sh
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-relay ./agent/cmd/writ-relay
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ~/writ-build/linux/writ-relay ./cmd/writ-relay
 T=$(writ chain sync | awk '/^verified head/ {print $3}')
 cat > relay.json <<EOF2
 {

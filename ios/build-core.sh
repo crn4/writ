@@ -14,7 +14,7 @@ iphonesimulator) flags="-isysroot $sdk -target arm64-apple-ios$min-simulator" ;;
 *) echo "error: unknown platform $platform" >&2; exit 1 ;;
 esac
 mkdir -p "$out"
-cd "$here/../agent/cmd/writ-ios"
+cd "$here/../cmd/writ-ios"
 GOOS=ios GOARCH=arm64 CGO_ENABLED=1 GOFLAGS=-p=4 CC="$cc" CGO_CFLAGS="$flags" CGO_LDFLAGS="$flags" \
 	go build -buildmode=c-archive -trimpath -ldflags='-s -w' -o "$out/libwrit.a" .
 mv "$out/libwrit.h" "$out/writ.h"

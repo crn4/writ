@@ -1,6 +1,6 @@
 # writ for iPhone
 
-A SwiftUI app and a Packet Tunnel network extension on top of the phone core (`agent/cmd/writ-ios`, see `docs/agent.md`, "Phone"). The phone is a personal device of `me` and a client only: it reaches the server of the network package through the tunnel, by address and by name, and checks the chain itself.
+A SwiftUI app and a Packet Tunnel network extension on top of the phone core (`cmd/writ-ios`, see `docs/agent.md`, "Phone"). The phone is a personal device of `me` and a client only: it reaches the server of the network package through the tunnel, by address and by name, and checks the chain itself.
 
 ```
 ios/

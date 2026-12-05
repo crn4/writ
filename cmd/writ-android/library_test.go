@@ -91,7 +91,7 @@ func TestAndroidLibrary(t *testing.T) {
 			exported = append(exported, strings.TrimPrefix(f[2], "Java_de_klementev_writ_Core_"))
 		}
 	}
-	src, err := os.ReadFile(filepath.Join("..", "..", "..", "android", "app", "src", "main", "java", "de", "klementev", "writ", "Core.kt"))
+	src, err := os.ReadFile(filepath.Join("..", "..", "android", "app", "src", "main", "java", "de", "klementev", "writ", "Core.kt"))
 	if err != nil {
 		t.Fatal(err)
 	}

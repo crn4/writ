@@ -1,6 +1,6 @@
 # writ for Android
 
-A Jetpack Compose app with a `VpnService` on top of the phone core (`agent/cmd/writ-android`, see `docs/agent.md`, "Phone"). As on the iPhone, the phone is a personal device of `me` and a client only.
+A Jetpack Compose app with a `VpnService` on top of the phone core (`cmd/writ-android`, see `docs/agent.md`, "Phone"). As on the iPhone, the phone is a personal device of `me` and a client only.
 
 ```
 android/

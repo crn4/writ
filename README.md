@@ -11,7 +11,7 @@ Status: architecture 2.85; the fold is checked against a Quint + TLC model, fres
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
-- `keyfile/`, `draft/`, `ledger/`, `cli/` (with `cli/config/`, `cli/queue/`, `cli/chain/`, `cli/qr/`, `cli/tint/`), `internal/osfile/` — key files, operation drafts, local chain, the CLI with its config, offline queue, RPC client, QR codes and colours, and owner-only files on Unix and Windows. `invite/` — the device invitation protocol; `cli/qr/` — the QR encoder for invitations in the terminal. The `writ` command lives in `agent/cmd/writ`, which gives the CLI the agent's verifying follower.
+- `keyfile/`, `draft/`, `ledger/`, `cli/` (with `cli/config/`, `cli/queue/`, `cli/chain/`, `cli/qr/`, `cli/tint/`), `internal/osfile/` — key files, operation drafts, local chain, the CLI with its config, offline queue, RPC client, QR codes and colours, and owner-only files on Unix and Windows. `invite/` — the device invitation protocol; `cli/qr/` — the QR encoder for invitations in the terminal. The `writ` command lives in `cmd/writ`, which gives the CLI the agent's verifying follower.
 - `genesis/` — the genesis file.
 - `anchor/` — the anchor: ABCI application, snapshots, the `writ-anchor` command (`docs/anchor.md`); the only packages that import CometBFT outside tests.
 - `cli/chain/` — RPC client the CLI uses to submit operations and to fetch the last block of a halted chain at a Regenesis.
@@ -44,7 +44,7 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 `docs/packages.md` maps every package to its layer; `internal/layers` enforces it.
 
 ```sh
-./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent, android for the phone core when the NDK is installed), mutant patterns, go test -short
+./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent and its commands, android for the phone core when the NDK is installed), mutant patterns, go test -short
 ./check.sh full       # the same without -short (CometBFT networks included)
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
@@ -53,7 +53,7 @@ bench/bench.sh codec save     # accept a new baseline
 ## CLI
 
 ```sh
-go build -o writ ./agent/cmd/writ
+go build -o writ ./cmd/writ
 ./writ key new root-key && ./writ key new anchor && ./writ key new alice
 ./writ dev init -root root-key -anchor anchor
 ./writ op grant -as root -subject alice -label alice -caps 'enroll:t1/*' -limit 2 -term 30d
@@ -66,7 +66,7 @@ See `docs/cli.md` for the files and the commands.
 ## Local network
 
 ```sh
-go build -o writ-anchor ./anchor/cmd/writ-anchor
+go build -o writ-anchor ./cmd/writ-anchor
 ./writ key new root-key
 ./writ chain genesis -root root-key -name home -out genesis.json
 ./writ-anchor testnet -genesis genesis.json -dir net -n 4

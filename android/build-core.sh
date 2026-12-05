@@ -17,7 +17,7 @@ PATH="$PATH:/usr/local/go/bin:/opt/homebrew/bin"
 command -v go >/dev/null || { echo "error: go not found" >&2; exit 1; }
 out="$here/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$out"
-cd "$here/../agent/cmd/writ-android"
+cd "$here/../cmd/writ-android"
 GOOS=android GOARCH=arm64 CGO_ENABLED=1 GOFLAGS=-p=4 CC="$cc" \
 	go build -buildmode=c-shared -trimpath -ldflags='-s -w -extldflags=-Wl,-z,max-page-size=16384' -o "$out/libwrit.so" .
 rm -f "$out/libwrit.h"
