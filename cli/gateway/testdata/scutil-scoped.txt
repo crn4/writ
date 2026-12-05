@@ -1,0 +1,28 @@
+DNS configuration
+
+resolver #1
+  nameserver[0] : 192.168.0.1
+  if_index : 15 (en0)
+  order    : 200000
+
+resolver #2
+  domain   : corp.example
+  nameserver[0] : 10.1.0.53
+  nameserver[1] : 8.8.8.8
+  nameserver[2] : 10.1.0.54
+  nameserver[3] : 10.1.0.55
+  nameserver[4] : 10.1.0.56
+  nameserver[5] : 10.1.0.57
+  nameserver[6] : fd00::53
+  if_index : 31 (utun4)
+  order    : 100
+
+resolver #3
+  domain   : other.example
+  nameserver[0] : 10.1.0.99
+  if_index : 15 (en0)
+
+resolver #4
+  domain   : writ.internal
+  nameserver[0] : 10.1.0.98
+  if_index : 33 (utun6)

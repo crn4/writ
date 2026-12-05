@@ -71,6 +71,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 |---|---|
 | `cli/chain` | CometBFT RPC client of the CLI |
 | `cli/config` | the CLI configuration |
+| `cli/gateway` | a gateway Mac's VPN routes and resolvers from `netstat`, `ifconfig` and `scutil`, and the Route proposed from them |
 | `cli/queue` | the queue of drafts |
 | `cli/qr` | QR codes |
 | `cli/tint` | terminal colours |
