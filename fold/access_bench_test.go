@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
@@ -13,12 +14,12 @@ const benchGroups = 8
 
 func group(i int) op.Path { return path("t1", fmt.Sprintf("g%d", i%benchGroups)) }
 
-func accessNetwork(b testing.TB, nodes int) (*net, []state.FID) {
+func accessNetwork(b testing.TB, count int) (*net, []state.FID) {
 	n := newNet(b)
 	n.admin("A", "a", "t1", 1_000_000, 100_000)
 	n.f.verify = acceptAll{}
-	fids := make([]state.FID, nodes)
-	for i := range nodes {
+	fids := make([]state.FID, count)
+	for i := range count {
 		if i > 0 && i%900 == 0 {
 			n.tick(1)
 		}
@@ -93,5 +94,17 @@ func BenchmarkFinalizeEmpty256(b *testing.B) {
 		if _, err := c.Finalize(nil, n.now, nil); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func BenchmarkNodesBuild256(b *testing.B) {
+	n, _ := accessNetwork(b, 256)
+	tb := access.NewBuilder().Build(n.s, n.now)
+	if nodes.Build(n.s, tb).Len() != 256 {
+		b.Fatal("the directory misses nodes")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		nodes.Build(n.s, tb)
 	}
 }

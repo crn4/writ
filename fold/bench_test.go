@@ -1,6 +1,7 @@
 package fold
 
 import (
+	"crypto/rand"
 	"fmt"
 	"testing"
 
@@ -184,5 +185,57 @@ func BenchmarkColdBlock100(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func BenchmarkApplyRootGrant(b *testing.B) {
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1000, 30)
+	n.s.Commit()
+	n.hold = true
+	if err := n.grant("root", "", "bench", "bench", caps("t2", adminActs...), 10, term(30)); err != nil {
+		b.Fatal(err)
+	}
+	n.hold = false
+	e := new(op.Envelope)
+	lim := n.s.Control().Params.Limits
+	if err := e.Decode(n.held[0], &lim); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		m := n.s.Mark()
+		if err := n.f.Apply(e, n.now); err != nil {
+			b.Fatal(err)
+		}
+		n.s.Rollback(m)
+	}
+}
+
+func BenchmarkApplyEnrollP256(b *testing.B) {
+	n := newNet(b)
+	n.admin("A", "a", "t1", 1000, 30)
+	n.s.Commit()
+	k := must(sig.GenerateKey(sig.P256, rand.Reader))
+	pub := k.Public()
+	o := op.Op{ChainID: testChain, Author: n.id("A"), HasEra: true, Era: n.eras["a"], Counter: n.counters["A"] + 1,
+		NotAfter: n.now + day, Kind: op.KindEnroll}
+	o.Body.Enroll = op.Enroll{Node: op.PubKey{Alg: sig.P256, Bytes: pub.AppendBytes(nil)}, WireGuard: [32]byte{251},
+		Owner: op.Owner{Area: path("t1")}, Name: []byte("bench"), Tags: must(op.NewPaths(path("t1")))}
+	msg := op.AppendSigned(nil, &o)
+	node := must(k.Sign(rand.Reader, msg))
+	enc := op.AppendEnvelope(nil, &o, nil, []*sig.Signature{n.signature("A", msg), &node})
+	e := new(op.Envelope)
+	lim := n.s.Control().Params.Limits
+	if err := e.Decode(enc, &lim); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		m := n.s.Mark()
+		if err := n.f.Apply(e, n.now); err != nil {
+			b.Fatal(err)
+		}
+		n.s.Rollback(m)
 	}
 }
