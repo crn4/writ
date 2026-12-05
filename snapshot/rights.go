@@ -464,6 +464,9 @@ func (r *rights) factAuth(f state.FID, p uint32, o *op.Op) error {
 			if gone := st.Fact(node).GoneAt; gone != 0 && gone <= tau {
 				return ErrOpRight
 			}
+			if basis, _, ok := r.ix.BasisAt(node, p); !ok || !r.aliveAt(basis, tau, p) {
+				return ErrOpRight
+			}
 		}
 		if r.rules.FactRight(a, b, node) != authz.OK {
 			return ErrOpRight

@@ -38,6 +38,7 @@ type Vector struct {
 	Time      uint64
 	Lead      []Lead
 	Probe     []byte
+	After     []Block
 	Later     uint64
 	Unapplied bool
 	InControl bool
@@ -68,6 +69,7 @@ type vecNet struct {
 	lead      []Lead
 	unapplied bool
 	control   bool
+	probed    int
 }
 
 func vecEndpoint(i byte) op.Endpoint {
@@ -203,15 +205,23 @@ func (n *vecNet) anchorsBy(by *subject, remove []byte, adds ...vecAdd) []byte {
 	return n.sign(&o, author, cos...)
 }
 
+func (n *vecNet) probe() {
+	n.probed = len(n.blocks)
+}
+
 func (n *vecNet) vector(name string, foldErr error, snap Snap) Vector {
-	b := n.blocks[len(n.blocks)-1]
+	at := len(n.blocks)
+	if n.probed != 0 {
+		at = n.probed
+	}
+	b := n.blocks[at-1]
 	probe := b.Txs[len(b.Txs)-1]
 	lead := n.lead
 	for _, tx := range b.Txs[:len(b.Txs)-1] {
 		lead = append(lead, Lead{Tx: tx})
 	}
-	return Vector{Name: name, Genesis: n.g, Setup: n.blocks[:len(n.blocks)-1], Height: b.Height, Time: b.Time, Lead: lead, Probe: probe,
-		Later: 10, Unapplied: n.unapplied, InControl: n.control, Fold: foldErr, Snap: snap}
+	return Vector{Name: name, Genesis: n.g, Setup: n.blocks[:at-1], Height: b.Height, Time: b.Time, Lead: lead, Probe: probe,
+		After: n.blocks[at:], Later: 10, Unapplied: n.unapplied, InControl: n.control, Fold: foldErr, Snap: snap}
 }
 
 func add(v byte) vecAdd {
@@ -470,6 +480,17 @@ func (n *vecNet) pool(by *subject, name, area string) op.FactRef {
 	return op.FactRef{Author: by.key.ID, Counter: o.Counter}
 }
 
+func (n *vecNet) adopt(by *subject, eras []op.EraRef, facts []op.FactRef) {
+	var author *Key
+	var era *op.EraRef
+	if by != nil {
+		author, era = by.key, &by.era
+	}
+	o := n.op(author, era, op.KindAdopt)
+	o.Body.Adopt = op.Adopt{Eras: must(op.NewEraRefs(eras...)), Facts: must(op.NewFactRefs(facts...))}
+	n.push(n.sign(&o, author))
+}
+
 func (n *vecNet) retire(by *subject, ref op.FactRef) {
 	o := n.op(by.key, &by.era, op.KindRetire)
 	o.Body.Retire = op.Retire{Node: ref}
@@ -534,6 +555,37 @@ func adminWithNode(n *vecNet, caps []Cap, facts uint32) (*subject, op.FactRef) {
 	return a, n.enroll(a, "n1", "t1")
 }
 
+func memberNode(n *vecNet, term uint64) (*subject, *subject, op.FactRef) {
+	n.next(10)
+	a := n.grant(nil, "a", wide, 4, 10, farTerm)
+	n.next(10)
+	end := farTerm
+	if term != 0 {
+		end = n.t + term
+	}
+	u := n.grant(a, "u", []Cap{{"enroll", "t1"}}, 2, 10, end)
+	n.next(10)
+	return a, u, n.enroll(u, "n1", "t1")
+}
+
+func twoAdmins(n *vecNet) (*subject, *subject, op.FactRef) {
+	n.next(10)
+	a := n.grant(nil, "a", wide, 4, 10, farTerm)
+	b := n.grant(nil, "b", wide, 4, 10, farTerm)
+	n.next(10)
+	u := n.grant(a, "u", []Cap{{"enroll", "t1"}}, 2, 10, farTerm)
+	n.next(10)
+	return a, b, n.enroll(u, "n1", "t1")
+}
+
+func orphanNode(n *vecNet) (*subject, *subject, *subject, op.FactRef) {
+	a, b, node := twoAdmins(n)
+	c := n.grant(nil, "c", wide, 4, 10, farTerm)
+	n.next(10)
+	n.revoke(nil, a)
+	return a, b, c, node
+}
+
 func netPrefix() op.Prefix {
 	p := op.Prefix{Size: 16, Bits: 64}
 	prm := params.Default()
@@ -567,19 +619,130 @@ var assertCases = []assertCase{
 		n.retire(a, node)
 		n.assert(a, tagOn(node, "t1", "x"))
 	}},
-	{"a tag on a node whose era is revoked", fold.ErrState, SnapAccept,
-		"the fold asks HolderInForce (not retired and its era alive); the snapshot asks only GoneAt <= tau and leaves a dead era's node to the orphan rules", 0,
+	{"a tag on a node whose era is revoked", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.revoke(a, u)
+		n.next(10)
+		n.assert(a, tagOn(node, "t1", "x"))
+	}},
+	{"a tag before its node's era is revoked", nil, SnapAccept, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.assert(a, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.revoke(a, u)
+	}},
+	{"a revoke and a tag at one block time", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.revoke(a, u)
+		n.assert(a, tagOn(node, "t1", "x"))
+	}},
+	{"a tag before its node's era expires", nil, SnapAccept, "", 2000, func(n *vecNet) {
+		a, _, node := memberNode(n, 1000)
+		n.next(10)
+		n.assert(a, tagOn(node, "t1", "x"))
+	}},
+	{"a tag after its node's era expired", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		a, _, node := memberNode(n, 100)
+		n.next(200)
+		n.assert(a, tagOn(node, "t1", "x"))
+	}},
+	{"a route on a node whose era is revoked", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.revoke(a, u)
+		n.next(10)
+		n.assert(a, routeOn(node, prefix4(198, 51, 100, 0, 24)))
+	}},
+	{"a tag on a pool whose era is revoked", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		n.next(10)
+		a := n.grant(nil, "a", wide, 4, 10, farTerm)
+		n.next(10)
+		u := n.grant(a, "u", []Cap{{"enroll", "t1"}, {"pool", "t1"}}, 2, 10, farTerm)
+		n.next(10)
+		pool := n.pool(u, "p1", "t1")
+		n.next(10)
+		n.revoke(a, u)
+		n.next(10)
+		n.assert(a, tagOn(pool, "t1", "x"))
+	}},
+	{"a tag on an orphaned node before its Adopt", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		_, b, _, node := orphanNode(n)
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+	}},
+	{"a tag on a node after its Adopt", nil, SnapAccept, "", 0, func(n *vecNet) {
+		_, b, _, node := orphanNode(n)
+		n.next(10)
+		n.adopt(b, nil, []op.FactRef{node})
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+	}},
+	{"a tag before its node is orphaned and adopted", nil, SnapAccept, "", 0, func(n *vecNet) {
+		a, b, node := twoAdmins(n)
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.revoke(nil, a)
+		n.next(10)
+		n.adopt(b, nil, []op.FactRef{node})
+	}},
+	{"a tag between two Adopts of its node", nil, SnapAccept, "", 0, func(n *vecNet) {
+		_, b, c, node := orphanNode(n)
+		n.next(10)
+		n.adopt(b, nil, []op.FactRef{node})
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.revoke(nil, b)
+		n.next(10)
+		n.adopt(c, nil, []op.FactRef{node})
+	}},
+	{"a tag after two Adopts of its node", nil, SnapAccept, "", 0, func(n *vecNet) {
+		_, b, c, node := orphanNode(n)
+		n.next(10)
+		n.adopt(b, nil, []op.FactRef{node})
+		n.next(10)
+		n.revoke(nil, b)
+		n.next(10)
+		n.adopt(c, nil, []op.FactRef{node})
+		n.next(10)
+		n.assert(c, tagOn(node, "t1", "x"))
+	}},
+	{"a tag before its node's era is adopted by an issuer granted later", nil, SnapAccept, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.assert(a, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.revoke(nil, a)
+		n.next(10)
+		c := n.grant(nil, "c", wide, 4, 10, farTerm)
+		n.next(10)
+		n.adopt(c, []op.EraRef{u.era}, nil)
+	}},
+	{"a tag on a node whose era the root adopted", nil, SnapAccept, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.revoke(nil, a)
+		n.next(10)
+		n.adopt(nil, []op.EraRef{u.era}, nil)
+		n.next(10)
+		n.assert(u, tagOn(node, "t1", "x"))
+	}},
+	{"a node enrolled by the root", fold.ErrRight, SnapNotExpressible,
+		"the root enrolls no node, so no node has the root's basis; a tag on a node whose era the root adopted covers a basis without an issuer", 0,
 		func(n *vecNet) {
 			n.next(10)
-			a := n.grant(nil, "a", wide, 4, 10, farTerm)
-			n.next(10)
-			u := n.grant(a, "u", []Cap{{"enroll", "t1"}}, 2, 10, farTerm)
-			n.next(10)
-			node := n.enroll(u, "n1", "t1")
-			n.next(10)
-			n.revoke(a, u)
-			n.next(10)
-			n.assert(a, tagOn(node, "t1", "x"))
+			k := NewEd25519("vec/rootnode")
+			o := n.op(nil, nil, op.KindEnroll)
+			o.Body.Enroll = op.Enroll{Node: k.Pub, WireGuard: wireGuard("vec/rootnode"), Name: []byte("rootnode"), Tags: noPaths, Owner: op.Owner{Area: Path("t1")}}
+			n.push(n.sign(&o, nil, k))
 		}},
 	{"a tag on a pool in force", nil, SnapAccept, "", 0, func(n *vecNet) {
 		a, _ := adminWithNode(n, wide, 10)

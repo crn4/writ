@@ -52,6 +52,17 @@ func runVectors(t *testing.T, vs []opgen.Vector) {
 			if got := errs[len(txs)-1]; got != v.Fold {
 				t.Fatalf("fold: %v, want %v", got, v.Fold)
 			}
+			for _, b := range v.After {
+				errs := make([]error, len(b.Txs))
+				if _, err := c.Replay(b.Txs, b.Time, errs); err != nil {
+					t.Fatal(err)
+				}
+				for i, err := range errs {
+					if err != nil {
+						t.Fatalf("op %d after the probe at height %d: %v", i, b.Height, err)
+					}
+				}
+			}
 		})
 	}
 }

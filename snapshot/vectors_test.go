@@ -29,6 +29,30 @@ func TestAssertVectors(t *testing.T) {
 	runVectors(t, opgen.AssertVectors())
 }
 
+func TestAssertCarriedBeforeItsNode(t *testing.T) {
+	p := DefaultParams()
+	var v opgen.Vector
+	for _, x := range opgen.AssertVectors() {
+		if x.Name == "a tag before its node's era is revoked" {
+			v = x
+		}
+	}
+	if v.Probe == nil {
+		t.Fatal("no vector a tag before its node's era is revoked")
+	}
+	b, tr, _ := vectorSnapshot(t, &v, &p, func(src sliceSource) sliceSource {
+		probe := slices.IndexFunc(src, func(e Entry) bool { return slices.Equal(e.Tx, v.Probe) })
+		node := probe - 1
+		e := src[probe]
+		e.Height, e.Time = src[node].Height, src[node].Time
+		src = slices.Delete(src, probe, probe+1)
+		return slices.Insert(src, node, e)
+	})
+	if _, err := Verify(b, &tr, &p); !errors.Is(err, ErrOpRight) {
+		t.Fatalf("a tag carried before its node is created: %v", err)
+	}
+}
+
 func runVectors(t *testing.T, vs []opgen.Vector) {
 	p := DefaultParams()
 	for _, v := range vs {
@@ -39,7 +63,7 @@ func runVectors(t *testing.T, vs []opgen.Vector) {
 				}
 				t.Skip(v.Why)
 			}
-			b, tr, st := vectorSnapshot(t, &v, &p)
+			b, tr, st := vectorSnapshot(t, &v, &p, nil)
 			if v.Fold == nil && !v.Unapplied && st.AppHash() != foldedState(t, &v).AppHash() {
 				t.Fatal("the probe forced into the state differs from the probe the fold applies")
 			}
@@ -64,7 +88,7 @@ func runVectors(t *testing.T, vs []opgen.Vector) {
 	}
 }
 
-func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params) ([]byte, Trust, *state.State) {
+func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params, edit func(src sliceSource) sliceSource) ([]byte, Trust, *state.State) {
 	t.Helper()
 	st, err := state.New(&v.Genesis)
 	if err != nil {
@@ -104,9 +128,20 @@ func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params) ([]byte, Trust, *s
 		forceOp(t, st, v.Probe, v.Time, true)
 	}
 	src = append(src, Entry{Height: v.Height, Time: v.Time, Tx: v.Probe})
+	h, tm := v.Height, v.Time
+	for _, b := range v.After {
+		for _, tx := range b.Txs {
+			forceOp(t, st, tx, b.Time, true)
+			src = append(src, Entry{Height: b.Height, Time: b.Time, Tx: tx})
+		}
+		h, tm = b.Height, b.Time
+	}
+	if edit != nil {
+		src = edit(src)
+	}
 	g := &v.Genesis
 	doc := genesisDoc(t, g.ChainID, g.Params, g.RootKeys, g.Threshold, g.Anchors)
-	h, tm := v.Height+1, v.Time+v.Later
+	h, tm = h+1, tm+v.Later
 	in := &Input{State: st, Height: h, Time: tm, AnchorsPrev: prevAnchors(t, st), Genesis: doc, Source: src}
 	f, err := Build(in, p)
 	if v.InControl || err != nil {
@@ -140,6 +175,7 @@ func foldedState(t *testing.T, v *opgen.Vector) *state.State {
 		last.Txs = append(last.Txs, l.Tx)
 	}
 	last.Txs = append(last.Txs, v.Probe)
+	blocks = append(blocks, v.After...)
 	for _, b := range blocks {
 		errs := make([]error, len(b.Txs))
 		if _, err := chain.Replay(b.Txs, b.Time, errs); err != nil {

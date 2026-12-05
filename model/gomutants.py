@@ -544,6 +544,8 @@ MUTANTS.update({
     "upgradeAnyone": [("fold/control.go", "\tif !x.actor().Root {\n\t\treturn ErrRight\n\t}\n\tif !authz.Upgrade(", "\tif !authz.Upgrade(")],
     "anchorSetAnyone": [("fold/control.go", "b *op.AnchorSet) error {\n\tif !x.actor().Root {\n\t\treturn ErrRight\n\t}\n", "b *op.AnchorSet) error {\n")],
     "assertHolderAnyFact": [("fold/facts.go", "if node != state.NoFact && !f.s.HolderInForce(node, x.t) {", "if node != state.NoFact && !f.s.FactLive(node, x.t) {")],
+    "snapAssertDeadHolder": [("snapshot/rights.go", "; !ok || !r.aliveAt(basis, tau, p) {", "; !ok || basis < 0 {")],
+    "snapAssertHolderNoBasis": [("snapshot/rights.go", "; !ok || !r.aliveAt(basis, tau, p) {", "; !ok && false || !r.aliveAt(basis, tau, p) {")],
     "idxControlAnyAuthor": [("snapshot/index.go", "\tif control(o.Kind) && !root {\n\t\treturn ErrOpAuthor", "\tif false {\n\t\treturn ErrOpAuthor")],
     "upgradeTwicePending": [("authz/bounds.go", "return !c.Pending(t) && version", "return version")],
     "upgradeAtPast": [("authz/bounds.go", "&& at > t &&", "&& at >= t &&")],
@@ -646,6 +648,8 @@ PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["idxControlAnyAuthor"] = "./snapshot/"
+PACKAGES["snapAssertDeadHolder"] = "./snapshot/"
+PACKAGES["snapAssertHolderNoBasis"] = "./snapshot/"
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestDaemon"
 PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "cmd/writ-agent"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
