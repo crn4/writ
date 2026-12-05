@@ -12,7 +12,7 @@ import (
 
 const fixtureNode = "fd51:7a2e:90c4:a4c0:22f8:7b79:3f60:a86c"
 
-func fixture(t *testing.T, name string) []byte {
+func fixture(t testing.TB, name string) []byte {
 	t.Helper()
 	b, err := os.ReadFile("testdata/" + name)
 	if err != nil {

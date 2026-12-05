@@ -18,7 +18,7 @@ import (
 	"github.com/crn4/writ/sig"
 )
 
-func pub(t *testing.T, seed string) op.PubKey {
+func pub(t testing.TB, seed string) op.PubKey {
 	t.Helper()
 	s := sha256.Sum256([]byte(seed))
 	k, err := sig.NewPrivateKey(sig.Ed25519, s[:])
@@ -33,7 +33,7 @@ func pub(t *testing.T, seed string) op.PubKey {
 	return o
 }
 
-func valid(t *testing.T) *Bundle {
+func valid(t testing.TB) *Bundle {
 	t.Helper()
 	g := genesis.Genesis{ChainID: "writ-test", Time: 1_800_000_000, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(pub(t, "root"))},
