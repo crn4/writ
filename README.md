@@ -48,6 +48,7 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 ./check.sh full       # the same without -short (CometBFT networks included)
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
+WRIT_BENCH_LIMIT=600 bench/bench.sh codec   # stop the run after 600 s (whole seconds, default 1200)
 ```
 
 ## CLI

@@ -323,13 +323,14 @@ func BenchmarkRespond256(b *testing.B) {
 		name  string
 		query []byte
 		an    uint16
+		rcode byte
 	}{
-		{"aaaa", ask{name: "nbja.area.writ.internal", opt: opt(0)}.bytes(), 1},
-		{"a", ask{name: "nbja.area.writ.internal", qtype: typeA, opt: opt(0)}.bytes(), 0},
-		{"miss", ask{name: "nzzz.area.writ.internal", opt: opt(0)}.bytes(), 0},
+		{"aaaa", ask{name: "nbja.area.writ.internal", opt: opt(0)}.bytes(), 1, rcodeOK},
+		{"nodata", ask{name: "nbja.area.writ.internal", qtype: typeA, opt: opt(0)}.bytes(), 0, rcodeOK},
+		{"miss", ask{name: "nzzz.area.writ.internal", opt: opt(0)}.bytes(), 0, rcodeNXDomain},
 	} {
 		out := Respond(tb, zone, c.query, buf[:])
-		if len(out) < headerLen || binary.BigEndian.Uint16(out[6:]) != c.an {
+		if len(out) < headerLen || binary.BigEndian.Uint16(out[6:]) != c.an || out[3]&0xf != c.rcode {
 			b.Fatalf("%s: reply %x", c.name, out)
 		}
 		b.Run(c.name, func(b *testing.B) {

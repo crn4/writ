@@ -2,89 +2,89 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/follow
 cpu: Apple M2 Pro
-BenchmarkTick-4           	    4162	    263880 ns/op	    4876 B/op	      30 allocs/op
-BenchmarkTick-4           	    4498	    274291 ns/op	    4873 B/op	      30 allocs/op
-BenchmarkTick-4           	    4309	    264688 ns/op	    4874 B/op	      30 allocs/op
-BenchmarkTick-4           	    3786	    271540 ns/op	    4879 B/op	      30 allocs/op
-BenchmarkTick-4           	    4287	    262563 ns/op	    4875 B/op	      30 allocs/op
-BenchmarkTick-4           	    4728	    270025 ns/op	    4871 B/op	      30 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 222272608 ns/op	         3.000 pages	11141291 B/op	    7823 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 224676942 ns/op	         3.000 pages	11140004 B/op	    7819 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 221900500 ns/op	         3.000 pages	11141291 B/op	    7823 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 222233467 ns/op	         3.000 pages	11141313 B/op	    7823 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 222822734 ns/op	         3.000 pages	11140113 B/op	    7819 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 224378200 ns/op	         3.000 pages	11140033 B/op	    7819 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 137674273 ns/op	         1.000 pages	 2480401 B/op	    3536 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 138142963 ns/op	         1.000 pages	 2479763 B/op	    3534 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 137748171 ns/op	         1.000 pages	 2480417 B/op	    3536 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 138006565 ns/op	         1.000 pages	 2481072 B/op	    3538 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 137844755 ns/op	         1.000 pages	 2480430 B/op	    3536 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 137838495 ns/op	         1.000 pages	 2480343 B/op	    3536 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 141144143 ns/op	         1.000 pages	 2566372 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 141432245 ns/op	         1.000 pages	 2565804 B/op	    3601 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 141627264 ns/op	         1.000 pages	 2566372 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 141627338 ns/op	         1.000 pages	 2566376 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 141417560 ns/op	         1.000 pages	 2565718 B/op	    3601 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 140949833 ns/op	         1.000 pages	 2565716 B/op	    3601 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 431739834 ns/op	         3.000 pages	11143570 B/op	    7830 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 433288111 ns/op	         3.000 pages	11143752 B/op	    7831 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 430932778 ns/op	         3.000 pages	11147677 B/op	    7844 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 431611181 ns/op	         3.000 pages	11143570 B/op	    7830 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 429441375 ns/op	         3.000 pages	11147650 B/op	    7844 allocs/op
-BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 432012805 ns/op	         3.000 pages	11147672 B/op	    7844 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 241730675 ns/op	         1.000 pages	 2481468 B/op	    3540 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 241185175 ns/op	         1.000 pages	 2482646 B/op	    3543 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 241109092 ns/op	         1.000 pages	 2479113 B/op	    3532 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 241295658 ns/op	         1.000 pages	 2479113 B/op	    3532 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 241453483 ns/op	         1.000 pages	 2479113 B/op	    3532 allocs/op
-BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 240599408 ns/op	         1.000 pages	 2481468 B/op	    3540 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 244362300 ns/op	         1.000 pages	 2566286 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 246305467 ns/op	         1.000 pages	 2566289 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 245922775 ns/op	         1.000 pages	 2567470 B/op	    3607 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 245414967 ns/op	         1.000 pages	 2566289 B/op	    3603 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 244934492 ns/op	         1.000 pages	 2565105 B/op	    3599 allocs/op
-BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 244905534 ns/op	         1.000 pages	 2565108 B/op	    3599 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 222305666 ns/op	         3.000 pages	11140136 B/op	    7822 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 221471317 ns/op	         3.000 pages	11137796 B/op	    7815 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 221076075 ns/op	         3.000 pages	11137828 B/op	    7815 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       4	 259100844 ns/op	         3.000 pages	11139296 B/op	    7819 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 222002683 ns/op	         3.000 pages	11138980 B/op	    7818 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 222441383 ns/op	         3.000 pages	11138980 B/op	    7818 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 137678588 ns/op	         1.000 pages	 2479834 B/op	    3536 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 138666699 ns/op	         1.000 pages	 2479834 B/op	    3536 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 137820283 ns/op	         1.000 pages	 2480458 B/op	    3538 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 137702569 ns/op	         1.000 pages	 2480474 B/op	    3538 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 137811102 ns/op	         1.000 pages	 2480458 B/op	    3538 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 137493213 ns/op	         1.000 pages	 2479834 B/op	    3536 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 141536718 ns/op	         1.000 pages	 2565918 B/op	    3603 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 141719977 ns/op	         1.000 pages	 2565830 B/op	    3603 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 141280917 ns/op	         1.000 pages	 2567115 B/op	    3606 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 141482158 ns/op	         1.000 pages	 2565828 B/op	    3603 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 141520306 ns/op	         1.000 pages	 2565830 B/op	    3603 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 141289866 ns/op	         1.000 pages	 2566470 B/op	    3605 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 432492903 ns/op	         3.000 pages	11143698 B/op	    7832 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 432897125 ns/op	         3.000 pages	11137933 B/op	    7815 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 430061570 ns/op	         3.000 pages	11141778 B/op	    7827 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 434479763 ns/op	         3.000 pages	11137933 B/op	    7815 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 429008250 ns/op	         3.000 pages	11137938 B/op	    7815 allocs/op
-BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 430633084 ns/op	         3.000 pages	11143693 B/op	    7832 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 241074925 ns/op	         1.000 pages	 2479241 B/op	    3534 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 241197617 ns/op	         1.000 pages	 2479241 B/op	    3534 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 241319892 ns/op	         1.000 pages	 2481548 B/op	    3541 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 240738725 ns/op	         1.000 pages	 2479241 B/op	    3534 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 241226458 ns/op	         1.000 pages	 2479241 B/op	    3534 allocs/op
-BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 240556591 ns/op	         1.000 pages	 2480393 B/op	    3537 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 245387633 ns/op	         1.000 pages	 2566395 B/op	    3604 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 245193617 ns/op	         1.000 pages	 2566392 B/op	    3604 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 247350625 ns/op	         1.000 pages	 2567547 B/op	    3608 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 250733450 ns/op	         1.000 pages	 2568702 B/op	    3611 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 243849942 ns/op	         1.000 pages	 2568699 B/op	    3611 allocs/op
-BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 247037825 ns/op	         1.000 pages	 2565233 B/op	    3601 allocs/op
-BenchmarkVerifyCommit-4                                   	   13791	     86630 ns/op	       6 B/op	       0 allocs/op
-BenchmarkVerifyCommit-4                                   	   13534	     87241 ns/op	       6 B/op	       0 allocs/op
-BenchmarkVerifyCommit-4                                   	   13827	     87656 ns/op	       6 B/op	       0 allocs/op
-BenchmarkVerifyCommit-4                                   	   13856	     87490 ns/op	       6 B/op	       0 allocs/op
-BenchmarkVerifyCommit-4                                   	   13731	     87852 ns/op	       5 B/op	       0 allocs/op
-BenchmarkVerifyCommit-4                                   	   13719	     87702 ns/op	       6 B/op	       0 allocs/op
+BenchmarkTick-4           	    4518	    270257 ns/op	    4873 B/op	      30 allocs/op
+BenchmarkTick-4           	    4531	    283279 ns/op	    4873 B/op	      30 allocs/op
+BenchmarkTick-4           	    4252	    268287 ns/op	    4875 B/op	      30 allocs/op
+BenchmarkTick-4           	    4564	    267240 ns/op	    4872 B/op	      30 allocs/op
+BenchmarkTick-4           	    4143	    266771 ns/op	    4876 B/op	      30 allocs/op
+BenchmarkTick-4           	    4533	    269056 ns/op	    4873 B/op	      30 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 226068425 ns/op	         3.000 pages	11253470 B/op	    8826 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 227968116 ns/op	         3.000 pages	11252318 B/op	    8823 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 226040325 ns/op	         3.000 pages	11252209 B/op	    8822 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 226581875 ns/op	         3.000 pages	11252318 B/op	    8823 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 226133183 ns/op	         3.000 pages	11253470 B/op	    8826 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=0s-4         	       5	 226839008 ns/op	         3.000 pages	11252209 B/op	    8822 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 122857227 ns/op	         1.000 pages	 2592517 B/op	    4538 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 122472250 ns/op	         1.000 pages	 2591237 B/op	    4534 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 122571667 ns/op	         1.000 pages	 2593157 B/op	    4540 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 123410273 ns/op	         1.000 pages	 2591877 B/op	    4536 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 123621282 ns/op	         1.000 pages	 2593157 B/op	    4540 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=0s-4        	       9	 126972157 ns/op	         1.000 pages	 2592458 B/op	    4538 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 125863016 ns/op	         1.000 pages	 2677916 B/op	    4603 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 126206443 ns/op	         1.000 pages	 2677918 B/op	    4603 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 125193198 ns/op	         1.000 pages	 2679362 B/op	    4607 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       9	 126390088 ns/op	         1.000 pages	 2678532 B/op	    4605 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 126477114 ns/op	         1.000 pages	 2678640 B/op	    4605 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=0s-4      	       8	 126682932 ns/op	         1.000 pages	 2677916 B/op	    4603 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 431407987 ns/op	         3.000 pages	11249944 B/op	    8816 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 439002472 ns/op	         3.000 pages	11255666 B/op	    8832 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 431806027 ns/op	         3.000 pages	11253954 B/op	    8827 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 434848680 ns/op	         3.000 pages	11257800 B/op	    8839 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 431685583 ns/op	         3.000 pages	11255709 B/op	    8832 allocs/op
+BenchmarkStart/empty=10000/ops=1000/cold/rtt=50ms-4       	       3	 430472223 ns/op	         3.000 pages	11255885 B/op	    8833 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 226090342 ns/op	         1.000 pages	 2593545 B/op	    4541 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 226092850 ns/op	         1.000 pages	 2593545 B/op	    4541 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 225389575 ns/op	         1.000 pages	 2593545 B/op	    4541 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 225369600 ns/op	         1.000 pages	 2591241 B/op	    4534 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 224205209 ns/op	         1.000 pages	 2593545 B/op	    4541 allocs/op
+BenchmarkStart/empty=10000/ops=1000/quiet/rtt=50ms-4      	       5	 225199892 ns/op	         1.000 pages	 2592393 B/op	    4537 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 228377417 ns/op	         1.000 pages	 2677233 B/op	    4601 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 229904241 ns/op	         1.000 pages	 2679553 B/op	    4608 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 228706067 ns/op	         1.000 pages	 2679547 B/op	    4608 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 230190359 ns/op	         1.000 pages	 2677233 B/op	    4601 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 227401283 ns/op	         1.000 pages	 2677236 B/op	    4601 allocs/op
+BenchmarkStart/empty=10000/ops=1000/changed/rtt=50ms-4    	       5	 229111708 ns/op	         1.000 pages	 2680699 B/op	    4611 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       4	 261465709 ns/op	         3.000 pages	11251072 B/op	    8816 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 227924575 ns/op	         3.000 pages	11249572 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 226503683 ns/op	         3.000 pages	11250750 B/op	    8815 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 234038358 ns/op	         3.000 pages	11249572 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 228084209 ns/op	         3.000 pages	11251931 B/op	    8819 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=0s-4        	       5	 227723100 ns/op	         3.000 pages	11249572 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 123127569 ns/op	         1.000 pages	 2591720 B/op	    4534 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 122523231 ns/op	         1.000 pages	 2592375 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 123504324 ns/op	         1.000 pages	 2591720 B/op	    4534 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 122725935 ns/op	         1.000 pages	 2592359 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 123109278 ns/op	         1.000 pages	 2592375 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=0s-4       	       9	 122481005 ns/op	         1.000 pages	 2593029 B/op	    4538 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 125841208 ns/op	         1.000 pages	 2677806 B/op	    4601 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 126699854 ns/op	         1.000 pages	 2677806 B/op	    4601 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       9	 126871667 ns/op	         1.000 pages	 2678370 B/op	    4603 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 126616333 ns/op	         1.000 pages	 2677806 B/op	    4601 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 131798719 ns/op	         1.000 pages	 2678562 B/op	    4604 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=0s-4     	       8	 126514333 ns/op	         1.000 pages	 2678542 B/op	    4604 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 431033875 ns/op	         3.000 pages	11249682 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 443346222 ns/op	         3.000 pages	11249677 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 434311639 ns/op	         3.000 pages	11253608 B/op	    8824 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 435021624 ns/op	         3.000 pages	11255570 B/op	    8830 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 433461153 ns/op	         3.000 pages	11253602 B/op	    8824 allocs/op
+BenchmarkStart/empty=100000/ops=1000/cold/rtt=50ms-4      	       3	 433653528 ns/op	         3.000 pages	11249677 B/op	    8811 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 224856492 ns/op	         1.000 pages	 2591113 B/op	    4532 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 224812892 ns/op	         1.000 pages	 2594646 B/op	    4543 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 224855200 ns/op	         1.000 pages	 2593468 B/op	    4540 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 225139400 ns/op	         1.000 pages	 2592291 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 226004583 ns/op	         1.000 pages	 2592291 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/quiet/rtt=50ms-4     	       5	 225002017 ns/op	         1.000 pages	 2592291 B/op	    4536 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 229908292 ns/op	         1.000 pages	 2680651 B/op	    4610 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 246024383 ns/op	         1.000 pages	 2680648 B/op	    4610 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 230232517 ns/op	         1.000 pages	 2678286 B/op	    4603 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 229079700 ns/op	         1.000 pages	 2677105 B/op	    4599 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 229687584 ns/op	         1.000 pages	 2677108 B/op	    4599 allocs/op
+BenchmarkStart/empty=100000/ops=1000/changed/rtt=50ms-4   	       5	 233491717 ns/op	         1.000 pages	 2679470 B/op	    4607 allocs/op
+BenchmarkVerifyCommit-4                                   	   13308	     90182 ns/op	       6 B/op	       0 allocs/op
+BenchmarkVerifyCommit-4                                   	   13240	     89955 ns/op	       6 B/op	       0 allocs/op
+BenchmarkVerifyCommit-4                                   	   13257	     91258 ns/op	       5 B/op	       0 allocs/op
+BenchmarkVerifyCommit-4                                   	   13246	     89545 ns/op	       6 B/op	       0 allocs/op
+BenchmarkVerifyCommit-4                                   	   13074	     90727 ns/op	       6 B/op	       0 allocs/op
+BenchmarkVerifyCommit-4                                   	   13212	     91671 ns/op	       5 B/op	       0 allocs/op
 PASS
-ok  	github.com/crn4/writ/follow	524.483s
+ok  	github.com/crn4/writ/follow	516.332s
