@@ -2,11 +2,11 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/keyfile
 cpu: Apple M2 Pro
-BenchmarkOpenDefault-4   	      31	  33740374 ns/op	67117836 B/op	      84 allocs/op
-BenchmarkOpenDefault-4   	      34	  33869745 ns/op	67115624 B/op	      79 allocs/op
-BenchmarkOpenDefault-4   	      36	  33394735 ns/op	67115582 B/op	      79 allocs/op
-BenchmarkOpenDefault-4   	      34	  33900036 ns/op	67115713 B/op	      79 allocs/op
-BenchmarkOpenDefault-4   	      34	  33961839 ns/op	67115585 B/op	      79 allocs/op
-BenchmarkOpenDefault-4   	      34	  34507289 ns/op	67115579 B/op	      79 allocs/op
+BenchmarkOpenDefault-4   	      31	  34608648 ns/op	67117132 B/op	      82 allocs/op
+BenchmarkOpenDefault-4   	      33	  33905500 ns/op	67116280 B/op	      80 allocs/op
+BenchmarkOpenDefault-4   	      33	  33923501 ns/op	67115610 B/op	      79 allocs/op
+BenchmarkOpenDefault-4   	      34	  33904949 ns/op	67115576 B/op	      79 allocs/op
+BenchmarkOpenDefault-4   	      34	  34861585 ns/op	67115572 B/op	      79 allocs/op
+BenchmarkOpenDefault-4   	      34	  34174368 ns/op	67115579 B/op	      79 allocs/op
 PASS
-ok  	github.com/crn4/writ/keyfile	7.435s
+ok  	github.com/crn4/writ/keyfile	7.283s

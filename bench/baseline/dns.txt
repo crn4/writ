@@ -1,0 +1,42 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/dns
+cpu: Apple M2 Pro
+BenchmarkRespond-4      	10308499	       114.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond-4      	10571638	       127.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond-4      	10193000	       116.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond-4      	10513615	       114.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond-4      	10464006	       117.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond-4      	10465165	       114.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13189434	        91.72 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13116550	        91.83 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13095789	        91.41 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13107775	        91.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13115918	        91.44 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/aaaa-4         	13104656	        91.98 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13678856	        88.00 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13530044	        88.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13725382	        88.11 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13529288	        88.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13627994	        87.89 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/a-4            	13638842	        88.08 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14651522	        82.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14680926	        82.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14700897	        82.53 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14562951	        82.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14642925	        82.51 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRespond256/miss-4         	14576646	        82.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkBuild256-4                	   65541	     18483 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild256-4                	   66206	     18379 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild256-4                	   65601	     18328 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild256-4                	   64512	     18357 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild256-4                	   66325	     18482 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild256-4                	   65414	     18333 ns/op	   24912 B/op	      22 allocs/op
+BenchmarkBuild-4                   	     709	   1703751 ns/op	 1697237 B/op	      44 allocs/op
+BenchmarkBuild-4                   	     703	   1712620 ns/op	 1697236 B/op	      44 allocs/op
+BenchmarkBuild-4                   	     699	   1711815 ns/op	 1697234 B/op	      44 allocs/op
+BenchmarkBuild-4                   	     704	   1708204 ns/op	 1697237 B/op	      44 allocs/op
+BenchmarkBuild-4                   	     696	   1714227 ns/op	 1697236 B/op	      44 allocs/op
+BenchmarkBuild-4                   	     699	   1705333 ns/op	 1697236 B/op	      44 allocs/op
+PASS
+ok  	github.com/crn4/writ/dns	43.662s

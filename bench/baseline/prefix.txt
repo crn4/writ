@@ -1,0 +1,24 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/prefix
+cpu: Apple M2 Pro
+BenchmarkBuild256-4   	   28615	     42203 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkBuild256-4   	   28389	     42348 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkBuild256-4   	   28136	     42669 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkBuild256-4   	   27874	     43057 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkBuild256-4   	   27949	     42751 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkBuild256-4   	   28260	     42874 ns/op	  243688 B/op	      15 allocs/op
+BenchmarkLookup/trie-4         	12795802	        94.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/trie-4         	12737580	        94.42 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/trie-4         	12706905	        94.78 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/trie-4         	12751476	        94.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/trie-4         	12745206	        94.64 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/trie-4         	12672496	        94.66 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  565502	      2105 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  560925	      2102 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  565729	      2456 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  574144	      2103 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  564912	      2114 ns/op	       0 B/op	       0 allocs/op
+BenchmarkLookup/linear-4       	  575514	      2104 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/prefix	22.022s

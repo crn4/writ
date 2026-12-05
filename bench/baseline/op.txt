@@ -2,29 +2,29 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/op
 cpu: Apple M2 Pro
-BenchmarkDecodeEnroll-4     	 6312688	       182.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeEnroll-4     	 6636034	       181.8 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeEnroll-4     	 6612854	       181.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeEnroll-4     	 6609597	       181.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeEnroll-4     	 6631639	       181.1 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeEnroll-4     	 6620048	       180.5 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3537843	       340.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3511778	       359.6 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3548103	       339.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3547236	       339.3 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3537758	       339.8 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecodeGrant-4      	 3534022	       339.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7958995	       150.9 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7877071	       152.7 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7969160	       149.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7911278	       155.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7976977	       151.0 ns/op	       0 B/op	       0 allocs/op
-BenchmarkSignedID-4         	 7908478	       151.4 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22313179	        53.69 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22201869	        53.75 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22296819	        53.80 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22104349	        53.82 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22187638	        53.98 ns/op	       0 B/op	       0 allocs/op
-BenchmarkAppendEnvelope-4   	22144816	        53.59 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6332569	       189.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6375862	       189.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6341577	       188.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6304783	       190.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6384594	       189.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeEnroll-4     	 6378592	       189.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3686676	       326.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3648254	       329.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3649749	       329.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3640102	       329.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3637508	       329.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeGrant-4      	 3646695	       329.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7496428	       157.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7630887	       157.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7663434	       157.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7589552	       157.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7621944	       156.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSignedID-4         	 7703197	       156.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21685914	        55.29 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21823092	        55.44 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21578432	        55.15 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21687204	        55.21 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21526641	        55.34 ns/op	       0 B/op	       0 allocs/op
+BenchmarkAppendEnvelope-4   	21604023	        55.30 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/crn4/writ/op	28.959s
+ok  	github.com/crn4/writ/op	29.024s

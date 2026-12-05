@@ -2,29 +2,122 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/anchor
 cpu: Apple M2 Pro
-BenchmarkFinalizeBlock100-4   	     100	  11431891 ns/op	  469158 B/op	     763 allocs/op
-BenchmarkFinalizeBlock100-4   	     100	  11464439 ns/op	  469159 B/op	     763 allocs/op
-BenchmarkFinalizeBlock100-4   	     100	  11482369 ns/op	  469156 B/op	     763 allocs/op
-BenchmarkFinalizeBlock100-4   	     100	  11565061 ns/op	  469161 B/op	     763 allocs/op
-BenchmarkFinalizeBlock100-4   	     100	  11720302 ns/op	  469161 B/op	     763 allocs/op
-BenchmarkFinalizeBlock100-4   	      98	  11811389 ns/op	  469160 B/op	     763 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11754682 ns/op	  453143 B/op	     651 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11496268 ns/op	  453141 B/op	     651 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11431416 ns/op	  453144 B/op	     651 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11483443 ns/op	  453142 B/op	     651 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11502196 ns/op	  453142 B/op	     651 allocs/op
-BenchmarkChainFinalize100-4   	     100	  11494943 ns/op	  453199 B/op	     651 allocs/op
-BenchmarkSave100-4            	     192	   6574377 ns/op	  239109 B/op	     354 allocs/op
-BenchmarkSave100-4            	     181	   6357203 ns/op	  239107 B/op	     354 allocs/op
-BenchmarkSave100-4            	     212	   5848007 ns/op	  239117 B/op	     354 allocs/op
-BenchmarkSave100-4            	     188	   6231093 ns/op	  239121 B/op	     354 allocs/op
-BenchmarkSave100-4            	     194	   6485702 ns/op	  239107 B/op	     354 allocs/op
-BenchmarkSave100-4            	     184	   6551424 ns/op	  239115 B/op	     354 allocs/op
-BenchmarkLoad100-4            	    8833	    127029 ns/op	  161600 B/op	     256 allocs/op
-BenchmarkLoad100-4            	    9582	    126139 ns/op	  161601 B/op	     256 allocs/op
-BenchmarkLoad100-4            	    9709	    131223 ns/op	  161600 B/op	     256 allocs/op
-BenchmarkLoad100-4            	    8823	    135761 ns/op	  161600 B/op	     256 allocs/op
-BenchmarkLoad100-4            	    8810	    134697 ns/op	  161600 B/op	     256 allocs/op
-BenchmarkLoad100-4            	    8518	    132970 ns/op	  161600 B/op	     256 allocs/op
+BenchmarkFinalizeBlock100-4   	      97	  11956124 ns/op	  578242 B/op	     567 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  11980000 ns/op	  578245 B/op	     567 allocs/op
+BenchmarkFinalizeBlock100-4   	      99	  11944245 ns/op	  578240 B/op	     567 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  12051427 ns/op	  578240 B/op	     567 allocs/op
+BenchmarkFinalizeBlock100-4   	      98	  12005698 ns/op	  578241 B/op	     567 allocs/op
+BenchmarkFinalizeBlock100-4   	     100	  12576252 ns/op	  578240 B/op	     567 allocs/op
+BenchmarkChainFinalize100-4   	      99	  13117094 ns/op	  436976 B/op	     427 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11867455 ns/op	  436976 B/op	     427 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11844007 ns/op	  436978 B/op	     427 allocs/op
+BenchmarkChainFinalize100-4   	      99	  11779787 ns/op	  436976 B/op	     427 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11849831 ns/op	  436976 B/op	     427 allocs/op
+BenchmarkChainFinalize100-4   	     100	  11929540 ns/op	  436976 B/op	     427 allocs/op
+BenchmarkSnapshot100-4        	      97	  12296960 ns/op	 1225852 B/op	     562 allocs/op
+BenchmarkSnapshot100-4        	     100	  11785863 ns/op	 1226192 B/op	     563 allocs/op
+BenchmarkSnapshot100-4        	      99	  12348965 ns/op	 1226465 B/op	     564 allocs/op
+BenchmarkSnapshot100-4        	      90	  12242211 ns/op	 1226746 B/op	     564 allocs/op
+BenchmarkSnapshot100-4        	      87	  12329939 ns/op	 1226833 B/op	     564 allocs/op
+BenchmarkSnapshot100-4        	      96	  12535304 ns/op	 1226602 B/op	     564 allocs/op
+BenchmarkLoad100-4            	     145	   8191700 ns/op	 1321393 B/op	     851 allocs/op
+BenchmarkLoad100-4            	     146	   8205182 ns/op	 1321687 B/op	     852 allocs/op
+BenchmarkLoad100-4            	     146	   8162745 ns/op	 1321239 B/op	     850 allocs/op
+BenchmarkLoad100-4            	     148	   8078602 ns/op	 1321599 B/op	     851 allocs/op
+BenchmarkLoad100-4            	     145	   8192901 ns/op	 1321485 B/op	     851 allocs/op
+BenchmarkLoad100-4            	     146	   8171678 ns/op	 1321355 B/op	     851 allocs/op
+BenchmarkColdServe/ops=1000-4 	     128	   9388058 ns/op	         0.6189 MB	       500.0 opblocks	         1.000 pages	15487476 B/op	  101226 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 173.392916ms
+BenchmarkColdServe/ops=1000-4 	     129	   9168797 ns/op	         0.6199 MB	       500.0 opblocks	         1.000 pages	15484642 B/op	  101340 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 157.438083ms
+BenchmarkColdServe/ops=1000-4 	     129	   9200603 ns/op	         0.6187 MB	       500.0 opblocks	         1.000 pages	15468265 B/op	  101105 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 150.89625ms
+BenchmarkColdServe/ops=1000-4 	     129	   9135465 ns/op	         0.6256 MB	       500.0 opblocks	         1.000 pages	15533406 B/op	  101096 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 158.884542ms
+BenchmarkColdServe/ops=1000-4 	     128	   9185497 ns/op	         0.6222 MB	       500.0 opblocks	         1.000 pages	15469346 B/op	  100974 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 151.284167ms
+BenchmarkColdServe/ops=1000-4 	     130	   9063322 ns/op	         0.6206 MB	       500.0 opblocks	         1.000 pages	15465378 B/op	  100991 allocs/op
+--- BENCH: BenchmarkColdServe/ops=1000-4
+    cold_bench_test.go:133: stored 5511 blocks, 500 with operations, in 159.708708ms
+BenchmarkColdServe/ops=10000-4         	       9	 114190565 ns/op	         6.219 MB	      5000 opblocks	        10.00 pages	169697387 B/op	 1122105 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.937504625s
+BenchmarkColdServe/ops=10000-4         	       9	 113452944 ns/op	         6.222 MB	      5000 opblocks	        10.00 pages	168288420 B/op	 1119759 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.909205291s
+BenchmarkColdServe/ops=10000-4         	       9	 112735384 ns/op	         6.222 MB	      5000 opblocks	        10.00 pages	169497666 B/op	 1127287 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.868851833s
+BenchmarkColdServe/ops=10000-4         	       9	 116028981 ns/op	         6.216 MB	      5000 opblocks	        10.00 pages	170233914 B/op	 1129200 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.915600167s
+BenchmarkColdServe/ops=10000-4         	       9	 114409389 ns/op	         6.218 MB	      5000 opblocks	        10.00 pages	170512840 B/op	 1128613 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.909388875s
+BenchmarkColdServe/ops=10000-4         	       9	 113099884 ns/op	         6.228 MB	      5000 opblocks	        10.00 pages	171038736 B/op	 1133506 allocs/op
+--- BENCH: BenchmarkColdServe/ops=10000-4
+    cold_bench_test.go:133: stored 55011 blocks, 5000 with operations, in 2.892703083s
+BenchmarkColdServe/ops=100000-4        	       1	2981600333 ns/op	        62.37 MB	     50000 opblocks	        98.00 pages	1558983160 B/op	10363211 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m4.327652167s
+BenchmarkColdServe/ops=100000-4        	       1	2983756375 ns/op	        62.38 MB	     50000 opblocks	        98.00 pages	1559347656 B/op	10362719 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m4.324911375s
+BenchmarkColdServe/ops=100000-4        	       1	2245002791 ns/op	        62.40 MB	     50000 opblocks	        98.00 pages	1557716440 B/op	10362406 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m6.826270417s
+BenchmarkColdServe/ops=100000-4        	       1	2426903584 ns/op	        62.37 MB	     50000 opblocks	        98.00 pages	1588880216 B/op	10433114 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m5.152854042s
+BenchmarkColdServe/ops=100000-4        	       1	2189324166 ns/op	        62.42 MB	     50000 opblocks	        98.00 pages	1559794336 B/op	10362690 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m5.940248333s
+BenchmarkColdServe/ops=100000-4        	       1	2441097750 ns/op	        62.38 MB	     50000 opblocks	        98.00 pages	1594335728 B/op	10491751 allocs/op
+--- BENCH: BenchmarkColdServe/ops=100000-4
+    cold_bench_test.go:133: stored 550011 blocks, 50000 with operations, in 1m5.836814667s
 PASS
-ok  	github.com/crn4/writ/anchor	32.573s
+ok  	github.com/crn4/writ/anchor	488.201s
+?   	github.com/crn4/writ/anchor/anchortest	[no test files]
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/anchor/cmtblock
+cpu: Apple M2 Pro
+BenchmarkVerifyOurs1-4        	   35326	     31248 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs1-4        	   39519	     30246 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs1-4        	   39818	     30143 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs1-4        	   39859	     30047 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs1-4        	   39972	     30040 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs1-4        	   39730	     30282 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13954	     85886 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13968	     85943 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13968	     85976 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13908	     86165 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13964	     86003 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyOurs4-4        	   13974	     85856 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyComet1-4       	   38017	     31524 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet1-4       	   38010	     31697 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet1-4       	   38179	     31557 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet1-4       	   38248	     31479 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet1-4       	   37990	     31557 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet1-4       	   38000	     31624 ns/op	    2504 B/op	      55 allocs/op
+BenchmarkVerifyComet4-4       	   14901	     80733 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkVerifyComet4-4       	   14880	     80632 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkVerifyComet4-4       	   14792	     81082 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkVerifyComet4-4       	   14845	     80864 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkVerifyComet4-4       	   14824	     80942 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkVerifyComet4-4       	   14829	     80893 ns/op	   15792 B/op	     100 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13926	     86221 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13954	     86011 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13923	     86191 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13887	     86229 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13947	     85995 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAndVerify4-4   	   13933	     86095 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/anchor/cmtblock	36.671s
+PASS
+ok  	github.com/crn4/writ/anchor/limit	0.266s

@@ -1,0 +1,54 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/endpoint
+cpu: Apple M2 Pro
+BenchmarkVerify-4              	   25210	     47669 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify-4              	   25503	     47002 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify-4              	   25548	     47091 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify-4              	   25268	     47479 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify-4              	   25267	     47540 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify-4              	   25306	     47401 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyP256-4          	   21470	     55970 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4          	   21522	     55799 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4          	   21579	     55710 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4          	   21604	     55645 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4          	   21530	     55788 ns/op	     624 B/op	      10 allocs/op
+BenchmarkVerifyP256-4          	   21567	     55632 ns/op	     624 B/op	      10 allocs/op
+BenchmarkDecodeQuery256-4      	  436563	      2812 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkDecodeQuery256-4      	  448417	      2831 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkDecodeQuery256-4      	  416233	      2827 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkDecodeQuery256-4      	  433651	      2836 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkDecodeQuery256-4      	  404865	      2847 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkDecodeQuery256-4      	  420590	      2823 ns/op	    8224 B/op	       2 allocs/op
+BenchmarkVerifyQuery256-4      	   22213	     53973 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyQuery256-4      	   22261	     53825 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyQuery256-4      	   22447	     53450 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyQuery256-4      	   22386	     53669 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyQuery256-4      	   22341	     53701 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyQuery256-4      	   22208	     54062 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeAnswer256-4     	   46412	     25880 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeAnswer256-4     	   45433	     25998 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeAnswer256-4     	   46494	     25818 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeAnswer256-4     	   46986	     25849 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeAnswer256-4     	   46707	     26170 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeAnswer256-4     	   46798	     26525 ns/op	  114688 B/op	     257 allocs/op
+BenchmarkDecodeRecord-4        	12011706	       100.5 ns/op	      32 B/op	       1 allocs/op
+BenchmarkDecodeRecord-4        	11907207	       100.8 ns/op	      32 B/op	       1 allocs/op
+BenchmarkDecodeRecord-4        	11914369	       103.3 ns/op	      32 B/op	       1 allocs/op
+BenchmarkDecodeRecord-4        	11534354	       106.4 ns/op	      32 B/op	       1 allocs/op
+BenchmarkDecodeRecord-4        	11937867	       100.7 ns/op	      32 B/op	       1 allocs/op
+BenchmarkDecodeRecord-4        	11946553	       100.7 ns/op	      32 B/op	       1 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25062	     48085 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25159	     47794 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25146	     47810 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25234	     47613 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25094	     47773 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerifyMemberQuery-4   	   25132	     47777 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeMemberQuery-4   	 8124168	       147.0 ns/op	      64 B/op	       1 allocs/op
+BenchmarkDecodeMemberQuery-4   	 8204480	       151.5 ns/op	      64 B/op	       1 allocs/op
+BenchmarkDecodeMemberQuery-4   	 7930932	       147.6 ns/op	      64 B/op	       1 allocs/op
+BenchmarkDecodeMemberQuery-4   	 8206194	       147.1 ns/op	      64 B/op	       1 allocs/op
+BenchmarkDecodeMemberQuery-4   	 8191330	       147.0 ns/op	      64 B/op	       1 allocs/op
+BenchmarkDecodeMemberQuery-4   	 8179833	       147.1 ns/op	      64 B/op	       1 allocs/op
+PASS
+ok  	github.com/crn4/writ/endpoint	58.188s

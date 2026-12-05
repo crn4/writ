@@ -2,17 +2,17 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/codec
 cpu: Apple M2 Pro
-BenchmarkEncode-4   	86749077	        11.69 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEncode-4   	100000000	        11.33 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEncode-4   	100000000	        11.39 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEncode-4   	100000000	        11.38 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEncode-4   	100000000	        11.42 ns/op	       0 B/op	       0 allocs/op
-BenchmarkEncode-4   	100000000	        11.36 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	31552756	        38.91 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	30586040	        39.20 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	30091275	        38.91 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	29953010	        39.38 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	31116262	        42.88 ns/op	       0 B/op	       0 allocs/op
-BenchmarkDecode-4   	30704377	        38.84 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.55 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.46 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.51 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.43 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEncode-4   	100000000	        11.47 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	30639796	        39.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	31030837	        39.63 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	30101528	        40.24 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	29899586	        40.34 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	29522079	        40.25 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecode-4   	30206061	        39.97 ns/op	       0 B/op	       0 allocs/op
 PASS
-ok  	github.com/crn4/writ/codec	14.152s
+ok  	github.com/crn4/writ/codec	14.235s

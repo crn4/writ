@@ -1,0 +1,42 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/crn4/writ/block
+cpu: Apple M2 Pro
+BenchmarkVerify1-4        	   39784	     30175 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify1-4        	   39769	     30271 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify1-4        	   40011	     30077 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify1-4        	   39968	     30072 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify1-4        	   40020	     29982 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify1-4        	   39814	     30122 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14052	     85473 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14005	     85530 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14032	     85426 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14031	     85495 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14000	     85670 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify4-4        	   14062	     85274 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8379	    142325 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8497	    141842 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8389	    142484 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8410	    141747 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8460	    141922 ns/op	       0 B/op	       0 allocs/op
+BenchmarkVerify7-4        	    8326	    141958 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDataHash100-4    	   44017	     27261 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkDataHash100-4    	   44032	     27245 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkDataHash100-4    	   43868	     27256 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkDataHash100-4    	   43828	     27277 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkDataHash100-4    	   44179	     27300 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkDataHash100-4    	   43917	     27192 ns/op	    3200 B/op	       1 allocs/op
+BenchmarkHeaderHash-4     	  641972	      1881 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderHash-4     	  632962	      1887 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderHash-4     	  629650	      1896 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderHash-4     	  641768	      1883 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderHash-4     	  642936	      1886 ns/op	       0 B/op	       0 allocs/op
+BenchmarkHeaderHash-4     	  629341	      1882 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 4669021	       232.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 5264512	       225.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 5313132	       226.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 5336673	       225.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 5314378	       225.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkDecodeRecord-4   	 5344515	       225.7 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/crn4/writ/block	43.267s
