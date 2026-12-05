@@ -3731,8 +3731,9 @@ PUBLISH_MUTANTS = {
     "publishScopedAnyInterface": [("cli/gateway/gateway.go", "(r.Ifc == \"\" || r.Ifc == own || !vpnName(r.Ifc))", "(r.Ifc == \"\" || r.Ifc == own)")],
     "publishScopedOwnTunnel": [("cli/gateway/gateway.go", "(r.Ifc == \"\" || r.Ifc == own || !vpnName(r.Ifc))", "(r.Ifc == \"\" || !vpnName(r.Ifc))")],
     "publishScopedAll": [("cli/gateway/gateway.go", "r.Domain != \"\" && (r.Ifc", "false && (r.Ifc")],
-    "publishDNSAnyPath": [("cli/gateway/gateway.go", " || via(routes, a) != routeOf(p.Routes, a) {", " {")],
-    "publishDNSFirstRoute": [("cli/gateway/gateway.go", "if r.Prefix.Contains(a) && r.Prefix.Bits() > best {", "if r.Prefix.Contains(a) && best < 0 {")],
+    "publishDNSAnyPath": [("cli/gateway/gateway.go", " || !throughOffered(routes, p.Routes, a) {", " {")],
+    "publishDNSFirstRoute": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() > best:", "\t\tcase best < 0:")],
+    "publishDNSAmbiguous": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() == best && r.Ifc != ifc:\n\t\t\tok = false\n", "")],
     "publishDNSOverMax": [("cli/gateway/gateway.go", " || len(p.DNS) == op.MaxDNS || ", " || ")],
     "publishDNSOutsideRoutes": [("cli/gateway/gateway.go", " || !authz.RouteDNS(prefixes, one, network) || ", " || false && !authz.RouteDNS(prefixes, one, network) || ")],
     "publishDNSTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.Dropped, a) {")],
@@ -3753,6 +3754,8 @@ PUBLISH_MUTANTS = {
     "ifconfigNameWithSpace": [("cli/gateway/gateway.go", "if ok && !strings.ContainsAny(name, \" \\t\") {", "if ok {")],
 }
 MUTANTS.update(PUBLISH_MUTANTS)
+MUTANTS["genesisMarshalNoAppVersion"] = [("genesis/genesis.go", "\tb, err := json.MarshalIndent(g, \"\", \"  \")", "\tc := *g\n\tc.AppVersion = 0\n\tb, err := json.MarshalIndent(&c, \"\", \"  \")")]
+PACKAGES["genesisMarshalNoAppVersion"] = "./genesis/"
 PACKAGES.update({name: "cli/gateway" for name in PUBLISH_MUTANTS})
 MUTANTS["nodesBranchNeverReuse"] = [("nodes/nodes.go", "if n, ok := d.Lookup(id); ok && SameKey(&n.Key, alg, raw) {", "if n, ok := d.Lookup(id); false && ok && SameKey(&n.Key, alg, raw) {")]
 MUTANTS["anchorDirectoryForgets"] = [("anchor/endpoints.go", "\t\tkeys, known = old.signers, old.Directory\n", "\t\tkeys, known = nil, nil\n")]

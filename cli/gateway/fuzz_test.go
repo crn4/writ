@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func FuzzParseAndPropose(f *testing.F) {
 			t.Fatalf("%d DNS servers", len(p.DNS))
 		}
 		for i, a := range p.DNS {
-			if !a.Is4() || routeOf(p.Routes, a) != via(routes, a) || slices.Contains(p.DNS[:i], a) || slices.Contains(p.Dropped, a) {
+			if !a.Is4() || !throughOffered(routes, p.Routes, a) || slices.Contains(p.DNS[:i], a) || slices.Contains(p.Dropped, a) {
 				t.Fatalf("a proposed DNS server %v", a)
 			}
 		}
@@ -69,6 +70,11 @@ func FuzzParseAndPropose(f *testing.F) {
 			if a.IsLoopback() {
 				t.Fatalf("a loopback server left out: %v", a)
 			}
+		}
+		reversed := slices.Clone(routes)
+		slices.Reverse(reversed)
+		if q := Propose(reversed, own, resolvers, testULA); !reflect.DeepEqual(q, p) {
+			t.Fatalf("the proposal depends on the order of routes: %+v and %+v", p, q)
 		}
 	})
 }

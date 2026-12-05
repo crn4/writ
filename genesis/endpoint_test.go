@@ -3,6 +3,7 @@ package genesis
 import (
 	"bytes"
 	"crypto/rand"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -66,8 +67,8 @@ func TestGenesisEndpoints(t *testing.T) {
 				t.Fatal(err)
 			}
 			back, err := Parse(b)
-			if err != nil {
-				t.Fatal(err)
+			if err != nil || !reflect.DeepEqual(back, *g) || back.AppVersion != c.version {
+				t.Fatalf("the genesis parses back as %+v: %v", back, err)
 			}
 			again, err := Marshal(&back)
 			if err != nil || !bytes.Equal(b, again) {

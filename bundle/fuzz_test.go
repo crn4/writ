@@ -2,8 +2,11 @@ package bundle
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +22,19 @@ func FuzzParse(f *testing.F) {
 		f.Add(b)
 	}
 	f.Add([]byte(`{"version":1}`))
+	short := hex.EncodeToString(bytes.Repeat([]byte{0xab}, 31))
+	for _, bad := range [][]byte{
+		bytes.Replace(good, []byte(`"version"`), []byte(`"extra":1,"version"`), 1),
+		bytes.Replace(good, []byte(strings.Repeat("ab", 32)), []byte(short), 1),
+	} {
+		if bytes.Equal(bad, good) {
+			f.Fatal("a boundary seed is the valid package")
+		}
+		if _, err := Parse(bad); !errors.Is(err, ErrInvalid) {
+			f.Fatalf("a boundary seed is accepted: %v\n%s", err, bad)
+		}
+		f.Add(bad)
+	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		n, err := Parse(raw)
 		if err != nil {

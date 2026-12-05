@@ -84,7 +84,7 @@ func Propose(routes []VPNRoute, own string, resolvers []Resolver, network params
 				continue
 			}
 			one := must1(op.NewAddresses(op.AddressOf(a)))
-			if !a.Is4() || len(p.DNS) == op.MaxDNS || !authz.RouteDNS(prefixes, one, network) || via(routes, a) != routeOf(p.Routes, a) {
+			if !a.Is4() || len(p.DNS) == op.MaxDNS || !authz.RouteDNS(prefixes, one, network) || !throughOffered(routes, p.Routes, a) {
 				p.Dropped = append(p.Dropped, a)
 				continue
 			}
@@ -95,23 +95,35 @@ func Propose(routes []VPNRoute, own string, resolvers []Resolver, network params
 	return p
 }
 
-func via(routes []VPNRoute, a netip.Addr) string {
-	best, ifc := -1, ""
-	for _, r := range routes {
-		if r.Prefix.Contains(a) && r.Prefix.Bits() > best {
-			best, ifc = r.Prefix.Bits(), r.Ifc
-		}
-	}
-	return ifc
+func throughOffered(routes, offered []VPNRoute, a netip.Addr) bool {
+	ifc, ok := via(routes, a)
+	route, found := routeOf(offered, a)
+	return ok && found && ifc == route
 }
 
-func routeOf(rs []VPNRoute, a netip.Addr) string {
-	for _, r := range rs {
-		if r.Prefix.Contains(a) {
-			return r.Ifc
+func via(routes []VPNRoute, a netip.Addr) (string, bool) {
+	best, ifc, ok := -1, "", false
+	for _, r := range routes {
+		if !r.Prefix.Contains(a) {
+			continue
+		}
+		switch {
+		case r.Prefix.Bits() > best:
+			best, ifc, ok = r.Prefix.Bits(), r.Ifc, true
+		case r.Prefix.Bits() == best && r.Ifc != ifc:
+			ok = false
 		}
 	}
-	return "-"
+	return ifc, ok
+}
+
+func routeOf(rs []VPNRoute, a netip.Addr) (string, bool) {
+	for _, r := range rs {
+		if r.Prefix.Contains(a) {
+			return r.Ifc, true
+		}
+	}
+	return "", false
 }
 
 func holdsReserved(p netip.Prefix) bool {

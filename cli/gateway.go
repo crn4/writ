@@ -82,7 +82,7 @@ func (e *Env) gateway(args []string) error {
 	}
 	fmt.Fprintf(e.Out, "DNS servers inside them: %s\n", addrList(p.DNS))
 	if len(p.Dropped) > 0 {
-		fmt.Fprintf(e.Out, "DNS servers left out (outside these networks, or more than %d): %s\n", op.MaxDNS, addrList(p.Dropped))
+		fmt.Fprintf(e.Out, "DNS servers left out (outside these networks, not reached through the VPN that offers them, routed through two interfaces at once, or more than %d): %s\n", op.MaxDNS, addrList(p.Dropped))
 	}
 	same, old := e.routesOn(l, node, &f)
 	if same {
