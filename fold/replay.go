@@ -43,31 +43,29 @@ func (f *Fold) prime(txs [][]byte) {
 		f.buf = e.AppendSigned(f.buf)
 		msg := window{start, len(f.buf) - start}
 		sigs := e.Sigs()
-		f.keys = f.keys[:0]
+		next := 0
 		if !o.Author.IsRoot() {
-			if k, ok := s.KeyByID(o.Author); ok {
-				key := s.Key(k)
-				f.keys = append(f.keys, op.PubKey{Alg: key.Alg, Bytes: key.Raw()})
-			} else {
-				f.keys = append(f.keys, op.PubKey{})
+			if k, ok := s.KeyByID(o.Author); ok && len(sigs) > 0 {
+				add(s.Key(k).Alg, s.Key(k).Raw(), msg, sigs[0])
 			}
+			next = 1
 		}
-		f.keys = o.AppendIntroduced(f.keys)
+		f.keys = o.AppendIntroduced(f.keys[:0])
+		for _, k := range f.keys {
+			if next < len(sigs) {
+				add(k.Alg, k.Bytes, msg, sigs[next])
+			}
+			next++
+		}
 		if o.Kind == op.KindEnroll && o.Body.Enroll.HasReplace && o.Body.Enroll.Replace.Transfer {
-			if old, ok := s.FactByRef(o.Body.Enroll.Replace.Node); ok && s.Fact(old).Kind == state.FactNode {
-				key := s.Key(s.Node(old).Key)
-				f.keys = append(f.keys, op.PubKey{Alg: key.Alg, Bytes: key.Raw()})
-			}
-		}
-		for i, k := range f.keys {
-			if i < len(sigs) {
-				add(k.Alg, k.Bytes, msg, sigs[i])
+			if old, ok := s.FactByRef(o.Body.Enroll.Replace.Node); ok && s.Fact(old).Kind == state.FactNode && next < len(sigs) {
+				key := s.Node(old).Key
+				add(s.Key(key).Alg, s.Key(key).Raw(), msg, sigs[next])
 			}
 		}
 		for _, r := range e.RootSigs() {
 			if int(r.Index) < len(roots) {
-				key := s.Key(roots[r.Index])
-				add(key.Alg, key.Raw(), msg, r.Sig)
+				add(s.Key(roots[r.Index]).Alg, s.Key(roots[r.Index]).Raw(), msg, r.Sig)
 			}
 		}
 	}

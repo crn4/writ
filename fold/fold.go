@@ -65,6 +65,7 @@ type ctx struct {
 	era       state.EID
 	signers   [op.MaxSignatures]signer
 	n         int
+	root      signer
 }
 
 type signer struct {
@@ -184,7 +185,8 @@ func (f *Fold) verifySignatures(x *ctx) error {
 				return ErrSignature
 			}
 			k := f.s.Key(x.rootKeys[r.Index])
-			if !f.verify.Verify(k.Alg, k.Raw(), f.msg, r.Sig) {
+			x.root.alg, x.root.n = k.Alg, uint8(copy(x.root.key[:], k.Raw()))
+			if !f.verify.Verify(x.root.alg, x.root.key[:x.root.n], f.msg, r.Sig) {
 				return ErrSignature
 			}
 		}

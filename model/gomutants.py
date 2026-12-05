@@ -96,7 +96,7 @@ MUTANTS = {
     "batchTrustsFailure": [("fold/cache.go", "\t\tif c.b.Valid(i) {", "\t\tif true {")],
     "batchAnyVerifier": [("fold/cache.go", "\tif _, plain := c.v.(Ed25519P256); !plain {\n\t\treturn\n\t}\n", "")],
     "primeNoBatch": [("fold/replay.go", "\tc.batch(f.buf, f.pend)\n", "\t_ = c\n")],
-    "primeNoAuthor": [("fold/replay.go", "\t\t\t\tf.keys = append(f.keys, op.PubKey{Alg: key.Alg, Bytes: key.Raw()})\n\t\t\t} else {", "\t\t\t\t_ = key\n\t\t\t\tf.keys = append(f.keys, op.PubKey{})\n\t\t\t} else {")],
+    "primeNoAuthor": [("fold/replay.go", "\t\t\t\tadd(s.Key(k).Alg, s.Key(k).Raw(), msg, sigs[0])\n", "\t\t\t\t_ = k\n")],
     "rollbackAcceptsForeignMark": [("state/journal.go", "\treturn m.gen == s.gen &&", "\treturn m.gen == m.gen &&")],
     "recentAnyAge": [("cli/cli.go", " && o.RevokedAt-o.Introduced.Time < e.Config.RecentIssue", "")],
     "orphanRevokedByRefAuthor": [("ledger/orphans.go", "RevokedAt: revokedAt(s, fact.Author)}", "RevokedAt: revokedAt(s, fact.RefAuthor)}")],
@@ -3674,6 +3674,10 @@ MUTANTS["rootThresholdHalf"] = [("state/genesis.go", "return int(threshold)*2 > 
 PACKAGES.update({name: "state:TestLoaderRefusesARootSetGenesisWouldRefuse|TestRootThreshold" for name in ("loaderRootTwice", "loaderRootMinority", "genesisRootMinority", "rootThresholdHalf")})
 MUTANTS["loaderDeadRoot"] = [("state/restore.go", " || s.keys[k].Dead || slices.Contains(", " || slices.Contains(")]
 PACKAGES["loaderDeadRoot"] = "state:TestLoaderRefusesARootSetGenesisWouldRefuse"
+MUTANTS["primeRootIndexZero"] = [("fold/replay.go", "add(s.Key(roots[r.Index]).Alg, s.Key(roots[r.Index]).Raw(), msg, r.Sig)", "add(s.Key(roots[0]).Alg, s.Key(roots[0]).Raw(), msg, r.Sig)")]
+MUTANTS["primeSkipsNext"] = [("fold/replay.go", "\t\t\tnext++\n", "")]
+MUTANTS["primeNoTransfer"] = [("fold/replay.go", "\t\t\t\tadd(s.Key(key).Alg, s.Key(key).Raw(), msg, sigs[next])\n", "\t\t\t\t_ = key\n")]
+PACKAGES.update({name: "fold:TestPrime.*" for name in ("primeRootIndexZero", "primeSkipsNext", "primeNoTransfer")})
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
