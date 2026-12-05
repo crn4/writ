@@ -546,6 +546,9 @@ MUTANTS.update({
     "assertHolderAnyFact": [("fold/facts.go", "if node != state.NoFact && !f.s.HolderInForce(node, x.t) {", "if node != state.NoFact && !f.s.FactLive(node, x.t) {")],
     "snapAssertDeadHolder": [("snapshot/rights.go", "; !ok || !r.aliveAt(basis, tau, p) {", "; !ok || basis < 0 {")],
     "snapAssertHolderNoBasis": [("snapshot/rights.go", "; !ok || !r.aliveAt(basis, tau, p) {", "; !ok && false || !r.aliveAt(basis, tau, p) {")],
+    "snapAssertHolderIssuerNow": [("snapshot/rights.go", "; !ok || !r.aliveAt(basis, tau, p) {", "; !ok || !r.aliveAt(basis, tau, uint32(r.ix.Len())) {")],
+    "snapAssertHolderBasisNow": [("snapshot/rights.go", "if basis, _, ok := r.ix.BasisAt(node, p); !ok ||", "if basis, _, ok := r.ix.BasisAt(node, uint32(r.ix.Len())); !ok ||")],
+    "snapAssertHolderCurrentBasis": [("snapshot/rights.go", "if basis, _, ok := r.ix.BasisAt(node, p); !ok || !r.aliveAt(basis, tau, p) {", "if _, _, ok := r.ix.BasisAt(node, p); !ok || !r.aliveAt(st.Fact(node).Basis, tau, p) {")],
     "idxControlAnyAuthor": [("snapshot/index.go", "\tif control(o.Kind) && !root {\n\t\treturn ErrOpAuthor", "\tif false {\n\t\treturn ErrOpAuthor")],
     "upgradeTwicePending": [("authz/bounds.go", "return !c.Pending(t) && version", "return version")],
     "upgradeAtPast": [("authz/bounds.go", "&& at > t &&", "&& at >= t &&")],
@@ -650,6 +653,7 @@ PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["idxControlAnyAuthor"] = "./snapshot/"
 PACKAGES["snapAssertDeadHolder"] = "./snapshot/"
 PACKAGES["snapAssertHolderNoBasis"] = "./snapshot/"
+PACKAGES.update({name: "./snapshot/" for name in ("snapAssertHolderIssuerNow", "snapAssertHolderBasisNow", "snapAssertHolderCurrentBasis")})
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestDaemon"
 PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "cmd/writ-agent"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"

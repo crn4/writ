@@ -669,10 +669,43 @@ var assertCases = []assertCase{
 		n.next(10)
 		n.assert(a, tagOn(pool, "t1", "x"))
 	}},
-	{"a tag on an orphaned node before its Adopt", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+	{"a tag on an orphaned node", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
 		_, b, _, node := orphanNode(n)
 		n.next(10)
 		n.assert(b, tagOn(node, "t1", "x"))
+	}},
+	{"a tag on an orphaned node, the node adopted after", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		_, b, c, node := orphanNode(n)
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.adopt(c, nil, []op.FactRef{node})
+	}},
+	{"a tag on an orphaned node, its era adopted after by an issuer granted later", fold.ErrState, SnapOpRight, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		b := n.grant(nil, "b", wide, 4, 10, farTerm)
+		n.revoke(nil, a)
+		n.next(10)
+		n.assert(b, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		c := n.grant(nil, "c", wide, 4, 10, farTerm)
+		n.next(10)
+		n.adopt(c, []op.EraRef{u.era}, nil)
+	}},
+	{"a tag before its node is adopted by an era granted after the tag", nil, SnapAccept, "", 0, func(n *vecNet) {
+		a, u, node := memberNode(n, 0)
+		n.next(10)
+		n.assert(a, tagOn(node, "t1", "x"))
+		n.probe()
+		n.next(10)
+		n.revoke(a, u)
+		n.next(10)
+		d := n.grant(nil, "d", wide, 4, 10, farTerm)
+		n.next(10)
+		n.adopt(d, nil, []op.FactRef{node})
 	}},
 	{"a tag on a node after its Adopt", nil, SnapAccept, "", 0, func(n *vecNet) {
 		_, b, _, node := orphanNode(n)
