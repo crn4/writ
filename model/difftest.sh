@@ -5,7 +5,7 @@ out="$(pwd)/diff_gen.qnt"
 main="${1:-diff}"
 quint="$(pwd)/node_modules/.bin/quint"
 killer='import os, signal, subprocess, sys
-sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 p = None
 asked = []
 def stop(code):

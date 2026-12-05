@@ -6,7 +6,7 @@ files=("${base}_0.qnt" "${base}_1.qnt" "${base}_2.qnt" "${base}_3.qnt")
 quint="$(pwd)/node_modules/.bin/quint"
 limit="${WRIT_SNAPDIFF_LIMIT:-1500}"
 killer='import os, signal, subprocess, sys
-sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 p = None
 asked = []
 def stop(code):

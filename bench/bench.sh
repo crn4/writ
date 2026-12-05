@@ -12,7 +12,7 @@ new="$(mktemp)"
 gotmp="$(mktemp -d)"
 trap 'rm -f "$new"; rm -rf "$gotmp"' EXIT
 killer='import os, signal, subprocess, sys
-sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 p = None
 asked = []
 def stop(code):
@@ -48,8 +48,18 @@ if [[ "$pkg" == agent || "$pkg" == anchor ]]; then
 else
   args=("./$pkg/")
 fi
+stop() {
+  for p in $(jobs -p); do kill -TERM "$p" 2>/dev/null || true; done
+  wait || true
+  exit "$1"
+}
+trap 'stop 130' INT
+trap 'stop 143' TERM
+trap 'stop 129' HUP
+trap 'stop 142' ALRM
 code=0
-GOTMPDIR="$gotmp" GOMAXPROCS=4 python3 -c "$killer" "$limit" go test -run='^$' -bench=. -benchmem -count=6 "${args[@]}" > "$new" || code=$?
+GOTMPDIR="$gotmp" GOMAXPROCS=4 python3 -c "$killer" "$limit" go test -run='^$' -bench=. -benchmem -count=6 "${args[@]}" > "$new" &
+wait "$!" || code=$?
 if (( code )); then
   (( code == 124 )) && echo "bench: stopped after ${limit}s" >&2
   cat "$new" >&2
