@@ -3678,6 +3678,23 @@ MUTANTS["primeRootIndexZero"] = [("fold/replay.go", "add(s.Key(roots[r.Index]).A
 MUTANTS["primeSkipsNext"] = [("fold/replay.go", "\t\t\tnext++\n", "")]
 MUTANTS["primeNoTransfer"] = [("fold/replay.go", "\t\t\t\tadd(s.Key(key).Alg, s.Key(key).Raw(), msg, sigs[next])\n", "\t\t\t\t_ = key\n")]
 PACKAGES.update({name: "fold:TestPrime.*" for name in ("primeRootIndexZero", "primeSkipsNext", "primeNoTransfer")})
+MUTANTS["nodesReuseAnyKey"] = [("nodes/nodes.go", "if n, ok := d.Lookup(id); ok && SameKey(&n.Key, alg, raw) {", "if n, ok := d.Lookup(id); ok {")]
+MUTANTS["poolsReuseAnyKey"] = [("nodes/nodes.go", "if p, ok := d.Pool(id); ok && SameKey(&p.Key, alg, raw) {", "if p, ok := d.Pool(id); ok {")]
+MUTANTS["sameKeyAnyAlg"] = [("nodes/nodes.go", "return k.Alg() == alg && bytes.Equal(", "return bytes.Equal(")]
+MUTANTS["lookupOffByOne"] = [("nodes/nodes.go", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.ids[m].ID[:], id[:]) < 0 {", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.ids[m].ID[:], id[:]) <= 0 {")]
+MUTANTS["poolLookupOffByOne"] = [("nodes/nodes.go", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.pools[m].ID[:], id[:]) < 0 {", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.pools[m].ID[:], id[:]) <= 0 {")]
+MUTANTS["signersReuseAnyKey"] = [("anchor/mailbox.go", "ok && nodes.SameKey(&old[j].key, k.Alg, k.Raw()) {", "ok && (true || nodes.SameKey(&old[j].key, k.Alg, k.Raw())) {")]
+PACKAGES.update({name: "nodes" for name in ("nodesReuseAnyKey", "poolsReuseAnyKey", "sameKeyAnyAlg")})
+PACKAGES.update({name: "nodes" for name in ("lookupOffByOne", "poolLookupOffByOne")})
+PACKAGES["signersReuseAnyKey"] = "anchor:TestSignersReuse.*"
+MUTANTS["nodesNeverReuse"] = [("nodes/nodes.go", "\tif d != nil {\n\t\tif n, ok := d.Lookup(id);", "\tif false && d != nil {\n\t\tif n, ok := d.Lookup(id);")]
+MUTANTS["signersNeverReuse"] = [("anchor/mailbox.go", "if j, ok := searchSigner(old, &k.ID); ok && nodes.SameKey(", "if j, ok := searchSigner(old, &k.ID); false && ok && nodes.SameKey(")]
+PACKAGES["nodesNeverReuse"] = "nodes"
+MUTANTS["parseNoLengthCheck"] = [("nodes/nodes.go", "\tif len(raw) > len(b) {\n\t\treturn sig.PublicKey{}, false\n\t}\n", "")]
+MUTANTS["signerSearchOffByOne"] = [("anchor/mailbox.go", "compareIDs(&list[m].id, id) < 0 {", "compareIDs(&list[m].id, id) <= 0 {")]
+PACKAGES["parseNoLengthCheck"] = "nodes"
+PACKAGES["signerSearchOffByOne"] = "anchor:TestSignersReuse.*|TestMailbox.*"
+PACKAGES["signersNeverReuse"] = "anchor:TestSignersReuse.*"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

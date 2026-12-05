@@ -512,7 +512,7 @@ func TestPoolAccess(t *testing.T) {
 			} else if err == nil && dns.Build(n.s, mc, 5).Len() != len(mc.Peers) {
 				t.Fatalf("a member has %d names for %d peers", dns.Build(n.s, mc, 5).Len(), len(mc.Peers))
 			}
-			dir := nodes.Build(n.s, tb)
+			dir := nodes.Build(n.s, tb, nil)
 			if id := n.id("p"); dir.Len() != 3 {
 				t.Fatalf("directory of %d", dir.Len())
 			} else if _, ok := dir.Lookup(&id); ok {

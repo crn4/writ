@@ -18,13 +18,17 @@ import (
 	"github.com/crn4/writ/nodes"
 )
 
-type source struct{ l *ledger.Ledger }
+type source struct {
+	l    *ledger.Ledger
+	last *nodes.Directory
+}
 
-func (s source) Height() uint64                   { return s.l.Height() }
-func (s source) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.State()) }
-func (s source) Generation() uint64               { return s.l.Chain().Table().Generation() }
-func (s source) Plan() (*nodes.Directory, error) {
-	return nodes.Build(s.l.State(), s.l.Chain().Table()), nil
+func (s *source) Height() uint64                   { return s.l.Height() }
+func (s *source) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.State()) }
+func (s *source) Generation() uint64               { return s.l.Chain().Table().Generation() }
+func (s *source) Plan() (*nodes.Directory, error) {
+	s.last = nodes.Build(s.l.State(), s.l.Chain().Table(), s.last)
+	return s.last, nil
 }
 
 type Relay struct {
@@ -62,7 +66,7 @@ func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, erro
 	}
 	lp := cfg.Loop
 	if r.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		daemon.Source[*nodes.Directory](source{ch.Ledger}), ch, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
+		daemon.Source[*nodes.Directory](&source{l: ch.Ledger}), ch, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
 		r.conn.Close()
 		return nil, err
 	}

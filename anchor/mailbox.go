@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/invite"
+	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
@@ -49,11 +50,15 @@ type signer struct {
 	key sig.PublicKey
 }
 
-func signersOf(s *state.State) []signer {
+func signersOf(s *state.State, old []signer) []signer {
 	var out []signer
 	for i := range s.KeyCount() {
 		k := s.Key(state.KID(i))
 		if k.Dead || k.Role != state.RoleSubject && k.Role != state.RoleRoot {
+			continue
+		}
+		if j, ok := searchSigner(old, &k.ID); ok && nodes.SameKey(&old[j].key, k.Alg, k.Raw()) {
+			out = append(out, old[j])
 			continue
 		}
 		p, err := sig.ParsePublicKey(k.Alg, k.Raw())
@@ -75,8 +80,20 @@ func compareIDs(a, b *op.KeyID) int {
 	return 0
 }
 
+func searchSigner(list []signer, id *op.KeyID) (int, bool) {
+	lo, hi := 0, len(list)
+	for lo < hi {
+		if m := int(uint(lo+hi) >> 1); compareIDs(&list[m].id, id) < 0 {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	return lo, lo < len(list) && list[lo].id == *id
+}
+
 func findSigner(list []signer, id *op.KeyID) (*sig.PublicKey, bool) {
-	i, ok := slices.BinarySearchFunc(list, id, func(s signer, id *op.KeyID) int { return compareIDs(&s.id, id) })
+	i, ok := searchSigner(list, id)
 	if !ok {
 		return nil, false
 	}

@@ -67,10 +67,15 @@ type directory struct {
 
 func buildDirectory(s *state.State, c *fold.Chain, old *directory) *directory {
 	tb := c.Table()
-	if old != nil && old.chain == c && old.Table.Generation() == tb.Generation() {
-		return &directory{chain: c, signers: signersOf(s), Directory: old.With(tb)}
+	var keys []signer
+	var known *nodes.Directory
+	if old != nil {
+		keys, known = old.signers, old.Directory
 	}
-	return &directory{chain: c, signers: signersOf(s), Directory: nodes.Build(s, tb)}
+	if old != nil && old.chain == c && old.Table.Generation() == tb.Generation() {
+		return &directory{chain: c, signers: signersOf(s, keys), Directory: old.With(tb)}
+	}
+	return &directory{chain: c, signers: signersOf(s, keys), Directory: nodes.Build(s, tb, known)}
 }
 
 type heads interface {

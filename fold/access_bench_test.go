@@ -100,11 +100,21 @@ func BenchmarkFinalizeEmpty256(b *testing.B) {
 func BenchmarkNodesBuild256(b *testing.B) {
 	n, _ := accessNetwork(b, 256)
 	tb := access.NewBuilder().Build(n.s, n.now)
-	if nodes.Build(n.s, tb).Len() != 256 {
+	if nodes.Build(n.s, tb, nil).Len() != 256 {
 		b.Fatal("the directory misses nodes")
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		nodes.Build(n.s, tb)
+		nodes.Build(n.s, tb, nil)
+	}
+}
+
+func BenchmarkNodesRebuild256(b *testing.B) {
+	n, _ := accessNetwork(b, 256)
+	tb := access.NewBuilder().Build(n.s, n.now)
+	old := nodes.Build(n.s, tb, nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		nodes.Build(n.s, tb, old)
 	}
 }

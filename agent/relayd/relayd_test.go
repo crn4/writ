@@ -135,7 +135,7 @@ func (w *world) retire(k *sig.PrivateKey, name string) []byte {
 	return must(d.AppendEnvelope(nil, 1))
 }
 
-func (w *world) directory() *nodes.Directory { return nodes.Build(w.state, w.chain.Table()) }
+func (w *world) directory() *nodes.Directory { return nodes.Build(w.state, w.chain.Table(), nil) }
 
 type peer struct {
 	k    *sig.PrivateKey
