@@ -584,12 +584,12 @@ PACKAGES["agentNoHoldOnRules"] = "agent/run:TestUpgradeHolds.*"
 PACKAGES["relayNoHoldOnRules"] = "agent/relayd:TestUpgradeHolds.*"
 MUTANTS.update({
     "ledgerVersionFolded": [("ledger/ledger.go", "{ return l.s.Version(l.time) }", "{ return l.s.Control().AppVersion }")],
-    "daemonGenerationIgnoresRules": [("agent/daemon/ledger.go", " || rules != s.rules {", " || false && rules != s.rules {")],
-    "daemonProtocolFolded": [("agent/daemon/ledger.go", "Protocol: s.l.Version()}", "Protocol: st.Control().AppVersion}")],
+    "daemonGenerationIgnoresRules": [("agent/nodeplan/nodeplan.go", " || rules != s.rules {", " || false && rules != s.rules {")],
+    "daemonProtocolFolded": [("agent/nodeplan/nodeplan.go", "Protocol: s.l.Version()}", "Protocol: st.Control().AppVersion}")],
     "mobileProtocolFolded": [("agent/mobile/mobile.go", "peerview.New(c, table, i.l.Version())", "peerview.New(c, table, s.Control().AppVersion)")],
 })
 PACKAGES["ledgerVersionFolded"] = "./ledger/"
-PACKAGES["daemonGenerationIgnoresRules"] = "agent/daemon:TestLedgerGenerationFollowsTheRules"
+PACKAGES["daemonGenerationIgnoresRules"] = "agent/nodeplan:TestLedgerGenerationFollowsTheRules"
 PACKAGES["daemonProtocolFolded"] = "agent/run:TestUpgradeHolds.*"
 PACKAGES["mobileProtocolFolded"] = "agent/mobile:TestPhoneStatusShowsTheRulesInForce"
 PACKAGES.update({name: "./cli/" for name in ("cliGateAnyAnchor", "cliGateOldAnchor", "cliNoAnchorGate", "cliUpgradeWhilePending")})
@@ -1009,7 +1009,7 @@ DNS_MUTANTS = {
     'runListenEveryPlan': [('agent/run/run.go', '\tif fresh && t.listen != nil {', '\tif (fresh || true) && t.listen != nil {')],
     'runNoListen': [('agent/run/run.go', '\t\tinst.listen = p.listenAndCheck\n', '')],
     'runNoListenCheck': [('agent/run/run.go', '\tp.listenDNS()\n\tp.checkDNS()\n', '\tp.listenDNS()\n')],
-    'planNoNames': [('agent/daemon/ledger.go', 'Names: dns.Build(st, c, s.ttl), Routes:', 'Names: nil, Routes:')],
+    'planNoNames': [('agent/nodeplan/nodeplan.go', 'Names: dns.Build(st, c, s.ttl), Routes:', 'Names: nil, Routes:')],
     'paramsNameUnchecked': [('params/params.go', ', !p.NetworkName.Valid():', ':')],
     'genesisDefaultName': [('genesis/genesis.go', '\tg.Params.NetworkName = params.Label{}\n', '')],
     'configDNSTTLUnchecked': [('agent/config/config.go', 'c.DNS.TTL < Duration(time.Second), ', '')],
@@ -1188,7 +1188,7 @@ CHILD_ROUTES_MUTANTS = {
 ROUTES_MUTANTS.update(CHILD_ROUTES_MUTANTS)
 MUTANTS.update(CHILD_ROUTES_MUTANTS)
 PACKAGES.update({name: "agent/routes:Test.*" for name in CHILD_ROUTES_MUTANTS if name.startswith(("watch", "routes"))})
-PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "wakeIgnored": "agent/daemon:TestWakeRebuildsAtOnce"})
+PACKAGES.update({"chooseKeepsAllowed": "agent/nodeplan:TestLedgerGenerationFollowsChoice", "wakeIgnored": "agent/daemon:TestWakeRebuildsAtOnce"})
 PARENT_ROUTES_MUTANTS = {
     'crNoUnreachable': [('agent/clientroute/plan.go', '\t\tout = append(out, rtnl.Route{Dst: p, Table: c.Table, Metric: blockedMetric, Unreachable: true})\n', '')],
     'crNotInverted': [('agent/clientroute/plan.go', 'UIDStart: c.UID, UIDEnd: c.UID, Invert: true}', 'UIDStart: c.UID, UIDEnd: c.UID}')],
@@ -1208,7 +1208,7 @@ ROUTES_MUTANTS.update(PARENT_ROUTES_MUTANTS)
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith(("cr", "rp"))})
 PACKAGES.update({name: "agent/rtnl:Test.*" for name in PARENT_ROUTES_MUTANTS if name.startswith("rtnl")})
 ROUTES_MORE_MUTANTS = {
-    'chooseKeepsAllowed': [('agent/daemon/ledger.go', 'table != s.table || chosen != s.chosen || joined', 'table != s.table || joined')],
+    'chooseKeepsAllowed': [('agent/nodeplan/nodeplan.go', 'table != s.table || chosen != s.chosen || joined', 'table != s.table || joined')],
     'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
     'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
     'keepsNetworkAddrs': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && len(ex) >= 0 {')],
@@ -1221,7 +1221,7 @@ ROUTES_MORE_MUTANTS = {
 }
 MUTANTS.update(ROUTES_MORE_MUTANTS)
 ROUTES_MUTANTS.update(ROUTES_MORE_MUTANTS)
-PACKAGES.update({"chooseKeepsAllowed": "agent/daemon:TestLedgerGenerationFollowsChoice", "rpSkipsOff": "agent/clientroute:Test.*", "viaOnGateway": "./filter/",
+PACKAGES.update({"chooseKeepsAllowed": "agent/nodeplan:TestLedgerGenerationFollowsChoice", "rpSkipsOff": "agent/clientroute:Test.*", "viaOnGateway": "./filter/",
                  "keepsNetworkAddrs": "fold:TestDataPlane.*", "explainNoAllow": "fold:TestDataPlane.*", "explainAllowAnySource": "fold:TestDataPlane.*",
                  "rtnlUIDsAlways": "agent/rtnl:Test.*", "rtnlRuleNoExcl": "agent/rtnl:Test.*", "blockingIgnoresRules": "agent/clientroute:Test.*", "blockingIgnoresExtra": "agent/clientroute:Test.*"})
 EXIT_MUTANTS = {
@@ -3663,6 +3663,9 @@ PACKAGES["phoneRosterUnsubscribed"] = "agent/mobile:TestPhoneFollowsTheAnchorSet
 
 MUTANTS["cmdWallClockTLS"] = [("cmd/writ-relay/main.go", "\t\"syscall\"\n", "\t\"syscall\"\n\t\"time\"\n\n\t\"github.com/crn4/writ/anchortls\"\n"), ("cmd/writ-relay/main.go", "var errUsage = errors.New(\"usage:\\n\" + usage)", "var errUsage = errors.New(\"usage:\\n\" + usage)\n\nvar _ = anchortls.Client(nil, nil, time.Now)")]
 PACKAGES["cmdWallClockTLS"] = "internal/layers:TestNodesCheckAnchorsOnTheGatesClock"
+
+MUTANTS["relayLinksPlan"] = [("cmd/writ-relay/main.go", "\t\"github.com/crn4/writ/agent/relayd\"\n", "\t\"github.com/crn4/writ/agent/relayd\"\n\t_ \"github.com/crn4/writ/agent/nodeplan\"\n")]
+PACKAGES["relayLinksPlan"] = "internal/layers:TestRelayLinksNoNodePlan"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

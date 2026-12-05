@@ -1,6 +1,6 @@
 # Package map
 
-Every Go package of the module, by layer. `internal/layers` (a test, so part of `./check.sh`) checks, for the code built on darwin, linux, android, ios and windows for arm64 with cgo and the build tags `live`, `stand`, `nat`, `macstand`, `snapstand` and `retainshort` (test files excluded): every package is listed here, every listed package exists, and every package imported from this module is listed; a package imports only packages of its own layer or of a lower one; the core (layer 1) is exactly the fold and what it imports, imports nothing outside the core and only an allowed set of standard and crypto packages; only the `writ` command and `agent/clichain` use the CLI's packages, and only the `writ` command uses `agent/clichain`; only the anchor (`anchor/…` and `cmd/writ-anchor`) uses CometBFT, and only the anchor and test helpers use the anchor's packages; WireGuard is used from layer 6 up; layers 0 to 5 import, besides the standard library, only filippo.io/edwards25519, ed25519consensus, curve25519-voi, golang.org/x/crypto and golang.org/x/sys; test helpers are imported by no package outside layer 8. It also checks that no file (test files and layer 8 aside) outside `anchortls/client.go` (and `anchor/service.go`: the anchor's local RPC proxy and its CometBFT RPC client to other anchors, which refuses any answer other than 200) builds an HTTP client, a transport or a redirect policy, or uses the default ones: every client to an anchor comes from `anchortls.NewClient`, which never follows a redirect and bounds response headers. A change in the core goes through the full check (model, mutants, differential test).
+Every Go package of the module, by layer. `internal/layers` (a test, so part of `./check.sh`) checks, for the code built on darwin, linux, android, ios and windows for arm64 with cgo and the build tags `live`, `stand`, `nat`, `macstand`, `snapstand` and `retainshort` (test files excluded): every package is listed here, every listed package exists, and every package imported from this module is listed; a package imports only packages of its own layer or of a lower one; the core (layer 1) is exactly the fold and what it imports, imports nothing outside the core and only an allowed set of standard and crypto packages; only the `writ` command and `agent/clichain` use the CLI's packages, and only the `writ` command uses `agent/clichain`; only the anchor (`anchor/…` and `cmd/writ-anchor`) uses CometBFT, and only the anchor and test helpers use the anchor's packages; WireGuard is used from layer 6 up; layers 0 to 5 import, besides the standard library, only filippo.io/edwards25519, ed25519consensus, curve25519-voi, golang.org/x/crypto and golang.org/x/sys; test helpers are imported by no package outside layer 8. It also checks that no file (test files and layer 8 aside) outside `anchortls/client.go` (and `anchor/service.go`: the anchor's local RPC proxy and its CometBFT RPC client to other anchors, which refuses any answer other than 200) builds an HTTP client, a transport or a redirect policy, or uses the default ones: every client to an anchor comes from `anchortls.NewClient`, which never follows a redirect and bounds response headers; that a node's transport to an anchor checks certificates on the gate's clock (only the snapshot transport takes the wall clock); and that the relay links no node plan (`agent/nodeplan`, `filter`, `dns`, `agent/members`, `intro`). A change in the core goes through the full check (model, mutants, differential test).
 
 ## 0. Base
 
@@ -106,7 +106,8 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `agent/members` | pool members as seen by a node |
 | `agent/peerview` | peers as shown to users |
 | `agent/dnsd` | the node's DNS service |
-| `agent/daemon` | the agent's main loop and plan |
+| `agent/daemon` | the main loop shared by the agent, the phone and the relay (step, freshness round, install) |
+| `agent/nodeplan` | a node's plan from the ledger (data plane, filter policy, names, routes) |
 | `agent/statusd` | the status socket |
 | `agent/run` | the agent |
 | `agent/relayd` | the relay |
@@ -133,7 +134,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 |---|---|
 | `internal/opgen` | operation scenarios for tests |
 | `internal/tmpbin` | building binaries for tests |
-| `internal/layers` | the checks of this map and of the anchor clients |
+| `internal/layers` | the checks of this map, of the anchor clients and of what the relay links |
 | `agent/nft/nfttest` | nftables test helpers |
 | `roster/rostertest` | roster test helpers |
 | `agent/join/jointest` | join test helpers |

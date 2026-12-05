@@ -2,6 +2,7 @@ package layers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io/fs"
 	"os"
@@ -255,6 +256,30 @@ func TestNodesCheckAnchorsOnTheGatesClock(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestRelayLinksNoNodePlan(t *testing.T) {
+	root := repoRoot(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	for _, goos := range []string{"linux", "darwin"} {
+		cmd := exec.CommandContext(ctx, "go", "list", "-deps", "./cmd/writ-relay")
+		var stderr bytes.Buffer
+		cmd.Dir, cmd.Env, cmd.Stderr = root, append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=0", "GOFLAGS=-p=1"), &stderr
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list for %s: %v\n%s", goos, err, stderr.String())
+		}
+		deps := strings.Fields(string(out))
+		if !slices.Contains(deps, module+"/agent/relayd") {
+			t.Fatalf("go list for %s did not list the relay's packages", goos)
+		}
+		for _, dep := range deps {
+			if slices.Contains([]string{module + "/filter", module + "/dns", module + "/agent/members", module + "/intro", module + "/agent/nodeplan"}, dep) {
+				t.Errorf("the relay (%s) links %s; it forwards packets and needs no node's plan", goos, dep)
+			}
 		}
 	}
 }

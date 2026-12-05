@@ -1,4 +1,4 @@
-package daemon
+package nodeplan
 
 import (
 	"bytes"
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
+	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
@@ -195,14 +196,14 @@ func (a *agent) start() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var inst Tunnel[Plan] = Install{tn}
+	var inst daemon.Tunnel[Plan] = Install{tn}
 	var reg *members.Registry
 	if a.admit {
 		reg = admitting(t, a, g, rb, tn)
 		src.SetMembers(reg)
 		inst = dropping{Install{tn}, func() { reg.Drop(tn.Refused()) }}
 	}
-	d, err := New(Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
+	d, err := daemon.New(daemon.Config{Tick: 300 * time.Millisecond, Sweep: 10 * time.Second, Step: 2 * time.Second},
 		src, struct {
 			climber
 			*gate.Gate

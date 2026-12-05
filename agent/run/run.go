@@ -28,6 +28,7 @@ import (
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/agent/netwatch"
+	"github.com/crn4/writ/agent/nodeplan"
 	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
@@ -71,9 +72,9 @@ type Agent struct {
 	chain   *chain.Chain
 	http    *http.Client
 	tun     *tunnel.Tunnel
-	d       *daemon.Daemon[daemon.Plan]
+	d       *daemon.Daemon[nodeplan.Plan]
 	ctl     *control.Server
-	src     *daemon.Ledger
+	src     *nodeplan.Ledger
 	book    reach.Book
 	reach   *reach.Worker
 	port    uint16
@@ -111,7 +112,7 @@ func (a *Agent) RoutesChanged(epoch byte) {
 }
 
 type addressed struct {
-	daemon.Installer
+	nodeplan.Installer
 	assign  func(netip.Addr) error
 	listen  func()
 	names   func(*dns.Table)
@@ -124,7 +125,7 @@ type addressed struct {
 	v6, v4  bool
 }
 
-func (t *addressed) Apply(v daemon.Plan) (int, error) {
+func (t *addressed) Apply(v nodeplan.Plan) (int, error) {
 	c := v.Config
 	fresh := false
 	if t.assign != nil && !t.v6 {
@@ -148,7 +149,7 @@ func (t *addressed) Apply(v daemon.Plan) (int, error) {
 	if t.chosen != nil {
 		t.chosen(v.Config, v.Choice, v.Chosen)
 	}
-	n, err := daemon.Install{Installer: t.Installer}.Apply(v)
+	n, err := nodeplan.Install{Installer: t.Installer}.Apply(v)
 	if err == nil && t.refused != nil {
 		t.refused()
 	}
@@ -222,7 +223,7 @@ func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, b
 			a.log.Warn("sockets outside the tunnel", "err", err)
 		}
 	}
-	src, err := daemon.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second), a.choice)
+	src, err := nodeplan.NewLedger(l, k.NodePublic().ID(), uint32(time.Duration(cfg.DNS.TTL)/time.Second), a.choice)
 	if err != nil {
 		a.close()
 		return nil, err

@@ -1,6 +1,7 @@
-package daemon
+package nodeplan
 
 import (
+	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
@@ -36,7 +37,7 @@ type Ledger struct {
 
 func NewLedger(l *ledger.Ledger, node op.KeyID, ttl uint32, choice Chooser) (*Ledger, error) {
 	if l == nil || node == (op.KeyID{}) || ttl == 0 || choice == nil {
-		return nil, ErrConfig
+		return nil, daemon.ErrConfig
 	}
 	return &Ledger{l: l, node: node, ttl: ttl, choice: choice}, nil
 }
@@ -85,7 +86,7 @@ func (s *Ledger) Plan() (Plan, error) {
 	st, tbl := s.l.State(), s.l.Chain().Table()
 	kid, ok := st.KeyByID(s.node)
 	if !ok || st.Key(kid).Role != state.RoleNode {
-		return Plan{}, ErrNotEnrolled
+		return Plan{}, daemon.ErrNotEnrolled
 	}
 	choice, _ := s.choice.Choice()
 	self := state.FID(st.Key(kid).Owner)

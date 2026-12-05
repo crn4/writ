@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/agent/nodeplan"
 	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
@@ -74,7 +75,7 @@ type Core struct {
 	l          *ledger.Ledger
 	tun        *tunnel.Tunnel
 	bind       *reflex.Bind
-	d          *daemon.Daemon[daemon.Plan]
+	d          *daemon.Daemon[nodeplan.Plan]
 	ends       *endpoints
 	choice     *choices
 	res        *resolver
@@ -306,14 +307,14 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 		c.tap.Close()
 		return err
 	}
-	src, err := daemon.NewLedger(c.l, c.node.ID(), uint32(time.Duration(s.DNSTTL)/time.Second), c.choice)
+	src, err := nodeplan.NewLedger(c.l, c.node.ID(), uint32(time.Duration(s.DNSTTL)/time.Second), c.choice)
 	if err != nil {
 		c.tun.Close()
 		return err
 	}
 	c.inst = &installer{t: c.tun, l: c.l, server: c.net.Server.ID(), ends: c.ends, via: c.relay, bind: c.bind, choice: c.choice,
 		view: &c.view, peers: &c.devices, ipv4: &c.ipv4, kick: c.poke, mu: c.applied, changed: c.changed, installed: &c.installed, res: c.res, ttl: uint32(time.Duration(s.DNSTTL) / time.Second)}
-	inst := daemon.Install{Installer: c.inst}
+	inst := nodeplan.Install{Installer: c.inst}
 	lp := &s.Loop
 	if c.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
 		src, follower{stepper{c.Pinned}, &rounds{g: c.Gate, settle: c.settle, force: &c.force, now: time.Now, base: time.Duration(s.RoundRetry), most: time.Duration(s.Freshness.TTL) / 2}}, inst, flt, c.log); err != nil {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/daemon"
+	"github.com/crn4/writ/agent/nodeplan"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/dns"
@@ -96,14 +97,14 @@ func (s *Source) full() (*dataplane.Config, error) {
 	return dataplane.BuildMember(st, tbl, pool, s.d.Member.Bytes, s.d.WireGuard)
 }
 
-func (s *Source) Plan() (daemon.Plan, error) {
+func (s *Source) Plan() (nodeplan.Plan, error) {
 	c, err := s.full()
 	if err != nil {
-		return daemon.Plan{}, err
+		return nodeplan.Plan{}, err
 	}
 	c = s.book.Restrict(c)
 	st, tbl := s.l.State(), s.l.Chain().Table()
-	return daemon.Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Protocol: st.Control().AppVersion}, nil
+	return nodeplan.Plan{Config: c, Policy: tbl, Names: dns.Build(st, c, s.ttl), Protocol: st.Control().AppVersion}, nil
 }
 
 func (s *Source) Targets() ([]Target, error) {

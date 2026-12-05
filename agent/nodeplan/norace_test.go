@@ -1,6 +1,6 @@
 //go:build !race
 
-package daemon
+package nodeplan
 
 const (
 	race = false

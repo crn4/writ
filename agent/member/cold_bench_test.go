@@ -25,7 +25,7 @@ import (
 	"github.com/cometbft/cometbft/version"
 
 	"github.com/crn4/writ/access"
-	"github.com/crn4/writ/agent/daemon"
+	"github.com/crn4/writ/agent/nodeplan"
 	"github.com/crn4/writ/anchor/cmtblock"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
@@ -636,7 +636,7 @@ func BenchmarkColdStart(b *testing.B) {
 					b.Fatal(err)
 				}
 				t1 := time.Now()
-				src, err := daemon.NewLedger(l, c.node, 60, noChoice{})
+				src, err := nodeplan.NewLedger(l, c.node, 60, noChoice{})
 				if err != nil {
 					b.Fatal(err)
 				}

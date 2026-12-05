@@ -16,6 +16,7 @@ import (
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/member"
+	"github.com/crn4/writ/agent/nodeplan"
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/tunnel"
@@ -37,7 +38,7 @@ type Member struct {
 	fresh  func() bool
 	tun    *tunnel.Tunnel
 	bind   *reflex.Bind
-	d      *daemon.Daemon[daemon.Plan]
+	d      *daemon.Daemon[nodeplan.Plan]
 	src    *member.Source
 	worker *member.Worker
 	mstats []tunnel.Stat

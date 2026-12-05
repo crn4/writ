@@ -18,9 +18,9 @@ import (
 	"github.com/crn4/writ/params"
 
 	"github.com/crn4/writ/agent/config"
-	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/dnsd"
 	"github.com/crn4/writ/agent/netcfg"
+	"github.com/crn4/writ/agent/nodeplan"
 )
 
 func TestAllowed(t *testing.T) {
@@ -65,7 +65,7 @@ func TestAddressed(t *testing.T) {
 	c := &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}
 	table := new(dns.Table)
 	for range 2 {
-		if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err != nil {
+		if _, err := a.Apply(nodeplan.Plan{Config: c, Names: table}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -73,7 +73,7 @@ func TestAddressed(t *testing.T) {
 		t.Fatalf("DNS asked for %d times for one address", listened)
 	}
 	c.HasIPv4, c.IPv4 = true, [4]byte{100, 64, 0, 1}
-	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err != nil {
+	if _, err := a.Apply(nodeplan.Plan{Config: c, Names: table}); err != nil {
 		t.Fatal(err)
 	}
 	if len(asked) != 2 || asked[0] != netip.AddrFrom16(c.IPv6) || asked[1] != netip.AddrFrom4(c.IPv4) || tn.applied != 3 || listened != 2 || refused != 3 {
@@ -84,12 +84,12 @@ func TestAddressed(t *testing.T) {
 		t.Fatalf("names %v, forwards %v, stale %d", names, forwards, tn.stale)
 	}
 	tn.fail = errors.New("install failed")
-	if _, err := a.Apply(daemon.Plan{Config: c, Names: table}); err == nil || len(names) != 4 || refused != 3 {
+	if _, err := a.Apply(nodeplan.Plan{Config: c, Names: table}); err == nil || len(names) != 4 || refused != 3 {
 		t.Fatal("names served or members dropped for a plan that was not installed")
 	}
 	tn.fail = nil
 	b := &addressed{Installer: tn, assign: func(netip.Addr) error { return errors.New("refused") }}
-	if _, err := b.Apply(daemon.Plan{Config: &dataplane.Config{IPv6: c.IPv6}}); err == nil || tn.applied != 3 {
+	if _, err := b.Apply(nodeplan.Plan{Config: &dataplane.Config{IPv6: c.IPv6}}); err == nil || tn.applied != 3 {
 		t.Fatal("a plan installed without its addresses")
 	}
 }
@@ -229,7 +229,7 @@ func TestAddressedRoutes(t *testing.T) {
 	var got [][]op.Prefix
 	a := &addressed{Installer: &applier{}, routes: func(r []op.Prefix) { got = append(got, r) }}
 	r := []op.Prefix{{Size: 4, Bits: 0}}
-	if _, err := a.Apply(daemon.Plan{Config: &dataplane.Config{}, Routes: r}); err != nil || len(got) != 1 || len(got[0]) != 1 {
+	if _, err := a.Apply(nodeplan.Plan{Config: &dataplane.Config{}, Routes: r}); err != nil || len(got) != 1 || len(got[0]) != 1 {
 		t.Fatalf("routes %v %v", got, err)
 	}
 }
@@ -238,7 +238,9 @@ func TestAddressedPeers(t *testing.T) {
 	ap := &applier{}
 	w := newPeerWatch()
 	a := &addressed{Installer: ap, peers: w}
-	plan := func(keys ...byte) daemon.Plan { return daemon.Plan{Config: &dataplane.Config{Peers: peersOf(keys...)}} }
+	plan := func(keys ...byte) nodeplan.Plan {
+		return nodeplan.Plan{Config: &dataplane.Config{Peers: peersOf(keys...)}}
+	}
 	woke := func() bool {
 		select {
 		case <-w.wake:
@@ -319,7 +321,7 @@ func TestForwardingFollowsFreshness(t *testing.T) {
 	defer p.names.Close()
 	up := &dnsd.Upstream{Resolvers: []netip.Addr{netip.MustParseAddr("192.0.2.53")}, Port: 53}
 	inst.chosen = func(*dataplane.Config, []dataplane.Choice, []dataplane.ChoiceState) { p.names.SetUpstream(up) }
-	plan := daemon.Plan{Config: &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}, Names: new(dns.Table)}
+	plan := nodeplan.Plan{Config: &dataplane.Config{IPv6: [16]byte{0xfd, 15: 1}}, Names: new(dns.Table)}
 	if _, err := inst.Apply(plan); err != nil || !p.names.Forwarding() {
 		t.Fatalf("a fresh plan with an exit: forwarding %v, %v", p.names.Forwarding(), err)
 	}
