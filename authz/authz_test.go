@@ -193,19 +193,6 @@ func TestReservedRoute(t *testing.T) {
 	}
 }
 
-func TestRootThreshold(t *testing.T) {
-	cases := []struct {
-		threshold uint8
-		keys      int
-		want      bool
-	}{{1, 1, true}, {1, 2, false}, {2, 3, true}, {2, 4, false}, {3, 4, true}, {0, 0, false}}
-	for _, tc := range cases {
-		if got := RootThreshold(tc.threshold, tc.keys); got != tc.want {
-			t.Errorf("%d of %d: got %v, want %v", tc.threshold, tc.keys, got, tc.want)
-		}
-	}
-}
-
 func TestAnchorChange(t *testing.T) {
 	set := func(vs ...byte) []state.Anchor {
 		out := make([]state.Anchor, len(vs))

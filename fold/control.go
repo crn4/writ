@@ -6,6 +6,7 @@ import (
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
+	"github.com/crn4/writ/state"
 )
 
 func (f *Fold) anchorSet(x *ctx, b *op.AnchorSet) error {
@@ -74,7 +75,7 @@ func (f *Fold) rootKeys(x *ctx, b *op.RootKeys) error {
 	if !x.actor().Root {
 		return ErrRight
 	}
-	if !authz.RootThreshold(b.Threshold, b.Keys.Len()) {
+	if !state.RootThreshold(b.Threshold, b.Keys.Len()) {
 		return ErrState
 	}
 	for c := b.Keys.Cursor(); c.Next(); {

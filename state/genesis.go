@@ -31,13 +31,17 @@ func empty() *State {
 	return s
 }
 
+func RootThreshold(threshold uint8, keys int) bool {
+	return int(threshold)*2 > keys
+}
+
 func New(g *Genesis) (*State, error) {
 	if err := g.Params.Validate(); err != nil {
 		return nil, err
 	}
 	n := len(g.RootKeys)
 	if len(g.ChainID) == 0 || len(g.ChainID) > op.MaxChainID || n == 0 || n > op.MaxSignatures ||
-		int(g.Threshold)*2 <= n || int(g.Threshold) > n || len(g.Anchors) == 0 {
+		!RootThreshold(g.Threshold, n) || int(g.Threshold) > n || len(g.Anchors) == 0 {
 		return nil, ErrGenesis
 	}
 	s := empty()

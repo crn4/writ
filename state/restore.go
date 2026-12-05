@@ -3,6 +3,7 @@ package state
 import (
 	"errors"
 	"math"
+	"slices"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
@@ -202,7 +203,7 @@ func (l *Loader) addControl(d *codec.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if t == 0 || t > uint64(n) {
+	if t == 0 || t > uint64(n) || !RootThreshold(uint8(t), int(n)) {
 		return ErrRecord
 	}
 	c.Threshold = uint8(t)
@@ -631,8 +632,8 @@ func (l *Loader) addPool(d *codec.Decoder, f *Fact, id uint32) error {
 func (l *Loader) refsResolve() bool {
 	s := l.s
 	c := &s.control
-	for _, k := range c.RootKeys {
-		if uint32(k) >= uint32(len(s.keys)) || s.keys[k].Role != RoleRoot {
+	for i, k := range c.RootKeys {
+		if uint32(k) >= uint32(len(s.keys)) || s.keys[k].Role != RoleRoot || s.keys[k].Dead || slices.Contains(c.RootKeys[:i], k) {
 			return false
 		}
 	}

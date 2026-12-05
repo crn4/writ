@@ -418,7 +418,7 @@ func (e *Env) chainGenesis(args []string) error {
 		}
 		g.RootKeys = append(g.RootKeys, genesis.KeyOf(p))
 	}
-	if len(g.RootKeys) == 0 || int(g.Threshold)*2 <= len(g.RootKeys) {
+	if len(g.RootKeys) == 0 || !state.RootThreshold(g.Threshold, len(g.RootKeys)) {
 		return fmt.Errorf("chain genesis: the threshold must be above half of the root keys: %w", ErrValue)
 	}
 	with := "without anchors"

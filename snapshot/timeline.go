@@ -216,7 +216,7 @@ func (ix *Index) upgrade(t uint64, b *op.Upgrade) error {
 }
 
 func (ix *Index) rootKeys(pos uint32, b *op.RootKeys) error {
-	if !authz.RootThreshold(b.Threshold, b.Keys.Len()) {
+	if !state.RootThreshold(b.Threshold, b.Keys.Len()) {
 		return ErrTimeline
 	}
 	tl := &ix.tl

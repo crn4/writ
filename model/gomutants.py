@@ -385,7 +385,7 @@ MUTANTS = {
     "filterSweepKeepsQuota": [("filter/filter.go", "\t\t\tf.counts[fl.slot].Add(-1)\n", "")],
     "anchorSetHalf": [("authz/bounds.go", "< len(start)\n", "< 2*len(start)\n")],
     "anchorSameValidator": [("fold/control.go", "\t\tif dupKey || dupValidator {", "\t\tif dupKey || dupValidator && false {")],
-    "rootKeysMinority": [("authz/bounds.go", "\treturn int(threshold)*2 > keys", "\treturn int(threshold) >= 1")],
+    "rootKeysMinority": [("state/genesis.go", "\treturn int(threshold)*2 > keys", "\treturn int(threshold) >= 1")],
     "rootKeysReuse": [("fold/control.go", "\t\tif !f.newKey(k) {\n\t\t\treturn ErrTaken\n\t\t}\n\t\tx.cosigner(k.Alg, k.Bytes)", "\t\tx.cosigner(k.Alg, k.Bytes)")],
     "anchorSetPerOp": [("authz/bounds.go", "3*(changed(start, cur)+removed+added)", "3*(removed+added)")],
     "anchorsNotReset": [("fold/block.go", "\terrs = errs[:len(txs)]\n\tf.startBlock()\n", "\terrs = errs[:len(txs)]\n")],
@@ -1869,7 +1869,7 @@ INDEX_MUTANTS = {
     'idxNoRegenAnchors': [('snapshot/timeline.go', '\t}, ix.st.Params().NetworkPrefix); err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))', '\t}, ix.st.Params().NetworkPrefix); false && err != nil {\n\t\treturn err\n\t}\n\tpos := uint32(len(ix.ops))')],
     'snapNoThirdRule': [('snapshot/timeline.go', '\tcase !v1 && !authz.AnchorChange(tl.start, tl.cur, b.Remove.Len(), b.Add.Len()):', '\tcase false:')],
     'idxAnchorStartEveryOp': [('snapshot/timeline.go', '\tif tl.startAt != h {', '\tif true {')],
-    'idxNoRootThreshold': [('snapshot/timeline.go', '\tif !authz.RootThreshold(b.Threshold, b.Keys.Len()) {\n\t\treturn ErrTimeline', '\tif false {\n\t\treturn ErrTimeline')],
+    'idxNoRootThreshold': [('snapshot/timeline.go', '\tif !state.RootThreshold(b.Threshold, b.Keys.Len()) {\n\t\treturn ErrTimeline', '\tif false {\n\t\treturn ErrTimeline')],
     'idxNoEndRoot': [('snapshot/timeline.go', '\t\t!slices.Equal(keys, c.RootKeys), threshold != c.Threshold,\n', '\t\tlen(keys) < 0, int(threshold) < 0,\n')],
     'idxNoEndAnchors': [('snapshot/timeline.go', '\t\t!slices.Equal(ix.tl.cur, c.Anchors),\n', '')],
     'idxControlFirstInBlock': [('snapshot/index.go', '\th := ix.group[0].e.Height\n\tif err := ix.controlBefore(h, 0, false); err != nil {', '\th := ix.group[0].e.Height\n\tif err := ix.controlBefore(h+1, 0, false); err != nil {')],
@@ -3666,6 +3666,14 @@ PACKAGES["cmdWallClockTLS"] = "internal/layers:TestNodesCheckAnchorsOnTheGatesCl
 
 MUTANTS["relayLinksPlan"] = [("cmd/writ-relay/main.go", "\t\"github.com/crn4/writ/agent/relayd\"\n", "\t\"github.com/crn4/writ/agent/relayd\"\n\t_ \"github.com/crn4/writ/agent/nodeplan\"\n")]
 PACKAGES["relayLinksPlan"] = "internal/layers:TestRelayLinksNoNodePlan"
+
+MUTANTS["loaderRootTwice"] = [("state/restore.go", " || slices.Contains(c.RootKeys[:i], k) {", " || false && slices.Contains(c.RootKeys[:i], k) {")]
+MUTANTS["loaderRootMinority"] = [("state/restore.go", "t > uint64(n) || !RootThreshold(uint8(t), int(n)) {", "t > uint64(n) {")]
+MUTANTS["genesisRootMinority"] = [("state/genesis.go", "!RootThreshold(g.Threshold, n) || ", "")]
+MUTANTS["rootThresholdHalf"] = [("state/genesis.go", "return int(threshold)*2 > keys", "return int(threshold)*2 >= keys")]
+PACKAGES.update({name: "state:TestLoaderRefusesARootSetGenesisWouldRefuse|TestRootThreshold" for name in ("loaderRootTwice", "loaderRootMinority", "genesisRootMinority", "rootThresholdHalf")})
+MUTANTS["loaderDeadRoot"] = [("state/restore.go", " || s.keys[k].Dead || slices.Contains(", " || slices.Contains(")]
+PACKAGES["loaderDeadRoot"] = "state:TestLoaderRefusesARootSetGenesisWouldRefuse"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

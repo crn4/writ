@@ -7,6 +7,7 @@ import (
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/state"
 )
 
@@ -85,6 +86,73 @@ func TestLoaderRefuses(t *testing.T) {
 		err := load(s, func(sec state.Section, id uint32, rec []byte) []byte {
 			if sec == tc.sec && id == tc.id {
 				rec[tc.at] = tc.to
+			}
+			return rec
+		})
+		if (err == nil) != tc.ok || !tc.ok && !errors.Is(err, state.ErrRecord) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+}
+
+func TestLoaderRefusesARootSetGenesisWouldRefuse(t *testing.T) {
+	g := &state.Genesis{ChainID: []byte("writ-test"), Params: params.Default(), RootKeys: []op.PubKey{pub("root1"), pub("root2"), pub("root3")},
+		Threshold: 2, Anchors: []op.Anchor{{Validator: op.ValidatorKey{1}, Freshness: pub("anchor")}}}
+	s, err := state.New(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []state.Genesis{
+		{RootKeys: []op.PubKey{pub("root1"), pub("root2"), pub("root3")}, Threshold: 1},
+		{RootKeys: []op.PubKey{pub("root1"), pub("root1")}, Threshold: 2},
+	} {
+		bad.ChainID, bad.Params, bad.Anchors = g.ChainID, g.Params, g.Anchors
+		if _, err := state.New(&bad); !errors.Is(err, state.ErrGenesis) {
+			t.Errorf("genesis with %d root keys and threshold %d: %v", len(bad.RootKeys), bad.Threshold, err)
+		}
+	}
+	recorded := []byte{0x83, 0, 1, 2, 2}
+	where := at(t, s.AppendRecord(nil, state.SectionControl, 0), recorded)
+	for _, tc := range []struct {
+		name string
+		to   []byte
+		ok   bool
+	}{
+		{"as recorded", recorded, true},
+		{"every root key", []byte{0x83, 0, 1, 2, 3}, true},
+		{"one root key twice", []byte{0x83, 0, 0, 2, 2}, false},
+		{"one root key three times", []byte{0x83, 1, 1, 1, 2}, false},
+		{"a threshold of half or less", []byte{0x83, 0, 1, 2, 1}, false},
+	} {
+		err := load(s, func(sec state.Section, id uint32, rec []byte) []byte {
+			if sec == state.SectionControl {
+				copy(rec[where:], tc.to)
+			}
+			return rec
+		})
+		if (err == nil) != tc.ok || !tc.ok && !errors.Is(err, state.ErrRecord) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+	}
+	next, err := op.NewPubKeys(pub("root4"), pub("root5"), pub("root6"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetRootKeys(&next, 2)
+	roots, _ := s.Root()
+	recorded = []byte{0x83, byte(roots[0]), byte(roots[1]), byte(roots[2]), 2}
+	where = at(t, s.AppendRecord(nil, state.SectionControl, 0), recorded)
+	for _, tc := range []struct {
+		name string
+		to   []byte
+		ok   bool
+	}{
+		{"the new root keys", recorded, true},
+		{"a root key the RootKeys replaced", []byte{0x83, 0, byte(roots[1]), byte(roots[2]), 2}, false},
+	} {
+		err := load(s, func(sec state.Section, id uint32, rec []byte) []byte {
+			if sec == state.SectionControl {
+				copy(rec[where:], tc.to)
 			}
 			return rec
 		})
