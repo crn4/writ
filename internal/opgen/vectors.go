@@ -21,6 +21,7 @@ const (
 	SnapOpRight
 	SnapLimitNow
 	SnapControlEnd
+	SnapOpAuthor
 	SnapNotExpressible
 )
 
@@ -39,6 +40,7 @@ type Vector struct {
 	Probe     []byte
 	Later     uint64
 	Unapplied bool
+	InControl bool
 	Fold      error
 	Snap      Snap
 	Why       string
@@ -65,6 +67,7 @@ type vecNet struct {
 	fresh     int
 	lead      []Lead
 	unapplied bool
+	control   bool
 }
 
 func vecEndpoint(i byte) op.Endpoint {
@@ -166,6 +169,10 @@ func (n *vecNet) sign(o *op.Op, author *Key, cosigners ...*Key) []byte {
 }
 
 func (n *vecNet) anchors(remove []byte, adds ...vecAdd) []byte {
+	return n.anchorsBy(nil, remove, adds...)
+}
+
+func (n *vecNet) anchorsBy(by *subject, remove []byte, adds ...vecAdd) []byte {
 	rm := make([]op.ValidatorKey, len(remove))
 	for i, v := range remove {
 		rm[i] = op.ValidatorKey{v}
@@ -186,9 +193,14 @@ func (n *vecNet) anchors(remove []byte, adds ...vecAdd) []byte {
 	for c := list.Cursor(); c.Next(); {
 		cos = append(cos, keys[string(c.Anchor().Freshness.Bytes)])
 	}
-	o := n.op(nil, nil, op.KindAnchorSet)
+	var author *Key
+	var era *op.EraRef
+	if by != nil {
+		author, era = by.key, &by.era
+	}
+	o := n.op(author, era, op.KindAnchorSet)
 	o.Body.AnchorSet = op.AnchorSet{Remove: must(op.NewValidators(rm...)), Add: list}
-	return n.sign(&o, nil, cos...)
+	return n.sign(&o, author, cos...)
 }
 
 func (n *vecNet) vector(name string, foldErr error, snap Snap) Vector {
@@ -199,7 +211,7 @@ func (n *vecNet) vector(name string, foldErr error, snap Snap) Vector {
 		lead = append(lead, Lead{Tx: tx})
 	}
 	return Vector{Name: name, Genesis: n.g, Setup: n.blocks[:len(n.blocks)-1], Height: b.Height, Time: b.Time, Lead: lead, Probe: probe,
-		Later: 10, Unapplied: n.unapplied, Fold: foldErr, Snap: snap}
+		Later: 10, Unapplied: n.unapplied, InControl: n.control, Fold: foldErr, Snap: snap}
 }
 
 func add(v byte) vecAdd {
@@ -340,6 +352,13 @@ var anchorCases = []anchorCase{
 	}},
 	{"rules1: a removed anchor's endpoint reused", 1, 7, nil, SnapAccept, func(n *vecNet) {
 		one(n, []byte{1}, addAt(9, vecEndpoint(1)))
+	}},
+	{"rules1: an AnchorSet by a member", 1, 4, fold.ErrRight, SnapOpAuthor, func(n *vecNet) {
+		n.next(10)
+		a := n.grant(nil, "a", wide, 4, 10, farTerm)
+		n.control = true
+		n.next(10)
+		n.push(n.anchorsBy(a, nil, add(9)))
 	}},
 	{"rules1: root signatures below the threshold", 1, 4, fold.ErrSignature, SnapControlSig, func(n *vecNet) {
 		n.signers = n.signers[:1]
@@ -575,6 +594,20 @@ var assertCases = []assertCase{
 		n.retire(a, pool)
 		n.next(10)
 		n.assert(a, tagOn(pool, "t1", "x"))
+	}},
+	{"a tag on an allow", fold.ErrState, SnapNotExpressible, "a snapshot's state attaches a tag only to a node or a pool", 0, func(n *vecNet) {
+		a, _ := adminWithNode(n, wide, 10)
+		n.next(10)
+		n.assert(a, allow("t1", "t1"))
+		ref := op.FactRef{Author: a.key.ID, Counter: n.counter[a.key.ID]}
+		n.next(10)
+		n.assert(a, tagOn(ref, "t1", "x"))
+	}},
+	{"a route on a pool", fold.ErrState, SnapNotExpressible, "a snapshot's state attaches a route only to a node", 0, func(n *vecNet) {
+		a, _ := adminWithNode(n, wide, 10)
+		pool := n.pool(a, "p1", "t1")
+		n.next(10)
+		n.assert(a, routeOn(pool, prefix4(198, 51, 100, 0, 24)))
 	}},
 	{"a tag outside the asserter's area", fold.ErrRight, SnapOpRight, "", 0, func(n *vecNet) {
 		a, node := adminWithNode(n, wide, 10)

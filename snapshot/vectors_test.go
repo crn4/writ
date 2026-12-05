@@ -18,6 +18,7 @@ var vectorErrs = map[opgen.Snap]error{
 	opgen.SnapOpRight:    ErrOpRight,
 	opgen.SnapLimitNow:   ErrLimitNow,
 	opgen.SnapControlEnd: ErrControlEnd,
+	opgen.SnapOpAuthor:   ErrOpAuthor,
 }
 
 func TestAnchorSetVectors(t *testing.T) {
@@ -39,12 +40,15 @@ func runVectors(t *testing.T, vs []opgen.Vector) {
 				t.Skip(v.Why)
 			}
 			b, tr, st := vectorSnapshot(t, &v, &p)
+			if v.Fold == nil && !v.Unapplied && st.AppHash() != foldedState(t, &v).AppHash() {
+				t.Fatal("the probe forced into the state differs from the probe the fold applies")
+			}
 			r, err := Verify(b, &tr, &p)
 			if v.Snap == opgen.SnapAccept {
 				if err != nil {
 					t.Fatalf("snapshot: %v, want accepted", err)
 				}
-				if r.State.AppHash() != st.AppHash() || !slices.Equal(r.State.Control().Anchors, st.Control().Anchors) {
+				if r.State.AppHash() != r.Manifest.AppHash || !slices.Equal(r.State.Control().Anchors, st.Control().Anchors) {
 					t.Fatal("the verified state differs from the state with the probe")
 				}
 				return
@@ -105,10 +109,11 @@ func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params) ([]byte, Trust, *s
 	h, tm := v.Height+1, v.Time+v.Later
 	in := &Input{State: st, Height: h, Time: tm, AnchorsPrev: prevAnchors(t, st), Genesis: doc, Source: src}
 	f, err := Build(in, p)
-	if err != nil {
+	if v.InControl || err != nil {
 		raw := &snapInput{doc: doc, bounds: Bounds{Height: h, Time: tm}}
 		for _, e := range src {
-			if root, _, perr := op.PeekRoot(e.Tx); perr == nil && root && control(decodeTx(t, e.Tx).Op.Kind) {
+			probe := v.InControl && slices.Equal(e.Tx, v.Probe)
+			if root, _, perr := op.PeekRoot(e.Tx); probe || perr == nil && root && control(decodeTx(t, e.Tx).Op.Kind) {
 				raw.control = append(raw.control, e)
 			} else {
 				raw.entries = append(raw.entries, e)
@@ -119,4 +124,28 @@ func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params) ([]byte, Trust, *s
 		}
 	}
 	return f.Append(nil), trustOf(&f, doc), st
+}
+
+func foldedState(t *testing.T, v *opgen.Vector) *state.State {
+	t.Helper()
+	st, err := state.New(&v.Genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Commit()
+	chain := fold.NewReplica(st, fold.Ed25519P256{}, opgen.Start)
+	blocks := append(slices.Clone(v.Setup), opgen.Block{Height: v.Height, Time: v.Time})
+	last := &blocks[len(blocks)-1]
+	for _, l := range v.Lead {
+		last.Txs = append(last.Txs, l.Tx)
+	}
+	last.Txs = append(last.Txs, v.Probe)
+	for _, b := range blocks {
+		errs := make([]error, len(b.Txs))
+		if _, err := chain.Replay(b.Txs, b.Time, errs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Commit()
+	return st
 }
