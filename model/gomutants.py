@@ -3740,6 +3740,7 @@ PUBLISH_MUTANTS = {
     "scutilInterfaceIgnored": [("cli/gateway/gateway.go", "\t\t\t\tcur.Ifc = value[open+1 : close]\n", "\t\t\t\t_ = value[open+1 : close]\n")],
     "scutilDomainIgnored": [("cli/gateway/gateway.go", "\t\t\tcur.Domain = value\n", "")],
     "scutilBlankInside": [("cli/gateway/gateway.go", "\t\tif cur == nil || t == \"\" {\n\t\t\tcur = nil\n", "\t\tif cur == nil {\n")],
+    "publishIfconfigKeepsInterface": [("cli/gateway/gateway.go", "\t\t\tcur = \"\"\n\t\t\tif ok && ", "\t\t\tif ok && ")],
     "ifconfigNameWithSpace": [("cli/gateway/gateway.go", "if ok && !strings.ContainsAny(name, \" \\t\") {", "if ok {")],
 }
 MUTANTS.update(PUBLISH_MUTANTS)

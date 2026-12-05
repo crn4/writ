@@ -93,7 +93,7 @@ func TestParseNetstatFlags(t *testing.T) {
 
 func TestParseIfconfigNameWithASpace(t *testing.T) {
 	ifcs := ParseIfconfig([]byte("utun4: flags=8051<UP> mtu 1380\n\tinet 10.1.0.2 --> 10.1.0.1 netmask 0xffffffff\nbad name: flags=8051<UP> mtu 1380\n\tinet 10.7.0.2 --> 10.7.0.1 netmask 0xffffffff\n"))
-	if _, ok := ifcs["bad name"]; ok || TunnelOf(ifcs, netip.MustParseAddr("10.1.0.2")) != "utun4" {
+	if _, ok := ifcs["bad name"]; ok || TunnelOf(ifcs, netip.MustParseAddr("10.1.0.2")) != "utun4" || TunnelOf(ifcs, netip.MustParseAddr("10.7.0.2")) != "" {
 		t.Fatalf("interfaces %v", ifcs)
 	}
 }

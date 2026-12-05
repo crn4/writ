@@ -205,6 +205,7 @@ func ParseIfconfig(b []byte) map[string][]netip.Addr {
 		}
 		if line[0] != ' ' && line[0] != '\t' {
 			name, _, ok := strings.Cut(line, ":")
+			cur = ""
 			if ok && !strings.ContainsAny(name, " \t") {
 				cur = name
 			}
