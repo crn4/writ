@@ -13,3 +13,4 @@ model/__pycache__/
 /writ-relay
 /writ-anchor
 agent/writ-agent
+model/verdicts/

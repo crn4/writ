@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"testing"
 
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -63,5 +64,9 @@ func TestSignersReuseAParsedP256Key(t *testing.T) {
 	old := signersOf(s, nil)
 	if got := signersOf(s, old); len(got) != 1 || got[0].key != old[0].key {
 		t.Fatal("the root's P-256 key was parsed again instead of reused")
+	}
+	first := buildDirectory(s, fold.NewChain(s, fold.Ed25519P256{}, 0), nil)
+	if got := buildDirectory(s, fold.NewChain(s, fold.Ed25519P256{}, 0), first); len(got.signers) != 1 || got.signers[0].key != first.signers[0].key {
+		t.Fatal("a new directory parsed the root's P-256 key again instead of taking it from the last one")
 	}
 }

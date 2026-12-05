@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = ROOT
@@ -755,13 +756,21 @@ PACKAGES.update({name: "anchor/limit" for name in ("heavyNoLimit", "heavyNoRelea
 CHILD = None
 
 
+def terminate(p):
+    for sig, grace in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+        try:
+            os.killpg(p.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            p.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def kill_child():
     if CHILD is not None and CHILD.poll() is None:
-        try:
-            os.killpg(CHILD.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        CHILD.wait()
+        terminate(CHILD)
 
 
 def run(cmd, cwd, timeout, env=None):
@@ -773,7 +782,7 @@ def run(cmd, cwd, timeout, env=None):
         out, _ = p.communicate(timeout=timeout)
         return p.returncode, out
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
+        terminate(p)
         out, _ = p.communicate()
         return -signal.SIGKILL, out
     except BaseException:
@@ -3745,6 +3754,36 @@ PUBLISH_MUTANTS = {
 }
 MUTANTS.update(PUBLISH_MUTANTS)
 PACKAGES.update({name: "cli/gateway" for name in PUBLISH_MUTANTS})
+MUTANTS["nodesBranchNeverReuse"] = [("nodes/nodes.go", "if n, ok := d.Lookup(id); ok && SameKey(&n.Key, alg, raw) {", "if n, ok := d.Lookup(id); false && ok && SameKey(&n.Key, alg, raw) {")]
+MUTANTS["anchorDirectoryForgets"] = [("anchor/endpoints.go", "\t\tkeys, known = old.signers, old.Directory\n", "\t\tkeys, known = nil, nil\n")]
+PACKAGES["nodesBranchNeverReuse"] = "fold:TestNodesRebuildTakesParsedKeys"
+PACKAGES["anchorDirectoryForgets"] = "anchor:TestSignersReuse.*"
+
+def note(journal, line):
+    try:
+        print(line, file=journal, flush=True)
+    except OSError:
+        pass
+
+
+def open_journal():
+    def git(*args):
+        try:
+            return subprocess.run(["git", "--no-optional-locks", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        except OSError:
+            return ""
+    commit = git("rev-parse", "--short", "HEAD") or "unknown"
+    dirty = "-dirty" if git("status", "--porcelain") else ""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    try:
+        folder = os.path.join(ROOT, "model", "verdicts")
+        os.makedirs(folder, exist_ok=True)
+        f = open(os.path.join(folder, f"{stamp}-{commit}{dirty}-{os.getpid()}.txt"), "x")
+    except OSError as e:
+        print(f"no verdict journal: {e}", file=sys.stderr, flush=True)
+        return open(os.devnull, "w")
+    note(f, f"# {stamp} commit {commit}{dirty} args {' '.join(sys.argv[1:])}")
+    return f
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
@@ -3793,12 +3832,20 @@ if __name__ == "__main__":
         SRC = snapshot
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
         missed = skipped = 0
+        journal = open_journal()
         for name in names:
             verdict = caught(MUTANTS[name], quint, quint_only, baseline, fuzz, PACKAGES.get(name, "./fold/"))
             missed += not verdict.startswith("caught")
             skipped += verdict.startswith("not run")
             print(f"{name}: {verdict}", flush=True)
-        print(f"{len(names) - missed} of {len(names)} caught, {skipped} not run", flush=True)
+            note(journal, f"{name}: {verdict}")
+        total = f"{len(names) - missed} of {len(names)} caught, {skipped} not run"
+        print(total, flush=True)
+        note(journal, total)
+        try:
+            journal.close()
+        except OSError:
+            pass
     finally:
         for sig in stops:
             signal.signal(sig, signal.SIG_IGN)

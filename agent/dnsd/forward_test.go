@@ -14,14 +14,23 @@ var seenID atomic.Uint32
 
 func fakeUpstream(t *testing.T, mode string) uint16 {
 	t.Helper()
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	var pc net.PacketConn
+	var l net.Listener
+	var port uint16
+	var err error
+	for range 20 {
+		if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
+			t.Fatal(err)
+		}
+		port = netip.MustParseAddrPort(pc.LocalAddr().String()).Port()
+		if l, err = net.Listen("tcp", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()); err == nil {
+			break
+		}
+		pc.Close()
+		pc = nil
 	}
-	port := netip.MustParseAddrPort(pc.LocalAddr().String()).Port()
-	l, err := net.Listen("tcp", netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String())
-	if err != nil {
-		t.Fatal(err)
+	if pc == nil {
+		t.Fatalf("no port free for both UDP and TCP: %v", err)
 	}
 	t.Cleanup(func() { pc.Close(); l.Close() })
 	answer := func(q []byte) []byte {
