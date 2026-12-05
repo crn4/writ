@@ -1,0 +1,122 @@
+package snapshot
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/internal/opgen"
+	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/state"
+)
+
+var vectorErrs = map[opgen.Snap]error{
+	opgen.SnapTimeline:   ErrTimeline,
+	opgen.SnapControlSig: ErrControlSig,
+	opgen.SnapOpKey:      ErrOpKey,
+	opgen.SnapOpRight:    ErrOpRight,
+	opgen.SnapLimitNow:   ErrLimitNow,
+	opgen.SnapControlEnd: ErrControlEnd,
+}
+
+func TestAnchorSetVectors(t *testing.T) {
+	runVectors(t, opgen.AnchorVectors())
+}
+
+func TestAssertVectors(t *testing.T) {
+	runVectors(t, opgen.AssertVectors())
+}
+
+func runVectors(t *testing.T, vs []opgen.Vector) {
+	p := DefaultParams()
+	for _, v := range vs {
+		t.Run(v.Name, func(t *testing.T) {
+			if v.Snap == opgen.SnapNotExpressible {
+				if v.Why == "" {
+					t.Fatal("a vector not expressible in a snapshot without a reason")
+				}
+				t.Skip(v.Why)
+			}
+			b, tr, st := vectorSnapshot(t, &v, &p)
+			r, err := Verify(b, &tr, &p)
+			if v.Snap == opgen.SnapAccept {
+				if err != nil {
+					t.Fatalf("snapshot: %v, want accepted", err)
+				}
+				if r.State.AppHash() != st.AppHash() || !slices.Equal(r.State.Control().Anchors, st.Control().Anchors) {
+					t.Fatal("the verified state differs from the state with the probe")
+				}
+				return
+			}
+			want, ok := vectorErrs[v.Snap]
+			if !ok {
+				t.Fatalf("no snapshot error for verdict %d", v.Snap)
+			}
+			if !errors.Is(err, want) {
+				t.Fatalf("snapshot: %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+func vectorSnapshot(t *testing.T, v *opgen.Vector, p *Params) ([]byte, Trust, *state.State) {
+	t.Helper()
+	st, err := state.New(&v.Genesis)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Commit()
+	chain := fold.NewReplica(st, fold.Ed25519P256{}, opgen.Start)
+	var src sliceSource
+	replay := func(h, tm uint64, txs [][]byte, want []error) {
+		errs := make([]error, len(txs))
+		if _, err := chain.Replay(txs, tm, errs); err != nil {
+			t.Fatal(err)
+		}
+		for i, err := range errs {
+			if err != want[i] {
+				t.Fatalf("op %d at height %d: %v, want %v", i, h, err, want[i])
+			}
+			if err == nil {
+				src = append(src, Entry{Height: h, Time: tm, Tx: txs[i]})
+			}
+		}
+	}
+	for _, b := range v.Setup {
+		replay(b.Height, b.Time, b.Txs, make([]error, len(b.Txs)))
+	}
+	if len(v.Lead) > 0 {
+		txs, want := make([][]byte, len(v.Lead)), make([]error, len(v.Lead))
+		for i, l := range v.Lead {
+			txs[i], want[i] = l.Tx, l.Err
+		}
+		replay(v.Height, v.Time, txs, want)
+	}
+	if v.Unapplied {
+		st.Touch(state.NoKey, decodeTx(t, v.Probe).Op.Counter, v.Time, false)
+		st.Commit()
+	} else {
+		forceOp(t, st, v.Probe, v.Time, true)
+	}
+	src = append(src, Entry{Height: v.Height, Time: v.Time, Tx: v.Probe})
+	g := &v.Genesis
+	doc := genesisDoc(t, g.ChainID, g.Params, g.RootKeys, g.Threshold, g.Anchors)
+	h, tm := v.Height+1, v.Time+v.Later
+	in := &Input{State: st, Height: h, Time: tm, AnchorsPrev: prevAnchors(t, st), Genesis: doc, Source: src}
+	f, err := Build(in, p)
+	if err != nil {
+		raw := &snapInput{doc: doc, bounds: Bounds{Height: h, Time: tm}}
+		for _, e := range src {
+			if root, _, perr := op.PeekRoot(e.Tx); perr == nil && root && control(decodeTx(t, e.Tx).Op.Kind) {
+				raw.control = append(raw.control, e)
+			} else {
+				raw.entries = append(raw.entries, e)
+			}
+		}
+		if f, err = raw.file(t, st, p); err != nil {
+			t.Fatalf("a file around the probe: %v", err)
+		}
+	}
+	return f.Append(nil), trustOf(&f, doc), st
+}

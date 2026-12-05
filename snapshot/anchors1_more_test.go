@@ -167,6 +167,9 @@ func TestAnchorSet1TimelineMatchesFoldV1(t *testing.T) {
 		}
 	}
 	t.Logf("applied %d, refused %d, regenesis %d", total, refused, regens)
+	if total == 0 || refused == 0 || regens == 0 {
+		t.Errorf("the generator no longer reaches every outcome: applied %d, refused %d, regenesis %d", total, refused, regens)
+	}
 }
 
 func TestAnchorSet1TimelineVerdictMatchesFold(t *testing.T) {
@@ -182,7 +185,7 @@ func verdictOf(t *testing.T, dupValidators bool) {
 	pool := []op.Endpoint{op2(203, 0, 113, 1), op2(203, 0, 113, 2), op2(203, 0, 113, 3), op2(203, 0, 113, 4), op2(127, 0, 0, 1),
 		withPorts(op2(203, 0, 113, 1), 26656, 26662, 31), withPorts(op2(203, 0, 113, 1), 1000, 26656, 32), withPorts(op2(203, 0, 113, 1), 1000, 1001, 33),
 		withNodeID(op2(203, 0, 113, 9), op2(203, 0, 113, 2).NodeID)}
-	kinds := map[string]int{}
+	kinds, hits := map[string]int{}, map[error]int{}
 	for seed := range 25 {
 		rng := rand.New(rand.NewPCG(uint64(seed), 11))
 		n := rules1CtlNet(t)
@@ -258,6 +261,7 @@ func verdictOf(t *testing.T, dupValidators bool) {
 				short = verr.Error()
 			}
 			kinds[fmt.Sprintf("fold %v / timeline %s", errs[0], short)]++
+			hits[errs[0]]++
 			if timeline != (errs[0] == nil) {
 				t.Errorf("seed %d: fold %v, timeline %v (rm %v adds %v, set %+v)", seed, errs[0], verr, rm, adds, cur)
 			}
@@ -266,6 +270,11 @@ func verdictOf(t *testing.T, dupValidators bool) {
 	}
 	for k, v := range kinds {
 		t.Logf("%5d %s", v, k)
+	}
+	for _, want := range []error{nil, fold.ErrState, fold.ErrRef, fold.ErrTaken, fold.ErrReserved} {
+		if hits[want] == 0 {
+			t.Errorf("no AnchorSet the fold answers %v: the generator no longer reaches this verdict", want)
+		}
 	}
 }
 
