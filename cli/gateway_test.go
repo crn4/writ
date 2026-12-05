@@ -62,6 +62,13 @@ func TestGatewayPublish(t *testing.T) {
 		!strings.Contains(out, "nothing queued") {
 		t.Fatalf("declined:\n%s", out)
 	}
+	sys.out["/usr/sbin/scutil"] = append(fixture(t, "scutil.txt"), "\nresolver #9\n  nameserver[0] : 8.8.8.8\n"...)
+	s.e.In = strings.NewReader("n\n")
+	out = s.run("gateway publish -as a")
+	if !strings.Contains(out, "DNS servers left out (outside these networks, not reached through the VPN that offers them, listed through two interfaces, or more than 4): 8.8.8.8\n") {
+		t.Fatalf("a server left out:\n%s", out)
+	}
+	sys.out["/usr/sbin/scutil"] = fixture(t, "scutil.txt")
 	s.e.In = strings.NewReader("y\n")
 	out = s.run("gateway publish -as a")
 	if !strings.Contains(out, "queued a:2") || !strings.Contains(out, "dns 10.15.12.100,10.15.12.200") || !strings.Contains(out, "era root:1") {

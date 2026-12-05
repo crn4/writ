@@ -3735,7 +3735,6 @@ PUBLISH_MUTANTS = {
     "publishDNSFirstRoute": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() > best:", "\t\tcase best < 0:")],
     "publishDNSAmbiguous": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() == best && r.Ifc != ifc:\n\t\t\tok = false\n", "")],
     "publishDNSOverMax": [("cli/gateway/gateway.go", " || len(p.DNS) == op.MaxDNS || ", " || ")],
-    "publishDNSOutsideRoutes": [("cli/gateway/gateway.go", " || !authz.RouteDNS(prefixes, one, network) || ", " || false && !authz.RouteDNS(prefixes, one, network) || ")],
     "publishDNSTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.Dropped, a) {")],
     "publishDroppedTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.DNS, a) {")],
     "publishDroppedLoopback": [("cli/gateway/gateway.go", "\tp.Dropped = slices.DeleteFunc(p.Dropped, func(a netip.Addr) bool { return a.IsLoopback() })\n", "")],

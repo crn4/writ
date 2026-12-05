@@ -70,8 +70,7 @@ func Propose(routes []VPNRoute, own string, resolvers []Resolver, network params
 	})
 	slices.SortFunc(p.Routes, func(a, b VPNRoute) int { return a.Prefix.Addr().Compare(b.Prefix.Addr()) })
 	p.Routes = slices.CompactFunc(p.Routes, func(a, b VPNRoute) bool { return a.Prefix == b.Prefix })
-	prefixes, _, err := p.Fact()
-	if err != nil {
+	if _, _, err := p.Fact(); err != nil {
 		p.Routes = nil
 		return p
 	}
@@ -83,8 +82,7 @@ func Propose(routes []VPNRoute, own string, resolvers []Resolver, network params
 			if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {
 				continue
 			}
-			one := must1(op.NewAddresses(op.AddressOf(a)))
-			if !a.Is4() || len(p.DNS) == op.MaxDNS || !authz.RouteDNS(prefixes, one, network) || !throughOffered(routes, p.Routes, a) {
+			if !a.Is4() || len(p.DNS) == op.MaxDNS || !throughOffered(routes, p.Routes, a) {
 				p.Dropped = append(p.Dropped, a)
 				continue
 			}

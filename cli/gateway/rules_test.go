@@ -4,6 +4,8 @@ import (
 	"net/netip"
 	"slices"
 	"testing"
+
+	"github.com/crn4/writ/authz"
 )
 
 const netstatHead = "Routing tables\n\nInternet:\nDestination        Gateway            Flags               Netif Expire\n"
@@ -26,8 +28,8 @@ func TestProposeRules(t *testing.T) {
 			"10.1/16 10.1.0.1 UGSc utun4\n10.1.0.99/32 192.168.0.1 UGSc en0\n",
 			"resolver #1\n  nameserver[0] : 10.1.0.53\n  nameserver[1] : 10.1.0.99\n\nresolver #2\n  domain : corp.example\n  nameserver[0] : 10.1.0.99\n  nameserver[1] : 10.1.0.53\n  if_index : 31 (utun4)\n",
 			[]string{"10.1.0.0/16@utun4"}, "10.1.0.53", "10.1.0.99"},
-		{"a server outside the offered networks is left out whatever its path",
-			"10.1/16 10.1.0.1 UGSc utun4\n8.8.8.8/32 10.1.0.1 UGSc -\n",
+		{"a server outside the offered networks is left out, also when writ's tunnel routes it",
+			"10.1/16 10.1.0.1 UGSc utun4\n8.8.8.8/32 10.1.0.1 UGSc utun6\n",
 			"resolver #1\n  nameserver[0] : 8.8.8.8\n  nameserver[1] : 10.1.0.53\n",
 			[]string{"10.1.0.0/16@utun4"}, "10.1.0.53", "8.8.8.8"},
 		{"a VPN resolver on another port is not offered",
@@ -56,6 +58,22 @@ func TestProposeRules(t *testing.T) {
 			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
 		{"a server on a network a VPN and the LAN route is left out, the LAN first",
 			"10.1/16 192.168.0.1 UGSc en0\n10.1/16 10.1.0.1 UGSc utun4\n",
+			"resolver #1\n  nameserver[0] : 10.1.0.53\n",
+			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
+		{"a server on a network a VPN routes and the LAN lists scoped is left out, the VPN first",
+			"10.1/16 10.1.0.1 UGSc utun4\n10.1/16 link#14 UCSI en0\n",
+			"resolver #1\n  nameserver[0] : 10.1.0.53\n",
+			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
+		{"a server on a network a VPN routes and the LAN lists scoped is left out, the LAN first",
+			"10.1/16 link#14 UCSI en0\n10.1/16 10.1.0.1 UGSc utun4\n",
+			"resolver #1\n  nameserver[0] : 10.1.0.53\n",
+			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
+		{"a server on a network two VPNs route, one of them scoped, is left out, the scoped first",
+			"10.1/16 10.1.0.1 UGScI utun5\n10.1/16 10.1.0.1 UGSc utun4\n",
+			"resolver #1\n  nameserver[0] : 10.1.0.53\n",
+			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
+		{"a server on a network two VPNs route, one of them scoped, is left out, the unscoped first",
+			"10.1/16 10.1.0.1 UGSc utun4\n10.1/16 10.1.0.1 UGScI utun5\n",
 			"resolver #1\n  nameserver[0] : 10.1.0.53\n",
 			[]string{"10.1.0.0/16@utun4"}, "none", "10.1.0.53"},
 		{"a host route through one of two VPNs settles the server, the network on utun10 first",
@@ -106,8 +124,8 @@ func TestProposeRules(t *testing.T) {
 		if addrList(p.DNS) != c.dns || addrList(p.Dropped) != c.dropped {
 			t.Errorf("%s: dns %v, dropped %v", c.name, p.DNS, p.Dropped)
 		}
-		if _, _, err := p.Fact(); err != nil {
-			t.Errorf("%s: %v", c.name, err)
+		if prefixes, dns, err := p.Fact(); err != nil || !authz.RouteDNS(prefixes, dns, testULA) {
+			t.Errorf("%s: not a Route the chain takes: %v", c.name, err)
 		}
 	}
 }

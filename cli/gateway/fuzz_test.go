@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
 )
 
@@ -39,8 +40,12 @@ func FuzzParseAndPropose(f *testing.F) {
 			}
 		}
 		p := Propose(routes, own, resolvers, testULA)
-		if _, _, err := p.Fact(); err != nil {
+		prefixes, dns, err := p.Fact()
+		if err != nil {
 			t.Fatalf("the proposal is not a fact: %v", err)
+		}
+		if !authz.RouteDNS(prefixes, dns, testULA) {
+			t.Fatalf("the chain refuses the DNS servers %v of the networks %v", p.DNS, p.Routes)
 		}
 		eligible := slices.ContainsFunc(routes, func(r VPNRoute) bool {
 			return vpnName(r.Ifc) && r.Ifc != own && !holdsReserved(r.Prefix)
