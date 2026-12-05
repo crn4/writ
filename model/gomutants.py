@@ -3708,6 +3708,43 @@ PACKAGES["parseNoLengthCheck"] = "nodes"
 PACKAGES["signerSearchOffByOne"] = "anchor:TestSignersReuse.*|TestMailbox.*"
 PACKAGES["signersNeverReuse"] = "anchor:TestSignersReuse.*"
 
+PUBLISH_MUTANTS = {
+    "publishOwnTunnel": [("cli/gateway/gateway.go", "if !vpnName(r.Ifc) || r.Ifc == own || r.Prefix.Bits() == 0 {", "if !vpnName(r.Ifc) || r.Prefix.Bits() == 0 {")],
+    "publishAnyInterface": [("cli/gateway/gateway.go", "if !vpnName(r.Ifc) || r.Ifc == own || r.Prefix.Bits() == 0 {", "if r.Ifc == own || r.Prefix.Bits() == 0 {")],
+    "publishAnyUtunNumber": [("cli/gateway/gateway.go", "\t_, err := strconv.ParseUint(n, 10, 16)\n\treturn err == nil", "\treturn true")],
+    "publishUnroutable": [("cli/gateway/gateway.go", " || holdsReserved(r.Prefix) {", " {")],
+    "publishReservedWithinOnly": [("cli/gateway/gateway.go", "\t\tif p.Overlaps(q) {", "\t\tif q.Bits() <= p.Bits() && q.Contains(p.Addr()) {")],
+    "publishNoAbsorb": [("cli/gateway/gateway.go", "return o.Prefix != r.Prefix && o.Prefix.Bits() <= r.Prefix.Bits() && o.Prefix.Contains(r.Prefix.Addr()) ||", "return false ||")],
+    "publishTwinHighestName": [("cli/gateway/gateway.go", "o.Prefix == r.Prefix && o.Ifc < r.Ifc", "o.Prefix == r.Prefix && o.Ifc > r.Ifc")],
+    "publishNoCompact": [("cli/gateway/gateway.go", "\tp.Routes = slices.CompactFunc(p.Routes, func(a, b VPNRoute) bool { return a.Prefix == b.Prefix })\n", "")],
+    "publishUnsorted": [("cli/gateway/gateway.go", "\tslices.SortFunc(p.Routes, func(a, b VPNRoute) int { return a.Prefix.Addr().Compare(b.Prefix.Addr()) })\n", "")],
+    "publishAnyPort": [("cli/gateway/gateway.go", "if r.Port != 53 || r.Domain", "if r.Domain")],
+    "publishScopedAnyInterface": [("cli/gateway/gateway.go", "(r.Ifc == \"\" || r.Ifc == own || !vpnName(r.Ifc))", "(r.Ifc == \"\" || r.Ifc == own)")],
+    "publishScopedOwnTunnel": [("cli/gateway/gateway.go", "(r.Ifc == \"\" || r.Ifc == own || !vpnName(r.Ifc))", "(r.Ifc == \"\" || !vpnName(r.Ifc))")],
+    "publishScopedAll": [("cli/gateway/gateway.go", "r.Domain != \"\" && (r.Ifc", "false && (r.Ifc")],
+    "publishDNSAnyPath": [("cli/gateway/gateway.go", " || via(routes, a) != routeOf(p.Routes, a) {", " {")],
+    "publishDNSFirstRoute": [("cli/gateway/gateway.go", "if r.Prefix.Contains(a) && r.Prefix.Bits() > best {", "if r.Prefix.Contains(a) && best < 0 {")],
+    "publishDNSOverMax": [("cli/gateway/gateway.go", " || len(p.DNS) == op.MaxDNS || ", " || ")],
+    "publishDNSOutsideRoutes": [("cli/gateway/gateway.go", " || !authz.RouteDNS(prefixes, one, network) || ", " || false && !authz.RouteDNS(prefixes, one, network) || ")],
+    "publishDNSTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.Dropped, a) {")],
+    "publishDroppedTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.DNS, a) {")],
+    "publishDroppedLoopback": [("cli/gateway/gateway.go", "\tp.Dropped = slices.DeleteFunc(p.Dropped, func(a netip.Addr) bool { return a.IsLoopback() })\n", "")],
+    "netstatCloned": [("cli/gateway/gateway.go", "strings.ContainsAny(flags, \"WLm\")", "strings.ContainsAny(flags, \"Lm\")")],
+    "netstatLinkLayer": [("cli/gateway/gateway.go", "strings.ContainsAny(flags, \"WLm\")", "strings.ContainsAny(flags, \"Wm\")")],
+    "netstatMulticast": [("cli/gateway/gateway.go", "strings.ContainsAny(flags, \"WLm\")", "strings.ContainsAny(flags, \"WL\")")],
+    "netstatHostIgnored": [("cli/gateway/gateway.go", "netstatPrefix(f[0], strings.Contains(flags, \"H\"))", "netstatPrefix(f[0], false)")],
+    "netstatUnmasked": [("cli/gateway/gateway.go", "\treturn p, p.Masked() == p\n", "\treturn p, true\n")],
+    "netstatBeforeHeader": [("cli/gateway/gateway.go", "if !header || len(f) < 4 {", "if header && false || len(f) < 4 {")],
+    "scutilMapped": [("cli/gateway/gateway.go", "cur.Servers = append(cur.Servers, a.Unmap())", "cur.Servers = append(cur.Servers, a)")],
+    "scutilPortIgnored": [("cli/gateway/gateway.go", "\t\t\tcur.Port, _ = strconv.Atoi(value)\n", "")],
+    "scutilInterfaceIgnored": [("cli/gateway/gateway.go", "\t\t\t\tcur.Ifc = value[open+1 : close]\n", "\t\t\t\t_ = value[open+1 : close]\n")],
+    "scutilDomainIgnored": [("cli/gateway/gateway.go", "\t\t\tcur.Domain = value\n", "")],
+    "scutilBlankInside": [("cli/gateway/gateway.go", "\t\tif cur == nil || t == \"\" {\n\t\t\tcur = nil\n", "\t\tif cur == nil {\n")],
+    "ifconfigNameWithSpace": [("cli/gateway/gateway.go", "if ok && !strings.ContainsAny(name, \" \\t\") {", "if ok {")],
+}
+MUTANTS.update(PUBLISH_MUTANTS)
+PACKAGES.update({name: "cli/gateway" for name in PUBLISH_MUTANTS})
+
 if __name__ == "__main__":
     if "--check" in sys.argv:
         bad = stale()
