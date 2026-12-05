@@ -151,6 +151,18 @@ func TestQueryDomainsDiffer(t *testing.T) {
 	}
 }
 
+func BenchmarkVerifyMemberQuery(b *testing.B) {
+	_, q := memberQueryOf(b, sig.Ed25519, op.KeyID{1}, op.KeyID{2})
+	k := public(b, q.Delegation.Member)
+	buf := make([]byte, 0, 1024)
+	b.ReportAllocs()
+	for b.Loop() {
+		if !q.Verify(k, chain, buf) {
+			b.Fatal("verify")
+		}
+	}
+}
+
 func BenchmarkDecodeMemberQuery(b *testing.B) {
 	_, q := memberQueryOf(b, sig.Ed25519, op.KeyID{1}, op.KeyID{2})
 	enc := q.Append(nil)

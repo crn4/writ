@@ -277,6 +277,16 @@ func BenchmarkVerify(b *testing.B) {
 	}
 }
 
+func BenchmarkVerifyP256(b *testing.B) {
+	d, _ := sample(b, sig.P256)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := d.Verify(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func FuzzDecode(f *testing.F) {
 	d, _ := sample(f, sig.Ed25519)
 	big, _ := largest(f)

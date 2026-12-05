@@ -316,6 +316,38 @@ func BenchmarkRespond(b *testing.B) {
 	}
 }
 
+func BenchmarkRespond256(b *testing.B) {
+	tb := bigTable(256)
+	var buf [MaxReply]byte
+	for _, c := range []struct {
+		name  string
+		query []byte
+		an    uint16
+	}{
+		{"aaaa", ask{name: "nbja.area.writ.internal", opt: opt(0)}.bytes(), 1},
+		{"a", ask{name: "nbja.area.writ.internal", qtype: typeA, opt: opt(0)}.bytes(), 0},
+		{"miss", ask{name: "nzzz.area.writ.internal", opt: opt(0)}.bytes(), 0},
+	} {
+		out := Respond(tb, zone, c.query, buf[:])
+		if len(out) < headerLen || binary.BigEndian.Uint16(out[6:]) != c.an {
+			b.Fatalf("%s: reply %x", c.name, out)
+		}
+		b.Run(c.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				Respond(tb, zone, c.query, buf[:])
+			}
+		})
+	}
+}
+
+func BenchmarkBuild256(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		bigTable(256)
+	}
+}
+
 func BenchmarkBuild(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {

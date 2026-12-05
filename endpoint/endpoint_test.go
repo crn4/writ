@@ -323,6 +323,73 @@ func BenchmarkVerify(b *testing.B) {
 	}
 }
 
+func BenchmarkVerifyP256(b *testing.B) {
+	_, r := recordOf(b, sig.P256)
+	k := public(b, r.Node)
+	buf := make([]byte, 0, 512)
+	b.ReportAllocs()
+	for b.Loop() {
+		if !r.Verify(k, chain, buf) {
+			b.Fatal("verify")
+		}
+	}
+}
+
+func targets(n int) []op.KeyID {
+	out := make([]op.KeyID, n)
+	for i := range out {
+		out[i] = op.KeyID{0x10, byte(i >> 8), byte(i)}
+	}
+	return out
+}
+
+func query256(b *testing.B) Query {
+	k, pk := keyOf(b, sig.Ed25519)
+	q := Query{Node: pk, Height: 42, HeaderHash: [32]byte{1}, Targets: targets(256)}
+	if err := q.Sign(&k, chain, rand.Reader); err != nil {
+		b.Fatal(err)
+	}
+	return q
+}
+
+func BenchmarkDecodeQuery256(b *testing.B) {
+	q := query256(b)
+	enc := q.Append(nil)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := DecodeQuery(enc, 256); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkVerifyQuery256(b *testing.B) {
+	q := query256(b)
+	k := public(b, q.Node)
+	buf := make([]byte, 0, 16<<10)
+	b.ReportAllocs()
+	for b.Loop() {
+		if !q.Verify(k, chain, buf) {
+			b.Fatal("verify")
+		}
+	}
+}
+
+func BenchmarkDecodeAnswer256(b *testing.B) {
+	rs := make([]*Record, 256)
+	for i := range rs {
+		_, r := recordOf(b, sig.Ed25519)
+		rs[i] = &r
+	}
+	enc := AppendAnswer(nil, rs)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := DecodeAnswer(enc, 256); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkDecodeRecord(b *testing.B) {
 	_, r := recordOf(b, sig.Ed25519)
 	enc := r.Append(nil)

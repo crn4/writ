@@ -452,6 +452,18 @@ func benchVerify(b *testing.B, n int) {
 
 func BenchmarkVerify1(b *testing.B) { benchVerify(b, 1) }
 func BenchmarkVerify4(b *testing.B) { benchVerify(b, 4) }
+func BenchmarkVerify7(b *testing.B) { benchVerify(b, 7) }
+
+func BenchmarkDataHash100(b *testing.B) {
+	txs := make([][]byte, 100)
+	for i := range txs {
+		txs[i] = bytes.Repeat([]byte{byte(i)}, 300)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		DataHash(txs)
+	}
+}
 
 func BenchmarkHeaderHash(b *testing.B) {
 	s := newSigner(b, 1, 150)

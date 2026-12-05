@@ -183,6 +183,17 @@ func TestLookupAllocs(t *testing.T) {
 	}
 }
 
+func BenchmarkBuild256(b *testing.B) {
+	ps := random(rand.New(rand.NewPCG(5, 6)), 256)
+	b.ReportAllocs()
+	for b.Loop() {
+		tr := New()
+		for i, p := range ps {
+			tr.Insert(p, int32(i))
+		}
+	}
+}
+
 func BenchmarkLookup(b *testing.B) {
 	r := rand.New(rand.NewPCG(3, 4))
 	ps := random(r, 256)

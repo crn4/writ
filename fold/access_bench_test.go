@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/crn4/writ/access"
+	"github.com/crn4/writ/dataplane"
+	"github.com/crn4/writ/dns"
 	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
@@ -116,5 +118,20 @@ func BenchmarkNodesRebuild256(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		nodes.Build(n.s, tb, old)
+	}
+}
+
+func BenchmarkDNSBuild256(b *testing.B) {
+	n, fids := accessNetwork(b, 256)
+	c := &dataplane.Config{Self: fids[0], IPv6: [16]byte{0: 0xfd, 15: 1}}
+	for i, f := range fids[1:] {
+		c.Peers = append(c.Peers, dataplane.Peer{Node: f, IPv6: [16]byte{0: 0xfd, 14: byte((i + 2) >> 8), 15: byte(i + 2)}})
+	}
+	if dns.Build(n.s, c, 5).Len() != 256 {
+		b.Fatal("the table misses names")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		dns.Build(n.s, c, 5)
 	}
 }
