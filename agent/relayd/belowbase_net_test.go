@@ -25,7 +25,7 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	short, err := anchortest.BuildTags(t.TempDir(), "../../anchor", "retainshort")
+	short, err := anchortest.BuildTags(t.TempDir(), "retainshort")
 	if err != nil {
 		t.Fatal(err)
 	}

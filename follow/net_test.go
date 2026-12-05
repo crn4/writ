@@ -32,7 +32,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	if anchorBin = os.Getenv("WRIT_ANCHOR_BIN"); anchorBin == "" {
-		if anchorBin, err = anchortest.Build(dir, "../anchor"); err != nil {
+		if anchorBin, err = anchortest.Build(dir); err != nil {
 			panic(err)
 		}
 	}

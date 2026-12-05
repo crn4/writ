@@ -36,7 +36,6 @@ func newRootCLI(t *testing.T, c *standCluster) *rootCLI {
 	if bin == "" {
 		bin = filepath.Join(t.TempDir(), "writ")
 		build := exec.Command("go", "build", "-o", bin, "github.com/crn4/writ/cmd/writ")
-		build.Dir = filepath.Join("..", "agent")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {
 			t.Fatal(err)

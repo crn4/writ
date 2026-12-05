@@ -27,7 +27,7 @@ import (
 func TestPrunedAnchorsStand(t *testing.T) {
 	const archive = 0
 	pruners := []int{1, 2, 3}
-	short, err := anchortest.BuildTags(t.TempDir(), "../../anchor", "retainshort")
+	short, err := anchortest.BuildTags(t.TempDir(), "retainshort")
 	if err != nil {
 		t.Fatal(err)
 	}

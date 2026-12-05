@@ -107,7 +107,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
+	if anchorBin, err = anchortest.Build(dir); err != nil {
 		panic(err)
 	}
 	code := m.Run()
@@ -920,7 +920,7 @@ func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	short, err := anchortest.BuildTags(t.TempDir(), "../../anchor", "retainshort")
+	short, err := anchortest.BuildTags(t.TempDir(), "retainshort")
 	if err != nil {
 		t.Fatal(err)
 	}

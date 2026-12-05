@@ -16,7 +16,7 @@ func TestUpgradeHoldsTheAgentOnUnknownRules(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	bin, err := anchortest.BuildTags(t.TempDir(), "../../anchor", "testrules2")
+	bin, err := anchortest.BuildTags(t.TempDir(), "testrules2")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -48,7 +48,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	if anchorBin, err = anchortest.Build(dir, "../../anchor"); err != nil {
+	if anchorBin, err = anchortest.Build(dir); err != nil {
 		panic(err)
 	}
 	code := m.Run()

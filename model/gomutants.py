@@ -643,7 +643,7 @@ PACKAGES["regenInitAnyHeight"] = "anchor"
 PACKAGES["dpAddressNoDomain"] = "./dataplane/"
 PACKAGES["dpIndexNoIPv4"] = "./fold/"
 PACKAGES["daemonIgnoresFresh"] = "agent/daemon:TestDaemon"
-PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "cmd"})
+PACKAGES.update({"controlNoAuth": "agent", "controlNoLimit": "agent", "controlNoDirCheck": "agent", "controlNoCap": "agent", "runAllowAny": "agent", "signerAcceptsOtherDraft": "cmd/writ-agent"})
 PACKAGES["signReenroll"] = "agent/run:TestAgentFromConfig"
 PACKAGES.update({name: "agent" for name in ("privsepAnyIPv6", "privsepAnyIPv4", "privsepChangeable", "privsepPinAfterAdd", "privsepEmptyStops", "spawnGroupRoot", "spawnAsRoot", "spawnUnsealed", "assignSkipped", "assignErrorIgnored", "netcfgMaskShift")})
 PACKAGES.update({name: "agent/run:TestAgentFromConfig" for name in ("signAnyEnroll", "signAnyChain", "signAnyKind", "runAnyGenesis")})
@@ -1080,7 +1080,7 @@ KERNEL_MUTANTS.update({
 })
 PACKAGES.update({name: "agent/forwarding:Test.*" for name in ("rulesMarkNotCleared", "rulesMarkNotClearedOnArrival", "fwdBornInterfaceKept", "fwdStaleBridgeKept")})
 MUTANTS.update(KERNEL_MUTANTS)
-PACKAGES.update({name: "agent/forwarding:Test.*" for name in KERNEL_MUTANTS if not name.startswith(("nft", "hash", "cli/config"))})
+PACKAGES.update({name: "agent/forwarding:Test.*" for name in KERNEL_MUTANTS if not name.startswith(("nft", "hash", "config"))})
 PACKAGES.update({name: "agent/nft:Test.*" for name in KERNEL_MUTANTS if name.startswith("nft")})
 MUTANTS.update(GATEWAY_MUTANTS)
 GATEWAY_FIXES = {
@@ -3507,7 +3507,7 @@ LAYER_MUTANTS = {
     "layersCoreUsesTime": [("merkle/merkle.go", "import (\n\t\"crypto/sha256\"\n", "import (\n\t\"crypto/sha256\"\n\t_ \"time\"\n")],
     "layersAgentUsesAnchor": [("agent/keys/keys.go", "\t\"github.com/crn4/writ/codec\"\n", "\t\"github.com/crn4/writ/codec\"\n\t_ \"github.com/crn4/writ/anchor/cmtblock\"\n")],
     "layersPhoneUsesCLIChain": [("agent/mobile/enrol.go", "\t\"github.com/crn4/writ/bundle\"\n", "\t\"github.com/crn4/writ/bundle\"\n\t_ \"github.com/crn4/writ/agent/clichain\"\n")],
-    "layersPhoneUsesCLI": [("agent/mobile/enrol.go", "\t\"github.com/crn4/writ/bundle\"\n", "\t\"github.com/crn4/writ/bundle\"\n\t_ \"github.com/crn4/writ/chain\"\n")],
+    "layersPhoneUsesCLI": [("agent/mobile/enrol.go", "\t\"github.com/crn4/writ/bundle\"\n", "\t\"github.com/crn4/writ/bundle\"\n\t_ \"github.com/crn4/writ/cli/chain\"\n")],
 }
 MUTANTS.update(LAYER_MUTANTS)
 PACKAGES.update({n: "internal/layers:TestLayers" for n in LAYER_MUTANTS})
@@ -3660,6 +3660,9 @@ PACKAGES["phoneBootSavesOnAttempt"] = "agent/mobile:TestPhoneKeepsNoTrustedBlock
 
 MUTANTS["phoneRosterUnsubscribed"] = [("agent/mobile/mobile.go", "\tc.server = reach.New(c.serverConfig(r))\n\tc.SetOnRoster(c.rosterChanged)\n", "\tc.server = reach.New(c.serverConfig(r))\n")]
 PACKAGES["phoneRosterUnsubscribed"] = "agent/mobile:TestPhoneFollowsTheAnchorSet"
+
+MUTANTS["cmdWallClockTLS"] = [("cmd/writ-relay/main.go", "\t\"syscall\"\n", "\t\"syscall\"\n\t\"time\"\n\n\t\"github.com/crn4/writ/anchortls\"\n"), ("cmd/writ-relay/main.go", "var errUsage = errors.New(\"usage:\\n\" + usage)", "var errUsage = errors.New(\"usage:\\n\" + usage)\n\nvar _ = anchortls.Client(nil, nil, time.Now)")]
+PACKAGES["cmdWallClockTLS"] = "internal/layers:TestNodesCheckAnchorsOnTheGatesClock"
 
 if __name__ == "__main__":
     if "--check" in sys.argv:

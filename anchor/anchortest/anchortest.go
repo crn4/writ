@@ -29,14 +29,14 @@ import (
 
 const ChainID = "writ-test"
 
-func Build(dir, anchorModule string) (string, error) {
-	return BuildTags(dir, anchorModule, "")
+func Build(dir string) (string, error) {
+	return BuildTags(dir, "")
 }
 
-func BuildTags(dir, anchorModule, tags string) (string, error) {
+func BuildTags(dir, tags string) (string, error) {
 	bin := filepath.Join(dir, "writ-anchor")
 	cmd := exec.Command("go", "build", "-p", "2", "-tags", tags, "-o", bin, "github.com/crn4/writ/cmd/writ-anchor")
-	cmd.Dir, cmd.Stdout, cmd.Stderr = anchorModule, os.Stderr, os.Stderr
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	return bin, cmd.Run()
 }
 
