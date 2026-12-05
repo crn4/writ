@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/invite/mailbox"
 	"github.com/crn4/writ/op"
@@ -556,7 +557,7 @@ func TestMailboxWaitsLeaveTheServiceFree(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := &http.Server{Handler: mux}
-	go srv.Serve(limitListen(l, 4, 4))
+	go srv.Serve(limit.Listen(l, 4, 4))
 	http.DefaultClient.CloseIdleConnections()
 	defer srv.Close()
 	base := "http://" + l.Addr().String()

@@ -1,4 +1,4 @@
-package anchor
+package limit
 
 import (
 	"bytes"
@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-type sourceLimit struct {
+type Sources struct {
 	total     int
 	perSource int
 	bodyWait  time.Duration
@@ -19,40 +19,44 @@ type sourceLimit struct {
 	bySource  map[netip.Addr]int
 }
 
-func newSourceLimit(total, perSource int) *sourceLimit {
-	return &sourceLimit{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
+func New(total, perSource int) *Sources {
+	return &Sources{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
 }
 
-func newRequestLimit(total, perSource int, bodyWait time.Duration) *sourceLimit {
-	l := newSourceLimit(total, perSource)
+func NewRequests(total, perSource int, bodyWait time.Duration) *Sources {
+	l := New(total, perSource)
 	l.bodyWait = bodyWait
 	return l
 }
 
-type limitListener struct {
+func (l *Sources) Limits() (total, perSource int, bodyWait time.Duration) {
+	return l.total, l.perSource, l.bodyWait
+}
+
+type Listener struct {
 	net.Listener
-	*sourceLimit
+	*Sources
 }
 
-func limitListen(l net.Listener, total, perSource int) *limitListener {
-	return &limitListener{Listener: l, sourceLimit: newSourceLimit(total, perSource)}
+func Listen(l net.Listener, total, perSource int) *Listener {
+	return &Listener{Listener: l, Sources: New(total, perSource)}
 }
 
-func (l *limitListener) Accept() (net.Conn, error) {
+func (l *Listener) Accept() (net.Conn, error) {
 	for {
 		c, err := l.Listener.Accept()
 		if err != nil {
 			return nil, err
 		}
 		src := sourceOf(c.RemoteAddr())
-		if l.take(src) {
-			return &limitConn{Conn: c, l: l, src: src}, nil
+		if l.Take(src) {
+			return &conn{Conn: c, l: l, src: src}, nil
 		}
 		c.Close()
 	}
 }
 
-func (l *sourceLimit) take(src netip.Addr) bool {
+func (l *Sources) Take(src netip.Addr) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.open >= l.total || l.bySource[src] >= l.perSource {
@@ -63,7 +67,7 @@ func (l *sourceLimit) take(src netip.Addr) bool {
 	return true
 }
 
-func (l *sourceLimit) release(src netip.Addr) {
+func (l *Sources) Release(src netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.open--
@@ -97,20 +101,20 @@ func sourceNet(a netip.Addr) netip.Addr {
 	return p.Addr()
 }
 
-type limitConn struct {
+type conn struct {
 	net.Conn
-	l    *limitListener
+	l    *Listener
 	src  netip.Addr
 	once sync.Once
 }
 
-func (c *limitConn) Close() error {
+func (c *conn) Close() error {
 	err := c.Conn.Close()
-	c.once.Do(func() { c.l.release(c.src) })
+	c.once.Do(func() { c.l.Release(c.src) })
 	return err
 }
 
-func (l *sourceLimit) wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
+func (l *Sources) Wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		body, ok := readBody(w, req, maxBody, l.bodyWait)
 		if !ok {
@@ -118,15 +122,24 @@ func (l *sourceLimit) wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-		ip, _ := remoteIP(req)
+		ip, _ := RemoteIP(req)
 		src := sourceNet(ip)
-		if !l.take(src) {
+		if !l.Take(src) {
 			http.Error(w, "busy", http.StatusTooManyRequests)
 			return
 		}
-		defer l.release(src)
+		defer l.Release(src)
 		h(w, req)
 	}
+}
+
+func RemoteIP(r *http.Request) (netip.Addr, bool) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	ip, err := netip.ParseAddr(host)
+	return ip, err == nil
 }
 
 func readBody(w http.ResponseWriter, req *http.Request, maxBody int64, wait time.Duration) ([]byte, bool) {

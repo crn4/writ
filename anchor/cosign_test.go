@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
@@ -168,7 +169,7 @@ func TestAnchorSetAnswersByOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}, heavy: newRequestLimit(4, 4, time.Second), calls: newRequestLimit(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}, heavy: limit.NewRequests(4, 4, time.Second), calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	until := uint64(w.app.clock().Unix()) + 100
 	good := w.anchorSetDraft(chainID, op.KeyID{}, until, nil, b.op())
 	idle := newApp(t, t.TempDir(), nil)

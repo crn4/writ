@@ -16,6 +16,7 @@ import (
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cometbft/cometbft/libs/log"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
@@ -188,7 +189,7 @@ func TestIntroduceAnswersByOutcome(t *testing.T) {
 	w := rules1Net(t, 1)
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
-	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, heavy: newRequestLimit(4, 4, time.Second), calls: newRequestLimit(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, heavy: limit.NewRequests(4, 4, time.Second), calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	c := addressed(t, "c", testEndpoint(3, 26660))
 	for _, s := range []struct {
 		name  string

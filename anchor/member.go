@@ -9,12 +9,12 @@ import (
 	"io"
 	"maps"
 	"math"
-	"net"
 	"net/http"
 	"net/netip"
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/endpoint"
@@ -203,17 +203,8 @@ func (e *endpoints) answerLocked(targets []state.FID) []byte {
 	return append(codec.AppendArray(make([]byte, 0, len(out)+9), uint64(count)), out...)
 }
 
-func remoteIP(r *http.Request) (netip.Addr, bool) {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return netip.Addr{}, false
-	}
-	ip, err := netip.ParseAddr(host)
-	return ip, err == nil
-}
-
 func (e *endpoints) serveMember(w http.ResponseWriter, req *http.Request) {
-	ip, ok := remoteIP(req)
+	ip, ok := limit.RemoteIP(req)
 	if !ok || !e.sources.take(ip, e.mono()) {
 		http.Error(w, ErrRate.Error(), http.StatusTooManyRequests)
 		return

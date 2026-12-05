@@ -26,6 +26,7 @@ import (
 	"github.com/cometbft/cometbft/privval"
 	cmttypes "github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
@@ -120,12 +121,12 @@ func (c *NodeConfig) Validate() error {
 	return nil
 }
 
-func requestLimits(c *NodeConfig) (heavy, calls *sourceLimit) {
+func requestLimits(c *NodeConfig) (heavy, calls *limit.Sources) {
 	wait := time.Duration(c.ServiceHeaderMS) * time.Millisecond
-	return newRequestLimit(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait), newRequestLimit(c.RPCMaxRequests, c.RPCSourceRequests, wait)
+	return limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait), limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait)
 }
 
-func (n *Node) rpcRoute() http.HandlerFunc { return n.calls.wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }
+func (n *Node) rpcRoute() http.HandlerFunc { return n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }
 
 func (n *Node) handler() http.Handler {
 	m := http.NewServeMux()
@@ -133,10 +134,10 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
 	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
-	m.HandleFunc("POST /blocks", n.heavy.wrap(maxBlocksQuery, n.index.serve))
-	m.HandleFunc("POST /snapshot", n.heavy.wrap(maxSnapshotQuery, n.snaps.serve))
-	m.HandleFunc("POST /introduce", n.heavy.wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
-	m.HandleFunc("POST /anchor-set", n.heavy.wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
+	m.HandleFunc("POST /blocks", n.heavy.Wrap(maxBlocksQuery, n.index.serve))
+	m.HandleFunc("POST /snapshot", n.heavy.Wrap(maxSnapshotQuery, n.snaps.serve))
+	m.HandleFunc("POST /introduce", n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
+	m.HandleFunc("POST /anchor-set", n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
 	n.boxes.routes(m)
 	m.Handle("/", n.rpcRoute())
 	return m
@@ -293,8 +294,8 @@ type Node struct {
 	ends  *endpoints
 	index *blockIndex
 	snaps *snapServer
-	heavy *sourceLimit
-	calls *sourceLimit
+	heavy *limit.Sources
+	calls *limit.Sources
 	boxes *mailboxes
 	refl  *reflector
 	gone  chan uint64
@@ -356,7 +357,7 @@ func (n *Node) start() error {
 		go p.run(n.stop, time.Duration(n.cfg.PulseSeconds)*time.Second, func(err error) { n.log.Error("pulse", "err", err) })
 	}
 	go n.index.extend(n.Comet.BlockStore().Height())
-	n.srv = serve(tls.NewListener(limitListen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond, time.Duration(n.cfg.ServiceHeaderMS)*time.Millisecond)
+	n.srv = serve(tls.NewListener(limit.Listen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), n.handler(), time.Duration(n.cfg.ServiceTimeoutMS)*time.Millisecond, time.Duration(n.cfg.ServiceHeaderMS)*time.Millisecond)
 	return nil
 }
 

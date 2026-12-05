@@ -116,6 +116,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `agent/mobile/bridge` | the phone core's bridge for the iOS and Android shells |
 | `anchor/cmtblock` | CometBFT headers and commits in the form of `block` |
 | `anchor` | the anchor |
+| `anchor/limit` | the anchor service's limits on connections and requests per source |
 
 ## 7. Commands
 
