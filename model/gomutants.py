@@ -3733,6 +3733,7 @@ PUBLISH_MUTANTS = {
     "publishScopedAll": [("cli/gateway/gateway.go", "r.Domain != \"\" && (r.Ifc", "false && (r.Ifc")],
     "publishDNSAnyPath": [("cli/gateway/gateway.go", " || !throughOffered(routes, p.Routes, a) {", " {")],
     "publishDNSFirstRoute": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() > best:", "\t\tcase best < 0:")],
+    "publishDNSOutsideOffered": [("cli/gateway/gateway.go", "\treturn ok && found && ifc == route\n", "\treturn ok && (!found || ifc == route)\n")],
     "publishDNSAmbiguous": [("cli/gateway/gateway.go", "\t\tcase r.Prefix.Bits() == best && r.Ifc != ifc:\n\t\t\tok = false\n", "")],
     "publishDNSOverMax": [("cli/gateway/gateway.go", " || len(p.DNS) == op.MaxDNS || ", " || ")],
     "publishDNSTwice": [("cli/gateway/gateway.go", "if slices.Contains(p.DNS, a) || slices.Contains(p.Dropped, a) {", "if slices.Contains(p.Dropped, a) {")],

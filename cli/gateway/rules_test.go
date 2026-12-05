@@ -124,8 +124,11 @@ func TestProposeRules(t *testing.T) {
 		if addrList(p.DNS) != c.dns || addrList(p.Dropped) != c.dropped {
 			t.Errorf("%s: dns %v, dropped %v", c.name, p.DNS, p.Dropped)
 		}
-		if prefixes, dns, err := p.Fact(); err != nil || !authz.RouteDNS(prefixes, dns, testULA) {
-			t.Errorf("%s: not a Route the chain takes: %v", c.name, err)
+		prefixes, dns, err := p.Fact()
+		if err != nil {
+			t.Errorf("%s: no Route: %v", c.name, err)
+		} else if !authz.RouteDNS(prefixes, dns, testULA) {
+			t.Errorf("%s: the chain refuses the DNS servers %v", c.name, dns)
 		}
 	}
 }
