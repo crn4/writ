@@ -859,14 +859,25 @@ def changed_only(module, baseline):
     return "\n\n".join(keep), len(tests(module) - known)
 
 
-def difftest(work, generate=True):
+DIFF_SHARDS = 8
+
+
+def difftest(work, generate=True, keep_logs=False):
     code, out = run(["bash", "model/difftest.sh"], work, 2100, None if generate else {"WRIT_DIFF_GEN": "0"})
     subprocess.run(["pkill", "-f", work])
-    for log in re.findall(r"\(log (\S+)\)$", out, re.M):
-        os.remove(log)
+    if not keep_logs:
+        for log in re.findall(r"\(log (\S+)\)$", out, re.M):
+            os.remove(log)
+        out = re.sub(r" \(log \S+\)$", " (log removed)", out, flags=re.M)
     shards = len(re.findall(r"^shard: (clean|failed|skipped)", out, re.M))
+    unfinished = len(re.findall(r"^shard: unfinished", out, re.M))
     failed = set(re.findall(r"^\s+\d+\) (\S+) failed after", out, re.M))
-    return shards, failed, out
+    return code, shards, unfinished, failed, out
+
+
+def diff_shards_in_script():
+    m = re.search(r"^for digits in ([0-9 ]+); do$", open(os.path.join(ROOT, "model", "difftest.sh")).read(), re.M)
+    return len(m.group(1).split()) if m else 0
 
 
 BASE = {}
@@ -949,9 +960,9 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             return "NOT caught (generated module unchanged)"
         reduced, n = changed_only(module, baseline)
         open(os.path.join(work, "model", "diff_gen.qnt"), "w").write(reduced)
-        shards, failed, out = difftest(work, generate=False)
-        if shards < 4:
-            return "differential test did not finish: " + out[-300:]
+        code, shards, unfinished, failed, out = difftest(work, generate=False)
+        if not failed and (unfinished or shards != DIFF_SHARDS):
+            return f"differential test did not finish ({shards} of {DIFF_SHARDS} shards done, {unfinished} unfinished, exit {code}): " + out[-300:]
         verdict = "caught by differential test" if failed else "NOT caught"
         return f"{verdict} ({len(failed)} of {n} changed tests failed)"
     finally:
@@ -966,10 +977,13 @@ def baseline_module(check):
         if module is None:
             sys.exit("baseline generation failed: " + err)
         if check:
-            shards, failed, out = difftest(work)
-            if shards < 4 or failed:
-                sys.exit("baseline differential test is not clean: " + (", ".join(sorted(failed)) or out[-300:]))
-            print("baseline: clean", flush=True)
+            code, shards, unfinished, failed, out = difftest(work, keep_logs=True)
+            passing = [int(n) for n in re.findall(r"^shard: clean \((\d+) passing\)", out, re.M)]
+            ran = len(re.findall(r"^  run d\d+(?:Reject\d+)?Test = ", open(os.path.join(work, "model", "diff_gen.qnt")).read(), re.M))
+            if code or len(passing) != DIFF_SHARDS or sum(passing) != ran or failed:
+                logs = " ".join(re.findall(r"\(log (\S+)\)$", out, re.M))
+                sys.exit(f"baseline differential test is not clean (exit {code}, {len(passing)} of {DIFF_SHARDS} shards clean, {sum(passing)} of {ran} tests passing, {unfinished} unfinished; logs: {logs or 'none'}): " + (", ".join(sorted(failed)) or out[-600:]))
+            print(f"baseline: clean ({DIFF_SHARDS} shards, {sum(passing)} passing)", flush=True)
         return module
     finally:
         shutil.rmtree(work)
@@ -3281,7 +3295,7 @@ PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" 
 MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/live.go", "\tif err := l.rebuild(); err != nil {\n\t\treturn fmt.Errorf(\"anchors", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(\"anchors")]
 PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand"
 
-REVIEW_ROSTER_MUTANTS = {
+ROSTER_SET_MUTANTS = {
     "chainEntryAnchorDropped": [("agent/chain/live.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, l.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, l.fresh)}")],
     "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],
     "memberRosterUnsubscribed": [("agent/run/member.go", "\tsrc.SetOnRoster(func(r *roster.Roster) { set(memberAnchors(r, client, maxAnswer)) })", "\t_, _, _, _ = src, set, client, maxAnswer")],
@@ -3290,7 +3304,7 @@ REVIEW_ROSTER_MUTANTS = {
     "mobileServerAnchorsStatic": [("agent/mobile/mobile.go", "\tc.server.SetAnchors(serverAnchors(r, c.HTTP))\n", "")],
     "mobileRetargetWhileStale": [("agent/mobile/mobile.go", "\tif i.installed.Load() {\n\t\ti.target(via)", "\tif true {\n\t\ti.target(via)")],
 }
-MUTANTS.update(REVIEW_ROSTER_MUTANTS)
+MUTANTS.update(ROSTER_SET_MUTANTS)
 PACKAGES["chainEntryAnchorDropped"] = "agent/chain:TestRosterFollowsTheState"
 PACKAGES.update({name: "agent/run:TestRoster.*" for name in ("agentRosterUnsubscribed", "memberRosterUnsubscribed", "rosterChangeNoWake")})
 PACKAGES.update({name: "agent/mobile:TestPhone(FollowsTheAnchorSet|AsksTheAnchorsOfTheState)$" for name in ("mobileSourcesNotSwapped", "mobileServerAnchorsStatic", "mobileRetargetWhileStale")})
@@ -3799,11 +3813,14 @@ if __name__ == "__main__":
         twice = defined_twice()
         for name, lines in sorted(twice.items()):
             print(f"{name}: defined on lines {', '.join(map(str, lines))}; a later definition silently replaces an earlier one")
+        shards = diff_shards_in_script()
+        if shards != DIFF_SHARDS:
+            print(f"model/difftest.sh runs {shards} shards, DIFF_SHARDS is {DIFF_SHARDS}")
         unrouted = [name for name in PACKAGES if name not in MUTANTS]
         for name in unrouted:
             print(f"{name}: a route in PACKAGES without a mutant")
         print(f"{len(MUTANTS) - len({b[0] for b in bad})} of {len(MUTANTS)} mutants apply")
-        sys.exit(1 if bad or missing or twice or unrouted else 0)
+        sys.exit(1 if bad or missing or twice or unrouted or shards != DIFF_SHARDS else 0)
     fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv
@@ -3813,6 +3830,9 @@ if __name__ == "__main__":
             sys.exit("--fuzz and --quint-only judge fold mutants only")
         names = names or [n for n in MUTANTS if n not in PACKAGES]
     names = names or list(MUTANTS)
+    unknown = [n for n in names if n not in MUTANTS]
+    if unknown:
+        sys.exit("unknown mutants: " + " ".join(unknown))
     stops = (signal.SIGTERM, signal.SIGALRM, signal.SIGHUP, signal.SIGINT)
 
     def stop(code):

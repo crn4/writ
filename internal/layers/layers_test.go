@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -66,6 +68,13 @@ func readMap(t *testing.T, root string) map[string]int {
 	return layers
 }
 
+const allTags = "live,stand,nat,macstand,snapstand,retainshort"
+
+var listRuns = []struct{ goos, tags string }{
+	{"darwin", allTags}, {"linux", allTags}, {"android", allTags}, {"ios", allTags}, {"windows", allTags},
+	{"darwin", "testrules2"}, {"linux", "testrules2"},
+}
+
 type pkg struct {
 	path    string
 	imports []string
@@ -74,9 +83,10 @@ type pkg struct {
 func list(t *testing.T, root string) []pkg {
 	t.Helper()
 	seen := map[string]pkg{}
-	for _, goos := range []string{"darwin", "linux", "android", "ios", "windows"} {
+	for _, run := range listRuns {
+		goos := run.goos
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", "live,stand,nat,macstand,snapstand,retainshort", "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
+		cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", run.tags, "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=-p=1")
 		var stderr strings.Builder
@@ -84,7 +94,7 @@ func list(t *testing.T, root string) []pkg {
 		out, err := cmd.Output()
 		cancel()
 		if err != nil {
-			t.Fatalf("go list for %s: %v\n%s", goos, err, stderr.String())
+			t.Fatalf("go list for %s, tags %s: %v\n%s", goos, run.tags, err, stderr.String())
 		}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 			f := strings.Fields(line)
@@ -193,7 +203,9 @@ func thirdParty(imp string) bool {
 	return strings.Contains(first, ".")
 }
 
-var anchorClientCalls = []string{"http.Client{", "http.Transport{", "new(http.Client)", "new(http.Transport)", "http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout(", "rpchttp.NewWithClient("}
+var anchorClientValue = regexp.MustCompile(`(^|[^*\w.])http\.\s*(Client|Transport)\b|\*http\.\s*(Client|Transport)\{`)
+
+var anchorClientCalls = []string{"http.DefaultClient", "http.DefaultTransport", "http.Get(", "http.Post(", "http.PostForm(", "http.Head(", "CheckRedirect", "rpchttp.New(", "rpchttp.NewWithTimeout(", "rpchttp.NewWithClient("}
 
 var anchorClientOwners = []string{"anchortls/client.go", "anchor/service.go"}
 
@@ -218,6 +230,18 @@ func TestAnchorClientsComeFromAnchortls(t *testing.T) {
 		b, err := os.ReadFile(path)
 		if err != nil {
 			return err
+		}
+		if m := anchorClientValue.FindSubmatch(b); m != nil {
+			t.Errorf("%s makes an http.%s; HTTP clients come from anchortls.NewClient", rel, string(m[2])+string(m[3]))
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, b, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		for _, imp := range f.Imports {
+			if p, _ := strconv.Unquote(imp.Path.Value); p == "net/http" && imp.Name != nil && imp.Name.Name != "http" {
+				t.Errorf("%s imports net/http as %s; the HTTP client check reads http. only", rel, imp.Name.Name)
+			}
 		}
 		for _, c := range anchorClientCalls {
 			if strings.Contains(string(b), c) {
