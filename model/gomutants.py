@@ -3173,7 +3173,7 @@ MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey
 PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
 
 ANCHOR_CLI_MUTANTS = {
-    "addSkipsPin": [("cli/anchor.go", "\ttc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)", "\t_ = pinned\n\ttc := &tls.Config{InsecureSkipVerify: true}")],
+    "addSkipsPin": [("cli/anchor.go", "\ttc := anchortls.Client(chainID, func() ([]fresh.Anchor, error) { return pinned, nil }, time.Now)", "\t_ = pinned\n\ttc := anchortls.Client(chainID, nil, time.Now)\n\ttc.VerifyConnection = nil")],
     "addTrustsReplyBeyondSignature": [("cli/anchor.go", "\tif len(b) != sig.SignatureSize {", "\tif len(b) < sig.SignatureSize {")],
     "addAcceptsAnySignature": [("draft/draft.go", "\tif !pub.Verify(d.Message(), s) {", "\tif false && !pub.Verify(d.Message(), s) {")],
     "addSkipsIntroduce": [("cli/anchor.go", "\tif err := e.introduce(l, &c, tx); err != nil {", "\tif err := error(nil); err != nil {")],
@@ -3186,7 +3186,6 @@ ANCHOR_CLI_MUTANTS = {
     "addQueuedIgnored": [("cli/anchor.go", "\tif len(queued) > 0 {", "\tif false {")],
     "addRulesUnchecked": [("cli/anchor.go", "\tif v := s.Version(t); v < 1 {", "\tif v := s.Version(t); false && v < 1 {")],
     "opAnchorSetAddUnderRules1": [("cli/ops.go", "\t\tif len(as) > 0 && b.l.State().Version(b.now()) >= 1 {", "\t\tif false {")],
-    "ledgerIgnoresRules": [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")],
 }
 ANCHOR_CLI_MUTANTS.update({
     "addIntroduceAnyShare": [("cli/anchor.go", "\tif !overTwoThirds(n, len(set)) {", "\tif n == 0 {")],
@@ -3205,6 +3204,8 @@ ANCHOR_CLI_MUTANTS.update({
 })
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
+MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
+PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
 ROSTER_MUTANTS = {
     "rosterConfigOnly": [("roster/roster.go", "\t\tif e.Port == 0 {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()", "\t\tif e.Port == 0 || true {\n\t\t\tcontinue\n\t\t}\n\t\tip := e.Addr.Netip()")],

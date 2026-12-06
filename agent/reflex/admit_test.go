@@ -688,3 +688,23 @@ func TestWallClockStepBack(t *testing.T) {
 		t.Fatal("a wall clock stepped back silenced the node")
 	}
 }
+
+func TestWallClockStepForward(t *testing.T) {
+	answered := func(jump time.Duration) int {
+		clk := &clock{now: time.Unix(1_800_000_000, 0)}
+		b, c, _ := admittingAt(t, 4, clk)
+		n := intro.Nonce{}
+		for i := range 200 {
+			b.control(intro.AppendHello(nil, &n, &op.KeyID{byte(i)}), from(spoofed(60000+i)))
+		}
+		clk.now = clk.now.Add(jump)
+		before := len(c.out)
+		for i := range 200 {
+			b.control(intro.AppendHello(nil, &n, &op.KeyID{byte(i)}), from(spoofed(60000+i)))
+		}
+		return len(c.out) - before
+	}
+	if still, jumped := answered(0), answered(time.Hour); jumped != still {
+		t.Fatalf("a wall clock stepped forward changed the rate: %d cookies, %d without the step", jumped, still)
+	}
+}

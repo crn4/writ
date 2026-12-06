@@ -530,6 +530,7 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "a reserved address", rules: 1, setup: func(r *joinRig) { r.spec = strings.Replace(r.spec, ncAddr, "127.0.0.1:443", 1) }, want: "reserved"},
 		{name: "the IP of an anchor of the set", rules: 1, setup: func(r *joinRig) {
 			r.grow(1)
+			r.dials["203.0.113.11:444"] = "127.0.0.1:1"
 			r.spec = strings.Replace(r.spec, fmt.Sprintf("%s/%d/", ncAddr, ncP2P), "203.0.113.11:444/26657/", 1)
 		}, want: "already has the IP address or the node ID"},
 		{name: "an rpc anchor at the IP while an anchor has no address", rules: 1, setup: func(r *joinRig) {
@@ -583,7 +584,11 @@ func TestAnchorAddRefuses(t *testing.T) {
 				c.setup(r)
 			}
 			before := len(r.ledger().State().Control().Anchors)
-			out, err := r.s.exec(strings.Join(append([]string{"anchor", "add", r.spec, "-key", "root-key"}, c.args...), " "))
+			args := c.args
+			if !slices.Contains(args, "-wait") {
+				args = append(args, "-wait", "5s")
+			}
+			out, err := r.s.exec(strings.Join(append([]string{"anchor", "add", r.spec, "-key", "root-key"}, args...), " "))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q\n%s", err, c.want, out)
 			}

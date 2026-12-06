@@ -92,3 +92,29 @@ func TestVersionIsTheRulesInForceAtTheHead(t *testing.T) {
 		t.Fatalf("reopened: rules %d", v)
 	}
 }
+
+func TestALedgerOpenedForNewerRulesFollowsTheUpgrade(t *testing.T) {
+	d := newDev(t)
+	openNewer := func() {
+		t.Helper()
+		l, err := OpenTrackedFor(d.dir, fold.Ed25519P256{}, fold.Rules+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.l = l
+	}
+	openNewer()
+	d.toRules(fold.Rules)
+	T := d.l.Time() + 100
+	d.block(d.l.Time()+10, d.upgrade(fold.Rules+1, T))
+	d.block(T)
+	d.block(T + 5)
+	h := d.l.Height()
+	if v := d.l.Version(); v != fold.Rules+1 {
+		t.Fatalf("rules %d after T, want %d", v, fold.Rules+1)
+	}
+	openNewer()
+	if d.l.Height() != h || d.l.Version() != fold.Rules+1 {
+		t.Fatalf("reopened: height %d, want %d; rules %d", d.l.Height(), h, d.l.Version())
+	}
+}
