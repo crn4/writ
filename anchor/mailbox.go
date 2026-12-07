@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -81,14 +82,7 @@ func compareIDs(a, b *op.KeyID) int {
 }
 
 func searchSigner(list []signer, id *op.KeyID) (int, bool) {
-	lo, hi := 0, len(list)
-	for lo < hi {
-		if m := int(uint(lo+hi) >> 1); compareIDs(&list[m].id, id) < 0 {
-			lo = m + 1
-		} else {
-			hi = m
-		}
-	}
+	lo := sort.Search(len(list), func(i int) bool { return compareIDs(&list[i].id, id) >= 0 })
 	return lo, lo < len(list) && list[lo].id == *id
 }
 

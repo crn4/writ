@@ -3205,6 +3205,8 @@ ANCHOR_CLI_MUTANTS.update({
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
+MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait = bodyWait", "\tl := New(perSource, total)\n\tl.bodyWait = bodyWait")]
+PACKAGES["requestsSwapLimits"] = "anchor/limit:TestNewRequestsKeepsItsLimits"
 PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
 ROSTER_MUTANTS = {
@@ -3717,8 +3719,8 @@ PACKAGES.update({name: "fold:TestPrime.*" for name in ("primeRootIndexZero", "pr
 MUTANTS["nodesReuseAnyKey"] = [("nodes/nodes.go", "if n, ok := d.Lookup(id); ok && SameKey(&n.Key, alg, raw) {", "if n, ok := d.Lookup(id); ok {")]
 MUTANTS["poolsReuseAnyKey"] = [("nodes/nodes.go", "if p, ok := d.Pool(id); ok && SameKey(&p.Key, alg, raw) {", "if p, ok := d.Pool(id); ok {")]
 MUTANTS["sameKeyAnyAlg"] = [("nodes/nodes.go", "return k.Alg() == alg && bytes.Equal(", "return bytes.Equal(")]
-MUTANTS["lookupOffByOne"] = [("nodes/nodes.go", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.ids[m].ID[:], id[:]) < 0 {", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.ids[m].ID[:], id[:]) <= 0 {")]
-MUTANTS["poolLookupOffByOne"] = [("nodes/nodes.go", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.pools[m].ID[:], id[:]) < 0 {", "if m := int(uint(lo+hi) >> 1); bytes.Compare(d.pools[m].ID[:], id[:]) <= 0 {")]
+MUTANTS["lookupOffByOne"] = [("nodes/nodes.go", "return bytes.Compare(d.ids[i].ID[:], id[:]) >= 0 }", "return bytes.Compare(d.ids[i].ID[:], id[:]) > 0 }")]
+MUTANTS["poolLookupOffByOne"] = [("nodes/nodes.go", "return bytes.Compare(d.pools[i].ID[:], id[:]) >= 0 }", "return bytes.Compare(d.pools[i].ID[:], id[:]) > 0 }")]
 MUTANTS["signersReuseAnyKey"] = [("anchor/mailbox.go", "ok && nodes.SameKey(&old[j].key, k.Alg, k.Raw()) {", "ok && (true || nodes.SameKey(&old[j].key, k.Alg, k.Raw())) {")]
 PACKAGES.update({name: "nodes" for name in ("nodesReuseAnyKey", "poolsReuseAnyKey", "sameKeyAnyAlg")})
 PACKAGES.update({name: "nodes" for name in ("lookupOffByOne", "poolLookupOffByOne")})
@@ -3727,7 +3729,7 @@ MUTANTS["nodesNeverReuse"] = [("nodes/nodes.go", "\tif d != nil {\n\t\tif n, ok 
 MUTANTS["signersNeverReuse"] = [("anchor/mailbox.go", "if j, ok := searchSigner(old, &k.ID); ok && nodes.SameKey(", "if j, ok := searchSigner(old, &k.ID); false && ok && nodes.SameKey(")]
 PACKAGES["nodesNeverReuse"] = "nodes"
 MUTANTS["parseNoLengthCheck"] = [("nodes/nodes.go", "\tif len(raw) > len(b) {\n\t\treturn sig.PublicKey{}, false\n\t}\n", "")]
-MUTANTS["signerSearchOffByOne"] = [("anchor/mailbox.go", "compareIDs(&list[m].id, id) < 0 {", "compareIDs(&list[m].id, id) <= 0 {")]
+MUTANTS["signerSearchOffByOne"] = [("anchor/mailbox.go", "return compareIDs(&list[i].id, id) >= 0 })", "return compareIDs(&list[i].id, id) > 0 })")]
 PACKAGES["parseNoLengthCheck"] = "nodes"
 PACKAGES["signerSearchOffByOne"] = "anchor:TestSignersReuse.*|TestMailbox.*"
 PACKAGES["signersNeverReuse"] = "anchor:TestSignersReuse.*"

@@ -20,7 +20,7 @@ type Loader struct {
 	sec     Section
 }
 
-type loaderMark struct {
+type LoaderMark struct {
 	sec                                               Section
 	control                                           bool
 	keys, eras, facts, nodes, attached, allows, pools int
@@ -31,12 +31,12 @@ func NewLoader() *Loader {
 	return &Loader{s: empty()}
 }
 
-func (l *Loader) Mark() loaderMark {
+func (l *Loader) Mark() LoaderMark {
 	s := l.s
-	return loaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.pools), len(s.arena)}
+	return LoaderMark{l.sec, l.control, len(s.keys), len(s.eras), len(s.facts), len(s.nodes), len(s.attached), len(s.allows), len(s.pools), len(s.arena)}
 }
 
-func (l *Loader) Truncate(m loaderMark) {
+func (l *Loader) Truncate(m LoaderMark) {
 	if l.done {
 		return
 	}

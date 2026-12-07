@@ -37,7 +37,7 @@ type Builder struct {
 	routes   []route
 	keys     []uint32
 	scratch  []op.Prefix
-	unsort   []rule
+	unsort   []Rule
 	at       []uint32
 	sizes    [3]int
 }
@@ -112,7 +112,7 @@ func (b *Builder) Build(s *state.State, t uint64) *Table {
 		tb.ruleAt[i+1] += tb.ruleAt[i]
 	}
 	b.at = append(b.at[:0], tb.ruleAt[:n]...)
-	tb.rules = make([]rule, len(b.unsort))
+	tb.rules = make([]Rule, len(b.unsort))
 	for _, r := range b.unsort {
 		tb.rules[b.at[r.Dst]] = r
 		b.at[r.Dst]++
@@ -253,7 +253,7 @@ func (b *Builder) allow(s *state.State, tb *Table, f state.FID) {
 	allowed, _ := op.ParsePrefixes(s.Bytes(a.Prefixes))
 	g := tb.groups[b.nodeOnly[dst]]
 	for _, node := range tb.members[g.lo:g.hi] {
-		r := rule{Allow: f, Dst: node, src: src, ports: ports}
+		r := Rule{Allow: f, Dst: node, src: src, ports: ports}
 		if n := s.Node(node); n.Personal {
 			if author != n.Subject || allowed.Len() > 0 && (!a.Source.User || a.Source.Subject != author) {
 				continue

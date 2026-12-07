@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -306,10 +307,11 @@ func TestRequestLimitsFromTheConfig(t *testing.T) {
 	cfg := DefaultNodeConfig(t.TempDir())
 	cfg.ServiceHeaderMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests = 1234, 11, 3, 7, 2
 	heavy, calls := requestLimits(&cfg)
-	ht, hp, hw := heavy.Limits()
-	ct, cp, cw := calls.Limits()
-	if ht != 11 || hp != 3 || ct != 7 || cp != 2 || hw != 1234*time.Millisecond || cw != 1234*time.Millisecond {
-		t.Fatalf("heavy %d/%d %v, calls %d/%d %v", ht, hp, hw, ct, cp, cw)
+	if want := limit.NewRequests(11, 3, 1234*time.Millisecond); !reflect.DeepEqual(heavy, want) {
+		t.Fatalf("heavy %+v, want %+v", heavy, want)
+	}
+	if want := limit.NewRequests(7, 2, 1234*time.Millisecond); !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls %+v, want %+v", calls, want)
 	}
 }
 

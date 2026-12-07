@@ -29,10 +29,6 @@ func NewRequests(total, perSource int, bodyWait time.Duration) *Sources {
 	return l
 }
 
-func (l *Sources) Limits() (total, perSource int, bodyWait time.Duration) {
-	return l.total, l.perSource, l.bodyWait
-}
-
 type Listener struct {
 	net.Listener
 	*Sources

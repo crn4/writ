@@ -3,6 +3,7 @@ package nodes
 import (
 	"bytes"
 	"slices"
+	"sort"
 
 	"github.com/crn4/writ/access"
 	"github.com/crn4/writ/op"
@@ -86,14 +87,7 @@ func (d *Directory) With(tb *access.Table) *Directory {
 func (d *Directory) Len() int { return len(d.ids) }
 
 func (d *Directory) Lookup(id *op.KeyID) (*Node, bool) {
-	lo, hi := 0, len(d.ids)
-	for lo < hi {
-		if m := int(uint(lo+hi) >> 1); bytes.Compare(d.ids[m].ID[:], id[:]) < 0 {
-			lo = m + 1
-		} else {
-			hi = m
-		}
-	}
+	lo := sort.Search(len(d.ids), func(i int) bool { return bytes.Compare(d.ids[i].ID[:], id[:]) >= 0 })
 	if lo == len(d.ids) || d.ids[lo].ID != *id {
 		return nil, false
 	}
@@ -101,14 +95,7 @@ func (d *Directory) Lookup(id *op.KeyID) (*Node, bool) {
 }
 
 func (d *Directory) Pool(id *op.KeyID) (*Pool, bool) {
-	lo, hi := 0, len(d.pools)
-	for lo < hi {
-		if m := int(uint(lo+hi) >> 1); bytes.Compare(d.pools[m].ID[:], id[:]) < 0 {
-			lo = m + 1
-		} else {
-			hi = m
-		}
-	}
+	lo := sort.Search(len(d.pools), func(i int) bool { return bytes.Compare(d.pools[i].ID[:], id[:]) >= 0 })
 	if lo == len(d.pools) || d.pools[lo].ID != *id {
 		return nil, false
 	}

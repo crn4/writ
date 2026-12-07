@@ -9,7 +9,7 @@ import (
 	"github.com/crn4/writ/state"
 )
 
-type rule struct {
+type Rule struct {
 	Allow    state.FID
 	Dst      state.FID
 	src      uint32
@@ -26,7 +26,7 @@ type Table struct {
 	inForce  []bool
 	members  []state.FID
 	groups   []bounds
-	rules    []rule
+	rules    []Rule
 	ruleAt   []uint32
 	ports    []op.PortRange
 	prefixes []op.Prefix
@@ -55,23 +55,23 @@ func (t *Table) InForce(n state.FID) bool {
 	return int(n) < len(t.inForce) && t.inForce[n]
 }
 
-func (t *Table) Rules(dst state.FID) []rule {
+func (t *Table) Rules(dst state.FID) []Rule {
 	if int(dst) >= len(t.inForce) {
 		return nil
 	}
 	return t.rules[t.ruleAt[dst]:t.ruleAt[dst+1]]
 }
 
-func (t *Table) Sources(r *rule) []state.FID {
+func (t *Table) Sources(r *Rule) []state.FID {
 	g := t.groups[r.src]
 	return t.members[g.lo:g.hi]
 }
 
-func (t *Table) Ports(r *rule) []op.PortRange {
+func (t *Table) Ports(r *Rule) []op.PortRange {
 	return t.ports[r.ports.lo:r.ports.hi]
 }
 
-func (t *Table) Prefixes(r *rule) []op.Prefix {
+func (t *Table) Prefixes(r *Rule) []op.Prefix {
 	return t.prefixes[r.prefixes.lo:r.prefixes.hi]
 }
 
@@ -83,11 +83,11 @@ func (t *Table) Routes(node state.FID) []op.Prefix {
 	return t.routed[t.routes[i].at.lo:t.routes[i].at.hi]
 }
 
-func (t *Table) Gateway(r *rule) bool {
+func (t *Table) Gateway(r *Rule) bool {
 	return r.prefixes.hi > r.prefixes.lo
 }
 
-func (t *Table) From(r *rule, src state.FID) bool {
+func (t *Table) From(r *Rule, src state.FID) bool {
 	_, ok := slices.BinarySearch(t.Sources(r), src)
 	return ok && src != r.Dst
 }

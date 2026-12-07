@@ -155,3 +155,10 @@ func TestBodyDeadlineEnds(t *testing.T) {
 		t.Fatalf("a body a little after the headers: %q %v", line, err)
 	}
 }
+
+func TestNewRequestsKeepsItsLimits(t *testing.T) {
+	l := NewRequests(11, 3, 1234*time.Millisecond)
+	if l.total != 11 || l.perSource != 3 || l.bodyWait != 1234*time.Millisecond {
+		t.Fatalf("%d/%d %v", l.total, l.perSource, l.bodyWait)
+	}
+}
