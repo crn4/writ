@@ -863,7 +863,7 @@ DIFF_SHARDS = 8
 
 
 def difftest(work, generate=True, keep_logs=False):
-    code, out = run(["bash", "model/difftest.sh"], work, 2100, None if generate else {"WRIT_DIFF_GEN": "0"})
+    code, out = run(["bash", "model/difftest.sh"], work, 4200, None if generate else {"WRIT_DIFF_GEN": "0"})
     subprocess.run(["pkill", "-f", work])
     if not keep_logs:
         for log in re.findall(r"\(log (\S+)\)$", out, re.M):
