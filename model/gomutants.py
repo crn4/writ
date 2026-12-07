@@ -3129,7 +3129,7 @@ INTRODUCE_MUTANTS = {
 MUTANTS.update(INTRODUCE_MUTANTS)
 PACKAGES.update({name: "anchor:Test(Introduc.*|PeersAreIPLiteralsAndInboundIsCapped)" for name in INTRODUCE_MUTANTS})
 PACKAGES.update({name: "fold:FuzzBlocks" for name in ("introduceNoRollback",)})
-MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.serveIntroduce")]
+MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.serveIntroduce")]
 PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
 MUTANTS["tryNoStartBlock"] = [("fold/chain.go", "\t\treturn err\n\t}\n\tf.startBlock()\n\tm := f.s.Mark()\n", "\t\treturn err\n\t}\n\tm := f.s.Mark()\n")]
 PACKAGES["tryNoStartBlock"] = "anchor:TestIntroduc.*"
@@ -3167,7 +3167,7 @@ ANCHOR_SET_MUTANTS = {
 }
 MUTANTS.update(ANCHOR_SET_MUTANTS)
 PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|Init|ServiceLimitsHeavyRequests)" for name in ANCHOR_SET_MUTANTS})
-MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.serveAnchorSet")]
+MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.serveAnchorSet")]
 PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
 MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self)", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, \"\", c.P2P, nd.self)")]
 PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
@@ -3207,6 +3207,9 @@ PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
 MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait = bodyWait", "\tl := New(perSource, total)\n\tl.bodyWait = bodyWait")]
 PACKAGES["requestsSwapLimits"] = "anchor/limit:TestNewRequestsKeepsItsLimits"
+MUTANTS["introduceInDownloadPool"] = [("anchor/node.go", 'm.HandleFunc("POST /introduce", n.calls.Wrap(', 'm.HandleFunc("POST /introduce", n.heavy.Wrap(')]
+MUTANTS["anchorSetInDownloadPool"] = [("anchor/node.go", 'm.HandleFunc("POST /anchor-set", n.calls.Wrap(', 'm.HandleFunc("POST /anchor-set", n.heavy.Wrap(')]
+PACKAGES.update({"introduceInDownloadPool": "anchor:TestAnchorManagementPassesFullDownloads", "anchorSetInDownloadPool": "anchor:TestAnchorManagementPassesFullDownloads"})
 PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
 ROSTER_MUTANTS = {
@@ -3531,8 +3534,8 @@ HEAVY_BODY_MUTANTS = {
     "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait)", "limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait)")],
     "rpcLimitUnchecked": [("anchor/node.go", "\tif c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {", "\tif false {")],
 }
-HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.heavy.Wrap(maxBlocksQuery, n.serveIntroduce)")]
-HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.heavy.Wrap(maxBlocksQuery, n.serveAnchorSet)")]
+HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]
+HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.calls.Wrap(maxBlocksQuery, n.serveAnchorSet)")]
 MUTANTS.update(HEAVY_BODY_MUTANTS)
 PACKAGES.update({n: "anchor/limit" if HEAVY_BODY_MUTANTS[n][0][0] == "anchor/limit/limit.go" else "anchor:TestRPCHasItsOwnLimit|TestIntroduceAnswersByOutcome|TestAnchorSetAnswersByOutcome|TestServiceLimitsHeavyRequests|TestRPCLimitsConfig|TestRequestLimitsFromTheConfig" for n in HEAVY_BODY_MUTANTS})
 

@@ -227,7 +227,7 @@ func TestServiceLimitsHeavyRequests(t *testing.T) {
 	if !n.heavy.Take(src) {
 		t.Fatal("the slot is not free")
 	}
-	for _, path := range []string{"/blocks", "/snapshot", "/introduce", "/anchor-set"} {
+	for _, path := range []string{"/blocks", "/snapshot"} {
 		if code := ask(path, snapQuery(100, 0, 0)); code != http.StatusTooManyRequests {
 			t.Fatalf("%s from a source at its limit: %d", path, code)
 		}
@@ -236,6 +236,15 @@ func TestServiceLimitsHeavyRequests(t *testing.T) {
 		t.Fatalf("/fresh shares the limit: %d", code)
 	}
 	n.heavy.Release(src)
+	if !n.calls.Take(src) {
+		t.Fatal("the RPC slot is not free")
+	}
+	for _, path := range []string{"/introduce", "/anchor-set"} {
+		if code := ask(path, []byte{0}); code != http.StatusTooManyRequests {
+			t.Fatalf("%s from a source at the RPC limit: %d", path, code)
+		}
+	}
+	n.calls.Release(src)
 	if code := ask("/snapshot", snapQuery(100, 0, 0)); code != http.StatusOK {
 		t.Fatalf("after release: %d", code)
 	}

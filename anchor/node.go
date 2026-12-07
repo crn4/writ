@@ -136,8 +136,8 @@ func (n *Node) handler() http.Handler {
 	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
 	m.HandleFunc("POST /blocks", n.heavy.Wrap(maxBlocksQuery, n.index.serve))
 	m.HandleFunc("POST /snapshot", n.heavy.Wrap(maxSnapshotQuery, n.snaps.serve))
-	m.HandleFunc("POST /introduce", n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
-	m.HandleFunc("POST /anchor-set", n.heavy.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
+	m.HandleFunc("POST /introduce", n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
+	m.HandleFunc("POST /anchor-set", n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
 	n.boxes.routes(m)
 	m.Handle("/", n.rpcRoute())
 	return m
