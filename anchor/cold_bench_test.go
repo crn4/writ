@@ -13,6 +13,7 @@ import (
 	"github.com/cometbft/cometbft/store"
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 )
 
@@ -131,7 +132,7 @@ func BenchmarkColdServe(b *testing.B) {
 			t0 := time.Now()
 			bs, opBlocks := coldStore(b, ops)
 			b.Logf("stored %d blocks, %d with operations, in %v", bs.Height(), opBlocks, time.Since(t0))
-			x := newBlockIndex(DefaultBlocksConfig(), bs)
+			x := newBlockIndex(DefaultBlocksConfig(), bs, limit.New(16, 4))
 			x.extend(bs.Height())
 			var pages, total int
 			b.ResetTimer()

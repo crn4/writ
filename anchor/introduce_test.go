@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -190,7 +189,7 @@ func TestIntroduceAnswersByOutcome(t *testing.T) {
 	w := rules1Net(t, 1)
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
-	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, heavy: limit.NewRequests(4, 4, time.Second), calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	c := addressed(t, "c", testEndpoint(3, 26660))
 	for _, s := range []struct {
 		name  string
@@ -407,37 +406,5 @@ func TestIntroducedEndsOncePerEndpoint(t *testing.T) {
 	}
 	if got := a.intros.ends(time.Unix(int64(w.time), 0)); got == nil || len(got.ends) != 1 {
 		t.Fatalf("ends %+v, want the one endpoint", got)
-	}
-}
-
-func TestAnchorManagementPassesFullDownloads(t *testing.T) {
-	w := rules1Net(t, 1)
-	heavy := limit.NewRequests(2, 1, time.Second)
-	for _, src := range []string{"198.51.100.1", "198.51.100.2"} {
-		if !heavy.Take(netip.MustParseAddr(src)) {
-			t.Fatal("the download pool did not take a source")
-		}
-	}
-	b := addressed(t, "b", testEndpoint(2, 26660))
-	resp, err := newResponder(chainID, b.freshness)
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := &Node{App: w.app, resp: resp, me: b.own(), cfg: NodeConfig{MaxIntroductions: 1, MaxRPCBody: 1 << 20}, abci: &sync.Mutex{}, heavy: heavy, calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
-	for _, c := range []struct {
-		path string
-		code int
-		body string
-	}{
-		{"/blocks", http.StatusTooManyRequests, "busy"},
-		{"/snapshot", http.StatusTooManyRequests, "busy"},
-		{"/introduce", http.StatusBadRequest, ErrIntroduce.Error()},
-		{"/anchor-set", http.StatusBadRequest, ErrCosignDraft.Error()},
-	} {
-		rec := httptest.NewRecorder()
-		n.handler().ServeHTTP(deadlines{rec}, httptest.NewRequest(http.MethodPost, c.path, bytes.NewReader([]byte("junk"))))
-		if rec.Code != c.code || !strings.HasPrefix(rec.Body.String(), c.body) {
-			t.Fatalf("%s with the download pool full: %d %s, want %d %s", c.path, rec.Code, rec.Body, c.code, c.body)
-		}
 	}
 }

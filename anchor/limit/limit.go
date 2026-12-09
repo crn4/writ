@@ -118,8 +118,7 @@ func (l *Sources) Wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
-		ip, _ := RemoteIP(req)
-		src := sourceNet(ip)
+		src := Source(req)
 		if !l.Take(src) {
 			http.Error(w, "busy", http.StatusTooManyRequests)
 			return
@@ -127,6 +126,11 @@ func (l *Sources) Wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 		defer l.Release(src)
 		h(w, req)
 	}
+}
+
+func Source(r *http.Request) netip.Addr {
+	ip, _ := RemoteIP(r)
+	return sourceNet(ip)
 }
 
 func RemoteIP(r *http.Request) (netip.Addr, bool) {

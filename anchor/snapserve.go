@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 )
 
@@ -18,7 +19,7 @@ var (
 
 type snapServer struct {
 	store *Store
-	piece int64
+	sizer sizer
 }
 
 func (s *snapServer) pick(below, height uint64) (int64, error) {
@@ -72,7 +73,13 @@ func (s *snapServer) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, ErrRange.Error(), http.StatusBadRequest)
 		return
 	}
-	n := min(s.piece, size-int64(off))
+	n := size - int64(off)
+	src := limit.Source(req)
+	budget, took, _ := s.sizer.take(src, 1, int(n))
+	if took {
+		defer s.sizer.heavy.Release(src)
+	}
+	n = min(n, int64(budget))
 	head := codec.AppendArray(make([]byte, 0, 40), 3)
 	head = codec.AppendUint(codec.AppendUint(head, uint64(h)), uint64(size))
 	head = codec.AppendBytesHead(head, uint64(n))

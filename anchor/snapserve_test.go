@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"reflect"
 	"strconv"
 	"testing"
@@ -58,13 +57,17 @@ func askSnapshot(t testing.TB, s *snapServer, q []byte) piece {
 	return p
 }
 
+func testSizer(full int) sizer {
+	return sizer{heavy: limit.New(16, 4), light: min(4<<10, full), full: full}
+}
+
 func download(t testing.TB, s *snapServer, below uint64) (uint64, []byte, int) {
 	t.Helper()
 	first := askSnapshot(t, s, snapQuery(below, 0, 0))
 	if first.status != http.StatusOK {
 		return 0, nil, first.status
 	}
-	if int64(len(first.data)) > s.piece || int64(len(first.data)) < min(s.piece, int64(first.size)) {
+	if len(first.data) > s.sizer.full || len(first.data) < min(s.sizer.full, int(first.size)) {
 		t.Fatalf("first piece: %d bytes of %d", len(first.data), first.size)
 	}
 	out := first.data
@@ -73,7 +76,7 @@ func download(t testing.TB, s *snapServer, below uint64) (uint64, []byte, int) {
 		if p.status != http.StatusOK {
 			return first.height, out, p.status
 		}
-		if p.height != first.height || p.size != first.size || len(p.data) == 0 || int64(len(p.data)) > s.piece {
+		if p.height != first.height || p.size != first.size || len(p.data) == 0 || len(p.data) > s.sizer.full {
 			t.Fatalf("piece at %d: height %d size %d len %d", len(out), p.height, p.size, len(p.data))
 		}
 		out = append(out, p.data...)
@@ -84,7 +87,7 @@ func download(t testing.TB, s *snapServer, below uint64) (uint64, []byte, int) {
 func TestSnapshotServedInPieces(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(5)
-	s := &snapServer{store: w.app.store, piece: 1 << 10}
+	s := &snapServer{store: w.app.store, sizer: testSizer(1 << 10)}
 	if fmt.Sprint(w.heights()) != "[2 4]" || fmt.Sprint(s.store.Served()) != "[2 4]" {
 		t.Fatalf("files %v, served %v", w.heights(), s.store.Served())
 	}
@@ -107,7 +110,7 @@ func TestSnapshotServedInPieces(t *testing.T) {
 		if status != http.StatusOK {
 			continue
 		}
-		if len(b) <= int(s.piece) || !bytes.Equal(b, w.snapshotFile(int64(h))) {
+		if len(b) <= s.sizer.full || !bytes.Equal(b, w.snapshotFile(int64(h))) {
 			t.Fatalf("below %d: %d bytes do not match the file", c.below, len(b))
 		}
 		verifyFile(t, w, b, int(h))
@@ -140,7 +143,7 @@ func TestSnapshotServedInPieces(t *testing.T) {
 func TestSnapshotGoneAfterPrune(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(3)
-	s := &snapServer{store: w.app.store, piece: 1 << 10}
+	s := &snapServer{store: w.app.store, sizer: testSizer(1 << 10)}
 	first := askSnapshot(t, s, snapQuery(100, 0, 0))
 	if first.status != http.StatusOK || first.height != 2 {
 		t.Fatalf("first piece: %+v", first)
@@ -161,7 +164,7 @@ func TestOnlyCheckedSnapshotsServed(t *testing.T) {
 	w := newNet(t, 4)
 	w.blocks(5)
 	a := newApp(t, w.dir, fold.Ed25519P256{})
-	s := &snapServer{store: a.store, piece: 1 << 20}
+	s := &snapServer{store: a.store, sizer: testSizer(1 << 20)}
 	if fmt.Sprint(a.store.Served()) != "[4]" {
 		t.Fatalf("served after a restart: %v", a.store.Served())
 	}
@@ -182,7 +185,7 @@ func TestOnlyCheckedSnapshotsServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, status := download(t, &snapServer{store: empty, piece: 1 << 20}, 100); status != http.StatusNotFound {
+	if _, _, status := download(t, &snapServer{store: empty, sizer: testSizer(1 << 20)}, 100); status != http.StatusNotFound {
 		t.Fatalf("a store with nothing loaded: %d", status)
 	}
 }
@@ -203,56 +206,9 @@ func FuzzSnapshotQuery(f *testing.F) {
 	})
 }
 
-func TestServiceLimitsHeavyRequests(t *testing.T) {
-	w := newNet(t, 4)
-	w.blocks(3)
-	resp, err := newResponder(chainID, key(t, "fresh"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := &Node{resp: resp, index: newBlockIndex(DefaultBlocksConfig(), nil), snaps: &snapServer{store: w.app.store, piece: 1 << 20},
-		heavy: limit.New(2, 1), calls: limit.New(2, 1), boxes: &mailboxes{}, rpc: http.NotFoundHandler(), cfg: NodeConfig{MaxRPCBody: 1 << 20}}
-	h := n.handler()
-	ask := func(path string, body []byte) int {
-		r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(body))
-		r.RemoteAddr = "192.0.2.1:1000"
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(deadlines{rec}, r)
-		return rec.Code
-	}
-	if code := ask("/snapshot", snapQuery(100, 0, 0)); code != http.StatusOK {
-		t.Fatalf("a snapshot under the limit: %d", code)
-	}
-	src, _ := netip.ParseAddr("192.0.2.1")
-	if !n.heavy.Take(src) {
-		t.Fatal("the slot is not free")
-	}
-	for _, path := range []string{"/blocks", "/snapshot"} {
-		if code := ask(path, snapQuery(100, 0, 0)); code != http.StatusTooManyRequests {
-			t.Fatalf("%s from a source at its limit: %d", path, code)
-		}
-	}
-	if code := ask("/fresh", []byte{0}); code == http.StatusTooManyRequests {
-		t.Fatalf("/fresh shares the limit: %d", code)
-	}
-	n.heavy.Release(src)
-	if !n.calls.Take(src) {
-		t.Fatal("the RPC slot is not free")
-	}
-	for _, path := range []string{"/introduce", "/anchor-set"} {
-		if code := ask(path, []byte{0}); code != http.StatusTooManyRequests {
-			t.Fatalf("%s from a source at the RPC limit: %d", path, code)
-		}
-	}
-	n.calls.Release(src)
-	if code := ask("/snapshot", snapQuery(100, 0, 0)); code != http.StatusOK {
-		t.Fatalf("after release: %d", code)
-	}
-}
-
 func TestRPCHasItsOwnLimit(t *testing.T) {
 	hold, entered := make(chan struct{}), make(chan struct{}, 4)
-	n := &Node{heavy: limit.NewRequests(4, 4, time.Second), calls: limit.NewRequests(1, 1, time.Second), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
+	n := &Node{calls: limit.NewRequests(1, 1, time.Second), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
 		rpc: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			entered <- struct{}{}
 			<-hold
@@ -280,12 +236,6 @@ func TestRPCHasItsOwnLimit(t *testing.T) {
 		t.Fatal("a second RPC call went past the limit")
 	case <-time.After(5 * time.Second):
 		t.Fatal("no answer")
-	}
-	src, _ := netip.ParseAddr("192.0.2.1")
-	for range 4 {
-		if !n.heavy.Take(src) {
-			t.Fatal("the download limit is taken by RPC")
-		}
 	}
 	close(hold)
 	if code := <-first; code != http.StatusOK {
@@ -321,6 +271,18 @@ func TestRequestLimitsFromTheConfig(t *testing.T) {
 	}
 	if want := limit.NewRequests(7, 2, 1234*time.Millisecond); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %+v, want %+v", calls, want)
+	}
+	cfg.Blocks.LightBytes, cfg.Blocks.MaxBytes = 5<<10, 3<<20
+	store := &Store{}
+	index, snaps, calls := downloads(&cfg, nil, store)
+	if want := limit.NewRequests(11, 3, 1234*time.Millisecond); !reflect.DeepEqual(index.sizer.heavy, want) {
+		t.Fatalf("download pool %+v, want %+v", index.sizer.heavy, want)
+	}
+	if want := limit.NewRequests(7, 2, 1234*time.Millisecond); !reflect.DeepEqual(calls, want) {
+		t.Fatalf("calls %+v, want %+v", calls, want)
+	}
+	if snaps.sizer != index.sizer || snaps.store != store || index.sizer.light != 5<<10 || index.sizer.full != 3<<20 || index.cfg != cfg.Blocks {
+		t.Fatalf("snapshots %+v, blocks %+v", snaps.sizer, index.sizer)
 	}
 }
 

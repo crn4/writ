@@ -4,12 +4,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"sort"
 	"sync"
 
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/anchor/cmtblock"
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 )
 
@@ -19,21 +21,23 @@ var (
 	ErrRange     = errors.New("anchor: the range is empty or reversed")
 	ErrBelowBase = errors.New("anchor: the range starts below this anchor's oldest block")
 	ErrAhead     = errors.New("anchor: the range ends above this anchor's head")
+	ErrPagesBusy = errors.New("anchor: every download place is taken")
 )
 
 type BlocksConfig struct {
 	MaxBlocks      int `json:"max_blocks"`
 	MaxBytes       int `json:"max_bytes"`
+	LightBytes     int `json:"light_bytes"`
 	MaxRequests    int `json:"max_requests"`
 	SourceRequests int `json:"max_requests_per_source"`
 }
 
 func DefaultBlocksConfig() BlocksConfig {
-	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20, MaxRequests: 16, SourceRequests: 4}
+	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20, LightBytes: 64 << 10, MaxRequests: 16, SourceRequests: 1}
 }
 
 func (c *BlocksConfig) Validate(serviceConns int) error {
-	if c.MaxBlocks < 1 || c.MaxBlocks > 1<<12 || c.MaxBytes < 1<<16 || c.MaxBytes > 1<<28 || c.SourceRequests < 1 || c.SourceRequests > c.MaxRequests || c.MaxRequests >= serviceConns || c.MaxRequests > 1<<12 {
+	if c.MaxBlocks < 1 || c.MaxBlocks > 1<<12 || c.MaxBytes < 1<<16 || c.MaxBytes > 1<<28 || c.LightBytes < 4<<10 || c.LightBytes > c.MaxBytes || c.SourceRequests < 1 || c.SourceRequests > c.MaxRequests || c.MaxRequests >= serviceConns || c.MaxRequests > 1<<12 {
 		return ErrConfig
 	}
 	return nil
@@ -48,17 +52,40 @@ type blockStore interface {
 	LoadSeenCommit(height int64) *types.Commit
 }
 
+type sized struct {
+	height int64
+	size   int
+}
+
+type sizer struct {
+	heavy       *limit.Sources
+	light, full int
+}
+
+func (z *sizer) take(src netip.Addr, first, total int) (budget int, took, ok bool) {
+	switch {
+	case total <= z.light:
+		return z.light, false, true
+	case z.heavy.Take(src):
+		return z.full, true, true
+	case first <= z.light:
+		return z.light, false, true
+	}
+	return 0, false, false
+}
+
 type blockIndex struct {
 	cfg     BlocksConfig
 	store   blockStore
+	sizer   sizer
 	scan    sync.Mutex
 	mu      sync.Mutex
 	scanned int64
-	heights []int64
+	blocks  []sized
 }
 
-func newBlockIndex(cfg BlocksConfig, store blockStore) *blockIndex {
-	return &blockIndex{cfg: cfg, store: store}
+func newBlockIndex(cfg BlocksConfig, store blockStore, heavy *limit.Sources) *blockIndex {
+	return &blockIndex{cfg: cfg, store: store, sizer: sizer{heavy: heavy, light: cfg.LightBytes, full: cfg.MaxBytes}}
 }
 
 func (x *blockIndex) extend(top int64) {
@@ -70,7 +97,7 @@ func (x *blockIndex) extend(top int64) {
 	if base := x.store.Base(); from < base-1 {
 		from = base - 1
 	}
-	var found []int64
+	var found []sized
 	upto := from
 	for h := from + 1; h <= top; h++ {
 		m := x.store.LoadBlockMeta(h)
@@ -78,7 +105,7 @@ func (x *blockIndex) extend(top int64) {
 			break
 		}
 		if m.NumTxs > 0 {
-			found = append(found, h)
+			found = append(found, sized{h, m.BlockSize})
 		}
 		upto = h
 	}
@@ -88,44 +115,51 @@ func (x *blockIndex) extend(top int64) {
 		return
 	}
 	if from > x.scanned {
-		x.heights = x.heights[:0]
+		x.blocks = x.blocks[:0]
 	}
-	x.heights, x.scanned = append(x.heights, found...), upto
+	x.blocks, x.scanned = append(x.blocks, found...), upto
 }
 
-func (x *blockIndex) answer(from, to int64, withTo bool) ([]byte, error) {
+func (x *blockIndex) pick(from, to int64, withTo bool) ([]sized, int64, error) {
 	if from < 0 || to <= from {
-		return nil, ErrRange
+		return nil, 0, ErrRange
 	}
 	if from+1 < x.store.Base() {
-		return nil, ErrBelowBase
+		return nil, 0, ErrBelowBase
 	}
 	top := x.store.Height()
 	if to > top {
-		return nil, ErrAhead
+		return nil, 0, ErrAhead
 	}
 	x.extend(top)
 	x.mu.Lock()
-	i := sort.Search(len(x.heights), func(i int) bool { return x.heights[i] > from })
-	var picked []int64
-	for ; i < len(x.heights) && x.heights[i] <= to && len(picked) < x.cfg.MaxBlocks; i++ {
-		picked = append(picked, x.heights[i])
+	i := sort.Search(len(x.blocks), func(i int) bool { return x.blocks[i].height > from })
+	var picked []sized
+	for ; i < len(x.blocks) && x.blocks[i].height <= to && len(picked) < x.cfg.MaxBlocks; i++ {
+		picked = append(picked, x.blocks[i])
 	}
 	x.mu.Unlock()
-	if withTo && len(picked) < x.cfg.MaxBlocks && (len(picked) == 0 || picked[len(picked)-1] != to) {
-		picked = append(picked, to)
+	if withTo && len(picked) < x.cfg.MaxBlocks && (len(picked) == 0 || picked[len(picked)-1].height != to) {
+		picked = append(picked, sized{height: to})
 	}
+	return picked, top, nil
+}
+
+func (x *blockIndex) page(picked []sized, from, to, top int64, budget int) ([]byte, error) {
 	var body []byte
 	n, last := 0, from
-	for _, h := range picked {
-		rec, err := x.record(h, top)
+	for _, b := range picked {
+		if n > 0 && len(body)+b.size > budget {
+			break
+		}
+		rec, err := x.record(b.height, top)
 		if err != nil {
 			return nil, err
 		}
-		if n > 0 && len(body)+len(rec) > x.cfg.MaxBytes {
+		if n > 0 && len(body)+len(rec) > budget {
 			break
 		}
-		body, n, last = append(body, rec...), n+1, h
+		body, n, last = append(body, rec...), n+1, b.height
 	}
 	if n == len(picked) && n < x.cfg.MaxBlocks {
 		last = to
@@ -134,6 +168,18 @@ func (x *blockIndex) answer(from, to int64, withTo bool) ([]byte, error) {
 	out = codec.AppendUint(out, uint64(last))
 	out = codec.AppendArray(out, uint64(n))
 	return append(out, body...), nil
+}
+
+func (x *blockIndex) sizes(picked []sized) (first, total int) {
+	for i, b := range picked {
+		if i == 0 {
+			first = b.size
+		}
+		if total += b.size; total > x.sizer.light {
+			break
+		}
+	}
+	return first, total
 }
 
 func (x *blockIndex) record(h, top int64) ([]byte, error) {
@@ -160,11 +206,26 @@ func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	res, err := x.answer(int64(from), int64(to), withTo)
+	src := limit.Source(req)
+	picked, top, err := x.pick(int64(from), int64(to), withTo)
+	var res []byte
+	if err == nil {
+		first, total := x.sizes(picked)
+		budget, took, ok := x.sizer.take(src, first, total)
+		if took {
+			defer x.sizer.heavy.Release(src)
+		}
+		err = ErrPagesBusy
+		if ok {
+			res, err = x.page(picked, int64(from), int64(to), top, budget)
+		}
+	}
 	switch {
 	case err == nil:
 		w.Header().Set("Content-Type", "application/cbor")
 		w.Write(res)
+	case errors.Is(err, ErrPagesBusy):
+		http.Error(w, "busy", http.StatusTooManyRequests)
 	case errors.Is(err, ErrRange):
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	case errors.Is(err, ErrBelowBase):

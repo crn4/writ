@@ -12,6 +12,7 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/block"
 	"github.com/crn4/writ/codec"
 )
@@ -54,7 +55,7 @@ func (f *fakeBlocks) LoadBlockMeta(h int64) *types.BlockMeta {
 	if b == nil || h < f.base {
 		return nil
 	}
-	return &types.BlockMeta{Header: b.Header, NumTxs: len(b.Txs)}
+	return &types.BlockMeta{Header: b.Header, NumTxs: len(b.Txs), BlockSize: b.Size()}
 }
 func (f *fakeBlocks) LoadBlock(h int64) *types.Block {
 	if h < f.base {
@@ -155,7 +156,7 @@ func TestBlocksAnswer(t *testing.T) {
 	} {
 		f := newFakeBlocks(txs, 10)
 		f.base = c.base
-		res, err := newBlockIndex(c.cfg, f).answer(c.from, c.to, c.withTo)
+		res, err := answerAll(newBlockIndex(c.cfg, f, limit.New(16, 4)), c.from, c.to, c.withTo)
 		if err != c.err {
 			t.Errorf("%s: %v", c.name, err)
 			continue
@@ -177,8 +178,8 @@ func TestBlocksAnswer(t *testing.T) {
 
 func TestBlocksIndexFollowsTheStore(t *testing.T) {
 	f := newFakeBlocks(map[int64]int{2: 1}, 4)
-	x := newBlockIndex(DefaultBlocksConfig(), f)
-	if _, err := x.answer(0, 4, false); err != nil {
+	x := newBlockIndex(DefaultBlocksConfig(), f, limit.New(16, 4))
+	if _, err := answerAll(x, 0, 4, false); err != nil {
 		t.Fatal(err)
 	}
 	for h, n := range map[int64]int{5: 0, 6: 2} {
@@ -188,7 +189,7 @@ func TestBlocksIndexFollowsTheStore(t *testing.T) {
 		}
 		f.blocks[h] = fakeBlock(h, list)
 	}
-	res, err := x.answer(0, 6, false)
+	res, err := answerAll(x, 0, 6, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestBlocksIndexFollowsTheStore(t *testing.T) {
 		t.Fatalf("new blocks: %v", g.heights)
 	}
 	f.base = 5
-	res, err = x.answer(4, 6, false)
+	res, err = answerAll(x, 4, 6, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestBlocksIndexFollowsTheStore(t *testing.T) {
 
 func TestBlocksHTTP(t *testing.T) {
 	f := newFakeBlocks(map[int64]int{2: 1}, 3)
-	x := newBlockIndex(DefaultBlocksConfig(), f)
+	x := newBlockIndex(DefaultBlocksConfig(), f, limit.New(16, 4))
 	query := func(from, to uint64) []byte {
 		b := codec.AppendArray(nil, 3)
 		return codec.AppendBool(codec.AppendUint(codec.AppendUint(b, from), to), false)
@@ -244,6 +245,22 @@ func TestBlocksHTTP(t *testing.T) {
 	}
 }
 
+func answerAll(x *blockIndex, from, to int64, withTo bool) ([]byte, error) {
+	picked, top, err := x.pick(from, to, withTo)
+	if err != nil {
+		return nil, err
+	}
+	return x.page(picked, from, to, top, x.cfg.MaxBytes)
+}
+
+func indexed(x *blockIndex) []int64 {
+	var hs []int64
+	for _, b := range x.blocks {
+		hs = append(hs, b.height)
+	}
+	return hs
+}
+
 func unlimited() *int {
 	n := 1 << 40
 	return &n
@@ -274,13 +291,13 @@ func TestBlocksIndexScansEachHeightOnce(t *testing.T) {
 		call    func(*blockIndex) error
 	}{
 		{"extend", 8, func(x *blockIndex) error { x.extend(top); return nil }},
-		{"answer", 8, func(x *blockIndex) error { _, err := x.answer(0, top-1, false); return err }},
-		{"answer with its head", 6, func(x *blockIndex) error { _, err := x.answer(0, top-1, true); return err }},
+		{"answer", 8, func(x *blockIndex) error { _, err := answerAll(x, 0, top-1, false); return err }},
+		{"answer with its head", 6, func(x *blockIndex) error { _, err := answerAll(x, 0, top-1, true); return err }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			store := &countingBlocks{fakeBlocks: newFakeBlocks(map[int64]int{3: 1, 17: 2, 30: 1}, top), callers: c.callers,
 				started: &atomic.Int32{}, loads: make([]atomic.Int32, top+2)}
-			x := newBlockIndex(DefaultBlocksConfig(), store)
+			x := newBlockIndex(DefaultBlocksConfig(), store, limit.New(16, 4))
 			errs := make(chan error, c.callers)
 			for range c.callers {
 				go func() {
@@ -298,8 +315,8 @@ func TestBlocksIndexScansEachHeightOnce(t *testing.T) {
 					t.Fatalf("height %d scanned %d times", h, n)
 				}
 			}
-			if !slices.Equal(x.heights, []int64{3, 17, 30}) || x.scanned != top {
-				t.Fatalf("index %v up to %d", x.heights, x.scanned)
+			if !slices.Equal(indexed(x), []int64{3, 17, 30}) || x.scanned != top {
+				t.Fatalf("index %v up to %d", indexed(x), x.scanned)
 			}
 		})
 	}
@@ -311,7 +328,7 @@ func TestBlocksConfigRequests(t *testing.T) {
 		total, perSource int
 		want             bool
 	}{
-		{"defaults", 16, 4, true},
+		{"defaults", 16, 1, true},
 		{"one", 1, 1, true},
 		{"per source as large as the total", 8, 8, true},
 		{"per source above the total", 4, 5, false},

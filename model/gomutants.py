@@ -407,14 +407,13 @@ MUTANTS = {
     "serveUncheckedFiles": [("anchor/store.go", "\ts.served.Store(&[]int64{height})\n", "\tall := make([]int64, len(s.good))\n\tfor i := range s.good {\n\t\tall[i] = s.good[i].height\n\t}\n\ts.served.Store(&all)\n")],
     "serveAtBelow": [("anchor/snapserve.go", "\t\tif uint64(served[i]) < below {", "\t\tif uint64(served[i]) <= below {")],
     "serveAnyHeight": [("anchor/snapserve.go", "\t\t\tif uint64(h) == height {", "\t\t\tif uint64(h) >= height {")],
-    "servePieceNoCap": [("anchor/snapserve.go", "\tn := min(s.piece, size-int64(off))", "\tn := size - int64(off)")],
     "servedKeepsPruned": [("anchor/store.go", "\tserved = slices.DeleteFunc(served, func(h int64) bool { return !heldHeight(h) })\n", "")],
     "servedSkipsNew": [("anchor/store.go", "\tserved := append(slices.Clone(s.Served()), height)", "\tserved := slices.Clone(s.Served())")],
     "heavyNoLimit": [("anchor/limit/limit.go", "\t\tif !l.Take(src) {", "\t\tif l.Take(src) && false {")],
     "heavyNoRelease": [("anchor/limit/limit.go", "\t\tdefer l.Release(src)\n", "")],
-    "heavyNotOnBlocks": [("anchor/node.go", "n.heavy.Wrap(maxBlocksQuery, n.index.serve)", "n.index.serve")],
-    "heavyNotOnSnapshot": [("anchor/node.go", "n.heavy.Wrap(maxSnapshotQuery, n.snaps.serve)", "n.snaps.serve")],
-    "heavyPerAddress": [("anchor/limit/limit.go", "\t\tsrc := sourceNet(ip)\n", "\t\tsrc := ip\n")],
+    "callsNotOnBlocks": [("anchor/node.go", "n.calls.Wrap(maxBlocksQuery, n.index.serve)", "n.index.serve")],
+    "callsNotOnSnapshot": [("anchor/node.go", "n.calls.Wrap(maxSnapshotQuery, n.snaps.serve)", "n.snaps.serve")],
+    "heavyPerAddress": [("anchor/limit/limit.go", "\treturn sourceNet(ip)\n", "\treturn ip\n")],
     "chunksIgnoreLimit": [("snapshot/file.go", "\t\tif fits || chunkLog == 0 {", "\t\tif true {")],
     "baseBeforeNow": [("ledger/ledger.go", "\tbefore, err := anchorsBefore(&f, s)\n", "\t_, err = anchorsBefore(&f, s)\n\tbefore := slices.Clone(s.Control().Anchors)\n")],
     "baseAnyGenesis": [("snapshot/control.go", "\tif sha256.Sum256(canon) != c.GenesisHash {", "\tif sha256.Sum256(canon) != c.GenesisHash && false {")],
@@ -747,9 +746,9 @@ PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset"
                                           "chunksIgnoreLimit", "snapRecordsRefused", "snapAnchorsAfter", "snapWriteBeforeVerify",
                                           "snapRetryEveryBlock", "snapNoFloor", "snapPanicEscapes", "snapRegenRecords",
                                           "snapPruneBeforeState", "keepCountsOldFiles")})
-PACKAGES.update({name: "anchor:Test(SnapshotServedInPieces|SnapshotGoneAfterPrune|OnlyCheckedSnapshotsServed|ServiceLimitsHeavyRequests)$"
-                 for name in ("serveUncheckedFiles", "serveAtBelow", "serveAnyHeight", "servePieceNoCap", "servedKeepsPruned",
-                              "servedSkipsNew", "heavyNotOnBlocks", "heavyNotOnSnapshot")})
+PACKAGES.update({name: "anchor:Test(SnapshotServedInPieces|SnapshotGoneAfterPrune|OnlyCheckedSnapshotsServed|ServiceLimitsByPool)$"
+                 for name in ("serveUncheckedFiles", "serveAtBelow", "serveAnyHeight", "servedKeepsPruned",
+                              "servedSkipsNew", "callsNotOnBlocks", "callsNotOnSnapshot")})
 PACKAGES.update({name: "anchor/limit" for name in ("heavyNoLimit", "heavyNoRelease", "heavyPerAddress")})
 
 
@@ -776,7 +775,7 @@ def kill_child():
 def run(cmd, cwd, timeout, env=None):
     global CHILD
     p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "GOMAXPROCS": "4", **(env or {})},
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
     CHILD = p
     try:
         out, _ = p.communicate(timeout=timeout)
@@ -1548,15 +1547,47 @@ PACKAGES.update({name: "./ledger/" for name in BATCH_MUTANTS})
 BLOCKS_MUTANTS = {
     'blocksIndexEmpty': [('anchor/blocks.go', '\t\tif m.NumTxs > 0 {', '\t\tif m.NumTxs >= 0 {')],
     'blocksBelowBase': [('anchor/blocks.go', '\tif from+1 < x.store.Base() {', '\tif from < x.store.Base()-2 {')],
-    'blocksAhead': [('anchor/blocks.go', '\tif to > top {\n\t\treturn nil, ErrAhead', '\tif to > top+1 {\n\t\treturn nil, ErrAhead')],
+    'blocksAhead': [('anchor/blocks.go', '\tif to > top {\n\t\treturn nil, 0, ErrAhead', '\tif to > top+1 {\n\t\treturn nil, 0, ErrAhead')],
     'blocksLastAlwaysTo': [('anchor/blocks.go', '\tif n == len(picked) && n < x.cfg.MaxBlocks {', '\tif true {')],
-    'blocksIncludesFrom': [('anchor/blocks.go', 'return x.heights[i] > from })', 'return x.heights[i] >= from })')],
+    'blocksIncludesFrom': [('anchor/blocks.go', 'return x.blocks[i].height > from })', 'return x.blocks[i].height >= from })')],
     'blocksTopCanonical': [('anchor/blocks.go', '\tif h == top {\n\t\tc = x.store.LoadSeenCommit(h)\n\t}\n', '')],
-    'blocksNoByteLimit': [('anchor/blocks.go', '\t\tif n > 0 && len(body)+len(rec) > x.cfg.MaxBytes {', '\t\tif false {')],
+    'blocksNoByteLimit': [('anchor/blocks.go', '\t\tif n > 0 && len(body)+len(rec) > budget {', '\t\tif false {')],
     'blocksPruneKeeps': [('anchor/blocks.go', '\tif base := x.store.Base(); from < base-1 {', '\tif base := x.store.Base(); false && from < base-1 {')],
 }
 MUTANTS.update(BLOCKS_MUTANTS)
 PACKAGES.update({name: "anchor:TestBlocks.*" for name in BLOCKS_MUTANTS})
+PACKAGES["blocksNoByteLimit"] = "anchor:Test(Blocks.*|PageCapHoldsPastTheSizes)$"
+
+SIZED_MUTANTS = {
+    "sizerSmallTakesHeavy": [("anchor/blocks.go", "\tcase total <= z.light:\n", "\tcase false:\n")],
+    "sizerNoCut": [("anchor/blocks.go", "\tcase first <= z.light:\n", "\tcase false:\n")],
+    "sizerAnyFirst": [("anchor/blocks.go", "\tcase first <= z.light:\n", "\tcase true:\n")],
+    "sizerCutAtFull": [("anchor/blocks.go", "\tcase first <= z.light:\n\t\treturn z.light, false, true", "\tcase first <= z.light:\n\t\treturn z.full, false, true")],
+    "sizerSwapped": [("anchor/blocks.go", "sizer: sizer{heavy: heavy, light: cfg.LightBytes, full: cfg.MaxBytes}", "sizer: sizer{heavy: heavy, light: cfg.MaxBytes, full: cfg.LightBytes}")],
+    "indexSizeZero": [("anchor/blocks.go", "found = append(found, sized{h, m.BlockSize})", "found = append(found, sized{h, 0})")],
+    "pageLoadsPastBudget": [("anchor/blocks.go", "\t\tif n > 0 && len(body)+b.size > budget {\n\t\t\tbreak\n\t\t}\n", "")],
+    "blocksHeavyReleasedEarly": [("anchor/blocks.go", "\t\t\tdefer x.sizer.heavy.Release(src)\n", "\t\t\tx.sizer.heavy.Release(src)\n")],
+    "blocksHeavyKept": [("anchor/blocks.go", "\t\t\tdefer x.sizer.heavy.Release(src)\n", "")],
+    "blocksBusyAnswered": [("anchor/blocks.go", "\t\tif ok {\n\t\t\tres, err = x.page(", "\t\tif ok || true {\n\t\t\tres, err = x.page(")],
+    "snapshotHeavyKept": [("anchor/snapserve.go", "\t\tdefer s.sizer.heavy.Release(src)\n", "")],
+    "snapshotNoCut": [("anchor/snapserve.go", "\tn = min(n, int64(budget))\n", "\t_ = budget\n")],
+    "lightBytesUnchecked": [("anchor/blocks.go", "c.LightBytes < 4<<10 || c.LightBytes > c.MaxBytes || ", "")],
+    "lightBytesAboveMax": [("anchor/blocks.go", " || c.LightBytes > c.MaxBytes", "")],
+    "lightBytesDefault": [("anchor/blocks.go", "LightBytes: 64 << 10,", "LightBytes: 4 << 10,")],
+    "snapshotHeavyReleasedEarly": [("anchor/snapserve.go", "\t\tdefer s.sizer.heavy.Release(src)\n", "\t\ts.sizer.heavy.Release(src)\n")],
+    "sizerSumAsMax": [("anchor/blocks.go", "\t\tif total += b.size; total > x.sizer.light {", "\t\tif total = max(total, b.size); total > x.sizer.light {")],
+    "sizerExactLightTakes": [("anchor/blocks.go", "\tcase total <= z.light:\n", "\tcase total < z.light:\n")],
+    "blocksSourceIgnored": [("anchor/blocks.go", "\tsrc := limit.Source(req)\n", "\tsrc := netip.Addr{}\n")],
+    "snapshotSourceIgnored": [("anchor/snapserve.go", "\tsrc := limit.Source(req)\n", "\tsrc := limit.Source(&http.Request{})\n")],
+    "indexHeavyIsCalls": [("anchor/node.go", "\tindex := newBlockIndex(c.Blocks, blocks, heavy)\n", "\t_ = heavy\n\tindex := newBlockIndex(c.Blocks, blocks, calls)\n")],
+    "snapsOwnSizer": [("anchor/node.go", "&snapServer{store: store, sizer: index.sizer}", "&snapServer{store: store, sizer: sizer{heavy: limit.New(1<<20, 1<<20), light: c.Blocks.MaxBytes, full: c.Blocks.MaxBytes}}")],
+}
+MUTANTS.update(SIZED_MUTANTS)
+MUTANTS["snapshotFullUncapped"] = [("anchor/snapserve.go", "\tn = min(n, int64(budget))\n", "\tif !took {\n\t\tn = min(n, int64(budget))\n\t}\n")]
+MUTANTS["heavyPerSourceDefault"] = [("anchor/blocks.go", "MaxRequests: 16, SourceRequests: 1}", "MaxRequests: 16, SourceRequests: 4}")]
+PACKAGES["heavyPerSourceDefault"] = "anchor:TestBlocksConfigRequests$"
+PACKAGES["snapshotFullUncapped"] = "anchor:Test(SnapshotServedInPieces|SnapshotGoneAfterPrune)$"
+PACKAGES.update({name: "anchor:Test(Sizer.*|BlocksBySize|HeavyPlace.*|SnapshotBySize|ServiceLimitsByPool|ClientsReadLightAnswers|BlocksConfigLightBytes|IndexKeepsBlockSizes|PageCapHoldsPastTheSizes|PageSizeIsTheSumOfItsBlocks|HeavyPlaceCountedPerSource|RequestLimitsFromTheConfig)$" for name in SIZED_MUTANTS})
 
 POOL_MUTANTS = {
     'poolNoRight': [("authz/facts.go", "return a.Member() && r.Caps(a.Era).CoversAll(op.ActPool, b.Owner, b.Tags)", "return a.Member() && r.Caps(a.Era).CoversAll(op.ActEnroll, b.Owner, b.Tags)")],
@@ -2078,7 +2109,7 @@ VERIFIER_MUTANTS = {
     "wireNoTxBudget": [("block/wire.go", "\t\tif !spend(budget, txCost) {", "\t\tif false {")],
     "blocksWithToIgnored": [("anchor/blocks.go", "\tif withTo && len(picked) < x.cfg.MaxBlocks", "\tif false && len(picked) < x.cfg.MaxBlocks")],
     "blocksWithToAlways": [("anchor/blocks.go", "\tif withTo && len(picked) < x.cfg.MaxBlocks", "\tif len(picked) < x.cfg.MaxBlocks")],
-    "blocksWithToTwice": [("anchor/blocks.go", " && (len(picked) == 0 || picked[len(picked)-1] != to) {", " {")],
+    "blocksWithToTwice": [("anchor/blocks.go", " && (len(picked) == 0 || picked[len(picked)-1].height != to) {", " {")],
     "blocksWithToPastCount": [("anchor/blocks.go", " && len(picked) < x.cfg.MaxBlocks && (len(picked) == 0 ||", " && (len(picked) == 0 ||")],
     "throughNoTail": [("snapstart/blocks.go", "\tif p.Last == to && (len(p.Blocks) == 0 || p.Blocks[len(p.Blocks)-1].Header.Height != to) {", "\tif false {")],
 }
@@ -2667,7 +2698,7 @@ ROOT_BELOW_BASE_MUTANTS = {
     "rootBelowBaseLastSource": [("agent/clichain/clichain.go", "\tif below > 0 && below == len(errs) {\n", "\tif len(errs) > 0 && below >= 0 && errors.Is(errs[len(errs)-1], follow.ErrBelowBase) {\n")],
 }
 MUTANTS.update(ROOT_BELOW_BASE_MUTANTS)
-MUTANTS["aheadBeforeBase"] = [("anchor/blocks.go", "\tif from+1 < x.store.Base() {\n\t\treturn nil, ErrBelowBase\n\t}\n\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, ErrAhead\n\t}\n", "\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, ErrAhead\n\t}\n\tif from+1 < x.store.Base() {\n\t\treturn nil, ErrBelowBase\n\t}\n")]
+MUTANTS["aheadBeforeBase"] = [("anchor/blocks.go", "\tif from+1 < x.store.Base() {\n\t\treturn nil, 0, ErrBelowBase\n\t}\n\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, 0, ErrAhead\n\t}\n", "\ttop := x.store.Height()\n\tif to > top {\n\t\treturn nil, 0, ErrAhead\n\t}\n\tif from+1 < x.store.Base() {\n\t\treturn nil, 0, ErrBelowBase\n\t}\n")]
 PACKAGES["aheadBeforeBase"] = "anchor:TestBlocksAnswer$"
 PACKAGES.update({n: "agent/clichain:TestRootBelowTheBaseOnlyWhenEveryAnchorSaysSo$" for n in ROOT_BELOW_BASE_MUTANTS})
 PACKAGES.update({n: "agent/mobile:TestPhoneBelowTheBaseStartsAgainFromASnapshot$" for n in ("phoneStrandMarkerIgnored", "phoneStrandTwiceInOneStart")})
@@ -3130,7 +3161,7 @@ MUTANTS.update(INTRODUCE_MUTANTS)
 PACKAGES.update({name: "anchor:Test(Introduc.*|PeersAreIPLiteralsAndInboundIsCapped)" for name in INTRODUCE_MUTANTS})
 PACKAGES.update({name: "fold:FuzzBlocks" for name in ("introduceNoRollback",)})
 MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.serveIntroduce")]
-PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
+PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsByPool"
 MUTANTS["tryNoStartBlock"] = [("fold/chain.go", "\t\treturn err\n\t}\n\tf.startBlock()\n\tm := f.s.Mark()\n", "\t\treturn err\n\t}\n\tm := f.s.Mark()\n")]
 PACKAGES["tryNoStartBlock"] = "anchor:TestIntroduc.*"
 MUTANTS["peersNotMarkedBeforeStart"] = [("anchor/app.go", "\t\ta.markPeers(nil, nil)\n\t\treturn\n", "\t\treturn\n")]
@@ -3166,9 +3197,9 @@ ANCHOR_SET_MUTANTS = {
     "genesisAnchorTakesEndpoint": [("anchor/init.go", "\tcase !s.Join && s.Endpoint != \"\":", "\tcase false:")],
 }
 MUTANTS.update(ANCHOR_SET_MUTANTS)
-PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|Init|ServiceLimitsHeavyRequests)" for name in ANCHOR_SET_MUTANTS})
+PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|Init|ServiceLimitsByPool)" for name in ANCHOR_SET_MUTANTS})
 MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.serveAnchorSet")]
-PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsHeavyRequests"
+PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsByPool"
 MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self)", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, \"\", c.P2P, nd.self)")]
 PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
 
@@ -3207,9 +3238,6 @@ PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
 MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait = bodyWait", "\tl := New(perSource, total)\n\tl.bodyWait = bodyWait")]
 PACKAGES["requestsSwapLimits"] = "anchor/limit:TestNewRequestsKeepsItsLimits"
-MUTANTS["introduceInDownloadPool"] = [("anchor/node.go", 'm.HandleFunc("POST /introduce", n.calls.Wrap(', 'm.HandleFunc("POST /introduce", n.heavy.Wrap(')]
-MUTANTS["anchorSetInDownloadPool"] = [("anchor/node.go", 'm.HandleFunc("POST /anchor-set", n.calls.Wrap(', 'm.HandleFunc("POST /anchor-set", n.heavy.Wrap(')]
-PACKAGES.update({"introduceInDownloadPool": "anchor:TestAnchorManagementPassesFullDownloads", "anchorSetInDownloadPool": "anchor:TestAnchorManagementPassesFullDownloads"})
 PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
 ROSTER_MUTANTS = {
@@ -3523,11 +3551,10 @@ PACKAGES.update({"rootSigDupIndex": "op:TestRootSignatureOrder", "rootSigDupInde
 PACKAGES.update({n: "fold:TestRefusalsInFold" for n in ("foldForeignChain", "foldExtendNoRight", "foldRevokeEraNoRight", "foldRevokeSubjectNoRight", "foldRevokeDeadEra")})
 
 HEAVY_BODY_MUTANTS = {
-    "heavyReadAfterSlot": [("anchor/limit/limit.go", "\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n\t\tip, _ := RemoteIP(req)\n\t\tsrc := sourceNet(ip)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n", "\t\tip, _ := RemoteIP(req)\n\t\tsrc := sourceNet(ip)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n")],
+    "heavyReadAfterSlot": [("anchor/limit/limit.go", "\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n", "\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n")],
     "heavyBodyNoDeadline": [("anchor/limit/limit.go", "\tif rc.SetReadDeadline(time.Now().Add(wait)) != nil {", "\tif rc.SetReadDeadline(time.Time{}) != nil {")],
     "heavyBodyUnbounded": [("anchor/limit/limit.go", "\tif err != nil || int64(len(body)) > maxBody {", "\tif err != nil {")],
     "rpcUnlimited": [("anchor/node.go", "return n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }", "return n.rpc.ServeHTTP }")],
-    "rpcSharesDownloads": [("anchor/node.go", "return n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }", "return n.heavy.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }")],
     "rpcNotRouted": [("anchor/node.go", "\tm.Handle(\"/\", n.rpcRoute())\n", "\tm.Handle(\"/\", n.rpc)\n")],
     "heavyBodyKeepsDeadline": [("anchor/limit/limit.go", "\treturn body, rc.SetReadDeadline(time.Time{}) == nil", "\treturn body, true")],
     "bodyWaitInNanoseconds": [("anchor/node.go", "\twait := time.Duration(c.ServiceHeaderMS) * time.Millisecond\n", "\twait := time.Duration(c.ServiceHeaderMS)\n")],
@@ -3537,7 +3564,7 @@ HEAVY_BODY_MUTANTS = {
 HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]
 HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.calls.Wrap(maxBlocksQuery, n.serveAnchorSet)")]
 MUTANTS.update(HEAVY_BODY_MUTANTS)
-PACKAGES.update({n: "anchor/limit" if HEAVY_BODY_MUTANTS[n][0][0] == "anchor/limit/limit.go" else "anchor:TestRPCHasItsOwnLimit|TestIntroduceAnswersByOutcome|TestAnchorSetAnswersByOutcome|TestServiceLimitsHeavyRequests|TestRPCLimitsConfig|TestRequestLimitsFromTheConfig" for n in HEAVY_BODY_MUTANTS})
+PACKAGES.update({n: "anchor/limit" if HEAVY_BODY_MUTANTS[n][0][0] == "anchor/limit/limit.go" else "anchor:TestRPCHasItsOwnLimit|TestIntroduceAnswersByOutcome|TestAnchorSetAnswersByOutcome|TestServiceLimitsByPool|TestRPCLimitsConfig|TestRequestLimitsFromTheConfig" for n in HEAVY_BODY_MUTANTS})
 
 LAYER_MUTANTS = {
     "layersCoreOnTop": [("docs/packages.md", "## 1. Core", "## 9. Core")],
