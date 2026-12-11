@@ -73,10 +73,7 @@ struct StatusMenu: View {
             Text("Network \(s.network)")
             Divider()
             Menu("This Mac  \(Device.short(s.name).isEmpty ? "no name" : Device.short(s.name))") {
-                if !s.name.isEmpty {
-                    Text(s.name)
-                }
-                AddressItems(ipv6: s.ipv6, ipv4: s.ipv4)
+                AddressItems(name: s.name, ipv6: s.ipv6, ipv4: s.ipv4)
             }
             Divider()
             DeviceItems(list: DeviceList(s.peers, now: now), up: s.up, now: now) {
@@ -131,7 +128,7 @@ struct DeviceItems: View {
             ForEach(list.menu) { d in
                 Menu {
                     Text(d.contact(now: now))
-                    AddressItems(ipv6: d.peer.ipv6, ipv4: d.peer.ipv4)
+                    AddressItems(name: d.peer.name, ipv6: d.peer.ipv6, ipv4: d.peer.ipv4)
                 } label: {
                     Label { Text("\(d.name)  \(d.line(now: now))") } icon: { Image(nsImage: Glyph.image(d.state.symbol, d.state.color)) }
                 }
@@ -188,10 +185,14 @@ struct AboutItems: View {
 }
 
 struct AddressItems: View {
+    let name: String
     let ipv6: String
     let ipv4: String
 
     var body: some View {
+        if !name.isEmpty {
+            Button("Copy \(name)") { Agent.copy(name) }
+        }
         if !ipv6.isEmpty {
             Button("Copy \(ipv6)") { Agent.copy(ipv6) }
         }

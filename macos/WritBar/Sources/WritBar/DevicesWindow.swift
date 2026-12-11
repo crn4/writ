@@ -86,12 +86,21 @@ struct DeviceRow: View {
                 Text(device.line(now: now)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            Text(device.peer.ipv6).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                .textSelection(.enabled)
+            VStack(alignment: .trailing, spacing: 2) {
+                if !device.peer.name.isEmpty {
+                    Text(device.peer.name).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+                Text(device.peer.ipv6).font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
         .contextMenu {
+            if !device.peer.name.isEmpty {
+                Button("Copy \(device.peer.name)") { Agent.copy(device.peer.name) }
+            }
             Button("Copy \(device.peer.ipv6)") { Agent.copy(device.peer.ipv6) }
             if !device.peer.ipv4.isEmpty {
                 Button("Copy \(device.peer.ipv4)") { Agent.copy(device.peer.ipv4) }
