@@ -74,6 +74,7 @@ type poolMember struct {
 	addr   netip.Addr
 	net    *netstack.Net
 	port   uint16
+	member *Member
 	cancel context.CancelFunc
 	done   chan error
 }
@@ -136,7 +137,7 @@ func (m *poolMember) start() {
 		m.t.Fatalf("member address %v, want %v", a.Address(), m.addr)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	m.net, m.cancel, m.done = tnet, cancel, make(chan error, 1)
+	m.net, m.member, m.cancel, m.done = tnet, a, cancel, make(chan error, 1)
 	go func() { m.done <- a.Run(ctx) }()
 }
 
@@ -270,8 +271,8 @@ func TestPoolMemberMode(t *testing.T) {
 		t.Fatal("the member kept running past its NotAfter")
 	}
 	short.cancel()
-	if time.Now().Unix() < int64(short.d.NotAfter) {
-		t.Fatal("the member stopped before its NotAfter")
+	if chainAt, wall := short.member.chain.Gate.Now(), time.Now(); max(chainAt.Unix(), wall.Unix()) < int64(short.d.NotAfter) {
+		t.Fatalf("the member stopped before its NotAfter %d by both its clocks: the chain's %v, the wall's %v", short.d.NotAfter, chainAt, wall)
 	}
 
 	last := newPoolMember(t, c, gen, &pool, 10*time.Minute)

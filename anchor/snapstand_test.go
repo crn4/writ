@@ -22,6 +22,7 @@ import (
 	"github.com/cometbft/cometbft/types"
 
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -103,6 +104,7 @@ func standOnce(t *testing.T, bin string, on bool, admins, nodes, rate int, floor
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "run", home)
+	proctest.Child(cmd)
 	logf, err := os.Create(filepath.Join(home, "anchor.log"))
 	if err != nil {
 		t.Fatal(err)

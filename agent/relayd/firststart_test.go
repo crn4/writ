@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,8 +155,26 @@ func TestRebootClimbsOnlyAfterTheBootsFirstRound(t *testing.T) {
 		c.WaitHeight(i, h+1)
 	}
 	second := &recorded{}
-	startRelay(t, cfg, second)
+	r2, err := Open(context.Background(), cfg, slog.New(recorder{r: second}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := r2.src.Height()
+	if saved >= uint64(h) {
+		t.Fatalf("the relay saved height %d before the block at %d was made", saved, h)
+	}
+	var seen atomic.Uint64
+	r2.src.seen = func(at uint64) { seen.CompareAndSwap(0, at+1) }
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	done2 := make(chan error, 1)
+	go func() { done2 <- r2.Run(ctx2) }()
+	t.Cleanup(func() { cancel2(); <-done2 })
+	within(t, 30*time.Second, "relay up", r2.Up)
+	if at := seen.Load(); at != saved+1 {
+		t.Fatalf("after a reboot the relay was at height %d when the boot's first round started, want the saved %d: it climbed before the round", at-1, saved)
+	}
 	if before := second.beforeUp(); strings.Contains(before, `msg="follow"`) {
 		t.Fatalf("a follow warning after a reboot, before the boot's first round:\n%s", before)
 	}
+	within(t, 30*time.Second, "the climb after the first round", func() bool { return r2.d.Status().Height >= uint64(h) })
 }

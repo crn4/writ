@@ -172,7 +172,7 @@ func newFixture(t testing.TB, nodes int) *fixture {
 	pk, pool := keyPair(t)
 	mk, member := keyPair(t)
 	f := &fixture{t: t, key: mk, member: mk.Public()}
-	f.d = delegation.Delegation{ChainID: chainID, Pool: pool, Member: member, WireGuard: [32]byte{1}, NotAfter: 1_800_000_000, TrustHeight: 2,
+	f.d = delegation.Delegation{ChainID: chainID, Pool: pool, Member: member, WireGuard: [32]byte{1}, NotAfter: uint64(time.Now().Unix()) + 30*86400, TrustHeight: 2,
 		Label: []byte("job")}
 	if err := f.d.Sign(&pk, rand.Reader); err != nil {
 		t.Fatal(err)
@@ -573,6 +573,12 @@ func TestWorkerStopsAtNotAfter(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- wk.Run(context.Background()) }()
 	eventually(t, "joined", func() bool { return len(book.Joined()) == 1 })
+	clk.set(time.Unix(int64(f.d.NotAfter)-1, 0))
+	select {
+	case err := <-done:
+		t.Fatalf("stopped a second before NotAfter with %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
 	clk.set(time.Unix(int64(f.d.NotAfter), 0))
 	select {
 	case err := <-done:

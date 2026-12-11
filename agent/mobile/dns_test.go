@@ -262,8 +262,18 @@ func TestPhoneDNSThroughGateway(t *testing.T) {
 		t.Fatalf("the gateway online after a name through it: %+v", st.Devices)
 	}
 	t.Logf("a name resolved through the gateway's DNS %v after its servers were chosen", took)
-	if g := core.Status().DNSGateway; g == nil || g.Answered == 0 || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > slow*1000 || g.OKAt == 0 || g.LateAt != 0 {
-		t.Fatalf("the gateway's DNS counted: %+v", g)
+	if took > 5*time.Second+334*time.Millisecond+slow*3*time.Second {
+		t.Fatalf("the first name through the gateway's DNS took %v", took)
+	}
+	warm := core.Status().DNSGateway
+	if warm == nil || warm.Answered == 0 || warm.OKAt == 0 {
+		t.Fatalf("the gateway's DNS counted: %+v", warm)
+	}
+	if a, ok := p.lookup(virtual, "corp.example", dnsmessage.TypeA, 3*time.Second); !ok || a.addr.String() != "10.20.30.40" {
+		t.Fatalf("a name through the gateway's DNS once its path is up: %+v %v", a, ok)
+	}
+	if g := core.Status().DNSGateway; g == nil || g.Answered <= warm.Answered || g.Asked < g.Answered || g.LastMS < 0 || g.LastMS > slow*1000 || g.OKAt < warm.OKAt || g.Late != warm.Late || g.LateAt != warm.LateAt {
+		t.Fatalf("the gateway's DNS counted an answer: %+v, before it %+v", g, warm)
 	}
 	if a, ok := p.lookup(virtual, "nothing.example", dnsmessage.TypeA, 3*time.Second); !ok || a.rcode != dnsmessage.RCodeNameError {
 		t.Fatalf("an unknown name through the gateway: %+v %v", a, ok)

@@ -21,11 +21,19 @@ import (
 type source struct {
 	l    *ledger.Ledger
 	last *nodes.Directory
+	seen func(uint64)
 }
 
-func (s *source) Height() uint64                   { return s.l.Height() }
-func (s *source) Anchors() ([]fresh.Anchor, error) { return gate.Anchors(s.l.State()) }
-func (s *source) Generation() uint64               { return s.l.Chain().Table().Generation() }
+func (s *source) Height() uint64 { return s.l.Height() }
+
+func (s *source) Anchors() ([]fresh.Anchor, error) {
+	if s.seen != nil {
+		s.seen(s.l.Height())
+	}
+	return gate.Anchors(s.l.State())
+}
+
+func (s *source) Generation() uint64 { return s.l.Chain().Table().Generation() }
 func (s *source) Plan() (*nodes.Directory, error) {
 	s.last = nodes.Build(s.l.State(), s.l.Chain().Table(), s.last)
 	return s.last, nil
@@ -34,6 +42,7 @@ func (s *source) Plan() (*nodes.Directory, error) {
 type Relay struct {
 	srv  *Server
 	conn *net.UDPConn
+	src  *source
 	d    *daemon.Daemon[*nodes.Directory]
 	log  *slog.Logger
 }
@@ -53,7 +62,7 @@ func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, erro
 	if _, err := rand.Read(sc.Secret[:]); err != nil {
 		return nil, err
 	}
-	r := &Relay{log: log}
+	r := &Relay{src: &source{l: ch.Ledger}, log: log}
 	if r.srv, err = New(sc); err != nil {
 		return nil, err
 	}
@@ -66,7 +75,7 @@ func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, erro
 	}
 	lp := cfg.Loop
 	if r.d, err = daemon.New(daemon.Config{Tick: time.Duration(lp.Tick), Sweep: time.Duration(lp.Sweep), Step: time.Duration(lp.Step)},
-		daemon.Source[*nodes.Directory](&source{l: ch.Ledger}), ch, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
+		daemon.Source[*nodes.Directory](r.src), ch, daemon.Tunnel[*nodes.Directory](r.srv), r.srv, log); err != nil {
 		r.conn.Close()
 		return nil, err
 	}

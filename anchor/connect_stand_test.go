@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -195,6 +197,8 @@ func (c *standCluster) start(is ...int) {
 		n := c.nodes[i]
 		cmd := exec.Command("ip", "netns", "exec", n.ns, c.bin, "run", n.home)
 		cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		proctest.Child(cmd)
 		logf, err := os.OpenFile(filepath.Join(n.home, "anchor.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			c.t.Fatal(err)
@@ -211,7 +215,7 @@ func (c *standCluster) start(is ...int) {
 
 func (c *standCluster) kill(i int) {
 	if p := c.nodes[i].proc; p != nil {
-		p.Process.Kill()
+		syscall.Kill(-p.Process.Pid, syscall.SIGKILL)
 		p.Wait()
 		c.nodes[i].proc = nil
 	}

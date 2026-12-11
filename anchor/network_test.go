@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	mrand "math/rand/v2"
 	stdnet "net"
 	"net/http"
 	"os"
@@ -24,6 +23,7 @@ import (
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -33,25 +33,7 @@ import (
 
 func freeBase(t *testing.T, n int) int {
 	t.Helper()
-	for base := 30000 + mrand.IntN(20000); base < 60000; base += 3 * n {
-		ok := true
-		var ls []stdnet.Listener
-		for p := base; p < base+3*n && ok; p++ {
-			l, err := stdnet.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
-			ok = err == nil
-			if ok {
-				ls = append(ls, l)
-			}
-		}
-		for _, l := range ls {
-			l.Close()
-		}
-		if ok {
-			return base
-		}
-	}
-	t.Fatal("no free ports")
-	return 0
+	return proctest.FreeBase(t, 3*n)
 }
 
 type cluster struct {
@@ -126,6 +108,7 @@ func (c *cluster) start(i int) {
 	c.t.Helper()
 	cmd := exec.Command(c.bin, "run", c.tn.Home(i))
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	proctest.Child(cmd)
 	logf, err := os.Create(filepath.Join(c.tn.Home(i), "anchor.log"))
 	if err != nil {
 		c.t.Fatal(err)

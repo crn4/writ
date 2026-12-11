@@ -136,6 +136,7 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 |---|---|
 | `internal/opgen` | operation scenarios for tests |
 | `internal/tmpbin` | building binaries for tests |
+| `internal/proctest` | free port ranges and parent-bound anchor processes for tests |
 | `internal/layers` | the checks of this map, of the anchor clients and of what the relay links |
 | `agent/nft/nfttest` | nftables test helpers |
 | `roster/rostertest` | roster test helpers |

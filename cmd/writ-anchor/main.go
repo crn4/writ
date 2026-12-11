@@ -63,6 +63,7 @@ func main() {
 }
 
 func run(home string) error {
+	watchParent(time.Second, os.Getppid, func() { os.Exit(3) })
 	logger := log.NewTMLogger(log.NewSyncWriter(os.Stderr))
 	n, err := anchor.OpenNode(home, logger)
 	if errors.Is(err, anchor.ErrRemoved) {

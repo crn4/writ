@@ -30,6 +30,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -118,6 +119,7 @@ func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
 	}
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	proctest.Child(cmd)
 	err = cmd.Start()
 	logf.Close()
 	if err != nil {

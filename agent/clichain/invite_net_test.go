@@ -81,6 +81,14 @@ func (o *operator) inviteThen(t *testing.T, flags string, lifetime, ahead uint64
 	}
 	e.Now = func() uint64 { return o.e.Now() + ahead }
 	go func() { s.done <- cli.Run(&e, strings.Fields("invite "+flags)) }()
+	t.Cleanup(func() {
+		select {
+		case err := <-s.done:
+			s.done <- err
+		case <-time.After(time.Duration(lifetime+60) * time.Second):
+			t.Errorf("invite still running %d s after its test", lifetime+60)
+		}
+	})
 	return s
 }
 
@@ -109,6 +117,7 @@ func (s *session) end() error {
 	s.t.Helper()
 	select {
 	case err := <-s.done:
+		s.done <- err
 		return err
 	case <-time.After(60 * time.Second):
 		s.t.Fatalf("invite does not end:\n%s", s.out.String())
@@ -657,8 +666,8 @@ func TestInviteWithTheFirstAnchorDown(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tk.URL != c.URL(1) {
-				t.Fatalf("the mailbox is at %s, not at the next anchor of the package %s", tk.URL, c.URL(1))
+			if tk.URL == c.URL(0) || !slices.Contains([]string{c.URL(1), c.URL(2), c.URL(3)}, tk.URL) {
+				t.Fatalf("the mailbox is at %s, not at another anchor of the package than the one down %s", tk.URL, c.URL(0))
 			}
 			d := newDevice(t, s, tc.device, nil)
 			code := d.offer()

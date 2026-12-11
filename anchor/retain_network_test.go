@@ -14,12 +14,19 @@ import (
 	cmtcfg "github.com/cometbft/cometbft/config"
 	"github.com/cometbft/cometbft/store"
 	"github.com/cometbft/cometbft/types"
+
+	"github.com/crn4/writ/internal/tmpbin"
 )
 
 func TestRetainOnANetwork(t *testing.T) {
 	c := newCluster(t, 1, 0, 1)
 	c.waitHeight(0, 3)
-	short := filepath.Join(t.TempDir(), "writ-anchor")
+	dir, err := tmpbin.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	short := filepath.Join(dir, "writ-anchor")
 	build := exec.Command("go", "build", "-tags", "retainshort", "-o", short, "github.com/crn4/writ/cmd/writ-anchor")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)

@@ -1,6 +1,6 @@
 //go:build !linux
 
-package anchortest
+package proctest
 
 import "os/exec"
 

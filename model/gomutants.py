@@ -1,3 +1,4 @@
+import fcntl
 import os
 import re
 import shutil
@@ -789,6 +790,70 @@ PACKAGES.update({name: "anchor/limit" for name in ("heavyNoLimit", "heavyNoRelea
 
 
 CHILD = None
+PROCS = 4
+RETRIES = 1
+RUN = None
+RUN_PREFIX = "writ-gomut-"
+OLD_PREFIXES = ("writ-mut-", "writ-base-", "writ-gocache-", "writ-gotmp-", "writ-src-")
+UNLOCKED = 3600
+
+
+def workdir(prefix):
+    return tempfile.mkdtemp(prefix=prefix, dir=RUN)
+
+
+def lock_run(d):
+    new = os.path.join(d, ".lock.new")
+    fd = os.open(new, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.rename(new, os.path.join(d, ".lock"))
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
+
+
+def run_dir(name):
+    return re.fullmatch(re.escape(RUN_PREFIX) + r"[a-z0-9_]{8}", name) is not None
+
+
+def abandoned(d, age):
+    try:
+        fd = os.open(os.path.join(d, ".lock"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return age > UNLOCKED
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def sweep(tmp, now):
+    removed, old = [], []
+    try:
+        entries = list(os.scandir(tmp))
+    except OSError:
+        return removed, old
+    for e in entries:
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        if not e.is_dir(follow_symlinks=False) or st.st_uid != os.getuid():
+            continue
+        if run_dir(e.name):
+            if abandoned(e.path, now - st.st_mtime):
+                shutil.rmtree(e.path, ignore_errors=True)
+                removed.append(e.name)
+        elif e.name.startswith(OLD_PREFIXES):
+            old.append(e.name)
+    return removed, old
 
 
 def terminate(p):
@@ -810,7 +875,7 @@ def kill_child():
 
 def run(cmd, cwd, timeout, env=None):
     global CHILD
-    p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "GOMAXPROCS": "4", **(env or {})},
+    p = subprocess.Popen(cmd, cwd=cwd, env={**os.environ, "GOMAXPROCS": str(PROCS), **(env or {})},
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
     CHILD = p
     try:
@@ -923,21 +988,42 @@ def failures(out):
     return " | ".join(lines)[:1200] if lines else out[-300:]
 
 
+def failed_tests(out):
+    return sorted(set(re.findall(r"^\s*--- FAIL: (\S+)", out, re.M)))
+
+
 def base_green(cmd, rel, limit):
     key = (rel, tuple(cmd))
     if key not in BASE:
-        work = tempfile.mkdtemp(prefix="writ-mut-")
+        work = workdir("writ-mut-")
         try:
             copy_tree(work)
-            code, out = run(cmd, os.path.join(work, rel), limit)
-            BASE[key] = (code == 0 and not re.search(r"no tests to run", out), failures(out))
+            for attempt in range(RETRIES + 1):
+                code, out = run(cmd, os.path.join(work, rel), limit)
+                none = bool(re.search(r"no tests to run", out))
+                BASE[key] = (code == 0 and not none, failures(out) + (f" (red in {attempt + 1} runs)" if code else ""), attempt if code == 0 else 0)
+                if code == 0 or none:
+                    break
         finally:
             shutil.rmtree(work)
     return BASE[key]
 
 
+def confirm(cmd, cwd, limit, out, shaky=0):
+    first = failed_tests(out)
+    common = set(first)
+    for i in range(RETRIES):
+        code, again = run(cmd, cwd, limit)
+        if code == 0:
+            return f"flaky: {', '.join(first)} failed, then passed on rerun {i + 1}: " + failures(out)
+        common &= set(failed_tests(again))
+        if not common:
+            return f"flaky: rerun {i + 1} failed {', '.join(failed_tests(again)) or 'without a --- FAIL line'}, the first run {', '.join(first)}: " + failures(again)
+    return "caught by Go tests" + (f" (base flaky: green only on rerun {shaky})" if shaky else "")
+
+
 def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
-    work = tempfile.mkdtemp(prefix="writ-mut-")
+    work = workdir("writ-mut-")
     try:
         copy_tree(work)
         for path, old, new in edits:
@@ -946,12 +1032,14 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             if text.count(old) != 1:
                 return f"patch did not apply: {path}"
             open(p, "w").write(text.replace(old, new))
-        code, out = run(["go", "vet", "./..."], work, 120)
+        code, out = run(["go", "vet", "./..."], work, 600)
+        if code == -signal.SIGKILL:
+            return "build did not finish in 600 s: " + out[-300:]
         if code != 0:
             return "build failed: " + out[-300:]
         if fuzz:
             code, out = run(["go", "test", "./fold/", "-run", "^$", "-fuzz", "FuzzSequence", "-fuzztime", f"{fuzz}s",
-                             "-parallel", "4", "-test.fuzzminimizetime=0", "-test.fuzzcachedir=" + os.path.join(work, "fuzzcache")], work, fuzz + 240)
+                             "-parallel", str(PROCS), "-test.fuzzminimizetime=0", "-test.fuzzcachedir=" + os.path.join(work, "fuzzcache")], work, fuzz + 240)
             subprocess.run(["pkill", "-f", work])
             found = re.search(r"^\s+\w+_test\.go:\d+: (.*)$", out, re.M)
             if code == 0:
@@ -982,10 +1070,12 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
             if code == 0 and only and re.search(r"no tests to run", out):
                 return "not run: no test matched " + only
             if code != 0:
-                green, tail = base_green(cmd, rel, limit)
+                green, tail, shaky = base_green(cmd, rel, limit)
                 if not green:
                     return "not run: the command fails on the unmutated tree too: " + tail
-                return "caught by Go tests" if re.search(r"^--- FAIL", out, re.M) else "Go tests did not finish: " + out[-300:]
+                if not re.search(r"^--- FAIL", out, re.M):
+                    return "Go tests did not finish: " + out[-300:]
+                return confirm(cmd, os.path.join(work, rel), limit, out, shaky)
             if not quint:
                 return "NOT caught by Go tests"
         module, err = generate(work)
@@ -1005,7 +1095,7 @@ def caught(edits, quint, quint_only, baseline, fuzz=0, pkg="./fold/"):
 
 
 def baseline_module(check):
-    work = tempfile.mkdtemp(prefix="writ-base-")
+    work = workdir("writ-base-")
     try:
         copy_tree(work)
         module, err = generate(work)
@@ -3906,6 +3996,85 @@ MUTANTS["nodesBranchNeverReuse"] = [("nodes/nodes.go", "if n, ok := d.Lookup(id)
 MUTANTS["anchorDirectoryForgets"] = [("anchor/endpoints.go", "\t\tkeys, known = old.signers, old.Directory\n", "\t\tkeys, known = nil, nil\n")]
 PACKAGES["nodesBranchNeverReuse"] = "fold:TestNodesRebuildTakesParsedKeys"
 PACKAGES["anchorDirectoryForgets"] = "anchor:TestSignersReuse.*"
+MUTANTS["memberExitsEarly"] = [("agent/member/worker.go", "\treturn uint64(max(w.cfg.Now().Unix(), 0)) >= na ||", "\treturn uint64(max(w.cfg.Now().Unix(), 0))+1 >= na ||")]
+PACKAGES["memberExitsEarly"] = "agent/member:TestWorkerStopsAtNotAfter"
+MUTANTS["anchorParentAnyReaper"] = [("cmd/writ-anchor/parent.go", "\t\tfor ; now == pid; now = ppid() {", "\t\tfor ; now != 1; now = ppid() {")]
+PACKAGES["anchorParentAnyReaper"] = "cmd/writ-anchor:TestWatchParent"
+
+GOOSES = ("linux", "darwin", "windows", "android", "ios")
+CGO_ONLY = ("android", "ios")
+NOT_TAGS = {"unix", "cgo", "ignore", "go1", "gc", "amd64", "arm64", "386", "arm", "freebsd", "openbsd", "netbsd", "solaris", "aix",
+            "illumos", "plan9", "js", "wasip1", "dragonfly"}
+
+
+def go_target(path, text):
+    goos = next((o for o in GOOSES if re.search(rf"_{o}(_test)?\.go$", path)), "")
+    tags = []
+    m = re.search(r"^//go:build (.+)$", text, re.M)
+    for word in re.findall(r"!?[A-Za-z_][A-Za-z0-9_.]*", m.group(1) if m else ""):
+        if word.startswith("!") or word in NOT_TAGS:
+            continue
+        if word in GOOSES:
+            goos = goos or word
+        elif word not in tags:
+            tags.append(word)
+    return goos, ",".join(sorted(tags))
+
+
+def changed_files(ref):
+    def git(*args):
+        r = subprocess.run(["git", "--no-optional-locks", *args], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.exit(f"git {' '.join(args)}: {r.stderr.strip()}")
+        return r.stdout.split()
+    return set(git("diff", "--name-only", ref, "--")) | set(git("ls-files", "--others", "--exclude-standard"))
+
+
+def build_mutants(names, limit=600):
+    work = workdir("writ-mut-")
+    built, broken, skipped = [], [], []
+    try:
+        copy_tree(work)
+        for name in names:
+            originals, groups, why = {}, {}, ""
+            for path, old, new in MUTANTS[name]:
+                p = os.path.join(work, path)
+                if not os.path.exists(p):
+                    why = f"no {path} in the copied tree"
+                    break
+                text = open(p).read()
+                originals.setdefault(path, text)
+                if text.count(old) != 1:
+                    why = f"patch did not apply: {path}"
+                    break
+                open(p, "w").write(text.replace(old, new))
+                if path.endswith(".go"):
+                    groups.setdefault(go_target(path, originals[path]), set()).add("./" + os.path.dirname(path))
+            for (goos, tags), pkgs in sorted(groups.items()) if not why else ():
+                if goos in CGO_ONLY:
+                    skipped.append(f"{name}: {goos} needs cgo and its SDK")
+                    continue
+                env = {"GOOS": goos} if goos else None
+                code, out = run(["go", "vet", "-tags", tags, *sorted(pkgs)], work, limit, env)
+                if code == -signal.SIGKILL:
+                    why = f"vet did not finish in {limit} s"
+                elif code != 0:
+                    why = f"GOOS={goos or 'host'} tags=[{tags}]: " + out[-400:]
+                if why:
+                    break
+            for path, text in originals.items():
+                open(os.path.join(work, path), "w").write(text)
+            if not why and not groups:
+                skipped.append(f"{name}: no Go file to build")
+                continue
+            if why:
+                broken.append(f"{name}: {why}")
+            elif not any(s.startswith(name + ":") for s in skipped):
+                built.append(name)
+    finally:
+        shutil.rmtree(work)
+    return built, broken, skipped
+
 
 def note(journal, line):
     try:
@@ -3933,7 +4102,17 @@ def open_journal():
     note(f, f"# {stamp} commit {commit}{dirty} args {' '.join(sys.argv[1:])}")
     return f
 
+USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
+  --check              every mutant's pattern applies once (no runs)
+  --build-changed=REF  go vet the mutants of the files changed since the git commit REF, under their GOOS and build tags
+  --procs=N            sets GOMAXPROCS and go -p of the runs (GOMAXPROCS 4 and go's -p when not given); not a cap on the CPUs that the tests' own processes use
+  --retries=N          reruns of a failing mutant (caught only when the same tests fail every time) and of a red base (default 1)
+  --quint, --quint-only, --no-baseline, --fuzz=SECONDS  the fold mutants against the model"""
+
 if __name__ == "__main__":
+    if "--help" in sys.argv or "-h" in sys.argv:
+        print(USAGE)
+        sys.exit(0)
     if "--check" in sys.argv:
         bad = stale()
         missing = uncopied()
@@ -3952,7 +4131,19 @@ if __name__ == "__main__":
             print(f"{name}: a route in PACKAGES without a mutant")
         print(f"{len(MUTANTS) - len({b[0] for b in bad})} of {len(MUTANTS)} mutants apply")
         sys.exit(1 if bad or missing or twice or unrouted or shards != DIFF_SHARDS else 0)
-    fuzz = next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--fuzz=")), 0)
+    def flag(name, default):
+        v = next((a.split("=", 1)[1] for a in sys.argv if a.startswith(f"--{name}=")), None)
+        if v is None:
+            return default
+        if not v.isdigit():
+            sys.exit(f"--{name}: a whole number")
+        return int(v)
+
+    PROCS, RETRIES = flag("procs", PROCS), flag("retries", RETRIES)
+    if PROCS < 1:
+        sys.exit("--procs: at least 1")
+    since = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--build-changed=")), None)
+    fuzz = flag("fuzz", 0)
     quint_only = "--quint-only" in sys.argv
     quint = quint_only or "--quint" in sys.argv
     names = [a for a in sys.argv[1:] if not a.startswith("--")]
@@ -3974,26 +4165,43 @@ if __name__ == "__main__":
     for sig, code in ((signal.SIGTERM, 143), (signal.SIGALRM, 142), (signal.SIGHUP, 129), (signal.SIGINT, 130)):
         if signal.getsignal(sig) != signal.SIG_IGN:
             signal.signal(sig, lambda *_, c=code: stop(c))
-    cache = snapshot = gotmp = None
+    removed, old = sweep(tempfile.gettempdir(), time.time())
+    if removed:
+        print(f"removed {len(removed)} directories of stopped runs: {' '.join(removed)}", flush=True)
+    if old:
+        print(f"left {len(old)} directories of an older gomutants in {tempfile.gettempdir()} (no lock tells whether their run is alive): {' '.join(old[:8])}", flush=True)
+    lock = None
     try:
-        cache = tempfile.mkdtemp(prefix="writ-gocache-")
-        os.environ["GOCACHE"] = cache
-        gotmp = tempfile.mkdtemp(prefix="writ-gotmp-")
+        RUN = tempfile.mkdtemp(prefix=RUN_PREFIX)
+        lock = lock_run(RUN)
+        os.environ["GOCACHE"] = os.path.join(RUN, "gocache")
+        gotmp = os.path.join(RUN, "writ-gotmp-run")
+        os.makedirs(gotmp)
         os.environ["GOTMPDIR"] = gotmp
-        os.environ["GOFLAGS"] = (os.environ.get("GOFLAGS", "") + " -trimpath").strip()
-        snapshot = tempfile.mkdtemp(prefix="writ-src-")
+        os.environ["GOFLAGS"] = (os.environ.get("GOFLAGS", "") + " -trimpath" + (f" -p={PROCS}" if any(x.startswith("--procs=") for x in sys.argv) else "")).strip()
+        snapshot = os.path.join(RUN, "writ-src")
+        os.makedirs(snapshot)
         copy_tree(snapshot, ROOT)
         SRC = snapshot
+        if since is not None:
+            changed = changed_files(since)
+            todo = [n for n in (names or MUTANTS) if any(f in changed for f, _, _ in MUTANTS[n])]
+            built, broken, skipped = build_mutants(todo)
+            for line in broken + skipped:
+                print(line, flush=True)
+            print(f"{len(built)} of {len(todo)} mutants of the files changed since {since} build, {len(broken)} do not, {len(skipped)} skipped", flush=True)
+            sys.exit(1 if broken else 0)
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
-        missed = skipped = 0
+        missed = skipped = flaky = 0
         journal = open_journal()
         for name in names:
             verdict = caught(MUTANTS[name], quint, quint_only, baseline, fuzz, PACKAGES.get(name, "./fold/"))
             missed += not verdict.startswith("caught")
             skipped += verdict.startswith("not run")
+            flaky += verdict.startswith("flaky")
             print(f"{name}: {verdict}", flush=True)
             note(journal, f"{name}: {verdict}")
-        total = f"{len(names) - missed} of {len(names)} caught, {skipped} not run"
+        total = f"{len(names) - missed} of {len(names)} caught, {skipped} not run, {flaky} flaky"
         print(total, flush=True)
         note(journal, total)
         try:
@@ -4004,7 +4212,8 @@ if __name__ == "__main__":
         for sig in stops:
             signal.signal(sig, signal.SIG_IGN)
         kill_child()
-        for d in (snapshot, cache, gotmp):
-            if d:
-                shutil.rmtree(d, ignore_errors=True)
+        if RUN:
+            shutil.rmtree(RUN, ignore_errors=True)
+        if lock is not None:
+            os.close(lock)
     sys.exit(1 if missed else 0)

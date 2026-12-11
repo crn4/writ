@@ -27,6 +27,7 @@ import (
 
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -415,6 +416,7 @@ func TestFourHomesFromPublicKeys(t *testing.T) {
 	for i, home := range homes {
 		cmd := exec.Command(anchorBin, "run", home)
 		cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+		proctest.Child(cmd)
 		logf, err := os.Create(filepath.Join(home, "anchor.log"))
 		if err != nil {
 			t.Fatal(err)
@@ -537,6 +539,7 @@ func TestAnchorRedialsItsPeers(t *testing.T) {
 	}
 	cmd := exec.Command(anchorBin, "run", tn.Home(0))
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	proctest.Child(cmd)
 	logf, err := os.Create(filepath.Join(tn.Home(0), "anchor.log"))
 	if err != nil {
 		t.Fatal(err)

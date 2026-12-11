@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -188,6 +190,8 @@ func (s *rosterStand) start(a *standAnchor) {
 	s.t.Helper()
 	cmd := exec.Command("ip", "netns", "exec", a.ns, s.anchor, "run", a.home)
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	proctest.Child(cmd)
 	logf, err := os.OpenFile(filepath.Join(a.home, "anchor.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		s.t.Fatal(err)
@@ -203,7 +207,7 @@ func (s *rosterStand) start(a *standAnchor) {
 
 func (s *rosterStand) kill(a *standAnchor) {
 	if a.proc != nil {
-		a.proc.Process.Kill()
+		syscall.Kill(-a.proc.Process.Pid, syscall.SIGKILL)
 		a.proc.Wait()
 		a.proc = nil
 	}

@@ -6,9 +6,6 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"fmt"
-	"io"
-	mrand "math/rand/v2"
-	stdnet "net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +19,8 @@ import (
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/proctest"
+	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -38,6 +37,20 @@ func BuildTags(dir, tags string) (string, error) {
 	cmd := exec.Command("go", "build", "-p", "2", "-tags", tags, "-o", bin, "github.com/crn4/writ/cmd/writ-anchor")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	return bin, cmd.Run()
+}
+
+func BuildTemp(t testing.TB, tags string) string {
+	t.Helper()
+	dir, err := tmpbin.Dir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	bin, err := BuildTags(dir, tags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin
 }
 
 func Key(t testing.TB, seed string) sig.PrivateKey {
@@ -58,30 +71,7 @@ func Pub(k *sig.PrivateKey) op.PubKey {
 
 func FreeBase(t testing.TB, n int) int {
 	t.Helper()
-	for base := 30000 + mrand.IntN(20000); base < 60000; base += 3 * n {
-		ok := true
-		var ls []io.Closer
-		for p := base; p < base+3*n && ok; p++ {
-			l, err := stdnet.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
-			ok = err == nil
-			if ok {
-				ls = append(ls, l)
-				u, err := stdnet.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", p))
-				ok = err == nil
-				if ok {
-					ls = append(ls, u)
-				}
-			}
-		}
-		for _, l := range ls {
-			l.Close()
-		}
-		if ok {
-			return base
-		}
-	}
-	t.Fatal("no free ports")
-	return 0
+	return proctest.FreeBase(t, 3*n)
 }
 
 type Cluster struct {
@@ -177,7 +167,7 @@ func (c *Cluster) Start(i int) {
 	c.T.Helper()
 	cmd := exec.Command(c.bin, "run", c.TN.Home(i))
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
-	reaped(cmd)
+	proctest.Child(cmd)
 	logf, err := os.Create(filepath.Join(c.TN.Home(i), "anchor.log"))
 	if err != nil {
 		c.T.Fatal(err)

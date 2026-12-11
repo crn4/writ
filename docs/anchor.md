@@ -12,6 +12,8 @@ writ-anchor init HOME -join -trust HEIGHT:HASH -endpoint IP:PORT -genesis FILE -
 writ-anchor regenesis -record FILE -export FILE -dir DIR [-old HOME,...] [-n 4] [-host 127.0.0.1] [-port 26656]
 ```
 
+`run` with the environment variable `WRIT_ANCHOR_PARENT` set to a process ID above 1 exits (status 3) within a second after its parent process is no longer that process: the tests and stands that start anchors set it to their own process ID, so an anchor does not outlive a killed test. Unset or malformed, it changes nothing; a service manager does not set it.
+
 `export`, `keys` and `regenesis` are the anchor side of Regenesis (`docs/regenesis.md`). `keys` prints, for each home, its anchor as `VALIDATOR:FRESHNESS` (the hex validator key and freshness key) and its p2p node ID, then all anchors on one line.
 
 A network of anchors on separate hosts is made from public keys only, so no secret key leaves its host:

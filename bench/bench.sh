@@ -11,7 +11,8 @@ mkdir -p "$(dirname "$out")"
 new="$(mktemp)"
 gotmp="$(mktemp -d)"
 trap 'rm -f "$new"; rm -rf "$gotmp"' EXIT
-killer='import os, signal, subprocess, sys
+killer='import os, signal, subprocess, sys, threading, time
+parent = os.getppid()
 sigs = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 p = None
 asked = []
@@ -38,6 +39,12 @@ for s in sigs:
 p = subprocess.Popen(sys.argv[2:], start_new_session=True)
 if asked:
     stop(asked[0])
+def watch():
+    while os.getppid() == parent:
+        time.sleep(1)
+    os.kill(os.getpid(), signal.SIGHUP)
+if parent > 1:
+    threading.Thread(target=watch, daemon=True).start()
 try:
     code = p.wait(timeout=int(sys.argv[1]))
 except subprocess.TimeoutExpired:

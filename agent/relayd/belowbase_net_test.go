@@ -25,10 +25,7 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	short, err := anchortest.BuildTags(t.TempDir(), "retainshort")
-	if err != nil {
-		t.Fatal(err)
-	}
+	short := anchortest.BuildTemp(t, "retainshort")
 	root := anchortest.Key(t, "root")
 	now := uint64(time.Now().Unix())
 	g := genesis.Genesis{ChainID: anchortest.ChainID, Time: now, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(anchortest.Pub(&root))}}

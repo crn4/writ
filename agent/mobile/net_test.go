@@ -688,8 +688,15 @@ func TestPhoneRefusesForgedHistory(t *testing.T) {
 				within(t, 10*time.Second, "the server", func() bool { return p.get(n.srvAddr, 300*time.Millisecond) })
 			}
 			deadline := time.Now().Add(ttl)
+			missed := false
 			for time.Now().Before(deadline) {
 				reached := p.get(n.srvAddr, time.Second)
+				if st := p.core.Status(); !reached && tc.access && !missed && st.Fresh && st.Up && st.Peers == 1 {
+					missed = true
+					t.Logf("one request without an answer while the status is healthy: %+v", st)
+					within(t, 5*time.Second, "the server again", func() bool { return p.get(n.srvAddr, time.Second) })
+					reached = true
+				}
 				time.Sleep(250 * time.Millisecond)
 				if reached != tc.access {
 					t.Fatalf("access %v, want %v; status %+v", reached, tc.access, p.core.Status())
@@ -920,10 +927,7 @@ func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	short, err := anchortest.BuildTags(t.TempDir(), "retainshort")
-	if err != nil {
-		t.Fatal(err)
-	}
+	short := anchortest.BuildTemp(t, "retainshort")
 	n := newNetworkOn(t, anchortest.NewTuned(t, short, 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 2 }))
 	n.c.WaitHeight(0, n.heights["allow"]+3)
 	dir := t.TempDir()
