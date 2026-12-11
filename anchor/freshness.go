@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/internal/osfile"
@@ -84,8 +85,8 @@ func (r *responder) respond(req []byte) ([]byte, error) {
 }
 
 func (r *responder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(req.Body, maxFreshRequest+1))
-	if err != nil || len(body) > maxFreshRequest {
+	body, err := limit.Bytes(req, maxFreshRequest)
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

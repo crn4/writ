@@ -32,6 +32,16 @@ func (f fakeHeads) Height() int64 {
 
 func (f fakeHeads) LoadBlockMeta(h int64) *types.BlockMeta { return f[h] }
 
+type countedHeads struct {
+	fakeHeads
+	loads int
+}
+
+func (c *countedHeads) LoadBlockMeta(h int64) *types.BlockMeta {
+	c.loads++
+	return c.fakeHeads[h]
+}
+
 func parsed(t testing.TB, k op.PubKey) *sig.PublicKey {
 	p, err := sig.ParsePublicKey(k.Alg, k.Bytes)
 	if err != nil {
@@ -174,6 +184,21 @@ func TestEndpointsOnlyToPeers(t *testing.T) {
 	}
 	if got := p.answer(&p.srv, &p.cli); len(got) != 1 || got[0] != "203.0.113.2:51820" {
 		t.Fatalf("the server got %v, want the client by the reverse flow", got)
+	}
+}
+
+func TestEndpointsAnswerReadsTheHeadOnce(t *testing.T) {
+	p := newPeerNet(t)
+	if err := p.e.publish(p.record(&p.srv, 1, 90, "203.0.113.1:51820")); err != nil {
+		t.Fatal(err)
+	}
+	c := &countedHeads{fakeHeads: p.heads}
+	p.e.blocks = c
+	if got := p.answer(&p.cli, &p.srv, &p.far); len(got) != 1 {
+		t.Fatalf("got %v, want the server's record", got)
+	}
+	if c.loads != 3 {
+		t.Fatalf("an answer read %d block metas, want 3: the query's block and the head, then the head once for the whole answer", c.loads)
 	}
 }
 

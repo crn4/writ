@@ -5,13 +5,13 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"sync"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -156,7 +156,7 @@ func (a *App) checkedAnchorSet(body []byte, me *ownAnchor, abci sync.Locker) (*d
 }
 
 func (n *Node) serveAnchorSet(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(req.Body)
+	body, err := limit.Bytes(req, maxTxBytes)
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

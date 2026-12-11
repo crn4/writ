@@ -1,10 +1,8 @@
 package anchor
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +12,7 @@ import (
 
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/anchortls"
 )
 
@@ -32,11 +31,10 @@ func rpcProxy(addr string, methods []string, maxBody int64) (http.Handler, error
 			p.ServeHTTP(w, r)
 			return
 		case r.Method == http.MethodPost && r.URL.Path == "/":
-			body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
-			if err != nil || int64(len(body)) > maxBody || !allowed(callMethod(body)) {
+			body, err := limit.Bytes(r, maxBody)
+			if err != nil || !allowed(callMethod(body)) {
 				break
 			}
-			r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 			p.ServeHTTP(w, r)
 			return
 		}

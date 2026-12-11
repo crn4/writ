@@ -3,16 +3,19 @@ package anchor
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/snapshot"
 )
 
@@ -206,9 +209,67 @@ func FuzzSnapshotQuery(f *testing.F) {
 	})
 }
 
+func TestEveryRouteBoundsItsBodyUnread(t *testing.T) {
+	cfg := DefaultNodeConfig(t.TempDir())
+	n := &Node{calls: limit.NewRequests(4, 4, time.Second, time.Minute), boxes: &mailboxes{}, cfg: cfg, rpc: http.NotFoundHandler()}
+	h := n.handler()
+	for path, bound := range map[string]int64{
+		"/fresh": maxFreshRequest, "/endpoint": maxRecord, "/endpoints": cfg.Endpoints.bodyLimit(true), "/member-endpoints": cfg.Endpoints.memberLimit(),
+		"/blocks": maxBlocksQuery, "/snapshot": maxSnapshotQuery, "/introduce": maxTxBytes, "/anchor-set": maxTxBytes,
+		"/invite/open": invite.MaxOpen, "/invite/put": invite.MaxPut, "/invite/get": invite.MaxGet, "/invite/close": invite.MaxGet,
+		"/": cfg.MaxRPCBody, "/status": 0,
+	} {
+		read := false
+		r := httptest.NewRequest(http.MethodPost, path, readerFunc(func([]byte) (int, error) {
+			read = true
+			return 0, io.EOF
+		}))
+		r.ContentLength = bound + 1
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(deadlines{rec}, r)
+		if rec.Code != http.StatusBadRequest || read {
+			t.Errorf("%s with %d bytes declared: %d, read %v", path, bound+1, rec.Code, read)
+		}
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+func TestRPCBodyOnlyOnACall(t *testing.T) {
+	var got []string
+	n := &Node{calls: limit.NewRequests(4, 4, time.Second, time.Minute), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
+		rpc: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			got = append(got, string(b))
+		})}
+	h := n.handler()
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+	}{
+		{http.MethodGet, "/status", "", http.StatusOK},
+		{http.MethodGet, "/status", "x", http.StatusBadRequest},
+		{http.MethodGet, "/", "x", http.StatusBadRequest},
+		{http.MethodPut, "/", "x", http.StatusBadRequest},
+		{http.MethodPost, "/", `{"method":"status"}`, http.StatusOK},
+		{http.MethodPost, "/", strings.Repeat("x", 65), http.StatusBadRequest},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(deadlines{rec}, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
+		if rec.Code != c.code {
+			t.Fatalf("%s %s with %d bytes: %d, want %d", c.method, c.path, len(c.body), rec.Code, c.code)
+		}
+	}
+	if len(got) != 2 || got[0] != "" || got[1] != `{"method":"status"}` {
+		t.Fatalf("the proxy got %q", got)
+	}
+}
+
 func TestRPCHasItsOwnLimit(t *testing.T) {
 	hold, entered := make(chan struct{}), make(chan struct{}, 4)
-	n := &Node{calls: limit.NewRequests(1, 1, time.Second), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
+	n := &Node{calls: limit.NewRequests(1, 1, time.Second, time.Minute), boxes: &mailboxes{}, cfg: NodeConfig{MaxRPCBody: 64},
 		rpc: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			entered <- struct{}{}
 			<-hold
@@ -223,7 +284,11 @@ func TestRPCHasItsOwnLimit(t *testing.T) {
 	}
 	first := make(chan int, 1)
 	go func() { first <- ask() }()
-	<-entered
+	select {
+	case <-entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first RPC call never reached the proxy")
+	}
 	second := make(chan int, 1)
 	go func() { second <- ask() }()
 	select {
@@ -264,21 +329,21 @@ func TestRPCLimitsConfig(t *testing.T) {
 
 func TestRequestLimitsFromTheConfig(t *testing.T) {
 	cfg := DefaultNodeConfig(t.TempDir())
-	cfg.ServiceHeaderMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests = 1234, 11, 3, 7, 2
+	cfg.ServiceHeaderMS, cfg.ServiceTimeoutMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests = 1234, 4321, 11, 3, 7, 2
 	heavy, calls := requestLimits(&cfg)
-	if want := limit.NewRequests(11, 3, 1234*time.Millisecond); !reflect.DeepEqual(heavy, want) {
+	if want := limit.NewRequests(11, 3, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(heavy, want) {
 		t.Fatalf("heavy %+v, want %+v", heavy, want)
 	}
-	if want := limit.NewRequests(7, 2, 1234*time.Millisecond); !reflect.DeepEqual(calls, want) {
+	if want := limit.NewRequests(7, 2, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %+v, want %+v", calls, want)
 	}
 	cfg.Blocks.LightBytes, cfg.Blocks.MaxBytes = 5<<10, 3<<20
 	store := &Store{}
 	index, snaps, calls := downloads(&cfg, nil, store)
-	if want := limit.NewRequests(11, 3, 1234*time.Millisecond); !reflect.DeepEqual(index.sizer.heavy, want) {
+	if want := limit.NewRequests(11, 3, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(index.sizer.heavy, want) {
 		t.Fatalf("download pool %+v, want %+v", index.sizer.heavy, want)
 	}
-	if want := limit.NewRequests(7, 2, 1234*time.Millisecond); !reflect.DeepEqual(calls, want) {
+	if want := limit.NewRequests(7, 2, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %+v, want %+v", calls, want)
 	}
 	if snaps.sizer != index.sizer || snaps.store != store || index.sizer.light != 5<<10 || index.sizer.full != 3<<20 || index.cfg != cfg.Blocks {

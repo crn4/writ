@@ -169,24 +169,23 @@ func TestAnchorSetAnswersByOutcome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}, calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+	n := &Node{App: w.app, resp: resp, me: b.own(), abci: &sync.Mutex{}, calls: limit.NewRequests(4, 4, time.Second, time.Minute), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	until := uint64(w.app.clock().Unix()) + 100
 	good := w.anchorSetDraft(chainID, op.KeyID{}, until, nil, b.op())
 	idle := newApp(t, t.TempDir(), nil)
 	for _, s := range []struct {
-		name  string
-		app   *App
-		body  []byte
-		limit int
-		code  int
+		name string
+		app  *App
+		body []byte
+		code int
 	}{
-		{"co-signed", w.app, good, len(good), http.StatusOK},
-		{"junk", w.app, []byte("junk"), 1 << 20, http.StatusBadRequest},
-		{"over the body limit", w.app, good, len(good) - 1, http.StatusBadRequest},
-		{"refused", w.app, w.anchorSetDraft("writ-other", op.KeyID{}, until, nil, b.op()), 1 << 20, http.StatusForbidden},
-		{"before the chain starts", idle, good, 1 << 20, http.StatusServiceUnavailable},
+		{"co-signed", w.app, good, http.StatusOK},
+		{"junk", w.app, []byte("junk"), http.StatusBadRequest},
+		{"over the body limit", w.app, append(bytes.Clone(good), make([]byte, maxTxBytes+1-len(good))...), http.StatusBadRequest},
+		{"refused", w.app, w.anchorSetDraft("writ-other", op.KeyID{}, until, nil, b.op()), http.StatusForbidden},
+		{"before the chain starts", idle, good, http.StatusServiceUnavailable},
 	} {
-		n.App, n.cfg.MaxRPCBody = s.app, int64(s.limit)
+		n.App = s.app
 		rec := httptest.NewRecorder()
 		n.handler().ServeHTTP(deadlines{rec}, httptest.NewRequest(http.MethodPost, "/anchor-set", bytes.NewReader(s.body)))
 		if rec.Code != s.code {

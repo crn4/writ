@@ -57,6 +57,34 @@ func (c *Client) call(ctx context.Context, method string, q url.Values, out any)
 	if err != nil {
 		return err
 	}
+	return c.do(req, out)
+}
+
+type txCall struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      int    `json:"id"`
+	Method  string `json:"method"`
+	Params  struct {
+		Tx []byte `json:"tx"`
+	} `json:"params"`
+}
+
+func (c *Client) broadcast(ctx context.Context, method string, tx []byte, out any) error {
+	call := txCall{JSONRPC: "2.0", ID: 1, Method: method}
+	call.Params.Tx = tx
+	body, err := json.Marshal(&call)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, out)
+}
+
+func (c *Client) do(req *http.Request, out any) error {
 	res, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -137,7 +165,7 @@ func (c *Client) Send(ctx context.Context, tx []byte) error {
 	var r struct {
 		Code uint32 `json:"code"`
 	}
-	return c.call(ctx, "broadcast_tx_sync", url.Values{"tx": {"0x" + hex.EncodeToString(tx)}}, &r)
+	return c.broadcast(ctx, "broadcast_tx_sync", tx, &r)
 }
 
 func (c *Client) Commit(ctx context.Context, tx []byte) (Result, error) {
@@ -152,7 +180,7 @@ func (c *Client) Commit(ctx context.Context, tx []byte) (Result, error) {
 		} `json:"tx_result"`
 		Height int64s `json:"height"`
 	}
-	if err := c.call(ctx, "broadcast_tx_commit", url.Values{"tx": {"0x" + hex.EncodeToString(tx)}}, &r); err != nil {
+	if err := c.broadcast(ctx, "broadcast_tx_commit", tx, &r); err != nil {
 		return Result{}, err
 	}
 	res := Result{CheckLog: r.CheckTx.Log, Log: r.TxResult.Log, OK: r.CheckTx.Code == 0 && r.TxResult.Code == 0}

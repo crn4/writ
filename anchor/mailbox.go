@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/invite"
 	"github.com/crn4/writ/nodes"
 	"github.com/crn4/writ/op"
@@ -312,9 +313,9 @@ func (m *mailboxes) get(ctx context.Context, body []byte) ([]byte, error) {
 	}
 }
 
-func (m *mailboxes) serve(w http.ResponseWriter, r *http.Request, limit int64, do func([]byte) ([]byte, error)) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-	if err != nil || int64(len(body)) > limit {
+func (m *mailboxes) serve(w http.ResponseWriter, r *http.Request, bound int64, do func([]byte) ([]byte, error)) {
+	body, err := limit.Bytes(r, bound)
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
@@ -340,23 +341,22 @@ func (m *mailboxes) serve(w http.ResponseWriter, r *http.Request, limit int64, d
 	}
 }
 
-func (m *mailboxes) routes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /invite/open", func(w http.ResponseWriter, r *http.Request) {
-		m.serve(w, r, invite.MaxOpen, func(b []byte) ([]byte, error) {
-			t, err := m.open(b)
-			if err != nil {
-				return nil, err
-			}
-			return t[:], nil
-		})
+type reader func(maxBody int64, h http.HandlerFunc) http.HandlerFunc
+
+func (m *mailboxes) routes(mux *http.ServeMux, read reader) {
+	route := func(path string, bound int64, do func(*http.Request, []byte) ([]byte, error)) {
+		mux.HandleFunc("POST "+path, read(bound, func(w http.ResponseWriter, r *http.Request) {
+			m.serve(w, r, bound, func(b []byte) ([]byte, error) { return do(r, b) })
+		}))
+	}
+	route("/invite/open", invite.MaxOpen, func(_ *http.Request, b []byte) ([]byte, error) {
+		t, err := m.open(b)
+		if err != nil {
+			return nil, err
+		}
+		return t[:], nil
 	})
-	mux.HandleFunc("POST /invite/put", func(w http.ResponseWriter, r *http.Request) {
-		m.serve(w, r, invite.MaxPut, func(b []byte) ([]byte, error) { return nil, m.put(b) })
-	})
-	mux.HandleFunc("POST /invite/get", func(w http.ResponseWriter, r *http.Request) {
-		m.serve(w, r, invite.MaxGet, func(b []byte) ([]byte, error) { return m.get(r.Context(), b) })
-	})
-	mux.HandleFunc("POST /invite/close", func(w http.ResponseWriter, r *http.Request) {
-		m.serve(w, r, invite.MaxGet, func(b []byte) ([]byte, error) { return nil, m.close(b) })
-	})
+	route("/invite/put", invite.MaxPut, func(_ *http.Request, b []byte) ([]byte, error) { return nil, m.put(b) })
+	route("/invite/get", invite.MaxGet, func(r *http.Request, b []byte) ([]byte, error) { return m.get(r.Context(), b) })
+	route("/invite/close", invite.MaxGet, func(_ *http.Request, b []byte) ([]byte, error) { return nil, m.close(b) })
 }

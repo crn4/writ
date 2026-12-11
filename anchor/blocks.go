@@ -2,7 +2,6 @@ package anchor
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"net/netip"
 	"sort"
@@ -195,7 +194,7 @@ func (x *blockIndex) record(h, top int64) ([]byte, error) {
 }
 
 func (x *blockIndex) serve(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(req.Body)
+	body, err := limit.Bytes(req, maxBlocksQuery)
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

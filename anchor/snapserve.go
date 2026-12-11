@@ -41,7 +41,7 @@ func (s *snapServer) pick(below, height uint64) (int64, error) {
 }
 
 func (s *snapServer) serve(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(req.Body)
+	body, err := limit.Bytes(req, maxSnapshotQuery)
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

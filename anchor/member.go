@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"io"
 	"maps"
 	"math"
 	"net/http"
@@ -194,9 +193,14 @@ func (e *endpoints) memberQuery(b []byte) ([]byte, error) {
 func (e *endpoints) answerLocked(targets []state.FID) []byte {
 	var out []byte
 	count := 0
+	top := e.blocks.Height()
+	head := e.blocks.LoadBlockMeta(top)
 	for _, f := range targets {
-		if int(f) < len(e.slots) && e.slots[f].record != nil && e.recent(e.slots[f].height, &e.slots[f].hash) {
-			out = append(out, e.slots[f].record...)
+		if head == nil || int(f) >= len(e.slots) {
+			continue
+		}
+		if s := &e.slots[f]; s.record != nil && e.within(int64(s.height), s.at, top, head.Header.Time) {
+			out = append(out, s.record...)
 			count++
 		}
 	}
@@ -209,9 +213,8 @@ func (e *endpoints) serveMember(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, ErrRate.Error(), http.StatusTooManyRequests)
 		return
 	}
-	limit := int64(endpoint.MaxMemberQuery(e.cfg.MaxTargets))
-	body, err := io.ReadAll(io.LimitReader(req.Body, limit+1))
-	if err != nil || int64(len(body)) > limit {
+	body, err := limit.Bytes(req, e.cfg.memberLimit())
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

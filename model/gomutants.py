@@ -127,9 +127,36 @@ MUTANTS = {
     "pulseLaterRound": [("anchor/pulse.go", "s.Height == height+1 && (s.Step >= stepPrecommit || s.Round > 0) {", "s.Height == height+1 && s.Step >= stepPrecommit {")],
     "pulseAtHalt": [("anchor/pulse.go", "\tif p.halted(h + 1) {\n\t\treturn nil\n\t}", "")],
     "pulseClockLeaseAhead": [("anchor/pulse.go", "last: lease - leaseAhead, lease: lease}", "last: lease, lease: lease}")],
-    "recentByBlockTime": [("anchor/endpoints.go", "\tif replaced, known := e.replacedAt(int64(height)); known {", "\tif replaced, known := e.replacedAt(int64(height)); false && known {")],
-    "pulseUncheckedPeriod": [("anchor/node.go", "c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= fresh.DefaultLag || ", "")],
+    "recentByBlockTime": [("anchor/endpoints.go", "\tif replaced, known := e.replacedAt(height); known {", "\tif replaced, known := e.replacedAt(height); false && known {")],
+    "pulseUncheckedPeriod": [("anchor/node.go", "c.PulseSeconds > 3600 || 2*c.PulseSeconds+2*int64(c.App.ClockError) > fresh.DefaultLag {", "c.PulseSeconds > 3600 {")],
+    "pulseOnePeriod": [("anchor/node.go", "2*c.PulseSeconds+2*int64(c.App.ClockError) > fresh.DefaultLag {", "c.PulseSeconds+2*int64(c.App.ClockError) > fresh.DefaultLag {")],
+    "pulseLagStrict": [("anchor/node.go", "2*c.PulseSeconds+2*int64(c.App.ClockError) > fresh.DefaultLag {", "2*c.PulseSeconds+2*int64(c.App.ClockError) >= fresh.DefaultLag {")],
     "pulseAfterPrecommit": [("anchor/pulse.go", "s.Height == height+1 && (s.Step >= stepPrecommit || s.Round > 0) {", "s.Height == height+1 && s.Round > 0 {")],
+    "pulseClockLeaseLong": [("anchor/pulse.go", "\tleaseAhead     = 1\n", "\tleaseAhead     = 60\n")],
+    "txSyncInTheQuery": [("cli/chain/chain.go", "\treturn c.broadcast(ctx, \"broadcast_tx_sync\", tx, &r)", "\treturn c.call(ctx, \"broadcast_tx_sync\", url.Values{\"tx\": {\"0x\" + hex.EncodeToString(tx)}}, &r)")],
+    "txCommitInTheQuery": [("cli/chain/chain.go", "\tif err := c.broadcast(ctx, \"broadcast_tx_commit\", tx, &r); err != nil {", "\tif err := c.call(ctx, \"broadcast_tx_commit\", url.Values{\"tx\": {\"0x\" + hex.EncodeToString(tx)}}, &r); err != nil {")],
+    "largeBodyNoPlace": [("anchor/limit/limit.go", "\t\tif maxBody > LargeBody && (n < 0 || n > LargeBody) {", "\t\tif false {")],
+    "largeBodyByLengthOnly": [("anchor/limit/limit.go", "(n < 0 || n > LargeBody) {", "(n > LargeBody) {")],
+    "largeBodyKept": [("anchor/limit/limit.go", "\t\t\tdefer l.bodies.Release(src)\n", "")],
+    "declaredLengthUnchecked": [("anchor/limit/limit.go", "\t\tif n > maxBody {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)", "\t\tif false {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)")],
+    "bodyWaitFixed": [("anchor/limit/limit.go", "\treturn base + time.Duration(n)*time.Second/bodyRate", "\treturn base")],
+    "readBytesUnbounded": [("anchor/limit/limit.go", "\t\tif int64(len(b.b)) > maxBody {", "\t\tif false {")],
+    "rpcGetWithBody": [("anchor/node.go", "n.calls.Wrap(0, n.rpc.ServeHTTP)", "n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP)")],
+    "rpcBodyNoFloor": [("anchor/node.go", "\tif c.MaxRPCBody < rpcBodyMin || c.MaxRPCBody > maxRPCBody {", "\tif c.MaxRPCBody > maxRPCBody {")],
+    "rpcBodyNoCeiling": [("anchor/node.go", "\tif c.MaxRPCBody < rpcBodyMin || c.MaxRPCBody > maxRPCBody {", "\tif c.MaxRPCBody < rpcBodyMin {")],
+    "largeBodyReadFirst": [("anchor/limit/limit.go", "\t\tif maxBody > LargeBody && (n < 0 || n > LargeBody) {\n\t\t\tsrc := Source(req)\n\t\t\tif l.bodies == nil || !l.bodies.Take(src) {\n\t\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tdefer l.bodies.Release(src)\n\t\t}\n\t\tb, ok := readBody(w, req, n, maxBody, l.bodyDeadline(n, maxBody))\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n", "\t\tb, ok := readBody(w, req, n, maxBody, l.bodyDeadline(n, maxBody))\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\tif maxBody > LargeBody && (n < 0 || n > LargeBody) {\n\t\t\tsrc := Source(req)\n\t\t\tif l.bodies == nil || !l.bodies.Take(src) {\n\t\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tdefer l.bodies.Release(src)\n\t\t}\n")],
+    "largeBodyAnyRoute": [("anchor/limit/limit.go", "\t\tif maxBody > LargeBody && (n < 0 || n > LargeBody) {", "\t\tif n < 0 || n > LargeBody {")],
+    "largeBodyPlacesSwapped": [("anchor/limit/limit.go", "l.bodyWait, l.bodyMost, l.bodies = bodyWait, bodyMost, New(total, perSource)", "l.bodyWait, l.bodyMost, l.bodies = bodyWait, bodyMost, New(perSource, total)")],
+    "largeBodyNilPlaces": [("anchor/limit/limit.go", "\t\t\tif l.bodies == nil || !l.bodies.Take(src) {", "\t\t\tif l.bodies != nil && !l.bodies.Take(src) {")],
+    "bodyDeadlineUncapped": [("anchor/limit/limit.go", "\treturn min(bodyWait(l.bodyWait, n, maxBody), l.bodyMost)", "\treturn bodyWait(l.bodyWait, n, maxBody)")],
+    "bodyDeadlineNotFromConfig": [("anchor/node.go", "\tmost := time.Duration(c.ServiceTimeoutMS) * time.Millisecond\n", "\tmost := time.Hour\n")],
+    "freshUnread": [("anchor/node.go", "n.calls.Read(maxFreshRequest, n.resp.ServeHTTP)", "n.resp.ServeHTTP")],
+    "endpointUnread": [("anchor/node.go", "n.calls.Read(n.cfg.Endpoints.bodyLimit(false), func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) }))", "func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })")],
+    "endpointsUnread": [("anchor/node.go", "n.calls.Read(n.cfg.Endpoints.bodyLimit(true), func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) }))", "func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })")],
+    "memberUnread": [("anchor/node.go", "n.calls.Read(n.cfg.Endpoints.memberLimit(), n.ends.serveMember)", "n.ends.serveMember")],
+    "invitesUnread": [("anchor/node.go", "\tn.boxes.routes(m, n.calls.Read)", "\tn.boxes.routes(m, func(_ int64, h http.HandlerFunc) http.HandlerFunc { return h })")],
+    "rpcAnyMethodCallReadsBody": [("anchor/node.go", "if r.Method == http.MethodPost && r.URL.Path == \"/\" {", "if r.URL.Path == \"/\" {")],
+    "rpcPathCallReadsBody": [("anchor/node.go", "if r.Method == http.MethodPost && r.URL.Path == \"/\" {", "if r.Method == http.MethodPost {")],
     "pulseClockBack": [("anchor/pulse.go", "\tt := max(uint64(max(now.Unix(), 0)), m.last)", "\tt := uint64(max(now.Unix(), 0))")],
     "pulseClockNoLease": [("anchor/pulse.go", "\treturn &mono{path: path, last: lease - leaseAhead, lease: lease}, nil", "\treturn &mono{path: path, lease: lease - lease}, nil")],
     "pulseWhileHeld": [("anchor/pulse.go", "\tif p.held(now) {\n\t\treturn nil\n\t}", "\t_ = now")],
@@ -255,12 +282,14 @@ MUTANTS = {
     "endpointDupAddrs": [("endpoint/endpoint.go", "\t\tif !Valid(a) || has(r.addrs[:i], a) {", "\t\tif !Valid(a) {")],
     "endpointUnsignedTargets": [("endpoint/member.go", "\tfor i := range targets {\n\t\tdst = codec.AppendBytes(dst, targets[i][:])\n\t}\n\treturn dst", "\treturn dst")],
     "endpointsAnyTarget": [("anchor/endpoints.go", "ok && d.Table.Linked(from, t.Fact) {", "ok {")],
-    "endpointsAnyHeight": [("anchor/endpoints.go", "\tif !e.recent(r.Height, &r.HeaderHash) {", "\tif false {")],
-    "endpointsAnyAge": [("anchor/endpoints.go", "\treturn head.Header.Time.Sub(at.Header.Time) <= ", "\treturn true || head.Header.Time.Sub(at.Header.Time) <= ")],
+    "endpointsAnyHeight": [("anchor/endpoints.go", "\tat, ok := e.blockTime(r.Height, &r.HeaderHash)\n\tif !ok {", "\tat, _ := e.blockTime(r.Height, &r.HeaderHash)\n\tif false {")],
+    "endpointsAnyAge": [("anchor/endpoints.go", "\treturn head.Sub(at) <= ", "\treturn true || head.Sub(at) <= ")],
     "endpointsAnyHash": [("anchor/endpoints.go", "at == nil || !bytes.Equal(at.BlockID.Hash, hash[:])", "at == nil")],
     "endpointsUnsigned": [("anchor/endpoints.go", "\tif !r.Verify(&n.Key, e.chainID, nil) {", "\tif false {")],
     "endpointsQueryUnsigned": [("anchor/endpoints.go", "\tif !q.Verify(&n.Key, e.chainID, nil) {", "\tif false {")],
-    "endpointsServeStale": [("anchor/member.go", " && e.slots[f].record != nil && e.recent(e.slots[f].height, &e.slots[f].hash) {", " && e.slots[f].record != nil {")],
+    "endpointsServeStale": [("anchor/member.go", "s.record != nil && e.within(int64(s.height), s.at, top, head.Header.Time) {", "s.record != nil {")],
+    "endpointsAnswerRereads": [("anchor/member.go", "s.record != nil && e.within(int64(s.height), s.at, top, head.Header.Time) {", "s.record != nil && e.within(int64(s.height), s.at, top, e.blocks.LoadBlockMeta(top).Header.Time) {")],
+    "endpointsSlotTimeUnset": [("anchor/endpoints.go", "bytes.Clone(b), at, now\n", "bytes.Clone(b), at.AddDate(-1, 0, 0), now\n")],
     "endpointsSameSeq": [("anchor/endpoints.go", "seq <= s.seq", "seq < s.seq")],
     "endpointsNoRate": [("anchor/endpoints.go", "now.Sub(s.published) < ", "false && now.Sub(s.published) < ")],
     "endpointsNoQueryRate": [("anchor/endpoints.go", "now.Sub(e.slots[f].queried) < ", "false && now.Sub(e.slots[f].queried) < ")],
@@ -505,7 +534,7 @@ MUTANTS = {
     'anchorPlainService': [('anchor/node.go', 'serve(tls.NewListener(limit.Listen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), anchortls.Server(n.cert.Load)), ', 'serve(limit.Listen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), '), ('anchor/node.go', 'func (n *Node) handler() http.Handler {', 'var _ = anchortls.Server\n\nfunc (n *Node) handler() http.Handler {')],
     'proxyAnyMethod': [('anchor/service.go', 'allowed := func(m string) bool { return m != "" && slices.Contains(methods, m) }', 'allowed := func(m string) bool { return m != "" || slices.Contains(methods, m) }')],
     'proxyCaseKey': [('anchor/service.go', 'if strings.EqualFold(k, "method") && (k != "method" || json.Unmarshal(v, &m) != nil) {', 'if k == "method" && json.Unmarshal(v, &m) != nil {')],
-    'proxyNoBodyLimit': [('anchor/service.go', 'if err != nil || int64(len(body)) > maxBody || !allowed(callMethod(body)) {', 'if err != nil || !allowed(callMethod(body)) {')],
+    'proxyNoBodyLimit': [('anchor/service.go', 'body, err := limit.Bytes(r, maxBody)', 'body, err := limit.Bytes(r, 1<<30)')],
     'proxyUpgrade': [('anchor/service.go', '\t\tcase r.Header.Get("Upgrade") != "":\n', '')],
     'anchorLifetimeUncapped': [('anchor/node.go', ' || c.TLSLifetimeHours > 8760', '')],
     'pinIgnored': [('anchortls/anchortls.go', '\t\tif !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)', '\t\tif false && !slices.ContainsFunc(set, func(a fresh.Anchor) bool { return a.ID == p.ID }) {\n\t\t\tout = append(out, p)')],
@@ -678,7 +707,7 @@ PACKAGES.update({name: "anchor:TestPulse.*|TestFreshnessDispatch|TestAnchorWitho
 PACKAGES.update({"reflectNoRate": "anchor:TestReflect.*", "runNoReflexive": "agent/run:TestAgentFromConfig"})
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexSendWaits", "reflexLastAnswerWins", "reflexNoUnmap", "reflexPassesAnswers", "reflexAnySource", "reflexAnyNonce", "reflexNoCompact", "reflexAnyMajority", "reflexNoSymmetric")})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachReflexiveIgnored", "reachReflexiveUnchecked", "reachAnyNode", "reachUnverified", "reachOlderSeq", "reachAnyAddr", "reachLoopback", "reachNetworkAddr", "reachKeepsGone", "reachOwnInterface", "reachSeqVolatile", "reachNoRotation", "reachPublishBlocks")})
-PACKAGES.update({name: "anchor:TestEndpoints.*" for name in ("endpointsAnyTarget", "endpointsAnyHeight", "endpointsAnyAge", "endpointsAnyHash", "endpointsUnsigned", "endpointsQueryUnsigned", "endpointsSameSeq", "endpointsServeStale", "endpointsNoRate", "endpointsNoQueryRate")})
+PACKAGES.update({name: "anchor:TestEndpoints.*" for name in ("endpointsAnyTarget", "endpointsAnyHeight", "endpointsAnyAge", "endpointsAnyHash", "endpointsUnsigned", "endpointsQueryUnsigned", "endpointsSameSeq", "endpointsServeStale", "endpointsAnswerRereads", "endpointsSlotTimeUnset", "endpointsNoRate", "endpointsNoQueryRate")})
 PACKAGES.update({name: "./endpoint/" for name in ("endpointNoChain", "endpointLinkLocal", "endpointReserved", "endpointUnorderedTargets", "endpointAnyPort", "endpointDupAddrs", "endpointUnsignedTargets")})
 FOLLOW_MUTANTS = {
     'followNoTopHash': [('follow/follow.go', '\tif k == top.Height && hash != *topHash {', '\tif k == top.Height && len(hash) < 0 {')],
@@ -728,9 +757,16 @@ PACKAGES.update({name: "anchor:TestPulseExchange" for name in ("exchangeNoVerify
 PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "ruleNoHeadAge", "ruleNoTrust", "ruleRawReplace", "ruleNowFromRef", "ruleNoSlowNow", "ruleRawScore", "ruleCoverAny", "ruleCoverStale", "ruleKeepsAcrossBoot", "ruleHeightAny", "ruleGrantUncovered", "pulseTimeAny", "pulseTimeNoSig")})
 PACKAGES.update({name: "gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails", "gateNoLateDrop", "gateLateAfterCheck", "gateLateBlamesAnchor", "gateReferenceExempt")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
-PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead")})
+PACKAGES.update({name: "anchor/limit" for name in ("largeBodyReadFirst", "largeBodyAnyRoute", "largeBodyPlacesSwapped", "largeBodyNilPlaces", "bodyDeadlineUncapped", "largeBodyNoPlace", "largeBodyByLengthOnly", "largeBodyKept", "declaredLengthUnchecked", "bodyWaitFixed", "readBytesUnbounded")})
+PACKAGES.update({name: "anchor:TestRPCBodyOnlyOnACall" for name in ("rpcGetWithBody", "rpcAnyMethodCallReadsBody")})
+PACKAGES["bodyDeadlineNotFromConfig"] = "anchor:TestRequestLimitsFromTheConfig"
+PACKAGES.update({name: "anchor:TestEveryRouteBoundsItsBodyUnread" for name in ("freshUnread", "endpointUnread", "endpointsUnread", "memberUnread", "invitesUnread", "rpcPathCallReadsBody")})
+PACKAGES.update({name: "anchor:TestRPCBodyBounds" for name in ("rpcBodyNoFloor", "rpcBodyNoCeiling")})
+PACKAGES["txSyncInTheQuery"] = "cli/chain:TestLargeTransactionSentInTheBody"
+PACKAGES["txCommitInTheQuery"] = "agent/clichain:TestLargeOperationOnChain"
+PACKAGES.update({name: "anchor:TestPulse.*|TestMonoClock" for name in ("pulseLaterRound", "pulseAtHalt", "pulseClockLeaseAhead", "pulseClockLeaseLong")})
 PACKAGES["recentByBlockTime"] = "anchor:TestRecentByTheAnchorsClock"
-PACKAGES["pulseUncheckedPeriod"] = "anchor:TestPaceConfig.*"
+PACKAGES.update({name: "anchor:TestPaceConfig.*" for name in ("pulseUncheckedPeriod", "pulseOnePeriod", "pulseLagStrict")})
 PACKAGES.update({name: "anchor:TestPulse.*|TestSignGate.*|TestMonoClock|TestFreshnessDispatch" for name in ("gateTimeOutsideLock", "pulseWhileSyncing", "zeroLeaseAccepted")})
 PACKAGES["movedWhileSyncing"] = "anchor:TestRecentByTheAnchorsClock"
 PACKAGES["heldNoReconcile"] = "anchor:TestHeldReconcilesWithTheMempool"
@@ -3220,7 +3256,7 @@ INTRODUCE_MUTANTS = {
 MUTANTS.update(INTRODUCE_MUTANTS)
 PACKAGES.update({name: "anchor:Test(Introduc.*|PeersAreIPLiteralsAndInboundIsCapped)" for name in INTRODUCE_MUTANTS})
 PACKAGES.update({name: "fold:FuzzBlocks" for name in ("introduceNoRollback",)})
-MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.serveIntroduce")]
+MUTANTS["introduceUnlimited"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveIntroduce)", "n.serveIntroduce")]
 PACKAGES["introduceUnlimited"] = "anchor:TestServiceLimitsByPool"
 MUTANTS["tryNoStartBlock"] = [("fold/chain.go", "\t\treturn err\n\t}\n\tf.startBlock()\n\tm := f.s.Mark()\n", "\t\treturn err\n\t}\n\tm := f.s.Mark()\n")]
 PACKAGES["tryNoStartBlock"] = "anchor:TestIntroduc.*"
@@ -3258,7 +3294,7 @@ ANCHOR_SET_MUTANTS = {
 }
 MUTANTS.update(ANCHOR_SET_MUTANTS)
 PACKAGES.update({name: "anchor:Test(AnchorSet.*|OwnAnchorFromTheConfig|InitJoin|Init|ServiceLimitsByPool)" for name in ANCHOR_SET_MUTANTS})
-MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.serveAnchorSet")]
+MUTANTS["anchorSetUnlimited"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveAnchorSet)", "n.serveAnchorSet")]
 PACKAGES["anchorSetUnlimited"] = "anchor:TestServiceLimitsByPool"
 MUTANTS["ownAnchorNoEndpoint"] = [("anchor/node.go", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, c.PublicEndpoint, c.P2P, nd.self)", "newOwnAnchor(pv.Key.PubKey.Bytes(), &key, \"\", c.P2P, nd.self)")]
 PACKAGES["ownAnchorNoEndpoint"] = "anchor:TestAnchorAddAndRemoveByTheCLI@stand"
@@ -3296,7 +3332,7 @@ ANCHOR_CLI_MUTANTS.update({
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
-MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait = bodyWait", "\tl := New(perSource, total)\n\tl.bodyWait = bodyWait")]
+MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait, l.bodyMost, l.bodies", "\tl := New(perSource, total)\n\tl.bodyWait, l.bodyMost, l.bodies")]
 PACKAGES["requestsSwapLimits"] = "anchor/limit:TestNewRequestsKeepsItsLimits"
 PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
@@ -3611,18 +3647,18 @@ PACKAGES.update({"rootSigDupIndex": "op:TestRootSignatureOrder", "rootSigDupInde
 PACKAGES.update({n: "fold:TestRefusalsInFold" for n in ("foldForeignChain", "foldExtendNoRight", "foldRevokeEraNoRight", "foldRevokeSubjectNoRight", "foldRevokeDeadEra")})
 
 HEAVY_BODY_MUTANTS = {
-    "heavyReadAfterSlot": [("anchor/limit/limit.go", "\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n", "\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n\t\tbody, ok := readBody(w, req, maxBody, l.bodyWait)\n\t\tif !ok {\n\t\t\thttp.Error(w, \"bad request\", http.StatusBadRequest)\n\t\t\treturn\n\t\t}\n\t\treq.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))\n")],
+    "heavyReadAfterSlot": [("anchor/limit/limit.go", "\treturn l.Read(maxBody, func(w http.ResponseWriter, req *http.Request) {\n\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n\t\th(w, req)\n\t})", "\treturn func(w http.ResponseWriter, req *http.Request) {\n\t\tsrc := Source(req)\n\t\tif !l.Take(src) {\n\t\t\thttp.Error(w, \"busy\", http.StatusTooManyRequests)\n\t\t\treturn\n\t\t}\n\t\tdefer l.Release(src)\n\t\tl.Read(maxBody, h)(w, req)\n\t}")],
     "heavyBodyNoDeadline": [("anchor/limit/limit.go", "\tif rc.SetReadDeadline(time.Now().Add(wait)) != nil {", "\tif rc.SetReadDeadline(time.Time{}) != nil {")],
-    "heavyBodyUnbounded": [("anchor/limit/limit.go", "\tif err != nil || int64(len(body)) > maxBody {", "\tif err != nil {")],
-    "rpcUnlimited": [("anchor/node.go", "return n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }", "return n.rpc.ServeHTTP }")],
+    "heavyBodyUnbounded": [("anchor/limit/limit.go", "\tif err != nil || int64(len(b)) > maxBody {\n\t\treturn nil, false", "\tif err != nil {\n\t\treturn nil, false")],
+    "rpcUnlimited": [("anchor/node.go", "call, get := n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP), n.calls.Wrap(0, n.rpc.ServeHTTP)", "call, get := n.rpc.ServeHTTP, n.rpc.ServeHTTP")],
     "rpcNotRouted": [("anchor/node.go", "\tm.Handle(\"/\", n.rpcRoute())\n", "\tm.Handle(\"/\", n.rpc)\n")],
-    "heavyBodyKeepsDeadline": [("anchor/limit/limit.go", "\treturn body, rc.SetReadDeadline(time.Time{}) == nil", "\treturn body, true")],
+    "heavyBodyKeepsDeadline": [("anchor/limit/limit.go", "\treturn b, rc.SetReadDeadline(time.Time{}) == nil", "\treturn b, true")],
     "bodyWaitInNanoseconds": [("anchor/node.go", "\twait := time.Duration(c.ServiceHeaderMS) * time.Millisecond\n", "\twait := time.Duration(c.ServiceHeaderMS)\n")],
-    "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait)", "limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait)")],
+    "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait, most)", "limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait, most)")],
     "rpcLimitUnchecked": [("anchor/node.go", "\tif c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {", "\tif false {")],
 }
-HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]
-HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet)", "n.calls.Wrap(maxBlocksQuery, n.serveAnchorSet)")]
+HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]
+HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveAnchorSet)", "n.calls.Wrap(maxBlocksQuery, n.serveAnchorSet)")]
 MUTANTS.update(HEAVY_BODY_MUTANTS)
 PACKAGES.update({n: "anchor/limit" if HEAVY_BODY_MUTANTS[n][0][0] == "anchor/limit/limit.go" else "anchor:TestRPCHasItsOwnLimit|TestIntroduceAnswersByOutcome|TestAnchorSetAnswersByOutcome|TestServiceLimitsByPool|TestRPCLimitsConfig|TestRequestLimitsFromTheConfig" for n in HEAVY_BODY_MUTANTS})
 

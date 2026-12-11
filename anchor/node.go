@@ -82,6 +82,9 @@ const (
 	maxTxBytes    = 160 << 10
 	proposalSlack = 16 << 10
 	txFrame       = 8
+	rpcEnvelope   = 1 << 10
+	rpcBodyMin    = (maxTxBytes+2)/3*4 + rpcEnvelope
+	maxRPCBody    = 1 << 20
 )
 
 func (c *NodeConfig) proposalBytes() int64 {
@@ -100,16 +103,19 @@ func (c *NodeConfig) newApp(v fold.Verifier) (*App, error) {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 1 << 20, RPCMaxRequests: 256, RPCSourceRequests: 4,
+		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 256 << 10, RPCMaxRequests: 256, RPCSourceRequests: 4,
 		RPCMethods: []string{"status", "abci_info", "block", "validators", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.MaxRPCBody < 1 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
 	if c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {
 		return ErrConfig
+	}
+	if c.MaxRPCBody < rpcBodyMin || c.MaxRPCBody > maxRPCBody {
+		return fmt.Errorf("%w: max_rpc_body %d is outside %d–%d: the JSON-RPC call that carries the largest operation (%d) needs %d", ErrConfig, c.MaxRPCBody, rpcBodyMin, maxRPCBody, maxTxBytes, rpcBodyMin)
 	}
 	if c.Blocks.LightBytes < maxTxBytes+proposalSlack {
 		return fmt.Errorf("%w: blocks.light_bytes %d is below %d, the largest operation (%d) and a block's header and commit (%d)", ErrConfig, c.Blocks.LightBytes, maxTxBytes+proposalSlack, maxTxBytes, proposalSlack)
@@ -137,7 +143,10 @@ func (c *NodeConfig) Validate() error {
 	if err := c.App.Validate(); err != nil {
 		return err
 	}
-	if c.PulseSeconds > 3600 || c.PulseSeconds+2*int64(c.App.ClockError) >= fresh.DefaultLag || c.App.WakeBound > 1<<30 || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) || c.ClockAlarmSeconds <= c.App.WakeBound {
+	if c.PulseSeconds > 3600 || 2*c.PulseSeconds+2*int64(c.App.ClockError) > fresh.DefaultLag {
+		return fmt.Errorf("%w: 2 × pulse_seconds (%d) + 2 × app.clock_error_seconds (%d) is above the nodes' lag (%d s): a pulse lags the anchor's clock by up to two periods", ErrConfig, c.PulseSeconds, c.App.ClockError, fresh.DefaultLag)
+	}
+	if c.App.WakeBound > 1<<30 || c.App.WakeBound*1000 <= c.CommitTimeoutMS+2000*int64(c.App.ClockError) || c.ClockAlarmSeconds <= c.App.WakeBound {
 		return ErrConfig
 	}
 	return nil
@@ -151,22 +160,32 @@ func downloads(c *NodeConfig, blocks blockStore, store *Store) (*blockIndex, *sn
 
 func requestLimits(c *NodeConfig) (heavy, calls *limit.Sources) {
 	wait := time.Duration(c.ServiceHeaderMS) * time.Millisecond
-	return limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait), limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait)
+	most := time.Duration(c.ServiceTimeoutMS) * time.Millisecond
+	return limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait, most), limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait, most)
 }
 
-func (n *Node) rpcRoute() http.HandlerFunc { return n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP) }
+func (n *Node) rpcRoute() http.HandlerFunc {
+	call, get := n.calls.Wrap(n.cfg.MaxRPCBody, n.rpc.ServeHTTP), n.calls.Wrap(0, n.rpc.ServeHTTP)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/" {
+			call(w, r)
+			return
+		}
+		get(w, r)
+	}
+}
 
 func (n *Node) handler() http.Handler {
 	m := http.NewServeMux()
-	m.Handle("POST /fresh", n.resp)
-	m.HandleFunc("POST /endpoint", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) })
-	m.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) })
-	m.HandleFunc("POST /member-endpoints", n.ends.serveMember)
+	m.HandleFunc("POST /fresh", n.calls.Read(maxFreshRequest, n.resp.ServeHTTP))
+	m.HandleFunc("POST /endpoint", n.calls.Read(n.cfg.Endpoints.bodyLimit(false), func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, false) }))
+	m.HandleFunc("POST /endpoints", n.calls.Read(n.cfg.Endpoints.bodyLimit(true), func(w http.ResponseWriter, r *http.Request) { n.ends.serve(w, r, true) }))
+	m.HandleFunc("POST /member-endpoints", n.calls.Read(n.cfg.Endpoints.memberLimit(), n.ends.serveMember))
 	m.HandleFunc("POST /blocks", n.calls.Wrap(maxBlocksQuery, n.index.serve))
 	m.HandleFunc("POST /snapshot", n.calls.Wrap(maxSnapshotQuery, n.snaps.serve))
-	m.HandleFunc("POST /introduce", n.calls.Wrap(n.cfg.MaxRPCBody, n.serveIntroduce))
-	m.HandleFunc("POST /anchor-set", n.calls.Wrap(n.cfg.MaxRPCBody, n.serveAnchorSet))
-	n.boxes.routes(m)
+	m.HandleFunc("POST /introduce", n.calls.Wrap(maxTxBytes, n.serveIntroduce))
+	m.HandleFunc("POST /anchor-set", n.calls.Wrap(maxTxBytes, n.serveAnchorSet))
+	n.boxes.routes(m, n.calls.Read)
 	m.Handle("/", n.rpcRoute())
 	return m
 }

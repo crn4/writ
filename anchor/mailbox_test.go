@@ -365,7 +365,7 @@ func TestMailboxOverHTTP(t *testing.T) {
 	cfg.WaitMS = 2000
 	r := newBoxRig(t, cfg, "owner")
 	mux := http.NewServeMux()
-	r.m.routes(mux)
+	r.m.routes(mux, limit.NewRequests(4, 4, time.Second, time.Minute).Read)
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
 	r.m.now = time.Now
@@ -550,7 +550,7 @@ func TestMailboxWaitsLeaveTheServiceFree(t *testing.T) {
 	r := newBoxRig(t, cfg, "a", "b", "c", "d")
 	r.m.now = time.Now
 	mux := http.NewServeMux()
-	r.m.routes(mux)
+	r.m.routes(mux, limit.NewRequests(4, 4, time.Second, time.Minute).Read)
 	mux.HandleFunc("POST /fresh", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

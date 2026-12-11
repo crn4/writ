@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -778,6 +779,26 @@ func TestNextBlockFar(t *testing.T) {
 	}
 }
 
+func TestRPCBodyBounds(t *testing.T) {
+	call, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": uint64(1<<64 - 1), "method": "broadcast_tx_commit", "params": map[string][]byte{"tx": make([]byte, maxTxBytes)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(call) > rpcBodyMin {
+		t.Fatalf("the call with the largest operation is %d bytes, over the least max_rpc_body %d", len(call), rpcBodyMin)
+	}
+	for _, c := range []struct {
+		body int64
+		ok   bool
+	}{{256 << 10, true}, {rpcBodyMin, true}, {rpcBodyMin - 1, false}, {1 << 20, true}, {1<<20 + 1, false}} {
+		n := DefaultNodeConfig(t.TempDir())
+		n.MaxRPCBody = c.body
+		if err := n.Validate(); (err == nil) != c.ok {
+			t.Fatalf("max_rpc_body %d: %v", c.body, err)
+		}
+	}
+}
+
 func TestPaceConfigRelations(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -789,8 +810,10 @@ func TestPaceConfigRelations(t *testing.T) {
 		{"wake bound just above", func(c *NodeConfig) { c.App.WakeBound, c.CommitTimeoutMS = 12, 1000 }, true},
 		{"alarm within the wake bound", func(c *NodeConfig) { c.ClockAlarmSeconds = c.App.WakeBound }, false},
 		{"clock error too large", func(c *NodeConfig) { c.App.ClockError = 3601 }, false},
-		{"pulse period past the nodes' lag", func(c *NodeConfig) { c.PulseSeconds = 10 }, false},
-		{"pulse period within it", func(c *NodeConfig) { c.PulseSeconds = 9 }, true},
+		{"two pulse periods past the nodes' lag", func(c *NodeConfig) { c.PulseSeconds = 6 }, false},
+		{"two pulse periods at the lag", func(c *NodeConfig) { c.PulseSeconds, c.App.ClockError = 6, 4 }, true},
+		{"clock error past the lag", func(c *NodeConfig) { c.PulseSeconds, c.App.ClockError = 1, 10 }, false},
+		{"long pulse period with a small clock error", func(c *NodeConfig) { c.PulseSeconds, c.App.ClockError = 9, 1 }, true},
 		{"pulse period overflowing", func(c *NodeConfig) { c.PulseSeconds = 1<<63 - 1 }, false},
 	} {
 		n := DefaultNodeConfig(t.TempDir())

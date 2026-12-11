@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -76,7 +77,7 @@ func TestHeavyRequestsLimited(t *testing.T) {
 }
 
 func TestSlowBodyHoldsNoSlot(t *testing.T) {
-	l := NewRequests(2, 2, 300*time.Millisecond)
+	l := NewRequests(2, 2, 300*time.Millisecond, time.Minute)
 	served := make(chan []byte, 4)
 	srv := httptest.NewServer(l.Wrap(maxBody, func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -126,7 +127,7 @@ func TestSlowBodyHoldsNoSlot(t *testing.T) {
 }
 
 func TestBodyDeadlineEnds(t *testing.T) {
-	l := NewRequests(4, 4, time.Second)
+	l := NewRequests(4, 4, time.Second, time.Minute)
 	got := make(chan error, 4)
 	srv := httptest.NewServer(l.Wrap(maxBody, func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(3 * time.Second)
@@ -157,8 +158,194 @@ func TestBodyDeadlineEnds(t *testing.T) {
 }
 
 func TestNewRequestsKeepsItsLimits(t *testing.T) {
-	l := NewRequests(11, 3, 1234*time.Millisecond)
-	if l.total != 11 || l.perSource != 3 || l.bodyWait != 1234*time.Millisecond {
-		t.Fatalf("%d/%d %v", l.total, l.perSource, l.bodyWait)
+	l := NewRequests(11, 3, 1234*time.Millisecond, 4321*time.Millisecond)
+	if l.total != 11 || l.perSource != 3 || l.bodyWait != 1234*time.Millisecond || l.bodyMost != 4321*time.Millisecond || l.bodies.total != 11 || l.bodies.perSource != 3 {
+		t.Fatalf("%d/%d %v %v", l.total, l.perSource, l.bodyWait, l.bodyMost)
 	}
+}
+
+func TestLargeBodiesTakeAPlace(t *testing.T) {
+	l := NewRequests(8, 1, time.Second, time.Minute)
+	hold, entered := make(chan struct{}), make(chan int, 8)
+	h := l.Read(1<<20, func(w http.ResponseWriter, r *http.Request) {
+		b, err := Bytes(r, 1<<20)
+		if err != nil {
+			t.Error(err)
+		}
+		entered <- len(b)
+		<-hold
+	})
+	ask := func(src string, size int, chunked bool) chan int {
+		done := make(chan int, 1)
+		go func() {
+			var body io.Reader = strings.NewReader(strings.Repeat("x", size))
+			if chunked {
+				body = io.MultiReader(body)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/", body)
+			r.RemoteAddr = src
+			rec := httptest.NewRecorder()
+			h(deadlines{rec}, r)
+			done <- rec.Code
+		}()
+		return done
+	}
+	expect := func(done chan int, admitted bool, why string) {
+		t.Helper()
+		select {
+		case code := <-done:
+			if admitted || code != http.StatusTooManyRequests {
+				t.Fatalf("%s: %d", why, code)
+			}
+		case <-entered:
+			if !admitted {
+				t.Fatalf("%s: let through", why)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no answer", why)
+		}
+	}
+	var admitted []chan int
+	admit := func(done chan int, why string) {
+		t.Helper()
+		expect(done, true, why)
+		admitted = append(admitted, done)
+	}
+	admit(ask("192.0.2.1:1", LargeBody+1, false), "a large body")
+	expect(ask("192.0.2.1:2", LargeBody+1, false), false, "a second large body from that source")
+	expect(ask("192.0.2.1:3", 10, true), false, "a body without a length from that source")
+	admit(ask("192.0.2.1:4", LargeBody, false), "a small body from that source")
+	admit(ask("192.0.2.2:1", LargeBody+1, true), "a body without a length from another source")
+	close(hold)
+	for _, done := range admitted {
+		<-done
+	}
+	l.bodies.mu.Lock()
+	open := l.bodies.open
+	l.bodies.mu.Unlock()
+	if open != 0 {
+		t.Fatalf("%d body places held after the answers", open)
+	}
+	small := l.Read(LargeBody, func(w http.ResponseWriter, r *http.Request) {})
+	l.bodies = New(0, 0)
+	r := httptest.NewRequest(http.MethodPost, "/", io.MultiReader(strings.NewReader("x")))
+	rec := httptest.NewRecorder()
+	small(deadlines{rec}, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a route of small bodies took a place: %d", rec.Code)
+	}
+}
+
+func TestDeclaredLengthOverTheBoundIsRefusedUnread(t *testing.T) {
+	l := NewRequests(4, 4, time.Second, time.Minute)
+	read := false
+	h := l.Read(maxBody, func(w http.ResponseWriter, r *http.Request) { read = true })
+	r := httptest.NewRequest(http.MethodPost, "/", readerFunc(func([]byte) (int, error) {
+		t.Fatal("the body was read")
+		return 0, io.EOF
+	}))
+	r.ContentLength = maxBody + 1
+	rec := httptest.NewRecorder()
+	h(deadlines{rec}, r)
+	if rec.Code != http.StatusBadRequest || read {
+		t.Fatalf("%d, handler ran %v", rec.Code, read)
+	}
+	for _, size := range []int{maxBody + 1, 10 * maxBody} {
+		r = httptest.NewRequest(http.MethodPost, "/", io.MultiReader(strings.NewReader(strings.Repeat("x", size))))
+		rec = httptest.NewRecorder()
+		h(deadlines{rec}, r)
+		if rec.Code != http.StatusBadRequest || read {
+			t.Fatalf("a body of %d bytes without a declared length: %d, handler ran %v", size, rec.Code, read)
+		}
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(b []byte) (int, error) { return f(b) }
+
+func TestBodyWaitGrowsWithTheBody(t *testing.T) {
+	for _, c := range []struct {
+		n, max int64
+		want   time.Duration
+	}{
+		{0, 32, 5 * time.Second},
+		{-1, 256 << 10, 13 * time.Second},
+		{64 << 10, 256 << 10, 7 * time.Second},
+		{256 << 10, 256 << 10, 13 * time.Second},
+	} {
+		if got := bodyWait(5*time.Second, c.n, c.max); got != c.want {
+			t.Fatalf("%d of %d: %v, want %v", c.n, c.max, got, c.want)
+		}
+	}
+}
+
+func TestBodyDeadlineWithinTheRequestTimeout(t *testing.T) {
+	l := NewRequests(4, 4, 5*time.Second, 30*time.Second)
+	if got := l.bodyDeadline(64<<10, 1<<20); got != 7*time.Second {
+		t.Fatalf("a short body: %v", got)
+	}
+	if got := l.bodyDeadline(-1, 1<<20); got != 30*time.Second {
+		t.Fatalf("a body of 1 MiB: %v, want the request timeout", got)
+	}
+}
+
+func TestLargeBodyWaitsForAPlaceBeforeItIsRead(t *testing.T) {
+	l := NewRequests(1, 1, time.Second, time.Minute)
+	if !l.bodies.Take(netip.MustParseAddr("192.0.2.1")) {
+		t.Fatal("no place")
+	}
+	read := false
+	h := l.Read(1<<20, func(http.ResponseWriter, *http.Request) {})
+	r := httptest.NewRequest(http.MethodPost, "/", readerFunc(func([]byte) (int, error) {
+		read = true
+		return 0, io.EOF
+	}))
+	r.RemoteAddr, r.ContentLength = "192.0.2.9:1", LargeBody+1
+	rec := httptest.NewRecorder()
+	h(deadlines{rec}, r)
+	if rec.Code != http.StatusTooManyRequests || read {
+		t.Fatalf("%d, read %v", rec.Code, read)
+	}
+}
+
+func TestLargeBodyPlaceReleasedOnPanic(t *testing.T) {
+	l := NewRequests(4, 4, time.Second, time.Minute)
+	h := l.Read(1<<20, func(http.ResponseWriter, *http.Request) { panic("handler") })
+	func() {
+		defer func() { recover() }()
+		h(deadlines{httptest.NewRecorder()}, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.Repeat("x", LargeBody+1))))
+	}()
+	if l.bodies.open != 0 {
+		t.Fatalf("%d body places held after a panic", l.bodies.open)
+	}
+}
+
+func TestLargeBodyWithoutPlacesRefused(t *testing.T) {
+	h := New(4, 4).Read(1<<20, func(http.ResponseWriter, *http.Request) {})
+	rec := httptest.NewRecorder()
+	h(deadlines{rec}, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(strings.Repeat("x", LargeBody+1))))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("%d", rec.Code)
+	}
+}
+
+func TestBytesOnlyWithinTheBound(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("abcd"))
+	if _, err := Bytes(r, 3); err == nil {
+		t.Fatal("an unread body over the bound")
+	}
+	r = httptest.NewRequest(http.MethodPost, "/", strings.NewReader("abc"))
+	if b, err := Bytes(r, 3); err != nil || string(b) != "abc" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if b, err := io.ReadAll(r.Body); err != nil || string(b) != "abc" {
+		t.Fatalf("the body after Bytes: %q %v", b, err)
+	}
+	l := NewRequests(4, 4, time.Second, time.Minute)
+	l.Read(8, func(w http.ResponseWriter, r *http.Request) {
+		if _, err := Bytes(r, 3); err == nil {
+			t.Fatal("a read body over a smaller bound")
+		}
+	})(deadlines{httptest.NewRecorder()}, httptest.NewRequest(http.MethodPost, "/", strings.NewReader("abcd")))
 }

@@ -2,13 +2,13 @@ package anchor
 
 import (
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/op"
 )
 
@@ -138,7 +138,7 @@ func (a *App) introduce(tx []byte, abci sync.Locker, limit int) error {
 }
 
 func (n *Node) serveIntroduce(w http.ResponseWriter, req *http.Request) {
-	body, err := io.ReadAll(req.Body)
+	body, err := limit.Bytes(req, maxTxBytes)
 	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

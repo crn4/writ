@@ -2,6 +2,7 @@ package limit
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -10,10 +11,19 @@ import (
 	"time"
 )
 
+const (
+	LargeBody = 16 << 10
+	bodyRate  = 32 << 10
+)
+
+var ErrUnread = errors.New("limit: the body was not read within its bound")
+
 type Sources struct {
 	total     int
 	perSource int
 	bodyWait  time.Duration
+	bodyMost  time.Duration
+	bodies    *Sources
 	mu        sync.Mutex
 	open      int
 	bySource  map[netip.Addr]int
@@ -23,9 +33,9 @@ func New(total, perSource int) *Sources {
 	return &Sources{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
 }
 
-func NewRequests(total, perSource int, bodyWait time.Duration) *Sources {
+func NewRequests(total, perSource int, bodyWait, bodyMost time.Duration) *Sources {
 	l := New(total, perSource)
-	l.bodyWait = bodyWait
+	l.bodyWait, l.bodyMost, l.bodies = bodyWait, bodyMost, New(total, perSource)
 	return l
 }
 
@@ -111,13 +121,7 @@ func (c *conn) Close() error {
 }
 
 func (l *Sources) Wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, req *http.Request) {
-		body, ok := readBody(w, req, maxBody, l.bodyWait)
-		if !ok {
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		req.Body, req.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
+	return l.Read(maxBody, func(w http.ResponseWriter, req *http.Request) {
 		src := Source(req)
 		if !l.Take(src) {
 			http.Error(w, "busy", http.StatusTooManyRequests)
@@ -125,7 +129,65 @@ func (l *Sources) Wrap(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
 		}
 		defer l.Release(src)
 		h(w, req)
+	})
+}
+
+func (l *Sources) Read(maxBody int64, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		n := req.ContentLength
+		if n > maxBody {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if maxBody > LargeBody && (n < 0 || n > LargeBody) {
+			src := Source(req)
+			if l.bodies == nil || !l.bodies.Take(src) {
+				http.Error(w, "busy", http.StatusTooManyRequests)
+				return
+			}
+			defer l.bodies.Release(src)
+		}
+		b, ok := readBody(w, req, n, maxBody, l.bodyDeadline(n, maxBody))
+		if !ok {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		req.Body, req.ContentLength = &body{Reader: bytes.NewReader(b), b: b}, int64(len(b))
+		h(w, req)
 	}
+}
+
+func (l *Sources) bodyDeadline(n, maxBody int64) time.Duration {
+	return min(bodyWait(l.bodyWait, n, maxBody), l.bodyMost)
+}
+
+func bodyWait(base time.Duration, n, maxBody int64) time.Duration {
+	if n < 0 {
+		n = maxBody
+	}
+	return base + time.Duration(n)*time.Second/bodyRate
+}
+
+type body struct {
+	*bytes.Reader
+	b []byte
+}
+
+func (*body) Close() error { return nil }
+
+func Bytes(req *http.Request, maxBody int64) ([]byte, error) {
+	if b, ok := req.Body.(*body); ok {
+		if int64(len(b.b)) > maxBody {
+			return nil, ErrUnread
+		}
+		return b.b, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(req.Body, maxBody+1))
+	if err != nil || int64(len(b)) > maxBody {
+		return nil, ErrUnread
+	}
+	req.Body, req.ContentLength = &body{Reader: bytes.NewReader(b), b: b}, int64(len(b))
+	return b, nil
 }
 
 func Source(r *http.Request) netip.Addr {
@@ -142,14 +204,21 @@ func RemoteIP(r *http.Request) (netip.Addr, bool) {
 	return ip, err == nil
 }
 
-func readBody(w http.ResponseWriter, req *http.Request, maxBody int64, wait time.Duration) ([]byte, bool) {
+func readBody(w http.ResponseWriter, req *http.Request, n, maxBody int64, wait time.Duration) ([]byte, bool) {
 	rc := http.NewResponseController(w)
 	if rc.SetReadDeadline(time.Now().Add(wait)) != nil {
 		return nil, false
 	}
-	body, err := io.ReadAll(io.LimitReader(req.Body, maxBody+1))
-	if err != nil || int64(len(body)) > maxBody {
+	var b []byte
+	var err error
+	if n >= 0 {
+		b = make([]byte, n)
+		_, err = io.ReadFull(req.Body, b)
+	} else {
+		b, err = io.ReadAll(io.LimitReader(req.Body, maxBody+1))
+	}
+	if err != nil || int64(len(b)) > maxBody {
 		return nil, false
 	}
-	return body, rc.SetReadDeadline(time.Time{}) == nil
+	return b, rc.SetReadDeadline(time.Time{}) == nil
 }

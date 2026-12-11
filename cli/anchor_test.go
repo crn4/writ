@@ -232,6 +232,10 @@ func (r *joinRig) anchorHandler(i int) http.Handler {
 }
 
 func (r *joinRig) serveAnchor(i int, w http.ResponseWriter, req *http.Request) {
+	if !txCallAsGet(req) {
+		http.Error(w, "not a JSON-RPC call", http.StatusBadRequest)
+		return
+	}
 	switch req.URL.Path {
 	case "/introduce":
 		r.note("introduce")

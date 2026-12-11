@@ -189,21 +189,19 @@ func TestIntroduceAnswersByOutcome(t *testing.T) {
 	w := rules1Net(t, 1)
 	b := addressed(t, "b", testEndpoint(2, 26660))
 	tx := w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 2, &b.freshness)
-	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, calls: limit.NewRequests(4, 4, time.Second), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
+	n := &Node{App: w.app, cfg: NodeConfig{MaxIntroductions: 1}, abci: &sync.Mutex{}, calls: limit.NewRequests(4, 4, time.Second, time.Minute), boxes: &mailboxes{}, rpc: http.NotFoundHandler()}
 	c := addressed(t, "c", testEndpoint(3, 26660))
 	for _, s := range []struct {
-		name  string
-		body  []byte
-		limit int
-		code  int
+		name string
+		body []byte
+		code int
 	}{
-		{"junk", []byte("junk"), 1 << 20, http.StatusBadRequest},
-		{"over the body limit", tx, len(tx) - 1, http.StatusBadRequest},
-		{"refused by the state", w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 1, &b.freshness), 1 << 20, http.StatusForbidden},
-		{"introduced", tx, len(tx), http.StatusOK},
-		{"over the limit", w.anchorSetUntil(w.time+100, nil, []op.Anchor{c.op()}, 2, &c.freshness), 1 << 20, http.StatusTooManyRequests},
+		{"junk", []byte("junk"), http.StatusBadRequest},
+		{"over the body limit", append(bytes.Clone(tx), make([]byte, maxTxBytes+1-len(tx))...), http.StatusBadRequest},
+		{"refused by the state", w.anchorSetUntil(w.time+100, nil, []op.Anchor{b.op()}, 1, &b.freshness), http.StatusForbidden},
+		{"introduced", tx, http.StatusOK},
+		{"over the limit", w.anchorSetUntil(w.time+100, nil, []op.Anchor{c.op()}, 2, &c.freshness), http.StatusTooManyRequests},
 	} {
-		n.cfg.MaxRPCBody = int64(s.limit)
 		rec := httptest.NewRecorder()
 		n.handler().ServeHTTP(deadlines{rec}, httptest.NewRequest(http.MethodPost, "/introduce", bytes.NewReader(s.body)))
 		if rec.Code != s.code {

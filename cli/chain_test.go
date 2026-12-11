@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -184,11 +185,28 @@ const (
 	rejectsDaily
 )
 
+func txCallAsGet(r *http.Request) bool {
+	if r.Method != http.MethodPost || r.URL.Path != "/" {
+		return true
+	}
+	var call struct {
+		Method string `json:"method"`
+		Params struct {
+			Tx []byte `json:"tx"`
+		} `json:"params"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&call) != nil || !strings.HasPrefix(call.Method, "broadcast_tx_") {
+		return false
+	}
+	r.URL.Path, r.URL.RawQuery = "/"+call.Method, "tx=0x"+hex.EncodeToString(call.Params.Tx)
+	return true
+}
+
 func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer) *httptest.Server {
 	t.Helper()
 	height := 0
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/broadcast_tx_commit" {
+		if !txCallAsGet(r) || r.URL.Path != "/broadcast_tx_commit" {
 			http.NotFound(w, r)
 			return
 		}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
-	"io"
 	"net/http"
 	"slices"
 	"sync"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/crn4/writ/anchor/limit"
 	"github.com/crn4/writ/endpoint"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/nodes"
@@ -86,8 +86,8 @@ type heads interface {
 type slot struct {
 	seq       uint64
 	height    uint64
-	hash      [32]byte
 	record    []byte
+	at        time.Time
 	published time.Time
 	queried   time.Time
 	pool      int64
@@ -123,22 +123,31 @@ func newEndpoints(chainID string, cfg EndpointConfig, blocks heads, view *atomic
 }
 
 func (e *endpoints) recent(height uint64, hash *[32]byte) bool {
+	_, ok := e.blockTime(height, hash)
+	return ok
+}
+
+func (e *endpoints) blockTime(height uint64, hash *[32]byte) (time.Time, bool) {
 	top := e.blocks.Height()
 	if height > uint64(top) {
-		return false
+		return time.Time{}, false
 	}
 	head, at := e.blocks.LoadBlockMeta(top), e.blocks.LoadBlockMeta(int64(height))
 	if head == nil || at == nil || !bytes.Equal(at.BlockID.Hash, hash[:]) {
-		return false
+		return time.Time{}, false
 	}
-	if height == uint64(top) {
+	return at.Header.Time, e.within(int64(height), at.Header.Time, top, head.Header.Time)
+}
+
+func (e *endpoints) within(height int64, at time.Time, top int64, head time.Time) bool {
+	if height == top {
 		return true
 	}
 	window := time.Duration(e.cfg.MaxAgeSeconds) * time.Second
-	if replaced, known := e.replacedAt(int64(height)); known {
+	if replaced, known := e.replacedAt(height); known {
 		return e.now().Sub(replaced) <= window
 	}
-	return head.Header.Time.Sub(at.Header.Time) <= window
+	return head.Sub(at) <= window
 }
 
 func (e *endpoints) moved(syncing bool) {
@@ -201,7 +210,8 @@ func (e *endpoints) publish(b []byte) error {
 	if !ok {
 		return ErrNotInForce
 	}
-	if !e.recent(r.Height, &r.HeaderHash) {
+	at, ok := e.blockTime(r.Height, &r.HeaderHash)
+	if !ok {
 		return ErrStale
 	}
 	now := e.now()
@@ -217,7 +227,7 @@ func (e *endpoints) publish(b []byte) error {
 		return err
 	}
 	s := e.slot(n.Fact)
-	s.seq, s.height, s.hash, s.record, s.published = r.Seq, r.Height, r.HeaderHash, bytes.Clone(b), now
+	s.seq, s.height, s.record, s.at, s.published = r.Seq, r.Height, bytes.Clone(b), at, now
 	return nil
 }
 
@@ -288,13 +298,18 @@ func (e *endpoints) query(b []byte) ([]byte, error) {
 	return e.answerLocked(targets), nil
 }
 
-func (e *endpoints) serve(w http.ResponseWriter, req *http.Request, query bool) {
-	limit := int64(maxRecord)
+func (c *EndpointConfig) bodyLimit(query bool) int64 {
 	if query {
-		limit += int64(e.cfg.MaxTargets) * (op.KeyIDSize + 2)
+		return int64(maxRecord) + int64(c.MaxTargets)*(op.KeyIDSize+2)
 	}
-	body, err := io.ReadAll(io.LimitReader(req.Body, limit+1))
-	if err != nil || int64(len(body)) > limit {
+	return maxRecord
+}
+
+func (c *EndpointConfig) memberLimit() int64 { return int64(endpoint.MaxMemberQuery(c.MaxTargets)) }
+
+func (e *endpoints) serve(w http.ResponseWriter, req *http.Request, query bool) {
+	body, err := limit.Bytes(req, e.cfg.bodyLimit(query))
+	if err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}

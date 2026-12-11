@@ -17,7 +17,21 @@ import (
 
 func server(t *testing.T, routes map[string]string) *Client {
 	t.Helper()
-	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var call map[string]json.RawMessage
+			var tx struct {
+				Tx []byte `json:"tx"`
+			}
+			var method string
+			if r.URL.Path != "/" || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&call) != nil ||
+				string(call["jsonrpc"]) != `"2.0"` || string(call["id"]) != "1" || json.Unmarshal(call["method"], &method) != nil ||
+				json.Unmarshal(call["params"], &tx) != nil || len(call) != 4 {
+				http.Error(w, "not a JSON-RPC call", http.StatusBadRequest)
+				return
+			}
+			r.URL.Path, r.URL.RawQuery = "/"+method, "tx=0x"+hex.EncodeToString(tx.Tx)
+		}
 		body, ok := routes[r.URL.Path+"?"+r.URL.RawQuery]
 		if !ok {
 			body, ok = routes[r.URL.Path]
@@ -28,6 +42,8 @@ func server(t *testing.T, routes map[string]string) *Client {
 		}
 		fmt.Fprint(w, body)
 	}))
+	s.Config.MaxHeaderBytes = 4 << 10
+	s.StartTLS()
 	t.Cleanup(s.Close)
 	c, err := New(s.URL, time.Second, 1<<20, &tls.Config{InsecureSkipVerify: true})
 	if err != nil {
@@ -87,6 +103,17 @@ func TestCommit(t *testing.T) {
 		if err != nil || got != want {
 			t.Fatalf("tx %d: %+v %v", tx, got, err)
 		}
+	}
+}
+
+func TestLargeTransactionSentInTheBody(t *testing.T) {
+	tx := make([]byte, 160<<10)
+	for i := range tx {
+		tx[i] = byte(i)
+	}
+	c := server(t, map[string]string{"/broadcast_tx_sync?tx=0x" + hex.EncodeToString(tx): `{"result":{"code":0}}`})
+	if err := c.Send(context.Background(), tx); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -59,7 +59,7 @@ func TestMonoClock(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, _ := r.at(base)
-		if got < 1_800_000_012 || got > 1_800_000_012+leaseAhead {
+		if got != 1_800_000_012 {
 			t.Fatalf("restart %d: the clock is at %d", i, got)
 		}
 	}
