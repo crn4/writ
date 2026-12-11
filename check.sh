@@ -7,7 +7,7 @@ fast | full) ;;
 *) echo "usage: ./check.sh [fast|full]" >&2; exit 2 ;;
 esac
 export GOFLAGS=-p=4 GOMAXPROCS=2
-tagsets="none live live,stand,nat stand,macstand snapstand retainshort testrules2"
+tagsets="none live live,stand,nat stand,macstand snapstand,scale retainshort testrules2"
 ran=0
 skipped=
 
