@@ -80,6 +80,8 @@ data class PhoneSummary(val tone: Tone, val title: String, val detail: String, v
                 "root" -> Problem(Tone.ERROR, "The package doesn't match the network",
                     "Its trusted block is not on the network's chain. Make a new package on the Mac with writ chain bundle and paste it; this phone's history is kept. If a new package does not help, the network was rebuilt: use Start over in Details.",
                     Fix.NEW_PACKAGE)
+                "busy" -> Problem(Tone.WARN, "The network is busy",
+                    "No anchor gave this phone the network's history this time ($reason). Check that the phone is online, then turn the VPN on again in a minute; nothing was saved, so the next start asks again.", null)
                 "refused", "conflict", "diverged" -> Problem(Tone.ERROR, "Start over",
                     "This phone's copy of the network's history was refused ($reason). Start over fetches it again; the keys and the package stay.", Fix.START_OVER)
                 else -> Problem(Tone.ERROR, "Stopped",

@@ -272,7 +272,7 @@ func (e *Env) block(after uint64, submit bool) error {
 			if !p.d.Op.Kind.IsRevoke() {
 				failed[author] = ref
 				if errors.Is(errs[i], fold.ErrDaily) {
-					fmt.Fprintln(e.Out, "  the daily limit passes with the next day; the drafts stay queued")
+					fmt.Fprintln(e.Out, dailyHint)
 				} else {
 					fmt.Fprintf(e.Out, "  the counter is signed: writ queue drop %s -later, then create the operations again\n", ref)
 				}

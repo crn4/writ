@@ -78,6 +78,25 @@ type NodeConfig struct {
 	Mailbox            MailboxConfig  `json:"mailbox"`
 }
 
+const (
+	maxTxBytes    = 160 << 10
+	proposalSlack = 16 << 10
+	txFrame       = 8
+)
+
+func (c *NodeConfig) proposalBytes() int64 {
+	return int64(c.Blocks.LightBytes - proposalSlack + txFrame)
+}
+
+func (c *NodeConfig) newApp(v fold.Verifier) (*App, error) {
+	app, err := New(v, c.App)
+	if err != nil {
+		return nil, err
+	}
+	app.proposal = c.proposalBytes()
+	return app, nil
+}
+
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
@@ -91,6 +110,9 @@ func (c *NodeConfig) Validate() error {
 	}
 	if c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {
 		return ErrConfig
+	}
+	if c.Blocks.LightBytes < maxTxBytes+proposalSlack {
+		return fmt.Errorf("%w: blocks.light_bytes %d is below %d, the largest operation (%d) and a block's header and commit (%d)", ErrConfig, c.Blocks.LightBytes, maxTxBytes+proposalSlack, maxTxBytes, proposalSlack)
 	}
 	if _, err := parsePeers(c.Peers); err != nil {
 		return err
@@ -191,6 +213,7 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.Consensus.CreateEmptyBlocks = true
 	cfg.Consensus.CreateEmptyBlocksInterval = time.Millisecond
 	cfg.Mempool.Recheck = true
+	cfg.Mempool.MaxTxBytes = maxTxBytes
 	cfg.TxIndex.Indexer = "null"
 	return cfg
 }
@@ -409,7 +432,7 @@ func OpenNode(home string, logger log.Logger) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	app, err := New(cache, c.App)
+	app, err := c.newApp(cache)
 	if err != nil {
 		return nil, err
 	}

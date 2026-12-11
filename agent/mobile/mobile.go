@@ -171,7 +171,9 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	}
 	booted := false
 	if set.Snapshot {
-		booted = c.boot(&r)
+		if booted, err = c.boot(&r); err != nil {
+			return nil, err
+		}
 	}
 	c.root = r
 	if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
@@ -183,9 +185,12 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 		if err = follow.Strand(marker, want, filepath.Join(dir, ledgerDir)); err != nil {
 			return nil, errors.Join(err, follow.Unstrand(marker))
 		}
-		c.boot(&r)
+		_, err = c.boot(&r)
 		if err := follow.Unstrand(marker); err != nil {
 			c.log.Warn("removing the record of a snapshot attempt", "err", err)
+		}
+		if err != nil {
+			return nil, err
 		}
 		c.root = r
 		if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
@@ -236,21 +241,21 @@ func (c *Core) snapshot() *chain.Snapshot {
 	n, s := c.net, &c.set
 	return &chain.Snapshot{Genesis: &n.Genesis, Pins: c.pins, URLs: n.URLs(), Options: anchortls.Options{MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
 		Timeout: time.Duration(s.Blocks), MaxAnswer: s.MaxAnswer, Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot),
-		For: time.Duration(s.SnapshotFor), Log: c.log}
+		For: time.Duration(s.SnapshotFor), Once: true, Log: c.log}
 }
 
 func (c *Core) stranded(from uint64) bool { return c.snapshot().Stranded(c.ctx, from) }
 
-func (c *Core) boot(r *root) bool {
+func (c *Core) boot(r *root) (bool, error) {
 	trust := trustFor(c.net, r.trust, 0)
-	tried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)
+	tried, started, err := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)
 	if started {
 		r.trust = trust
 		if err := saveRoot(c.dir, r); err != nil {
 			c.log.Warn("saving the trusted block", "err", err)
 		}
 	}
-	return tried
+	return tried, err
 }
 
 func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) error {

@@ -305,6 +305,29 @@ func TestPrepareFitsMaxBytes(t *testing.T) {
 	}
 }
 
+func TestPrepareCapsTheProposal(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		proposal func(ga []byte) int64
+		kept     int
+	}{
+		{"no cap", func([]byte) int64 { return 0 }, 2},
+		{"a cap above both", func([]byte) int64 { return 1 << 20 }, 2},
+		{"a cap for one", func(ga []byte) int64 { return int64(len(ga) + 8) }, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newNet(t, 4)
+			a, b := key(t, "a"), key(t, "b")
+			ga, gb := w.grant(&a, 1), w.grant(&b, 2)
+			w.app.proposal = c.proposal(ga)
+			prep, err := w.app.PrepareProposal(ctx, &abci.RequestPrepareProposal{Txs: [][]byte{ga, gb}, MaxTxBytes: 1 << 20, Time: time.Unix(start+10, 0), Height: 1})
+			if err != nil || len(prep.Txs) != c.kept {
+				t.Fatalf("kept %d txs, want %d: %v", len(prep.Txs), c.kept, err)
+			}
+		})
+	}
+}
+
 func TestValidatorUpdates(t *testing.T) {
 	w := newNet(t, 7)
 	nv, nf := key(t, "new validator"), key(t, "new freshness")

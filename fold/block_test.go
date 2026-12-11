@@ -99,6 +99,10 @@ func TestCheckerKeepsThePool(t *testing.T) {
 	if err := c.Check(txs[0]); err != ErrCounter {
 		t.Fatalf("committed: got %v, want %v", err, ErrCounter)
 	}
+	if err := c.Check(txs[2]); err != ErrCounter {
+		t.Fatalf("the pending operation was lost with the block: %v", err)
+	}
+	c.ResetPool()
 	if err := c.Check(txs[2]); err != nil {
 		t.Fatalf("recheck after the block: %v", err)
 	}
@@ -697,5 +701,181 @@ func TestProbes(t *testing.T) {
 		if got := probes(c.t, c.tol, c.floor); got != c.want {
 			t.Fatalf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestCheckerKeepsPendingAcrossBlock(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		block func(n *net, pending [][]byte) [][]byte
+		next  error
+		kept  int
+	}{
+		{"a block of another author", func(n *net, _ [][]byte) [][]byte {
+			n.hold = true
+			n.okErr(n.enroll("B", "b", "m1", "t1"))
+			return n.take()
+		}, nil, 2},
+		{"a block with the first pending operation", func(_ *net, pending [][]byte) [][]byte { return pending[:1] }, nil, 1},
+		{"an empty block", func(*net, [][]byte) [][]byte { return nil }, nil, 2},
+		{"a block that revokes the author's era", func(n *net, _ [][]byte) [][]byte {
+			n.hold = true
+			n.okErr(n.revokeEra("root", "", "a"))
+			return n.take()
+		}, ErrCounter, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNet(t)
+			n.admin("A", "a", "t1", 6, 6)
+			n.admin("B", "b", "t1", 6, 6)
+			ch := NewChain(n.s, n.f.verify, n.now)
+			n.hold = true
+			n.okErr(n.enroll("A", "a", "n1", "t1"))
+			n.okErr(n.enroll("A", "a", "n2", "t1"))
+			n.okErr(n.enroll("A", "a", "n3", "t1"))
+			txs := n.take()
+			for i, tx := range txs[:2] {
+				if err := ch.Check(tx); err != nil {
+					t.Fatalf("check %d: %v", i, err)
+				}
+			}
+			block := c.block(n, txs[:2])
+			n.now++
+			errs := make([]error, len(block))
+			if _, err := ch.Finalize(block, n.now, errs); err != nil {
+				t.Fatal(err)
+			}
+			noErrors(t, errs)
+			if got := pending(ch); got != c.kept {
+				t.Fatalf("kept %d pending operations, want %d", got, c.kept)
+			}
+			err := ch.Check(txs[2])
+			if c.next == nil && err != nil || c.next != nil && err == nil {
+				t.Fatalf("the next operation of the author: got %v, want %v", err, c.next)
+			}
+			if err := ch.Check(txs[1]); err == nil {
+				t.Fatal("a pending operation was accepted twice")
+			}
+			if err := ch.Propose(nil, n.now+1, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestCheckerCarriesThePoolOneBlock(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		recheck bool
+		kept    int
+	}{
+		{"a second block without a recheck", false, 0},
+		{"a second block after a recheck", true, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			n := newNet(t)
+			n.admin("A", "a", "t1", 6, 6)
+			ch := NewChain(n.s, n.f.verify, n.now)
+			n.hold = true
+			n.okErr(n.enroll("A", "a", "n1", "t1"))
+			n.okErr(n.enroll("A", "a", "n2", "t1"))
+			txs := n.take()
+			check := func() {
+				t.Helper()
+				for i, tx := range txs {
+					if err := ch.Check(tx); err != nil {
+						t.Fatalf("check %d: %v", i, err)
+					}
+				}
+			}
+			check()
+			for i := range 2 {
+				n.now++
+				if _, err := ch.Finalize(nil, n.now, nil); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 {
+					if got := pending(ch); got != 2 {
+						t.Fatalf("the first block kept %d", got)
+					}
+					if c.recheck {
+						ch.ResetPool()
+						check()
+					}
+				}
+			}
+			if got := pending(ch); got != c.kept {
+				t.Fatalf("kept %d, want %d", got, c.kept)
+			}
+			if err := ch.Check(txs[0]); (err == nil) != (c.kept == 0) {
+				t.Fatalf("the first operation again: %v", err)
+			}
+		})
+	}
+}
+
+func pending(ch *Chain) int {
+	ch.check.carry()
+	return len(ch.check.ends)
+}
+
+func TestCheckerRecheckBeforeCarry(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 6, 6)
+	ch := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	n.okErr(n.enroll("A", "a", "n2", "t1"))
+	txs := n.take()
+	for i, tx := range txs {
+		if err := ch.Check(tx); err != nil {
+			t.Fatalf("check %d: %v", i, err)
+		}
+	}
+	n.now++
+	if _, err := ch.Finalize(nil, n.now, nil); err != nil {
+		t.Fatal(err)
+	}
+	ch.ResetPool()
+	for i, tx := range txs {
+		if err := ch.Check(tx); err != nil {
+			t.Fatalf("recheck %d after the block: %v", i, err)
+		}
+	}
+	if got := len(ch.check.ends); got != 2 {
+		t.Fatalf("the pool holds %d after the recheck", got)
+	}
+}
+
+func TestCheckerCarriesOnlyTheNewOnce(t *testing.T) {
+	n := newNet(t)
+	n.admin("A", "a", "t1", 6, 6)
+	n.admin("B", "b", "t1", 6, 6)
+	ch := NewChain(n.s, n.f.verify, n.now)
+	n.hold = true
+	n.okErr(n.enroll("A", "a", "n1", "t1"))
+	a := n.take()
+	if err := ch.Check(a[0]); err != nil {
+		t.Fatal(err)
+	}
+	n.now++
+	if _, err := ch.Finalize(nil, n.now, nil); err != nil {
+		t.Fatal(err)
+	}
+	n.hold = true
+	n.okErr(n.enroll("B", "b", "m1", "t1"))
+	b := n.take()
+	if err := ch.Check(b[0]); err != nil {
+		t.Fatal(err)
+	}
+	n.now++
+	if _, err := ch.Finalize(nil, n.now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.Check(a[0]); err != nil {
+		t.Fatalf("an operation carried twice without a recheck is still held: %v", err)
+	}
+	if err := ch.Check(b[0]); err != ErrCounter {
+		t.Fatalf("an operation checked after the last block was dropped: %v", err)
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"github.com/crn4/writ/cli/chain"
 	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/endpoint"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
@@ -42,11 +43,14 @@ const (
 	headFile  = "head"
 )
 
+const dailyHint = "  the daily limit passes at 00:00 UTC; the drafts stay queued"
+
 var (
 	errAnchorSetChain = errors.New("an AnchorSet on a chain goes through writ anchor add and writ anchor remove, which check the new anchor and the live anchors first; drop the draft")
 	ErrUnreachable    = errors.New("chain not reachable")
 	errNoFollower     = errors.New("this build of writ cannot follow a chain")
 	ErrBootRefused    = errors.New("chain init: the anchors' chain does not lead to the trusted block")
+	ErrBootBusy       = errors.New("chain init: no anchor gave a snapshot now; run it again later")
 	errBootSource     = errors.New("chain init: a server of -rpc that gave the snapshot or blocks is not an anchor of the chain at the trusted block")
 )
 
@@ -553,6 +557,8 @@ func (e *Env) bootChain(g *genesis.Genesis, c *chainConfig, snapMax uint64, snap
 	switch {
 	case errors.Is(err, ErrBootRefused):
 		return 0, err
+	case errors.Is(err, ErrBootBusy):
+		return 0, err
 	case err != nil:
 		fmt.Fprintf(e.Out, "%s: %v; replaying from the genesis\n", e.Paint.Paint(tint.Warn, "no snapshot taken"), err)
 		return 0, nil
@@ -707,6 +713,9 @@ func (e *Env) submit() error {
 				reason = res.Log
 			}
 			fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "rejected"), printable(reason))
+			if strings.Contains(reason, fold.ErrDaily.Error()) {
+				fmt.Fprintln(e.Out, dailyHint)
+			}
 			if !p.d.Op.Kind.IsRevoke() {
 				failed[author] = ref
 			}

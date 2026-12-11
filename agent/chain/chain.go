@@ -89,7 +89,9 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	booted := false
 	if p.Light.Snapshot && root.Height >= 2 {
 		var started bool
-		if booted, started = snap.Boot(ctx, filepath.Join(p.Dir, "ledger"), root); started {
+		if booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, "ledger"), root); err != nil {
+			return nil, err
+		} else if started {
 			removeHead(filepath.Join(p.Dir, headFile), log)
 		}
 	}
@@ -107,11 +109,15 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 		if err := follow.Strand(marker, root, ledgerDir); err != nil {
 			return nil, errors.Join(err, follow.Unstrand(marker))
 		}
-		if _, started := snap.Boot(ctx, ledgerDir, root); started {
+		_, started, err := snap.Boot(ctx, ledgerDir, root)
+		if started {
 			removeHead(headPath, log)
 		}
 		if err := follow.Unstrand(marker); err != nil {
 			log.Warn("removing the record of a snapshot attempt", "err", err)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -290,7 +296,7 @@ func snapshotOf(p *Params, g *genesis.Genesis, log *slog.Logger) (*Snapshot, err
 	}
 	return &Snapshot{Genesis: g, Pins: pinned, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
 		Timeout: time.Duration(p.Light.Timeout), MaxAnswer: p.Light.MaxAnswer, Trust: time.Duration(p.Light.TrustPeriod), Drift: time.Duration(p.Light.ClockDrift),
-		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Log: log}, nil
+		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Pause: time.Duration(p.Light.RetryPause), Longest: time.Duration(p.Light.RetryMax), Log: log}, nil
 }
 
 func removeHead(path string, log *slog.Logger) {

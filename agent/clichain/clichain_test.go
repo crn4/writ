@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -206,5 +208,36 @@ func TestClientRefusesRedirects(t *testing.T) {
 	res.Body.Close()
 	if res.StatusCode != http.StatusTemporaryRedirect || len(reached) != 0 {
 		t.Fatalf("a redirect followed: %d", res.StatusCode)
+	}
+}
+
+func TestBootBusyAnchors(t *testing.T) {
+	busy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
+	defer busy.Close()
+	none := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	defer none.Close()
+	for _, c := range []struct {
+		name string
+		rpc  []string
+		busy bool
+	}{
+		{"every anchor busy", []string{busy.URL}, true},
+		{"one busy, one without a snapshot", []string{busy.URL, none.URL}, true},
+		{"no anchor has a snapshot", []string{none.URL}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rc := rostertest.New(t, "a")
+			dir := filepath.Join(t.TempDir(), "chain")
+			ch := &Chain{Light: New().Light, Now: time.Now}
+			k := &cli.Link{RPC: c.rpc, Timeout: time.Second, MaxAnswer: 1 << 20, TLS: &tls.Config{InsecureSkipVerify: true}, TrustPeriod: time.Hour,
+				TrustHeight: 5, MaxSnapshot: 1 << 20, SnapshotFor: 5 * time.Second}
+			_, err := ch.Boot(context.Background(), dir, &rc.G, k)
+			if errors.Is(err, cli.ErrBootBusy) != c.busy || err == nil {
+				t.Fatalf("%v", err)
+			}
+			if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a failed boot left %s: %v", dir, err)
+			}
+		})
 	}
 }

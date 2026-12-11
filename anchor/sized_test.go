@@ -267,7 +267,7 @@ func TestBlocksConfigLightBytes(t *testing.T) {
 		{0, 4 << 20, false},
 	} {
 		cfg := DefaultBlocksConfig()
-		if cfg.LightBytes != 64<<10 {
+		if cfg.LightBytes != 256<<10 {
 			t.Fatalf("default %d", cfg.LightBytes)
 		}
 		cfg.LightBytes, cfg.MaxBytes = c.light, c.max

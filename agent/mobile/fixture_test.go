@@ -15,6 +15,7 @@ import (
 
 	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/bundle"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/fresh"
 )
 
@@ -224,13 +225,15 @@ func TestPhoneKeepsNoTrustedBlockAfterAFailedSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	addr := address(t, b, k)
-	c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
-	if err != nil {
-		t.Fatal(err)
+	if _, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{}); !errors.Is(err, follow.ErrBusy) {
+		t.Fatalf("a start whose anchors gave no snapshot: %v", err)
 	}
-	c.Stop()
-	r, err := decodeRoot(must(os.ReadFile(filepath.Join(dir, rootFile))))
-	if err != nil || r.trust.Height != 0 {
-		t.Fatalf("a failed snapshot left a trusted block %+v: %v", r.trust, err)
+	if _, err := os.Lstat(filepath.Join(dir, ledgerDir)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a failed snapshot left a ledger: %v", err)
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, rootFile)); err == nil {
+		if r, err := decodeRoot(raw); err != nil || r.trust.Height != 0 {
+			t.Fatalf("a failed snapshot left a trusted block %+v: %v", r.trust, err)
+		}
 	}
 }

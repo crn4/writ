@@ -26,6 +26,9 @@ type Snapshot struct {
 	Drift     time.Duration
 	Max       uint64
 	For       time.Duration
+	Pause     time.Duration
+	Longest   time.Duration
+	Once      bool
 	Log       *slog.Logger
 }
 
@@ -61,32 +64,39 @@ func (s *Snapshot) Stranded(ctx context.Context, from uint64) bool {
 	return follow.Stranded(ctx, sources, from)
 }
 
-func (s *Snapshot) Boot(ctx context.Context, dir string, root follow.Trust) (tried, started bool) {
+func (s *Snapshot) Boot(ctx context.Context, dir string, root follow.Trust) (tried, started bool, err error) {
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return false, false
+		return false, false, nil
 	}
 	blocks, done, err := s.snapshotSources()
 	if err != nil {
-		return false, false
+		return false, false, nil
 	}
 	defer done()
 	sources := make([]follow.SnapshotSource, len(blocks))
 	for i, b := range blocks {
 		sources[i] = b
 	}
-	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: time.Now, Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0))}
-	try, cancel := context.WithTimeout(ctx, s.For)
-	defer cancel()
-	start := time.Now()
-	h, err := b.Run(try)
-	if err != nil && ctx.Err() != nil {
-		s.Log.Info("the snapshot attempt stopped")
-		return true, false
+	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: time.Now, Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0)),
+		Round: s.For, Pause: s.Pause, Longest: s.Longest, Failed: func(round int, err error) {
+			s.Log.Warn("no snapshot taken yet; asking the anchors again", "round", round+1, "err", err)
+		}}
+	if s.Once {
+		b.Pause = 0
 	}
-	if err != nil {
+	start := time.Now()
+	h, err := b.Run(ctx)
+	switch {
+	case err != nil && ctx.Err() != nil:
+		s.Log.Info("the snapshot attempt stopped")
+		return true, false, nil
+	case errors.Is(err, follow.ErrBusy):
+		s.Log.Warn("no snapshot taken; the start fails and the next one asks again", "err", err)
+		return true, false, err
+	case err != nil:
 		s.Log.Warn("not started from a snapshot; the ledger is replayed from the genesis", "err", err)
-		return true, false
+		return true, false, nil
 	}
 	s.Log.Info("started from a snapshot", "height", h, "trusted", root.Height, "took", time.Since(start))
-	return true, true
+	return true, true, nil
 }

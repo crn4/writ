@@ -47,6 +47,7 @@ var (
 type App struct {
 	abci.BaseApplication
 	cfg        Config
+	proposal   int64
 	store      *Store
 	pin        *JoinTrust
 	blocks     blockStore
@@ -245,7 +246,11 @@ func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposa
 	if t <= a.time || a.asleep(req.Time) || a.unknownRules(t) != nil {
 		return &abci.ResponsePrepareProposal{}, nil
 	}
-	txs := fit(req.Txs, req.MaxTxBytes)
+	limit := req.MaxTxBytes
+	if a.proposal > 0 {
+		limit = min(limit, a.proposal)
+	}
+	txs := fit(req.Txs, limit)
 	for len(txs) > 0 {
 		errs := a.errsFor(len(txs))
 		if err := a.chain.Propose(txs, t, errs); err != nil {

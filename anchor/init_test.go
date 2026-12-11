@@ -25,6 +25,7 @@ import (
 	"github.com/cometbft/cometbft/p2p"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -556,5 +557,37 @@ func TestAnchorRedialsItsPeers(t *testing.T) {
 	if n := dials.Load() - first; first == 0 || n < 6 {
 		log, _ := os.ReadFile(filepath.Join(tn.Home(0), "anchor.log"))
 		t.Fatalf("the anchor dialed its missing peer %d times in 10 s:\n%s", n, log[max(0, len(log)-3000):])
+	}
+}
+
+func TestProposalBelowLightBytes(t *testing.T) {
+	for _, c := range []struct {
+		light int
+		ok    bool
+	}{
+		{256 << 10, true},
+		{176 << 10, true},
+		{176<<10 - 1, false},
+		{64 << 10, false},
+	} {
+		nc := DefaultNodeConfig(t.TempDir())
+		nc.App.Dir = filepath.Join(t.TempDir(), "writ")
+		nc.Blocks.LightBytes = c.light
+		if err := nc.Validate(); (err == nil) != c.ok || err != nil && !strings.Contains(err.Error(), "blocks.light_bytes") {
+			t.Errorf("light_bytes %d: %v", c.light, err)
+		}
+		if !c.ok {
+			continue
+		}
+		if got := nc.comet(t.TempDir()).Mempool.MaxTxBytes; got != 160<<10 {
+			t.Errorf("the mempool takes %d", got)
+		}
+		app, err := nc.newApp(fold.Ed25519P256{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if app.proposal != int64(c.light-16<<10+8) {
+			t.Errorf("light_bytes %d: a proposal of %d bytes", c.light, app.proposal)
+		}
 	}
 }

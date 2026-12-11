@@ -433,26 +433,26 @@ MUTANTS = {
     "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, baseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
     "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
     "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
-    "bootAtOrAboveRoot": [("snapstart/snapstart.go", "\tif first.Height >= below || first.Size > max {", "\tif first.Height > below || first.Size > max {")],
-    "bootNoSizeCap": [("snapstart/snapstart.go", " || first.Size > max {", " {")],
-    "bootNoMarker": [("follow/boot.go", "\tif err := os.WriteFile(b.marker(), nil, 0o600); err != nil {\n\t\treturn 0, err\n\t}\n", "")],
+    "bootAtOrAboveRoot": [("snapstart/snapstart.go", "\tif first.Height >= below {", "\tif first.Height > below {")],
+    "bootNoSizeCap": [("snapstart/snapstart.go", "\tif first.Size > max {", "\tif false {")],
+    "bootNoMarker": [("follow/boot.go", "\tif err := os.WriteFile(b.marker(), nil, 0o600); err != nil {\n\t\treturn 0, errors.Join(ErrInstall, err)\n\t}\n", "")],
     "bootMarkerDeferred": [("follow/boot.go", "\tsources := make([]Through, len(b.Sources))\n", "\tdefer os.Remove(b.marker())\n\tsources := make([]Through, len(b.Sources))\n")],
     "bootAnyAppHashLength": [("snapstart/snapstart.go", "\tif len(next.Header.AppHash) != sha256.Size {", "\tif len(next.Header.AppHash) != sha256.Size && false {")],
     "bootPieceHeight": [("snapstart/snapstart.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
     "bootPieceSize": [("snapstart/snapstart.go", " || p.Size != first.Size || ", " || ")],
     "bootPieceOverrun": [("snapstart/snapstart.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
-    "bootFirstSourceOnly": [("follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {\n\t\t\tbreak\n\t\t}", "\t\tos.RemoveAll(b.staging())\n\t\tbreak")],
+    "bootFirstSourceOnly": [("follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tos.RemoveAll(b.staging())\n\t\tif true {")],
     "bootAnyNextSet": [("snapstart/snapstart.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
     "phoneBootNoTrust": [("agent/mobile/mobile.go", "\t\tr.trust = trust\n\t\tif err := saveRoot(c.dir, r); err != nil {", "\t\tif err := saveRoot(c.dir, r); err != nil {")],
-    "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n", "")],
+    "phoneBootOff": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tif booted, err = c.boot(&r); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n", "")],
     "phoneBootNoSave": [("agent/mobile/mobile.go", "\t\tr.trust = trust\n\t\tif err := saveRoot(c.dir, r); err != nil {", "\t\tr.trust = trust\n\t\tif err := error(nil); err != nil {")],
-    "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tbooted = c.boot(&r)", "\tif true || set.Snapshot {\n\t\tbooted = c.boot(&r)")],
+    "phoneSnapshotAlways": [("agent/mobile/mobile.go", "\tif set.Snapshot {\n\t\tif booted, err = c.boot(&r)", "\tif true || set.Snapshot {\n\t\tif booted, err = c.boot(&r)")],
     "bootIgnoresMarker": [("follow/boot.go", "\tif _, err := os.Lstat(b.marker()); err == nil {", "\tif _, err := os.Lstat(b.marker()); err == nil && false {")],
     "bootNoLastBlock": [("snapstart/snapstart.go", "\tif !ok || !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {", "\tif !ok || false && !bytes.Equal(next.Header.LastBlock.Hash, hash[:]) {")],
     "bootUnsigned": [("snapstart/snapstart.go", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil {", "\tif _, err := block.VerifySigned(chainID, &next.Header, &next.Commit, prev); err != nil && false {")],
     "bootInstallBeforeRoot": [("follow/boot.go", "\tif err := pin.trusted(ctx); err != nil {\n\t\treturn 0, err\n\t}\n\tif int64(l.Height()) < b.Root.Height {\n\t\treturn 0, ErrPending\n\t}\n", "\t_ = pin\n")],
-    "bootKeepsStaging": [("follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {", "\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {")],
+    "bootKeepsStaging": [("follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tif ctx.Err() != nil {")],
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "followSwallowsAll": [("cli/cli.go", "\t\tif !errors.Is(err, ErrUnreachable) {\n\t\t\treturn nil, Head{}, err", "\t\tif false {\n\t\t\treturn nil, Head{}, err")],
     "submitTrustsAnchor": [("cli/chain.go", "\t\tcase !ok:\n", "\t\tcase false && !ok:\n")],
@@ -572,7 +572,7 @@ MUTANTS.update({
     "ledgerTickBreaksOnRules": [("ledger/ledger.go", "\th, err := l.chain.Tick(t)\n\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn err\n\t}\n", "\th, err := l.chain.Tick(t)\n")],
     "followApplyAsDiverged": [("follow/follow.go", "\t\t\t\tif errors.Is(err, fold.ErrUpgrade) {\n\t\t\t\t\treturn ErrUpgrade\n\t\t\t\t}\n", "")],
     "followTickRaw": [("follow/follow.go", "\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn ErrUpgrade\n\t}\n\treturn err\n", "\treturn err\n")],
-    "bootTriesEveryAnchorOnRules": [("follow/boot.go", "\t\tif ctx.Err() != nil || errors.Is(err, ErrUpgrade) {", "\t\tif ctx.Err() != nil {")],
+    "bootTriesEveryAnchorOnRules": [("follow/boot.go", "\t\tif Fatal(err) || errors.Is(err, ErrInstall) {", "\t\tif errors.Is(err, ErrInstall) {")],
     "cliGateAnyAnchor": [("cli/chain.go", "\t\tif !ready[a.ID] {", "\t\tif false {")],
     "cliGateOldAnchor": [("cli/chain.go", "\t\tcase v < version:", "\t\tcase v < 0:")],
     "cliNoAnchorGate": [("cli/ops.go", "\t\tif err := b.e.anchorsImplement(b.l, *version); err != nil {", "\t\tif false {")],
@@ -1573,7 +1573,7 @@ SIZED_MUTANTS = {
     "snapshotNoCut": [("anchor/snapserve.go", "\tn = min(n, int64(budget))\n", "\t_ = budget\n")],
     "lightBytesUnchecked": [("anchor/blocks.go", "c.LightBytes < 4<<10 || c.LightBytes > c.MaxBytes || ", "")],
     "lightBytesAboveMax": [("anchor/blocks.go", " || c.LightBytes > c.MaxBytes", "")],
-    "lightBytesDefault": [("anchor/blocks.go", "LightBytes: 64 << 10,", "LightBytes: 4 << 10,")],
+    "lightBytesDefault": [("anchor/blocks.go", "LightBytes: 256 << 10,", "LightBytes: 4 << 10,")],
     "snapshotHeavyReleasedEarly": [("anchor/snapserve.go", "\t\tdefer s.sizer.heavy.Release(src)\n", "\t\ts.sizer.heavy.Release(src)\n")],
     "sizerSumAsMax": [("anchor/blocks.go", "\t\tif total += b.size; total > x.sizer.light {", "\t\tif total = max(total, b.size); total > x.sizer.light {")],
     "sizerExactLightTakes": [("anchor/blocks.go", "\tcase total <= z.light:\n", "\tcase total < z.light:\n")],
@@ -1587,6 +1587,66 @@ MUTANTS["snapshotFullUncapped"] = [("anchor/snapserve.go", "\tn = min(n, int64(b
 MUTANTS["heavyPerSourceDefault"] = [("anchor/blocks.go", "MaxRequests: 16, SourceRequests: 1}", "MaxRequests: 16, SourceRequests: 4}")]
 PACKAGES["heavyPerSourceDefault"] = "anchor:TestBlocksConfigRequests$"
 PACKAGES["snapshotFullUncapped"] = "anchor:Test(SnapshotServedInPieces|SnapshotGoneAfterPrune)$"
+MUTANTS["checkerDropsPending"] = [("fold/check.go", "\tc.hold, c.tail, c.from = len(c.hend) > stale, stale, t\n", "\tc.hold, c.tail, c.from = false, stale, t\n")]
+MUTANTS["checkerKeepsAtOldTime"] = [("fold/check.go", "\t\tp := max(c.hat[i], c.from)\n", "\t\tp := c.hat[i]\n")]
+MUTANTS["checkerKeepsRefused"] = [("fold/check.go", "if e.Decode(tx, &lim) != nil || c.f.Apply(e, p) != nil {\n\t\t\tcontinue\n\t\t}", "if e.Decode(tx, &lim) != nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = c.f.Apply(e, p)")]
+MUTANTS["mempoolTxDefault"] = [("anchor/node.go", "\tcfg.Mempool.MaxTxBytes = maxTxBytes\n", "")]
+MUTANTS["proposalNotWired"] = [("anchor/node.go", "\tapp.proposal = c.proposalBytes()\n", "")]
+PACKAGES["mempoolTxDefault"] = "anchor:TestProposalBelowLightBytes$"
+PACKAGES["proposalNotWired"] = "anchor:TestProposalBelowLightBytes$"
+MUTANTS["checkerCarriesForever"] = [("fold/check.go", "\t\tif i < c.tail {\n", "\t\tif i < 0 {\n")]
+PACKAGES["checkerCarriesForever"] = "fold:TestChecker(CarriesThePoolOneBlock|CarriesOnlyTheNewOnce)$"
+MUTANTS["proposalUncapped"] = [("anchor/app.go", "\tif a.proposal > 0 {\n\t\tlimit = min(limit, a.proposal)\n\t}\n", "")]
+MUTANTS["proposalSlackIgnored"] = [("anchor/node.go", "return int64(c.Blocks.LightBytes - proposalSlack + txFrame)", "return int64(c.Blocks.LightBytes + txFrame)")]
+MUTANTS["proposalFitsAnyTx"] = [("anchor/node.go", "\tif c.Blocks.LightBytes < maxTxBytes+proposalSlack {", "\tif c.Blocks.LightBytes < maxTxBytes {")]
+PACKAGES["proposalUncapped"] = "anchor:TestPrepareCapsTheProposal$"
+PACKAGES["proposalSlackIgnored"] = "anchor:TestProposalBelowLightBytes$"
+PACKAGES["proposalFitsAnyTx"] = "anchor:TestProposalBelowLightBytes$"
+MUTANTS["bootNoRetry"] = [("follow/boot.go", "\t\tif b.Pause <= 0 {\n\t\t\treturn h, errors.Join(ErrBusy, err)", "\t\tif true {\n\t\t\treturn h, errors.Join(ErrBusy, err)")]
+MUTANTS["bootRoundUnbounded"] = [("follow/boot.go", "\tif b.Round > 0 {\n", "\tif false {\n")]
+MUTANTS["bootRetryIgnoresStop"] = [("follow/boot.go", "\t\tif sleep(ctx, jitter(b.Pause, b.Longest, n)) != nil {", "\t\tif sleep(context.Background(), jitter(b.Pause, b.Longest, n)) != nil {")]
+MUTANTS["jitterNoGrowth"] = [("follow/boot.go", "\t\td *= 2\n", "\t\td *= 1\n")]
+MUTANTS["jitterNoCeiling"] = [("follow/boot.go", "\td = min(d, max(longest, pause))\n", "")]
+MUTANTS["largeAsSource"] = [("snapstart/snapstart.go", "\t\treturn nil, 0, ErrLarge\n", "\t\treturn nil, 0, ErrSource\n")]
+PACKAGES.update({name: "follow:Test(BootRetr.*|Jitter|BootRefuses)$" for name in ("bootNoRetry", "bootRoundUnbounded", "bootRetryIgnoresStop", "jitterNoGrowth", "jitterNoCeiling", "largeAsSource")})
+MUTANTS["submitNoDailyHint"] = [("cli/chain.go", "\t\t\tif strings.Contains(reason, fold.ErrDaily.Error()) {\n", "\t\t\tif strings.Contains(reason, fold.ErrDaily.Error()) && false {\n")]
+PACKAGES["submitNoDailyHint"] = "cli:TestSubmitTrustsOnlyTheVerifiedChain$"
+MUTANTS["checkerNoCarryOnCheck"] = [("fold/check.go", "\tc.carry()\n\tlim := c.f.s.Params().Limits\n\te := &c.f.env\n\tif err := e.Decode(tx, &lim); err != nil {", "\tlim := c.f.s.Params().Limits\n\te := &c.f.env\n\tif err := e.Decode(tx, &lim); err != nil {")]
+MUTANTS["checkerResetKeepsHeld"] = [("fold/check.go", "\tc.clear()\n\tc.drop()\n}", "\tc.clear()\n}")]
+PACKAGES.update({name: "fold:Test(Checker.*|CheckAt.*)$" for name in ("checkerNoCarryOnCheck", "checkerResetKeepsHeld")})
+MUTANTS["bootRoundFixed"] = [("follow/boot.go", "b.Round<<min(n, roundGrowth)", "b.Round")]
+MUTANTS["bootRoundUncapped"] = [("follow/boot.go", "b.Round<<min(n, roundGrowth)", "b.Round<<n")]
+MUTANTS["bootMarkerDuringDownload"] = [("follow/boot.go", "\tif err := os.WriteFile(b.marker(), nil, 0o600); err != nil {\n\t\treturn 0, errors.Join(ErrInstall, err)\n\t}\n\th, err = b.build(", "\th, err = b.build(")]
+MUTANTS["bootInstallRetried"] = [("follow/boot.go", "\t\tif Fatal(err) || errors.Is(err, ErrInstall) {", "\t\tif Fatal(err) {")]
+MUTANTS["codeNoBusy"] = [("follow/code.go", "\tcase errors.Is(err, ErrBusy):\n\t\treturn \"busy\"\n", "")]
+PACKAGES.update({name: "follow:Test(Boot.*|Code.*)$" for name in ("bootRoundFixed", "bootRoundUncapped", "bootMarkerDuringDownload", "bootInstallRetried", "codeNoBusy")})
+MUTANTS["cliBootBusyAsReplay"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrBusy) {\n", "\tif errors.Is(err, follow.ErrBusy) && false {\n")]
+PACKAGES["cliBootBusyAsReplay"] = "agent/clichain:TestBootBusyAnchors$"
+MUTANTS["cliInitBusyAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootBusy):\n\t\treturn 0, err\n", "")]
+PACKAGES["cliInitBusyAsReplay"] = "cli:TestChainInit.*"
+MUTANTS["proposalNoFrame"] = [("anchor/node.go", "return int64(c.Blocks.LightBytes - proposalSlack + txFrame)", "return int64(c.Blocks.LightBytes - proposalSlack)")]
+PACKAGES["proposalNoFrame"] = "anchor:TestProposal.*"
+MUTANTS["bootDownVotes"] = [("follow/boot.go", "\t\tcase silent(err):\n", "\t\tcase false:\n")]
+MUTANTS["bootBusyIgnored"] = [("follow/boot.go", "\t\tdefault:\n\t\t\tbusy = true\n", "\t\tdefault:\n\t\t\tunusable = true\n")]
+MUTANTS["bootPendingUnusable"] = [("follow/boot.go", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tunusable = true\n")]
+MUTANTS["bootCheckRetried"] = [("follow/boot.go", "\t\treturn 0, errors.Join(errCheck, err)\n", "\t\treturn 0, err\n")]
+PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootPendingUnusable", "bootCheckRetried")})
+MUTANTS["bootUnusableRetried"] = [("follow/boot.go", "\t\t\tunusable = true\n", "\t\t\tunusable = false\n")]
+PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootDownVotes", "bootBusyIgnored", "bootUnusableRetried")})
+MUTANTS["unfitNoErrNoSnapshot"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}")]
+MUTANTS["unfitNoErrLarge"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrSource, ErrAnswer, ErrTooLong, errCheck}")]
+MUTANTS["unfitNoErrSource"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrAnswer, ErrTooLong, errCheck}")]
+MUTANTS["unfitNoErrAnswer"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrTooLong, errCheck}")]
+MUTANTS["unfitNoErrTooLong"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, errCheck}")]
+MUTANTS["unfitNoErrCheck"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong}")]
+MUTANTS["pendingBeforeUnfit"] = [("follow/boot.go", "\t\tcase unfit(err):\n\t\t\tunusable = true\n\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n\t\tcase unfit(err):\n\t\t\tunusable = true\n")]
+MUTANTS["bootLocalRetried"] = [("follow/boot.go", "\t\treturn 0, errors.Join(ErrInstall, err)\n\t}\n\th, err = b.build(", "\t\treturn 0, err\n\t}\n\th, err = b.build(")]
+PACKAGES.update({name: "follow:TestBoot.*" for name in ("unfitNoErrNoSnapshot", "unfitNoErrLarge", "unfitNoErrSource", "unfitNoErrAnswer", "unfitNoErrTooLong", "unfitNoErrCheck", "pendingBeforeUnfit", "bootLocalRetried")})
+MUTANTS["bootInitRetried"] = [("follow/boot.go", "\tif err := ledger.InitSnapshot(b.staging(), file); err != nil {\n\t\treturn 0, errors.Join(ErrInstall, err)\n", "\tif err := ledger.InitSnapshot(b.staging(), file); err != nil {\n\t\treturn 0, err\n")]
+PACKAGES["bootInitRetried"] = "follow:TestBoot.*"
+PACKAGES["checkerDropsPending"] = "fold:TestChecker(KeepsThePool|KeepsPendingAcrossBlock)$"
+PACKAGES["checkerKeepsAtOldTime"] = "fold:TestCheckerKeepsPendingAcrossBlock$"
+PACKAGES["checkerKeepsRefused"] = "fold:TestCheckerKeepsPendingAcrossBlock$"
 PACKAGES.update({name: "anchor:Test(Sizer.*|BlocksBySize|HeavyPlace.*|SnapshotBySize|ServiceLimitsByPool|ClientsReadLightAnswers|BlocksConfigLightBytes|IndexKeepsBlockSizes|PageCapHoldsPastTheSizes|PageSizeIsTheSumOfItsBlocks|HeavyPlaceCountedPerSource|RequestLimitsFromTheConfig)$" for name in SIZED_MUTANTS})
 
 POOL_MUTANTS = {
@@ -3623,8 +3683,8 @@ MUTANTS["agentNoClearPartial"] = [("agent/chain/chain.go", "\tif cleared, err :=
 MUTANTS["phoneNoClearPartial"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n", "\tcleared, err := false, error(nil)\n")]
 MUTANTS["clearPartialAnyError"] = [("follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); err == nil {")]
 MUTANTS["clearPartialAnyLedger"] = [("follow/boot.go", "\tif _, err := os.Lstat(filepath.Join(dir, ledger.GenesisFile)); !errors.Is(err, os.ErrNotExist) {\n\t\treturn false, err\n\t}\n", "")]
-MUTANTS["phoneClearAfterBoot"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n", "\tbooted := false\n\tif set.Snapshot {\n\t\tbooted = c.boot(&r)\n\t}\n\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
-MUTANTS["agentClearAfterBoot"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tsnap, err := snapshotOf(&p, g, log)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tvar started bool\n\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}\n\t}\n\tif err := ctx.Err(); err != nil {\n\t\treturn nil, err\n\t}\n", "\tsnap, err := snapshotOf(&p, g, log)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tvar started bool\n\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}\n\t}\n\tif err := ctx.Err(); err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
+MUTANTS["phoneClearAfterBoot"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tbooted := false\n\tif set.Snapshot {\n\t\tif booted, err = c.boot(&r); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n", "\tbooted := false\n\tif set.Snapshot {\n\t\tif booted, err = c.boot(&r); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared {\n\t\tc.log.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
+MUTANTS["agentClearAfterBoot"] = [("agent/chain/chain.go", "\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n\tsnap, err := snapshotOf(&p, g, log)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tvar started bool\n\t\tif booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); err != nil {\n\t\t\treturn nil, err\n\t\t} else if started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}\n\t}\n\tif err := ctx.Err(); err != nil {\n\t\treturn nil, err\n\t}\n", "\tsnap, err := snapshotOf(&p, g, log)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tbooted := false\n\tif p.Light.Snapshot && root.Height >= 2 {\n\t\tvar started bool\n\t\tif booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); err != nil {\n\t\t\treturn nil, err\n\t\t} else if started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}\n\t}\n\tif err := ctx.Err(); err != nil {\n\t\treturn nil, err\n\t}\n\tif cleared, err := follow.ClearPartial(filepath.Join(p.Dir, \"ledger\")); err != nil {\n\t\treturn nil, err\n\t} else if cleared {\n\t\tlog.Warn(\"the ledger directory has no genesis; it is removed and built again\")\n\t}\n")]
 PACKAGES["agentClearAfterBoot"] = "agent/relayd:TestRelayStartsFromASnapshot"
 MUTANTS["phoneClearErrorShadowed"] = [("agent/mobile/mobile.go", "\tcleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif err != nil {\n\t\treturn nil, err\n\t}\n", "\tcleared, cerr := follow.ClearPartial(filepath.Join(dir, ledgerDir))\n\tif cerr != nil {\n\t\treturn nil, cerr\n\t}\n")]
 PACKAGES["phoneClearErrorShadowed"] = "agent/mobile:TestPhoneRebuildsALedgerWithoutGenesis"
@@ -3650,7 +3710,9 @@ PACKAGES.update({"phoneSettleErrorReplaces": "agent/mobile:TestRoundSettleError"
 MUTANTS["phoneHeadOnlyOnSuccess"] = [("agent/mobile/mobile.go", "\tif trusted {\n\t\tc.keepHead()\n\t}", "\tif trusted && err == nil {\n\t\tc.keepHead()\n\t}")]
 PACKAGES["phoneHeadOnlyOnSuccess"] = "agent/mobile:TestPhoneSettleReportsAFailedRebuild"
 
-MUTANTS["chainBootIgnoresContext"] = [("agent/chain/start.go", "\ttry, cancel := context.WithTimeout(ctx, s.For)", "\ttry, cancel := context.WithTimeout(context.Background(), s.For)")]
+MUTANTS["chainBootIgnoresContext"] = [("agent/chain/start.go", "\th, err := b.Run(ctx)", "\th, err := b.Run(context.Background())")]
+MUTANTS["chainBootNoRetry"] = [("agent/chain/start.go", "Round: s.For, Pause: s.Pause,", "Round: s.For, Pause: 0,")]
+PACKAGES["chainBootNoRetry"] = "agent/chain:TestOpen.*Snapshot.*"
 PACKAGES["chainBootIgnoresContext"] = "agent/chain:TestOpenStopsTheSnapshotAttemptWithItsContext"
 
 MUTANTS["runOpenIgnoresContext"] = [("agent/run/run.go", "\tch, err := chain.Open(ctx, cp, log)", "\tch, err := chain.Open(context.Background(), cp, log)")]
@@ -3660,7 +3722,7 @@ MUTANTS["chainOpenOnCancelled"] = [("agent/chain/chain.go", "\tif err := ctx.Err
 PACKAGES.update({"runOpenIgnoresContext": "agent/run:TestAgentFromConfig", "relayOpenIgnoresContext": "agent/relayd:TestRelayStartsFromASnapshot",
                  "chainOpenOnCancelled": "agent/chain:TestOpenStopsTheSnapshotAttemptWithItsContext", "memberOpenIgnoresContext": "agent/run:TestPoolMemberMode"})
 
-MUTANTS["strandedStopKeepsRecord"] = [("agent/chain/chain.go", "\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n", "\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n")]
+MUTANTS["strandedStopKeepsRecord"] = [("agent/chain/chain.go", "\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n", "\t\tif err := ctx.Err(); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif err := follow.Unstrand(marker); err != nil {\n\t\t\tlog.Warn(\"removing the record of a snapshot attempt\", \"err\", err)\n\t\t}\n")]
 MUTANTS["bootRunOnStopped"] = [("follow/boot.go", "func (b *Boot) Run(ctx context.Context) (uint64, error) {\n\tif err := ctx.Err(); err != nil {\n\t\treturn 0, err\n\t}\n", "func (b *Boot) Run(ctx context.Context) (uint64, error) {\n")]
 MUTANTS["strandedIgnoresStop"] = [("follow/blocks.go", "\t\t_, err := s.Through(ctx, int64(from), int64(from)+1)", "\t\t_, err := s.Through(context.Background(), int64(from), int64(from)+1)")]
 PACKAGES.update({"strandedStopKeepsRecord": "agent/chain:TestAStoppedStartBelowTheBaseIsTriedAgain", "bootRunOnStopped": "follow:TestBootAfterACrashReplays", "strandedIgnoresStop": "follow:TestStranded"})
@@ -3718,12 +3780,12 @@ MUTANTS["phoneIgnoresSavedRoot"] = [("agent/mobile/mobile.go", "\tc.trust = trus
 MUTANTS["grantFieldsSwapped"] = [("fresh/rule.go", "\tdst = codec.AppendUint(dst, s.Grant.Height)\n\tdst = codec.AppendUint(dst, s.Grant.Time)", "\tdst = codec.AppendUint(dst, s.Grant.Time)\n\tdst = codec.AppendUint(dst, s.Grant.Height)"), ("fresh/rule.go", "\tif g.Height, err = d.Uint(); err != nil {", "\tif g.Time, err = d.Uint(); err != nil {"), ("fresh/rule.go", "\tif g.Time, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {", "\tif g.Height, err = d.Uint(); err != nil || decodeBase(&d, &g.Base) != nil {")]
 PACKAGES.update({"phoneIgnoresSavedRoot": "agent/mobile:TestPhoneKeepsAChainItFollowed", "grantFieldsSwapped": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
 
-MUTANTS["firstBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}", "\t\tif booted, started = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); started {\n\t\t}")]
-MUTANTS["strandedBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif _, started := snap.Boot(ctx, ledgerDir, root); started {\n\t\t\tremoveHead(headPath, log)\n\t\t}", "\t\tif _, started := snap.Boot(ctx, ledgerDir, root); started {\n\t\t}")]
+MUTANTS["firstBootKeepsHead"] = [("agent/chain/chain.go", "\t\tif booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); err != nil {\n\t\t\treturn nil, err\n\t\t} else if started {\n\t\t\tremoveHead(filepath.Join(p.Dir, headFile), log)\n\t\t}", "\t\tif booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, \"ledger\"), root); err != nil {\n\t\t\treturn nil, err\n\t\t} else if started {\n\t\t}")]
+MUTANTS["strandedBootKeepsHead"] = [("agent/chain/chain.go", "\t\t_, started, err := snap.Boot(ctx, ledgerDir, root)\n\t\tif started {\n\t\t\tremoveHead(headPath, log)\n\t\t}", "\t\t_, started, err := snap.Boot(ctx, ledgerDir, root)\n\t\tif started {\n\t\t}")]
 MUTANTS["bootOverALedger"] = [("agent/chain/start.go", "\tif _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false", "\tif _, err := os.Lstat(dir); false && !errors.Is(err, fs.ErrNotExist) {\n\t\treturn false, false")]
 PACKAGES.update({"firstBootKeepsHead": "agent/relayd:TestRelayStartsFromASnapshot", "strandedBootKeepsHead": "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot", "bootOverALedger": "agent/mobile:TestPhoneKeepsAChainItFollowed"})
 
-MUTANTS["phoneBootSavesOnAttempt"] = [("agent/mobile/mobile.go", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\tif started {", "\ttried, started := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\t_ = started\n\tif tried {")]
+MUTANTS["phoneBootSavesOnAttempt"] = [("agent/mobile/mobile.go", "\ttried, started, err := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\tif started {", "\ttried, started, err := c.snapshot().Boot(c.ctx, filepath.Join(c.dir, ledgerDir), trust)\n\t_ = started\n\tif tried {")]
 PACKAGES["phoneBootSavesOnAttempt"] = "agent/mobile:TestPhoneKeepsNoTrustedBlockAfterAFailedSnapshot"
 
 MUTANTS["phoneRosterUnsubscribed"] = [("agent/mobile/mobile.go", "\tc.server = reach.New(c.serverConfig(r))\n\tc.SetOnRoster(c.rosterChanged)\n", "\tc.server = reach.New(c.serverConfig(r))\n")]

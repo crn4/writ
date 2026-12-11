@@ -81,7 +81,7 @@ func TestBridge(t *testing.T) {
 		return td, err
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := runtime.NumGoroutine()
@@ -312,7 +312,7 @@ func TestWaitChangeEndsWhenACoreStarts(t *testing.T) {
 		return td, err
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	woke := make(chan uint64, 1)
@@ -384,7 +384,7 @@ func TestBridgeSystemDNS(t *testing.T) {
 		return td, err
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, mobile.SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	status := func() mobile.Status {

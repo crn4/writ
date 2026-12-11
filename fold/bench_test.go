@@ -3,7 +3,9 @@ package fold
 import (
 	"crypto/rand"
 	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/sig"
@@ -238,4 +240,84 @@ func BenchmarkApplyEnrollP256(b *testing.B) {
 		}
 		n.s.Rollback(m)
 	}
+}
+
+func pool5000(b *testing.B) (*Chain, [][]byte, *net) {
+	n := newNet(b)
+	admins := []string{"A", "B", "C", "D", "E"}
+	for _, a := range admins {
+		n.admin(a, "e"+a, "t1", 2000, 30)
+	}
+	c := NewChain(n.s, must(NewSigCache(Ed25519P256{}, 16)), n.now)
+	n.hold = true
+	for k, a := range admins {
+		for i := range 1000 {
+			name := fmt.Sprintf("n%s%d", strings.ToLower(a), i)
+			n.okErr(n.send(call{author: a, era: "e" + a, kind: op.KindEnroll, sign: []string{name}, body: func(b *op.Body) {
+				b.Enroll = op.Enroll{Node: n.pub(name), WireGuard: [32]byte{byte(i), byte(i >> 8), byte(k), 7}, Owner: op.Owner{Area: path("t1")},
+					Name: []byte(name), Tags: must(op.NewPaths())}
+			}}))
+		}
+	}
+	txs := n.take()
+	recheck(b, c, txs)
+	return c, txs, n
+}
+
+func recheck(b *testing.B, c *Chain, txs [][]byte) {
+	c.ResetPool()
+	for i, tx := range txs {
+		if err := c.Check(tx); err != nil {
+			b.Fatalf("check %d: %v", i, err)
+		}
+	}
+}
+
+func BenchmarkBlockCarriesPool5000(b *testing.B) {
+	c, txs, n := pool5000(b)
+	cycle := func() time.Duration {
+		n.now++
+		start := time.Now()
+		if _, err := c.Finalize(nil, n.now, nil); err != nil {
+			b.Fatal(err)
+		}
+		if err := c.Check(txs[0]); err != ErrCounter {
+			b.Fatal(err)
+		}
+		took := time.Since(start)
+		if len(c.check.ends) != len(txs) {
+			b.Fatalf("carried %d", len(c.check.ends))
+		}
+		recheck(b, c, txs)
+		return took
+	}
+	cycle()
+	var carry time.Duration
+	b.ReportAllocs()
+	for b.Loop() {
+		carry += cycle()
+	}
+	b.ReportMetric(float64(carry.Nanoseconds())/float64(b.N), "carry-ns/op")
+}
+
+func BenchmarkBlockThenRecheckPool5000(b *testing.B) {
+	c, txs, n := pool5000(b)
+	cycle := func() time.Duration {
+		n.now++
+		start := time.Now()
+		if _, err := c.Finalize(nil, n.now, nil); err != nil {
+			b.Fatal(err)
+		}
+		c.ResetPool()
+		took := time.Since(start)
+		recheck(b, c, txs)
+		return took
+	}
+	cycle()
+	var block time.Duration
+	b.ReportAllocs()
+	for b.Loop() {
+		block += cycle()
+	}
+	b.ReportMetric(float64(block.Nanoseconds())/float64(b.N), "block-ns/op")
 }

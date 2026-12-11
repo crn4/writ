@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -97,8 +98,8 @@ func TestBootFromSnapshot(t *testing.T) {
 	if err != nil || h != uint64(at) {
 		t.Fatalf("boot: %d %v", h, err)
 	}
-	if s.pieces < 2 || s.marked != s.pieces {
-		t.Fatalf("%d pieces, %d with the marker", s.pieces, s.marked)
+	if s.pieces < 2 || s.marked != 0 || s.checked == 0 {
+		t.Fatalf("%d pieces, %d with the marker; %d header pages with it", s.pieces, s.marked, s.checked)
 	}
 	l := opened(t, dir)
 	c.same(t, l)
@@ -159,7 +160,7 @@ func TestBootRefuses(t *testing.T) {
 				}
 			}
 		}}, file: honest, height: uint64(at), piece: 1 << 20}, 0, ErrSnapshotHead},
-		{"above the size cap", &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}, uint64(len(honest) - 1), ErrSource},
+		{"above the size cap", &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}, uint64(len(honest) - 1), ErrLarge},
 		{"named as another height", &snapSource{source: &source{c: c}, file: honest, height: uint64(at - 1), piece: 1 << 20}, 0, snapshot.ErrHeader},
 		{"another history signed by the anchors", &snapSource{source: &source{c: fork}, file: forged, height: uint64(at), piece: 1 << 20}, 0, ErrRoot},
 		{"the honest file from a forked source", &snapSource{source: &source{c: fork}, file: honest, height: uint64(at), piece: 1 << 20}, 0, snapshot.ErrHeader},
@@ -222,16 +223,19 @@ func TestBootAfterACrashReplays(t *testing.T) {
 
 type snapSource struct {
 	*source
-	file   []byte
-	height uint64
-	piece  int
-	pieces int
-	err    error
-	lie    bool
-	marker string
-	marked int
-	panics bool
-	change func(n int, p *Piece) error
+	file    []byte
+	height  uint64
+	piece   int
+	pieces  int
+	err     error
+	lie     bool
+	marker  string
+	marked  int
+	panics  bool
+	checked int
+	taken   string
+	pageErr error
+	change  func(n int, p *Piece) error
 }
 
 func (s *snapSource) Piece(_ context.Context, below, height, off uint64) (Piece, error) {
@@ -250,9 +254,6 @@ func (s *snapSource) Piece(_ context.Context, below, height, off uint64) (Piece,
 	case off >= uint64(len(s.file)):
 		return Piece{}, ErrSource
 	}
-	if s.panics {
-		panic("a piece that crashes the client")
-	}
 	end := min(off+uint64(s.piece), uint64(len(s.file)))
 	p := Piece{Height: s.height, Size: uint64(len(s.file)), Data: s.file[off:end]}
 	if s.change != nil {
@@ -261,6 +262,24 @@ func (s *snapSource) Piece(_ context.Context, below, height, off uint64) (Piece,
 		}
 	}
 	return p, nil
+}
+
+func (s *snapSource) Through(ctx context.Context, from, to int64) (Page, error) {
+	if s.pageErr != nil {
+		return Page{}, s.pageErr
+	}
+	if _, err := os.Lstat(s.marker); err == nil {
+		s.checked++
+		if s.panics {
+			panic("a header that crashes the client")
+		}
+		if s.taken != "" {
+			if err := os.MkdirAll(s.taken, 0o700); err != nil {
+				return Page{}, err
+			}
+		}
+	}
+	return s.source.Through(ctx, from, to)
 }
 
 func (c *testChain) boot(t *testing.T, root Trust, sources ...SnapshotSource) (*Boot, string) {
@@ -308,6 +327,7 @@ func TestBootAfterAPanicReplays(t *testing.T) {
 	c.quiet(2)
 	s := &snapSource{source: &source{c: c}, file: c.snapshotAt(at, 0), height: uint64(at), piece: 1 << 20, panics: true}
 	b, dir := c.boot(t, c.trust(c.top), s)
+	s.marker = b.marker()
 	func() {
 		defer func() {
 			if recover() == nil {
@@ -463,14 +483,16 @@ type firstAsked struct {
 	order *[]int
 }
 
+var errDown = &url.Error{Op: "Post", URL: "https://127.0.0.1:1/snapshot", Err: errors.New("connection refused")}
+
 func (f *firstAsked) Through(context.Context, int64, int64) (Page, error) {
 	*f.order = append(*f.order, f.name)
-	return Page{}, errors.New("down")
+	return Page{}, errDown
 }
 
 func (f *firstAsked) Piece(context.Context, uint64, uint64, uint64) (Piece, error) {
 	*f.order = append(*f.order, f.name)
-	return Piece{}, errors.New("down")
+	return Piece{}, errDown
 }
 
 func TestBootShufflesSources(t *testing.T) {
@@ -519,5 +541,257 @@ func TestClearPartial(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestBootRetries(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	busy := errors.New("snapstart: snapshot: 429 Too Many Requests")
+	failing := func(n int, err error) *snapSource {
+		return &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, change: func(i int, _ *Piece) error {
+			if i <= n {
+				return err
+			}
+			return nil
+		}}
+	}
+	for _, tc := range []struct {
+		name   string
+		src    *snapSource
+		pause  time.Duration
+		height uint64
+		want   error
+		pieces int
+	}{
+		{"busy twice, then served", failing(2, busy), time.Millisecond, uint64(at), nil, 3},
+		{"busy without a pause", failing(2, busy), 0, 0, busy, 1},
+		{"gone, then served", failing(1, ErrSnapshotGone), time.Millisecond, uint64(at), nil, 2},
+		{"no snapshot ends the retries", &snapSource{source: &source{c: c}}, time.Millisecond, 0, ErrNoSnapshot, 1},
+		{"too large ends the retries", &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: nil}, time.Millisecond, 0, ErrLarge, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, dir := c.boot(t, c.trust(c.top), tc.src)
+			b.Pause, b.Longest = tc.pause, 4*time.Millisecond
+			if tc.want == ErrLarge {
+				b.Max = uint64(len(file) - 1)
+			}
+			bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			h, err := b.Run(bounded)
+			if h != tc.height || tc.want == nil && err != nil || tc.want != nil && !errors.Is(err, tc.want) || tc.src.pieces != tc.pieces {
+				t.Fatalf("got %d %v after %d pieces, want %d %v after %d", h, err, tc.src.pieces, tc.height, tc.want, tc.pieces)
+			}
+			if tc.want == nil {
+				c.same(t, opened(t, dir))
+			}
+			absent(t, b.staging(), b.marker())
+		})
+	}
+}
+
+func TestBootRetryStops(t *testing.T) {
+	c := busyChain(t)
+	c.quiet(4)
+	var order []int
+	b, dir := c.boot(t, c.trust(c.top-2), &firstAsked{0, &order}, &firstAsked{1, &order})
+	b.Pause, b.Longest = time.Hour, time.Hour
+	waiting := make(chan struct{})
+	b.Failed = func(int, error) { close(waiting) }
+	stop, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		_, err := b.Run(stop)
+		done <- err
+	}()
+	select {
+	case <-waiting:
+	case err := <-done:
+		t.Fatalf("no pause before the end: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("no round failed")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("a retry stopped in its pause: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the pause did not end with the context")
+	}
+	if len(order) != 2 {
+		t.Fatalf("asked %d times", len(order))
+	}
+	absent(t, dir, b.staging(), b.marker())
+}
+
+func TestBootRetryKeepsNoMarkerInItsPause(t *testing.T) {
+	c := busyChain(t)
+	c.quiet(4)
+	var order []int
+	b, _ := c.boot(t, c.trust(c.top-2), &firstAsked{0, &order})
+	b.Pause, b.Longest = time.Millisecond, time.Millisecond
+	rounds := 0
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b.Failed = func(int, error) {
+		if _, err := os.Lstat(b.marker()); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the record of an attempt is there in a pause: %v", err)
+		}
+		if rounds++; rounds == 3 {
+			cancel()
+		}
+	}
+	if _, err := b.Run(stop); !errors.Is(err, context.Canceled) {
+		t.Fatalf("retries: %v", err)
+	}
+}
+
+func TestBootRetryRound(t *testing.T) {
+	c := busyChain(t)
+	c.quiet(4)
+	slow := &slowSource{}
+	b, _ := c.boot(t, c.trust(c.top-2), slow)
+	b.Round, b.Pause, b.Longest = 20*time.Millisecond, time.Millisecond, time.Millisecond
+	stop, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := b.Run(stop); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("slow source: %v", err)
+	}
+	if len(slow.budgets) < 6 {
+		t.Fatalf("a round did not end at its time: asked %d times", len(slow.budgets))
+	}
+	want := []time.Duration{20, 40, 80, 160, 160}
+	for i, w := range want {
+		w *= time.Millisecond
+		if got := slow.budgets[i]; got > w || got < w/2 {
+			t.Fatalf("round %d had %v, want about %v: %v", i, got, w, slow.budgets)
+		}
+	}
+}
+
+type slowSource struct{ budgets []time.Duration }
+
+func (s *slowSource) Through(context.Context, int64, int64) (Page, error) {
+	return Page{}, errors.New("down")
+}
+
+func (s *slowSource) Piece(ctx context.Context, _, _, _ uint64) (Piece, error) {
+	d, _ := ctx.Deadline()
+	s.budgets = append(s.budgets, time.Until(d))
+	<-ctx.Done()
+	return Piece{}, ctx.Err()
+}
+
+func TestJitter(t *testing.T) {
+	for _, c := range []struct {
+		pause, longest time.Duration
+		n              int
+		lo, hi         time.Duration
+	}{
+		{time.Second, 30 * time.Second, 0, 500 * time.Millisecond, time.Second},
+		{time.Second, 30 * time.Second, 3, 4 * time.Second, 8 * time.Second},
+		{time.Second, 30 * time.Second, 10, 15 * time.Second, 30 * time.Second},
+		{time.Second, 30 * time.Second, 1 << 30, 15 * time.Second, 30 * time.Second},
+		{time.Second, 0, 5, 500 * time.Millisecond, time.Second},
+	} {
+		for range 100 {
+			if d := jitter(c.pause, c.longest, c.n); d < c.lo || d > c.hi {
+				t.Fatalf("%v %v %d: %v", c.pause, c.longest, c.n, d)
+			}
+		}
+	}
+}
+
+func TestBootInstallFailureEndsTheRetries(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	s := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20}
+	busy := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: errors.New("snapstart: snapshot: 429 Too Many Requests")}
+	b, dir := c.boot(t, c.trust(c.top), busy, s)
+	s.marker, s.taken = b.marker(), dir
+	b.Pause, b.Longest = time.Hour, time.Hour
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := b.Run(bounded); !errors.Is(err, ErrInstall) || bounded.Err() != nil {
+		t.Fatalf("a ledger put in place by someone else: %v", err)
+	}
+	absent(t, b.marker())
+}
+
+func TestBootRoundVerdict(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	none := func() SnapshotSource { return &snapSource{source: &source{c: c}} }
+	failing := func(err error) SnapshotSource {
+		return &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: err}
+	}
+	down := func() SnapshotSource { return failing(errDown) }
+	busy := func() SnapshotSource { return failing(errors.New("snapstart: snapshot: 429 Too Many Requests")) }
+	for _, tc := range []struct {
+		name    string
+		sources []SnapshotSource
+		final   bool
+	}{
+		{"every anchor without a snapshot", []SnapshotSource{none(), none()}, true},
+		{"one without a snapshot, one down", []SnapshotSource{none(), down()}, true},
+		{"one without a snapshot, one busy", []SnapshotSource{none(), busy()}, false},
+		{"every anchor down", []SnapshotSource{down(), down()}, false},
+		{"one busy, one down", []SnapshotSource{busy(), down()}, false},
+		{"a snapshot that does not check", []SnapshotSource{&snapSource{source: &source{c: c}, file: file, height: uint64(at - 1), piece: 1 << 20}}, true},
+		{"one without a snapshot, one cut off", []SnapshotSource{none(), failing(io.ErrUnexpectedEOF)}, false},
+		{"one without a snapshot, one busy on its headers", []SnapshotSource{none(), &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20,
+			pageErr: errors.New("snapstart: blocks: 429 Too Many Requests")}}, false},
+		{"one without a snapshot, one behind the trusted block", []SnapshotSource{none(), failing(ErrPending)}, false},
+		{"one without a snapshot, one at the trusted block", []SnapshotSource{none(), &snapSource{source: &source{c: c}, file: file, height: uint64(c.top), piece: 1 << 20, lie: true}}, true},
+		{"one without a snapshot, one too long", []SnapshotSource{none(), failing(ErrTooLong)}, true},
+		{"one without a snapshot, one that does not decode", []SnapshotSource{none(), failing(ErrAnswer)}, true},
+		{"one without a snapshot, one whose blocks do not verify", []SnapshotSource{none(), failing(errors.Join(ErrPending, ErrSource))}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, dir := c.boot(t, c.trust(c.top), tc.sources...)
+			b.Pause, b.Longest = time.Hour, time.Hour
+			bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			_, err := b.Run(bounded)
+			if final := bounded.Err() == nil; final != tc.final || err == nil {
+				t.Fatalf("final %v, want %v: %v", final, tc.final, err)
+			}
+			absent(t, dir, b.staging(), b.marker())
+		})
+	}
+}
+
+func TestBootLocalFailureEndsTheRetries(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	for _, tc := range []struct {
+		name  string
+		block func(b *Boot) error
+	}{
+		{"the record of the attempt", func(b *Boot) error { return os.MkdirAll(filepath.Join(b.marker(), "x"), 0o700) }},
+		{"the new ledger", func(b *Boot) error { return os.WriteFile(b.staging(), nil, 0o600) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20}
+			busy := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: errors.New("snapstart: snapshot: 429 Too Many Requests")}
+			b, _ := c.boot(t, c.trust(c.top), busy, s)
+			s.change = func(int, *Piece) error { return tc.block(b) }
+			b.Pause, b.Longest = time.Hour, time.Hour
+			bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			if _, err := b.Run(bounded); !errors.Is(err, ErrInstall) || bounded.Err() != nil {
+				t.Fatalf("%s cannot be written: %v", tc.name, err)
+			}
+		})
 	}
 }

@@ -20,6 +20,8 @@ func Code(err error) string {
 		return "update"
 	case errors.Is(err, ErrDiverged):
 		return "diverged"
+	case errors.Is(err, ErrBusy):
+		return "busy"
 	}
 	return "failed"
 }

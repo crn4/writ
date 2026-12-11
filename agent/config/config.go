@@ -62,6 +62,8 @@ type Light struct {
 	Snapshot    bool     `json:"snapshot"`
 	MaxSnapshot int64    `json:"max_snapshot"`
 	SnapshotFor Duration `json:"snapshot_timeout"`
+	RetryPause  Duration `json:"snapshot_pause"`
+	RetryMax    Duration `json:"snapshot_pause_max"`
 }
 
 type Freshness struct {
@@ -252,7 +254,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Light: Light{TrustPeriod: Duration(30 * 24 * time.Hour), ClockDrift: Duration(60 * time.Second), Timeout: Duration(5 * time.Second),
-			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute)},
+			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute), RetryPause: Duration(time.Second), RetryMax: Duration(30 * time.Second)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(40 * time.Second), Timeout: Duration(5 * time.Second),
 			Lag: Duration(fresh.DefaultLag * time.Second), Window: Duration(24 * time.Hour), PPM: 100, LogEvery: Duration(time.Minute)},
 		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
@@ -338,7 +340,7 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout, f.LogEvery),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Answered(),
 		f.Lag%Duration(time.Second) != 0, !f.LagWithinProtocol(), f.Window%Duration(time.Second) != 0, f.LogEvery%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
-		!pos(lp.Tick, lp.Sweep, lp.Step):
+		!pos(lp.Tick, lp.Sweep, lp.Step), l.RetryPause <= 0, l.RetryMax < l.RetryPause, l.RetryMax > Duration(time.Hour):
 		return ErrInvalid
 	}
 	for _, a := range anchors {

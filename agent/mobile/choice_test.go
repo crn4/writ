@@ -357,7 +357,7 @@ func TestStartStopWithRoutes(t *testing.T) {
 	at := quiet.LocalAddr().(*net.UDPAddr).AddrPort()
 	b, k := withRelay(t, offline(t, 5), at), newKeys(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, GatewaysFile), []byte(gatewaysJSON(gwHex)), 0o600); err != nil {

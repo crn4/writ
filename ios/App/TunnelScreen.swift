@@ -301,6 +301,11 @@ struct PhoneSummary: Equatable {
                            body: "Its trusted block is not on the network's chain. Make a new package on the Mac with writ chain bundle and paste it; this iPhone's history is kept. If a new package does not help, the network was rebuilt: use Start over in Details.",
                            fix: "Paste a new network package")
         }
+        if code == "busy" {
+            return Problem(tone: .warn, title: "The network is busy",
+                           body: "No anchor gave this iPhone the network's history this time (\(reason)). Check that the iPhone is online, then turn the VPN on again in a minute; nothing was saved, so the next start asks again.",
+                           fix: nil)
+        }
         if code == "refused" || code == "conflict" || code == "diverged" {
             return Problem(tone: .error, title: "Start over", body: "This iPhone's copy of the network's history was refused (\(reason)). Start over fetches it again; the keys and the package stay.", fix: ProblemBanner.startOver)
         }

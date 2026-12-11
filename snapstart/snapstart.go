@@ -45,8 +45,11 @@ func Download(ctx context.Context, s Source, below, max uint64) ([]byte, uint64,
 	if err != nil {
 		return nil, 0, err
 	}
-	if first.Height >= below || first.Size > max {
+	if first.Height >= below {
 		return nil, 0, ErrSource
+	}
+	if first.Size > max {
+		return nil, 0, ErrLarge
 	}
 	file := make([]byte, 0, len(first.Data))
 	file = append(file, first.Data...)

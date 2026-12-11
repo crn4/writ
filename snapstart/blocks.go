@@ -19,6 +19,7 @@ var (
 	ErrSource       = errors.New("snapstart: the source's blocks do not verify")
 	ErrNoSnapshot   = errors.New("snapstart: no snapshot below the trusted block")
 	ErrSnapshotGone = errors.New("snapstart: the snapshot is no longer served")
+	ErrLarge        = errors.New("snapstart: the snapshot is larger than this client takes")
 	ErrSnapshotHead = errors.New("snapstart: the snapshot does not match the signed headers")
 	ErrBelowBase    = errors.New("snapstart: the anchor no longer holds the blocks above this ledger's height; a newer trusted block is needed")
 )

@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/cli/chain"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -180,6 +181,7 @@ const (
 	errs
 	commitsAnother
 	badGateway
+	rejectsDaily
 )
 
 func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer) *httptest.Server {
@@ -219,11 +221,14 @@ func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer
 			return
 		}
 		height++
-		code := 0
+		code, reason := 0, "refused"
 		if *a >= rejectsButCommits {
 			code = 7
 		}
-		fmt.Fprintf(w, `{"result":{"check_tx":{"code":%d,"log":"refused"},"tx_result":{"code":0},"height":"%d"}}`, code, height)
+		if *a == rejectsDaily {
+			reason = fold.ErrDaily.Error()
+		}
+		fmt.Fprintf(w, `{"result":{"check_tx":{"code":%d,"log":%q},"tx_result":{"code":0},"height":"%d"}}`, code, reason, height)
 	}))
 	key, err := sh.e.private(signer)
 	if err != nil {
@@ -439,6 +444,7 @@ func TestSubmitTrustsOnlyTheVerifiedChain(t *testing.T) {
 		{"lying", lies, false, "root:1 is not in the verified chain up to block 0; it stays queued"},
 		{"rejected but committed", rejectsButCommits, true, "root:1 applied in block 1"},
 		{"rejected", rejects, false, "root:1 rejected: refused"},
+		{"over the daily limit", rejectsDaily, false, "the daily limit passes at 00:00 UTC; the drafts stay queued"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newShell(t, "a")
@@ -705,6 +711,7 @@ func TestChainInitFromASnapshot(t *testing.T) {
 		{"a snapshot below the trusted block", " -trust 9:" + hash, 7, nil, false, 1, "from the snapshot at block 7", nil},
 		{"no snapshot", " -trust 9:" + hash, 0, nil, false, 1, "replaying from the genesis", nil},
 		{"the chain does not lead to the trusted block", " -trust 9:" + hash, 0, fmt.Errorf("%w: another block", ErrBootRefused), false, 1, "", ErrBootRefused},
+		{"the anchors are busy", " -trust 9:" + hash, 0, fmt.Errorf("%w: 429", ErrBootBusy), false, 1, "", ErrBootBusy},
 		{"a source that is no anchor of the chain", " -trust 9:" + hash, 7, nil, true, 1, "", errBootSource},
 	} {
 		s := newShell(t)

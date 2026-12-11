@@ -20,6 +20,7 @@ func TestCode(t *testing.T) {
 		{ErrRoot, "root"},
 		{ErrConflict, "conflict"},
 		{fmt.Errorf("apply: %w", ErrDiverged), "diverged"},
+		{errors.Join(ErrBusy, errors.New("429")), "busy"},
 		{fmt.Errorf("%w: %w", ErrUpgrade, errors.New("fold")), "update"},
 		{ErrSource, "failed"},
 		{errors.New("follow: the trusted header is older than the trusting period"), "failed"},

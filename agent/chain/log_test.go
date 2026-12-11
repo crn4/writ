@@ -152,8 +152,18 @@ func TestOpenStopsTheSnapshotAttemptWithItsContext(t *testing.T) {
 	var buf bytes.Buffer
 	start := time.Now()
 	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://" + hold.Addr().String()}}, Light: d.Light, Freshness: d.Freshness}
-	if _, err := Open(ctx, p, slog.New(slog.NewTextHandler(&buf, nil))); !errors.Is(err, context.Canceled) {
-		t.Fatalf("a cancelled start: %v\n%s", err, buf.String())
+	opened := make(chan error, 1)
+	go func() {
+		_, err := Open(ctx, p, slog.New(slog.NewTextHandler(&buf, nil)))
+		opened <- err
+	}()
+	select {
+	case err := <-opened:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("a cancelled start: %v\n%s", err, buf.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the snapshot attempt did not stop with its context")
 	}
 	if took := time.Since(start); took > 10*time.Second {
 		t.Fatalf("the snapshot attempt ran %v after its context was cancelled:\n%s", took, buf.String())
@@ -165,7 +175,12 @@ func TestOpenStopsTheSnapshotAttemptWithItsContext(t *testing.T) {
 	}
 	p.Light.SnapshotFor = config.Duration(300 * time.Millisecond)
 	buf.Reset()
-	if _, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil))); err != nil || !strings.Contains(buf.String(), "not started from a snapshot") {
-		t.Fatalf("the next start does not try a snapshot again: %v\n%s", err, buf.String())
+	again, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	if _, err := Open(again, p, slog.New(slog.NewTextHandler(&buf, nil))); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(buf.String(), "asking the anchors again") || strings.Contains(buf.String(), "replayed from the genesis") {
+		t.Fatalf("the next start does not keep asking for a snapshot: %v\n%s", err, buf.String())
+	}
+	if _, err := os.Lstat(filepath.Join(p.Dir, "ledger")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a start that got no snapshot left a ledger: %v", err)
 	}
 }

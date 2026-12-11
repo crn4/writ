@@ -33,7 +33,7 @@ func TestStatusAnchors(t *testing.T) {
 			b := makeBundle(t, g, c.urls, []genesis.Key{genesis.KeyOf(pubOf(&fr))}, 5, [32]byte{1}, pubOf(&srv),
 				netip.MustParseAddrPort("127.0.0.1:51820"), "server.infra.writ.internal")
 			k, dir := newKeys(t), t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false, "loop": {"tick": "50ms", "sweep": "1s", "step": "1s"}}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			addr := address(t, b, k)

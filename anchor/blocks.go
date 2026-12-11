@@ -33,7 +33,7 @@ type BlocksConfig struct {
 }
 
 func DefaultBlocksConfig() BlocksConfig {
-	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20, LightBytes: 64 << 10, MaxRequests: 16, SourceRequests: 1}
+	return BlocksConfig{MaxBlocks: 512, MaxBytes: 4 << 20, LightBytes: 256 << 10, MaxRequests: 16, SourceRequests: 1}
 }
 
 func (c *BlocksConfig) Validate(serviceConns int) error {
