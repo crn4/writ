@@ -14,7 +14,7 @@ import (
 func TestPulseCountsEachHeightOverItsOwnSet(t *testing.T) {
 	head := &fixedHead{h: 6}
 	head.hash[0] = 7
-	p, _, _, _, _ := newPulser(t, head)
+	p, pv, _, _, _ := newPulser(t, head)
 	old, joined := key(t, "old anchor"), key(t, "joined anchor")
 	me := fresh.Anchor{ID: p.id, Key: p.key.Public()}
 	before := []fresh.Anchor{me, {ID: pub(&old).ID(), Key: old.Public()}}
@@ -28,9 +28,15 @@ func TestPulseCountsEachHeightOverItsOwnSet(t *testing.T) {
 		}
 		return nil, false
 	}
+	if pv.LastSignState.Height != 0 {
+		t.Fatalf("the anchor signed a vote at height %d before its first pulse", pv.LastSignState.Height)
+	}
 	p.step()
 	sp := p.cur.Load()
-	if sp == nil || sp.complete {
+	if sp == nil || !slices.ContainsFunc(sp.pulse.Sigs, func(s fresh.Signed) bool { return s.Anchor == p.id }) {
+		t.Fatalf("a member of the set of the head that has signed no vote yet did not sign the head's pulse: %+v", sp)
+	}
+	if sp.complete {
 		t.Fatalf("one of two signatures counted as complete: %+v", sp)
 	}
 	signed := func(k *sig.PrivateKey) fresh.Signed {

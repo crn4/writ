@@ -3540,7 +3540,7 @@ REPLACE_STAND_MUTANTS = {
 MUTANTS.update(REPLACE_STAND_MUTANTS)
 PACKAGES["r1Old"] = "agent/chain:TestPulseThroughAReplacementByTheCLI@stand"
 PACKAGES["pulsePeersFrozen"] = "agent/chain:TestPulseThroughAReplacementOfOneOfTwo@stand"
-PACKAGES["memberSignsAfterVote"] = "agent/chain:TestPulseThroughAReplacementByTheCLI@stand"
+PACKAGES["memberSignsAfterVote"] = "anchor:TestPulseCountsEachHeightOverItsOwnSet"
 MUTANTS["keysAtCurForLastStand"] = [("anchor/app.go", "\tcase h == s.height:\n\t\treturn s.prev, true", "\tcase h == s.height:\n\t\treturn s.cur, true")]
 PACKAGES["keysAtCurForLastStand"] = "agent/chain:TestPulseThroughAReplacementOfOneOfTwo@stand"
 
