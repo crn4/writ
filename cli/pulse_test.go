@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -82,6 +83,9 @@ func (p *pulser) serve(i int, sv served) string {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		if sv.asked != nil {
+			sv.asked.Add(1)
+		}
 		if sv.hang > 0 {
 			select {
 			case <-time.After(sv.hang):
@@ -128,6 +132,7 @@ type served struct {
 	redirect bool
 	clock    uint64
 	as       int
+	asked    *atomic.Int32
 }
 
 func TestPulseFromSeveralAnchors(t *testing.T) {

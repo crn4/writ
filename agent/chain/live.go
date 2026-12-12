@@ -160,6 +160,11 @@ func (l *Live) Reroster(trusted bool) error {
 	return nil
 }
 
+func (l *Live) Refresh() error {
+	st, _ := l.Pinned.Standing()
+	return l.Reroster(st == follow.Trusted)
+}
+
 func (l *Live) NoteTimed(timed bool) bool {
 	if timed && !l.timed {
 		l.HTTP.CloseIdleConnections()

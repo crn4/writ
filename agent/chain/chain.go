@@ -157,6 +157,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	}
 	c.Pinned.SetBase(c.Gate.Granted)
 	c.Pinned.SetLive(c.Gate.Live)
+	c.Gate.SetRefresh(c.Refresh)
 	if c.Gate.Damaged() {
 		log.Warn("the saved freshness round is damaged; starting stale")
 	}

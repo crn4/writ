@@ -279,6 +279,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	}
 	c.Pinned.SetBase(c.Gate.Granted)
 	c.Pinned.SetLive(c.Gate.Live)
+	c.Gate.SetRefresh(c.Refresh)
 	if c.Gate.Damaged() {
 		c.log.Warn("the saved freshness round is damaged; starting stale")
 	}

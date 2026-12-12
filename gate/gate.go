@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"math"
 	"math/big"
 	"net/http"
 	"os"
@@ -119,6 +120,7 @@ type Gate struct {
 	lastRound   time.Time
 	lastPass    bool
 	provisional uint64
+	refresh     func() error
 	tries       []Try
 	told        bool
 	toldAt      uint64
@@ -156,6 +158,12 @@ func (g *Gate) SetEndpoints(endpoints []Entry) {
 		}
 	}
 	g.endpoints, g.tries = slices.Clone(endpoints), next
+}
+
+func (g *Gate) SetRefresh(f func() error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refresh = f
 }
 
 func (g *Gate) Damaged() bool { return g.damaged }
@@ -318,17 +326,48 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	state := g.rule.State()
 	before := state.Append(nil)
 	eps := g.endpoints
+	refresh := g.refresh
 	g.mu.Unlock()
 	order, err := shuffled(len(eps))
 	if err != nil {
 		return false, err
 	}
 	failed := make([]bool, len(eps))
+	gone := make([]bool, len(eps))
 	var newest *fresh.Heard
+	var moved error
 	online := false
-	sum := outcome{firstAt: len(eps)}
-	for _, i := range order {
+	top := height()
+	sum := outcome{firstAt: math.MaxInt}
+	for k := 0; k < len(order); k++ {
+		i := order[k]
 		h, a, m := g.ask(ctx, &eps[i], anchors, height())
+		if at := height(); at > top {
+			top = at
+			var next []Entry
+			var err error
+			anchors, next, err = g.raised(at, refresh, anchors)
+			moved = errors.Join(moved, err)
+			weights = weightsOf(anchors)
+			if next != nil {
+				var displaced []int
+				eps, order, displaced, err = joined(eps, order[:k+1], order[k+1:], next)
+				if err != nil {
+					return false, err
+				}
+				failed = append(failed, make([]bool, len(eps)-len(failed))...)
+				gone = append(gone, make([]bool, len(eps)-len(gone))...)
+				for _, j := range displaced {
+					gone[j] = true
+				}
+			}
+			if m.code == CodeOK && !slices.ContainsFunc(anchors, func(x fresh.Anchor) bool { return x.ID == a.Anchor }) {
+				m = miss{code: CodeStale, class: classNotCounted, err: errLeft}
+				if !gone[i] {
+					g.record(eps[i].Name, m.code, 0)
+				}
+			}
+		}
 		failed[i] = failing(m.code)
 		if m.code != CodeOK {
 			sum.add(i, eps[i].Name, m)
@@ -369,7 +408,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		defer g.mu.Unlock()
 		if online {
 			for i, f := range failed {
-				if j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == eps[i].Name }); f && j >= 0 {
+				if j := slices.IndexFunc(g.tries, func(t Try) bool { return t.Name == eps[i].Name }); f && !gone[i] && j >= 0 {
 					g.tries[j].Fails++
 				}
 			}
@@ -393,8 +432,66 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 	if ctx.Err() == nil {
 		g.report(start, passed, &sum)
 	}
-	return passed, err
+	return passed, errors.Join(err, moved)
 }
+
+func (g *Gate) raised(at uint64, refresh func() error, anchors []fresh.Anchor) ([]fresh.Anchor, []Entry, error) {
+	if set, ok := g.sets(at); ok {
+		anchors = make([]fresh.Anchor, len(set))
+		for i := range set {
+			anchors[i] = set[i].Anchor
+		}
+	}
+	if refresh == nil {
+		return anchors, nil, nil
+	}
+	if err := refresh(); err != nil {
+		return anchors, nil, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return anchors, g.endpoints, nil
+}
+
+func joined(eps []Entry, asked, left []int, next []Entry) ([]Entry, []int, []int, error) {
+	eps = slices.Clone(eps)
+	listed := func(e *Entry) int {
+		return slices.IndexFunc(next, func(n Entry) bool { return n.Name == e.Name })
+	}
+	order := slices.Clone(asked)
+	var displaced []int
+	for _, i := range asked {
+		if j := listed(&eps[i]); j >= 0 && replaced(&eps[i], &next[j]) {
+			displaced = append(displaced, i)
+		}
+	}
+	for _, i := range left {
+		if j := listed(&eps[i]); j >= 0 && !replaced(&eps[i], &next[j]) {
+			eps[i] = next[j]
+			order = append(order, i)
+		}
+	}
+	var added []Entry
+	for _, n := range next {
+		j := len(eps) - 1
+		for j >= 0 && eps[j].Name != n.Name {
+			j--
+		}
+		if j < 0 || replaced(&eps[j], &n) {
+			added = append(added, n)
+		}
+	}
+	more, err := shuffled(len(added))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, j := range more {
+		order = append(order, len(eps)+j)
+	}
+	return append(eps, added...), order, displaced, nil
+}
+
+func replaced(old, cur *Entry) bool { return old.Anchor != (op.KeyID{}) && old.Anchor != cur.Anchor }
 
 func shuffled(n int) ([]int, error) {
 	order := make([]int, n)

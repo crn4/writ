@@ -19,6 +19,7 @@ const (
 	notAfterMargin = 30
 	maxPulseAnswer = 1 << 18
 	pulseRetry     = 300 * time.Millisecond
+	maxPulseHeight = 1 << 62
 )
 
 var ErrNoPulse = errors.New("no pulse signed by more than 2/3 of the anchor set from more than a third of the anchors")
@@ -102,7 +103,7 @@ func gather(l *ledger.Ledger, client *http.Client, urls []string, keys []fresh.A
 			continue
 		}
 		t, ok := pulseTime(l, &a.Pulse)
-		if !ok && a.Pulse.Height > l.Height() {
+		if !ok && a.Pulse.Height > l.Height() && a.Pulse.Height <= maxPulseHeight {
 			ahead = append(ahead, *a)
 			continue
 		}
@@ -161,7 +162,9 @@ func (e *Env) pulseOnce(l *ledger.Ledger, c *chainConfig, pinned []fresh.Anchor,
 			low = min(low, ahead[i].Pulse.Height)
 		}
 		top = max(top, low)
-		_, synced = e.sync(l, top)
+		if _, synced = e.sync(l, top); synced != nil && !errors.Is(synced, ErrUnreachable) {
+			return 0, synced
+		}
 		got = append(got, ahead...)
 	default:
 		return 0, errNoAnswer

@@ -24,6 +24,7 @@ var (
 	errHeadLate    = errors.New("the pulse's block is later than the pulse by more than the clock drift")
 	errBehind      = errors.New("this node does not know the anchors at the pulse's height")
 	errAhead       = errors.New("the pulse is above the blocks this node applied")
+	errLeft        = errors.New("the anchor is not in the set at the head the round climbed to")
 	errLate        = errors.New("the answer came later than the request timeout by this node's continuous clock")
 )
 

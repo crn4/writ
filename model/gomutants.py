@@ -3674,7 +3674,7 @@ PULSE_SET_CHANGE_MUTANTS = {
     "cliClimbToHighest": [("cli/pulse.go", "\t\t\tlow = min(low, ahead[i].Pulse.Height)", "\t\t\tlow = max(low, ahead[i].Pulse.Height)")],
     "followClimbNoSince": [("follow/climb.go", "\tp.f.since = p.open()\n", "")],
     "followHeadNoSince": [("follow/pinned.go", "\t\tp.f.since = p.open()\n", "")],
-    "cliNoClimbAhead": [("cli/pulse.go", "\t\tif !ok && a.Pulse.Height > l.Height() {", "\t\tif false {")],
+    "cliNoClimbAhead": [("cli/pulse.go", "\t\tif !ok && a.Pulse.Height > l.Height() && a.Pulse.Height <= maxPulseHeight {", "\t\tif false {")],
     "cliClimbAheadFirst": [("cli/pulse.go", "\tcase covered(len(got), len(keys)):\n", "\tcase covered(len(got), len(keys)) && len(ahead) == 0:\n")],
 }
 MUTANTS.update(PULSE_SET_CHANGE_MUTANTS)
@@ -3684,6 +3684,34 @@ PACKAGES.update({n: "gate:Test.*" for n in ("gateNoSavedGrant", "gateDriftOption
 PACKAGES["mobileNoLive"] = "agent/mobile:TestPhoneAfterAnAnchorRemoval"
 PACKAGES["cliClimbToHighest"] = "cli:TestPulseFromSeveralAnchors"
 PACKAGES.update({n: "cli:TestPulseFromSeveralAnchors" for n in ("cliNoClimbAhead", "cliClimbAheadFirst")})
+RAISE_MUTANTS = {
+    "gateRaiseKeepsWeights": [("gate/gate.go", "\t\t\tweights = weightsOf(anchors)\n", "")],
+    "gateRaiseKeepsKeys": [("gate/gate.go", "\tif set, ok := g.sets(at); ok {", "\tif set, ok := g.sets(at); ok && false {")],
+    "gateRaiseKeepsEndpoints": [("gate/gate.go", "\t\t\tif next != nil {\n", "\t\t\tif false && next != nil {\n")],
+    "gateRaiseHidesRefreshError": [("gate/gate.go", "\t\t\tmoved = errors.Join(moved, err)\n", "\t\t\t_ = err\n")],
+    "gateRefreshWithoutRaise": [("gate/gate.go", "\t\tif at := height(); at > top {", "\t\tif at := height(); at >= top {")],
+    "gateIdentityByName": [("gate/gate.go", "func replaced(old, cur *Entry) bool { return old.Anchor != (op.KeyID{}) && old.Anchor != cur.Anchor }", "func replaced(old, cur *Entry) bool { return false }")],
+    "gateConfigEntryReplaced": [("gate/gate.go", "func replaced(old, cur *Entry) bool { return old.Anchor != (op.KeyID{}) && old.Anchor != cur.Anchor }", "func replaced(old, cur *Entry) bool { return old.Anchor != cur.Anchor }")],
+    "joinedKeepsRemoved": [("gate/gate.go", "\t\t\teps[i] = next[j]\n\t\t\torder = append(order, i)\n\t\t}\n", "\t\t\teps[i] = next[j]\n\t\t}\n\t\torder = append(order, i)\n")],
+    "gateDisplacedFails": [("gate/gate.go", "; f && !gone[i] && j >= 0 {", "; f && j >= 0 {")],
+    "joinedFirstOccurrence": [("gate/gate.go", "\t\tj := len(eps) - 1\n\t\tfor j >= 0 && eps[j].Name != n.Name {\n\t\t\tj--\n\t\t}\n", "\t\tj := slices.IndexFunc(eps, func(e Entry) bool { return e.Name == n.Name })\n")],
+    "gateLeftNotRecorded": [("gate/gate.go", "\t\t\t\tif !gone[i] {\n\t\t\t\t\tg.record(eps[i].Name, m.code, 0)\n\t\t\t\t}\n", "")],
+    "gateRaiseCountsRemoved": [("gate/gate.go", "\t\t\tif m.code == CodeOK && !slices.ContainsFunc(anchors,", "\t\t\tif false && m.code == CodeOK && !slices.ContainsFunc(anchors,")],
+}
+MUTANTS.update(RAISE_MUTANTS)
+PACKAGES.update({n: "gate:Test.*" for n in RAISE_MUTANTS})
+MUTANTS["chainNoLive"] = [("agent/chain/chain.go", "\tc.Pinned.SetLive(c.Gate.Live)\n", "")]
+PACKAGES["chainNoLive"] = "agent/relayd:TestRelayAfterAnAnchorRemoval"
+MUTANTS["liveRefreshUnpinned"] = [("agent/chain/live.go", "\tst, _ := l.Pinned.Standing()\n\treturn l.Reroster(st == follow.Trusted)\n}\n\nfunc (l *Live) NoteTimed", "\t_, _ = l.Pinned.Standing()\n\treturn l.Reroster(false)\n}\n\nfunc (l *Live) NoteTimed")]
+PACKAGES["liveRefreshUnpinned"] = "agent/chain:TestRefreshPinsUntilTrusted"
+CLI_CLIMB_MUTANTS = {
+    "cliAheadNotRechecked": [("cli/pulse.go", "\t\tgot = append(got, ahead...)\n", "")],
+    "cliClimbErrorRetried": [("cli/pulse.go", "synced != nil && !errors.Is(synced, ErrUnreachable) {", "synced != nil && false {")],
+    "cliClimbErrorAnyFatal": [("cli/pulse.go", "synced != nil && !errors.Is(synced, ErrUnreachable) {", "synced != nil {")],
+    "cliAheadAnyHeight": [("cli/pulse.go", " && a.Pulse.Height <= maxPulseHeight {", " {")],
+}
+MUTANTS.update(CLI_CLIMB_MUTANTS)
+PACKAGES.update({n: "cli:TestPulseClimbedThroughAnAnchorRemoval" for n in CLI_CLIMB_MUTANTS})
 
 FIRST_SNAPSHOT_MUTANTS = {
     "firstSnapshotNever": [("anchor/snap.go", "\tif s.last == 0 && !s.tried || setChanged {", "\tif setChanged {")],
