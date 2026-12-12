@@ -3527,6 +3527,30 @@ PACKAGES.update({name: "agent/clichain:Test(AgedHome|RosterOfTheHome|Classify)" 
 MUTANTS["rosterNotRebuiltOnStand"] = [("agent/chain/live.go", "\tif err := l.rebuild(); err != nil {\n\t\treturn fmt.Errorf(\"anchors", "\tif err := error(nil); err != nil {\n\t\treturn fmt.Errorf(\"anchors")]
 PACKAGES["rosterNotRebuiltOnStand"] = "agent/chain:TestClientWithOnlyTheGenesisAnchorFollowsTheSet@stand"
 
+REPLACE_STAND_MUTANTS = {
+    "r1Old": [
+        ("anchor/app.go", "\tprevSet    []fresh.Anchor\n", "\tprevSet    []fresh.Anchor\n\tlagSet     []fresh.Anchor\n"),
+        ("anchor/app.go", "\ta.prevSet = freshOf(a.s, before)\n", "\ta.prevSet, a.lagSet = a.lagSet, freshOf(a.s, before)\n"),
+    ],
+    "pulsePeersFrozen": [("anchor/node.go", "\tif p == nil || l == n.pulseFrom && n.pulseFrom != nil {\n", "\tif p == nil || n.pulseFrom != nil {\n")],
+    "memberSignsAfterVote": [("anchor/pulse.go",
+        "\tif p.keys != nil {\n\t\tif _, ok := p.keys(uint64(h)); !ok {\n\t\t\treturn nil\n\t\t}\n\t}\n\tnow := p.now()",
+        "\tif p.keys != nil {\n\t\tkeys, ok := p.keys(uint64(h))\n\t\tif !ok || p.gate.lastSigned() == 0 && slices.ContainsFunc(keys, func(k fresh.Anchor) bool { return k.ID == p.id }) {\n\t\t\treturn nil\n\t\t}\n\t}\n\tnow := p.now()")],
+}
+MUTANTS.update(REPLACE_STAND_MUTANTS)
+PACKAGES["r1Old"] = "agent/chain:TestPulseThroughAReplacementByTheCLI@stand"
+PACKAGES["pulsePeersFrozen"] = "agent/chain:TestPulseThroughAReplacementOfOneOfTwo@stand"
+PACKAGES["memberSignsAfterVote"] = "agent/chain:TestPulseThroughAReplacementByTheCLI@stand"
+MUTANTS["keysAtCurForLastStand"] = [("anchor/app.go", "\tcase h == s.height:\n\t\treturn s.prev, true", "\tcase h == s.height:\n\t\treturn s.cur, true")]
+PACKAGES["keysAtCurForLastStand"] = "agent/chain:TestPulseThroughAReplacementOfOneOfTwo@stand"
+
+PULSE_RETRY_MUTANTS = {
+    "pulseGatherNoRetry": [("anchor/pulse.go", "\t\t\tif err != nil && !errors.Is(err, ErrNoPulse) && actx.Err() == nil {\n", "\t\t\tif false {\n")],
+    "pulseGatherRetryAny": [("anchor/pulse.go", "\t\t\tif err != nil && !errors.Is(err, ErrNoPulse) && actx.Err() == nil {\n", "\t\t\tif err != nil {\n")],
+}
+MUTANTS.update(PULSE_RETRY_MUTANTS)
+PACKAGES.update({name: "anchor:TestPulseGatherRetriesATransportErrorOnce" for name in PULSE_RETRY_MUTANTS})
+
 ROSTER_SET_MUTANTS = {
     "chainEntryAnchorDropped": [("agent/chain/live.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, l.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, l.fresh)}")],
     "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],

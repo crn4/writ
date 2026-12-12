@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	mrand "math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -321,6 +322,66 @@ func TestPulseExchange(t *testing.T) {
 	p.keep(6, otherHash, signed(&other, oid, 6, otherHash, 1_800_000_030))
 	if cur := p.cur.Load().pulse; cur.Height != 6 || len(cur.Sigs) != 1 {
 		t.Fatalf("a new head kept old signatures: height %d, %d signatures", cur.Height, len(cur.Sigs))
+	}
+}
+
+type flakyPeer struct {
+	answers [][]byte
+	errs    []error
+	calls   int
+}
+
+func (f *flakyPeer) Ask(context.Context, []byte) ([]byte, error) {
+	i := min(f.calls, len(f.errs)-1)
+	f.calls++
+	return f.answers[i], f.errs[i]
+}
+
+func TestPulseGatherRetriesATransportErrorOnce(t *testing.T) {
+	head := &fixedHead{h: 5}
+	head.hash[0] = 7
+	other := key(t, "other anchor")
+	oid := pub(&other).ID()
+	answer := func(tm uint64) []byte {
+		s, _ := other.Sign(nil, fresh.AppendPulseMessage(nil, []byte(chainID), 5, &head.hash, tm))
+		a := fresh.Answer{Anchor: oid, Pulse: fresh.Pulse{Height: 5, Hash: head.hash, Sigs: []fresh.Signed{{Anchor: oid, Time: tm, Sig: s}}}}
+		return a.Append(nil)
+	}
+	const before, after = 1_800_000_009, 1_800_000_014
+	for _, c := range []struct {
+		name  string
+		errs  []error
+		want  uint64
+		calls int
+	}{
+		{"a closed connection, then an answer", []error{io.EOF, nil}, after, 2},
+		{"a closed connection twice", []error{io.EOF, io.EOF}, before, 2},
+		{"an HTTP status", []error{ErrNoPulse, nil}, before, 1},
+		{"an answer", []error{nil}, after, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, _, _, _, _ := newPulser(t, head)
+			p.keys = func(uint64) ([]fresh.Anchor, bool) {
+				return []fresh.Anchor{{ID: p.id, Key: p.key.Public()}, {ID: oid, Key: other.Public()}}, true
+			}
+			p.step()
+			p.setPeers([]asker{&fakePeer{answer(before)}})
+			p.gather(context.Background(), time.Second)
+			f := &flakyPeer{errs: c.errs}
+			for _, err := range c.errs {
+				b := answer(after)
+				if err != nil {
+					b = nil
+				}
+				f.answers = append(f.answers, b)
+			}
+			p.setPeers([]asker{f})
+			p.gather(context.Background(), time.Second)
+			i := slices.IndexFunc(p.cur.Load().pulse.Sigs, func(s fresh.Signed) bool { return s.Anchor == oid })
+			if i < 0 || p.cur.Load().pulse.Sigs[i].Time != c.want || f.calls != c.calls {
+				t.Fatalf("the neighbour's signature at index %d, want time %d; %d calls, want %d", i, c.want, f.calls, c.calls)
+			}
+		})
 	}
 }
 

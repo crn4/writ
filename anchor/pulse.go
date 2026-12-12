@@ -312,7 +312,11 @@ func (p *pulser) gather(ctx context.Context, timeout time.Duration) {
 				return
 			}
 			actx, cancel := context.WithTimeout(ctx, timeout)
-			b, err := e.Ask(actx, fresh.AppendPeerRequest(nil, &nonce))
+			req := fresh.AppendPeerRequest(nil, &nonce)
+			b, err := e.Ask(actx, req)
+			if err != nil && !errors.Is(err, ErrNoPulse) && actx.Err() == nil {
+				b, err = e.Ask(actx, req)
+			}
 			cancel()
 			if err != nil {
 				return
