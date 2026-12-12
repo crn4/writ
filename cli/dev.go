@@ -165,18 +165,19 @@ func (e *Env) collect(l *ledger.Ledger, q *queue.Queue, revokesOnly, drop bool) 
 			switch {
 			case err != nil:
 				note(a, name, "unreadable: %v", err)
-			case revoked(s, &d.Op):
+			case revoked(s, &d.Op, l.Time()):
 				if revokesOnly {
 					continue
 				}
+				why, _ := revokeDone(s, &d.Op, l.Time())
 				if !drop {
-					note(a, name, "is already applied on the chain; the next submit drops it")
+					note(a, name, "%s; the next submit drops it", why)
 					continue
 				}
 				if err := q.Done(a, name); err != nil {
 					return nil, err
 				}
-				note(a, name, "is already applied on the chain; dropped from the queue")
+				note(a, name, "%s; dropped from the queue", why)
 			case !d.Complete(int(threshold)):
 				note(a, name, "%s", e.Paint.Paint(tint.Warn, "waits for signatures"))
 			default:

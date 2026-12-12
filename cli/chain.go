@@ -662,9 +662,21 @@ func (e *Env) submit() error {
 	var sent []pending
 	var last int64
 	var sendErr error
+	var held string
+	checked := false
 	for _, p := range ps {
 		author := p.d.Op.Author
 		ref := e.nameOf(author) + ":" + p.name
+		if !p.d.Op.Kind.IsRevoke() && !checked {
+			checked = true
+			if held, err = e.revokesHeld(l, sent, last); err != nil {
+				return err
+			}
+		}
+		if held != "" && !p.d.Op.Kind.IsRevoke() {
+			fmt.Fprintf(e.Out, "  %s %s: it waits for %s\n", ref, e.Paint.Paint(tint.Bad, "not sent"), held)
+			continue
+		}
 		if first, ok := failed[author]; ok && !p.d.Op.Kind.IsRevoke() {
 			fmt.Fprintf(e.Out, "  %s %s: %s was rejected\n", ref, e.Paint.Paint(tint.Bad, "not sent"), first)
 			continue
@@ -697,7 +709,7 @@ func (e *Env) submit() error {
 		if errors.Is(err, chain.ErrRPC) {
 			fmt.Fprintf(e.Out, "  %s: an anchor answered with an error (%s); checking the chain\n", ref, printable(answered(err)))
 			sent = append(sent, p)
-			if unknown == "" {
+			if unknown == "" && !p.d.Op.Kind.IsRevoke() {
 				unknown = ref
 			}
 			continue
@@ -741,7 +753,11 @@ func (e *Env) submit() error {
 		case at > 0:
 			fmt.Fprintf(e.Out, "  %s %s in block %d\n", ref, e.Paint.Paint(tint.Good, "applied"), at)
 		default:
-			fmt.Fprintf(e.Out, "  %s %s\n", ref, e.Paint.Paint(tint.Good, "applied"))
+			if why, _ := revokeDone(l.State(), &p.d.Op, l.Time()); why == expiredEra {
+				fmt.Fprintf(e.Out, "  %s %s\n", ref, why)
+			} else {
+				fmt.Fprintf(e.Out, "  %s %s\n", ref, e.Paint.Paint(tint.Good, "applied"))
+			}
 		}
 		if err := q.Done(p.d.Op.Author, p.name); err != nil {
 			return err
@@ -784,24 +800,58 @@ func spread(clients []*chain.Client, first int, tx []byte, done <-chan struct{})
 	}
 }
 
+func (e *Env) revokesHeld(l *ledger.Ledger, sent []pending, last int64) (string, error) {
+	if len(sent) == 0 {
+		return "", nil
+	}
+	if _, err := e.sync(l, uint64(last)); err != nil && !errors.Is(err, ErrUnreachable) {
+		return "", err
+	}
+	for _, p := range sent {
+		if revoked(l.State(), &p.d.Op, l.Time()) {
+			continue
+		}
+		ref := e.nameOf(p.d.Op.Author) + ":" + p.name
+		if p.d.Op.NotAfter <= l.Time() {
+			return fmt.Sprintf("%s, which has expired (its NotAfter has passed): draft the Revoke again, then drop this one with writ queue drop %s", ref, ref), nil
+		}
+		return fmt.Sprintf("%s, which is not in the verified chain yet (if the chain refuses it for good, drop it with writ queue drop %s and draft it again if its target is still in force)", ref, ref), nil
+	}
+	return "", nil
+}
+
 func (e *Env) applied(l *ledger.Ledger, o *op.Op) (uint64, bool) {
 	if o.Kind.IsRevoke() {
-		return 0, revoked(l.State(), o)
+		return 0, revoked(l.State(), o, l.Time())
 	}
 	in, ok := l.Included(o.Author, o.Counter)
 	return in.Height, ok && in.ID == opID(o)
 }
 
-func revoked(s *state.State, o *op.Op) bool {
+func revoked(s *state.State, o *op.Op, head uint64) bool {
+	_, ok := revokeDone(s, o, head)
+	return ok
+}
+
+const expiredEra = "revokes an era that has expired; there is nothing left to revoke"
+
+func revokeDone(s *state.State, o *op.Op, head uint64) (string, bool) {
 	switch o.Kind {
 	case op.KindRevokeEra:
 		x, ok := s.EraByRef(o.Body.RevokeEra.Era)
-		return ok && s.Era(x).ClosedAt != 0
+		switch {
+		case ok && s.Era(x).ClosedAt != 0:
+			return "is already applied on the chain", true
+		case ok && !s.OwnAlive(x, head):
+			return expiredEra, true
+		}
 	case op.KindRevokeSubject:
 		k, ok := s.KeyByID(o.Body.RevokeSubject.Subject)
-		return ok && s.Key(k).RevokedAt != 0
+		if ok && s.Key(k).RevokedAt != 0 {
+			return "is already applied on the chain", true
+		}
 	}
-	return false
+	return "", false
 }
 
 func answered(err error) string {

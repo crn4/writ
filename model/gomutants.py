@@ -158,6 +158,13 @@ MUTANTS = {
     "invitesUnread": [("anchor/node.go", "\tn.boxes.routes(m, n.calls.Read)", "\tn.boxes.routes(m, func(_ int64, h http.HandlerFunc) http.HandlerFunc { return h })")],
     "rpcAnyMethodCallReadsBody": [("anchor/node.go", "if r.Method == http.MethodPost && r.URL.Path == \"/\" {", "if r.URL.Path == \"/\" {")],
     "rpcPathCallReadsBody": [("anchor/node.go", "if r.Method == http.MethodPost && r.URL.Path == \"/\" {", "if r.Method == http.MethodPost {")],
+    "revokesTrustedByAnswer": [("cli/chain.go", "\t\tif revoked(l.State(), &p.d.Op, l.Time()) {\n\t\t\tcontinue", "\t\tif true {\n\t\t\tcontinue")],
+    "revokeOfExpiredEraKept": [("cli/chain.go", "\t\tcase ok && !s.OwnAlive(x, head):", "\t\tcase false:")],
+    "revokesFirstOnly": [("cli/chain.go", "\tfor _, p := range sent {\n\t\tif revoked(", "\tfor _, p := range sent[:1] {\n\t\tif revoked(")],
+    "revokesLastOnly": [("cli/chain.go", "\tfor _, p := range sent {\n\t\tif revoked(", "\tfor _, p := range sent[len(sent)-1:] {\n\t\tif revoked(")],
+    "revokeErrorHoldsCounters": [("cli/chain.go", "\t\t\tif unknown == \"\" && !p.d.Op.Kind.IsRevoke() {", "\t\t\tif unknown == \"\" {")],
+    "revokeExpiryNotNamed": [("cli/chain.go", "\t\tif p.d.Op.NotAfter <= l.Time() {", "\t\tif false {")],
+    "revokesNeverChecked": [("cli/chain.go", "\tchecked := false\n", "\tchecked := true\n")],
     "pulseClockBack": [("anchor/pulse.go", "\tt := max(uint64(max(now.Unix(), 0)), m.last)", "\tt := uint64(max(now.Unix(), 0))")],
     "pulseClockNoLease": [("anchor/pulse.go", "\treturn &mono{path: path, last: lease - leaseAhead, lease: lease}, nil", "\treturn &mono{path: path, lease: lease - lease}, nil")],
     "pulseWhileHeld": [("anchor/pulse.go", "\tif p.held(now) {\n\t\treturn nil\n\t}", "\t_ = now")],
@@ -486,13 +493,13 @@ MUTANTS = {
     "followIgnoresHash": [("ledger/ledger.go", "\tif h != want {\n\t\tl.broken = true\n\t\treturn ErrDiverged", "\tif false {\n\t\tl.broken = true\n\t\treturn ErrDiverged")],
     "followSwallowsAll": [("cli/cli.go", "\t\tif !errors.Is(err, ErrUnreachable) {\n\t\t\treturn nil, Head{}, err", "\t\tif false {\n\t\t\treturn nil, Head{}, err")],
     "submitTrustsAnchor": [("cli/chain.go", "\t\tcase !ok:\n", "\t\tcase false && !ok:\n")],
-    "submitRevokeEraAnyState": [("cli/chain.go", "\t\treturn ok && s.Era(x).ClosedAt != 0", "\t\treturn ok && (s.Era(x).ClosedAt != 0 || true)")],
-    "submitRevokeSubjectAnyState": [("cli/chain.go", "\t\treturn ok && s.Key(k).RevokedAt != 0", "\t\treturn ok && (s.Key(k).RevokedAt != 0 || true)")],
+    "submitRevokeEraAnyState": [("cli/chain.go", "\t\tcase ok && s.Era(x).ClosedAt != 0:", "\t\tcase ok:")],
+    "submitRevokeSubjectAnyState": [("cli/chain.go", "\t\tif ok && s.Key(k).RevokedAt != 0 {", "\t\tif ok && s.Key(k).RevokedAt >= 0 {")],
     "submitAnyOpAtCounter": [("cli/chain.go", "\treturn in.Height, ok && in.ID == opID(o)", "\treturn in.Height, ok")],
     "submitStopsOnAnswer": [("cli/chain.go", "\t\tif errors.Is(err, chain.ErrRPC) {", "\t\tif false {")],
     "submitCountersAfterUnknown": [("cli/chain.go", "\t\tif unknown != \"\" && !p.d.Op.Kind.IsRevoke() {", "\t\tif false {")],
     "queueListDrops": [("cli/dev.go", "\te.collect(l, q, false, false)\n\treturn nil", "\te.collect(l, q, false, true)\n\treturn nil")],
-    "collectResendsApplied": [("cli/dev.go", "\t\t\tcase revoked(s, &d.Op):", "\t\t\tcase false && revoked(s, &d.Op):")],
+    "collectResendsApplied": [("cli/dev.go", "\t\t\tcase revoked(s, &d.Op, l.Time()):", "\t\t\tcase false && revoked(s, &d.Op, l.Time()):")],
     "collectKeepsTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); false && ok && in.ID == opID(&d.Op) {")],
     "queueListDropsCounter": [("cli/dev.go", "\t\t\t\t\t\tif !drop {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied %s", "\t\t\t\t\t\tif false {\n\t\t\t\t\t\t\tnote(a, name, \"is already applied %s")],
     "collectDropsAnyTakenCounter": [("cli/dev.go", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && in.ID == opID(&d.Op) {", "\t\t\t\t\tif in, ok := l.Included(a, c); ok && (in.ID == opID(&d.Op) || true) {")],
@@ -759,6 +766,11 @@ PACKAGES.update({name: "./fresh/" for name in ("ruleNoTimeCheck", "ruleNoLag", "
 PACKAGES.update({name: "gate:Test.*" for name in ("gateNoAnswerSig", "gateRetriesEveryTick", "gateNeverSaves", "gateCountsAhead", "gateFailsOffline", "gateSetsAhead", "gateAheadFails", "gateNoLateDrop", "gateLateAfterCheck", "gateLateBlamesAnchor", "gateReferenceExempt")})
 PACKAGES.update({name: "anchor:TestGuard.*" for name in ("guardDropsEntering", "guardOnFollower")})
 PACKAGES.update({name: "anchor/limit" for name in ("largeBodyReadFirst", "largeBodyAnyRoute", "largeBodyPlacesSwapped", "largeBodyNilPlaces", "bodyDeadlineUncapped", "largeBodyNoPlace", "largeBodyByLengthOnly", "largeBodyKept", "declaredLengthUnchecked", "bodyWaitFixed", "readBytesUnbounded")})
+PACKAGES.update({name: "cli:TestRefusedOrLiedRevokeHoldsTheCounterDrafts|TestEveryRevokeOfTheSubmissionHoldsTheCounterDrafts|TestSubmitHoldsCountersAfterAnUnknownOutcome" for name in ("revokesTrustedByAnswer", "revokesNeverChecked", "revokesFirstOnly", "revokesLastOnly")})
+PACKAGES["revokeExpiryNotNamed"] = "cli:TestRevokePastItsNotAfterNamesItself"
+PACKAGES["revokeErrorHoldsCounters"] = "cli:TestRevokeErrorDoesNotHoldCountersOnceVerified"
+PACKAGES["submitCountersAfterUnknown"] = "cli:TestSubmitHoldsCountersAfterAnUnknownCounterOutcome"
+PACKAGES["revokeOfExpiredEraKept"] = "cli:TestRevokeOfAnExpiredEraLeavesTheQueue"
 PACKAGES.update({name: "anchor:TestRPCBodyOnlyOnACall" for name in ("rpcGetWithBody", "rpcAnyMethodCallReadsBody")})
 PACKAGES["bodyDeadlineNotFromConfig"] = "anchor:TestRequestLimitsFromTheConfig"
 PACKAGES.update({name: "anchor:TestEveryRouteBoundsItsBodyUnread" for name in ("freshUnread", "endpointUnread", "endpointsUnread", "memberUnread", "invitesUnread", "rpcPathCallReadsBody")})
@@ -775,7 +787,7 @@ PACKAGES.update({name: "anchor:TestConfigValidate|TestPaceConfig.*" for name in 
 PACKAGES.update({"timeAheadAccepted": "anchor", "haltIgnored": "anchor", "regenGenesisNotAnchors": "anchor", "exportUnlocked": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({"switchNoVerify": "./cli/", "switchTakesOldDir": "./cli/", "joinAnyChainID": "./cli/", "regenOldSignState": "anchor", "regenForeignKeys": "anchor", "regenAnyExport": "agent/clichain:TestRegenesis", "exportAtSnapshot": "anchor:TestExportAtSnapshot"})
 PACKAGES.update({name: "./cli/" for name in ("followSwallowsAll", "submitTrustsAnchor", "submitRevokeEraAnyState",
-                                         "submitRevokeSubjectAnyState", "submitAnyOpAtCounter", "submitStopsOnAnswer", "submitCountersAfterUnknown", "queueListDrops",
+                                         "submitRevokeSubjectAnyState", "submitAnyOpAtCounter", "submitStopsOnAnswer", "queueListDrops",
                                          "collectResendsApplied", "collectKeepsTakenCounter", "collectDropsAnyTakenCounter", "queueListDropsCounter", "submitFirstAnchorOnly", "submitNoWait", "rootEveryTime",
                                          "rpcDuplicates", "trustHeightWithoutHash", "rootSavedUnconfirmed")})
 PACKAGES.update({name: "anchor" for name in ("anchorSetPerOp", "anchorsNotReset", "recheckKeepsPool", "appHashAliased",

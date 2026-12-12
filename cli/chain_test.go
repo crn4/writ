@@ -49,6 +49,7 @@ type fakeChain struct {
 	seen         [][]byte
 	other        []byte
 	blank        int
+	step         uint64
 }
 
 func (f *fakeChain) Root(_ context.Context, l *ledger.Ledger, k *Link) (Head, error) {
@@ -72,7 +73,7 @@ func (f *fakeChain) Follow(_ context.Context, l *ledger.Ledger, k *Link, need ui
 		f.pending = nil
 	}
 	for ; f.blank > 0; f.blank-- {
-		if err := l.Tick(l.Height()+1, l.Time()+1); err != nil {
+		if err := l.Tick(l.Height()+1, l.Time()+max(f.step, 1)); err != nil {
 			return Head{}, err
 		}
 	}
@@ -183,6 +184,9 @@ const (
 	commitsAnother
 	badGateway
 	rejectsDaily
+	rejectsFirst
+	liesFirst
+	liesSecond
 )
 
 func txCallAsGet(r *http.Request) bool {
@@ -217,8 +221,9 @@ func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer
 		}
 		f.mu.Lock()
 		f.seen = append(f.seen, tx)
+		first, second := len(f.seen) == 1, len(f.seen) == 2
 		f.mu.Unlock()
-		if *a == commits || *a == rejectsButCommits || *a == dropsButCommits || *a == errsButCommits {
+		if *a == commits || *a == rejectsButCommits || *a == dropsButCommits || *a == errsButCommits || (*a == rejectsFirst || *a == liesFirst) && !first || *a == liesSecond && !second {
 			f.add(tx)
 		}
 		if *a == commitsAnother {
@@ -240,7 +245,7 @@ func rpcServerAs(t *testing.T, sh *shell, signer string, f *fakeChain, a *answer
 		}
 		height++
 		code, reason := 0, "refused"
-		if *a >= rejectsButCommits {
+		if *a >= rejectsButCommits && *a != liesFirst && *a != liesSecond && (*a != rejectsFirst || first) {
 			code = 7
 		}
 		if *a == rejectsDaily {
@@ -513,6 +518,130 @@ func TestSubmitRevokes(t *testing.T) {
 	}
 }
 
+func TestRefusedOrLiedRevokeHoldsTheCounterDrafts(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer answer
+		says   string
+	}{
+		{"rejected", rejectsFirst, "rejected"},
+		{"committed by a lie", liesFirst, "committed in block"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newShell(t, "a", "b")
+			f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+			a := commits
+			srv := rpcServerAs(t, s, "anchor", f, &a)
+			writeChain(t, s, chainJSON(srv.URL, nowhere))
+			s.op(grantCmd, "root-key", "a")
+			s.run("chain submit")
+			s.op("revoke-era -as root -target root:1", "root-key")
+			s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+			f.mu.Lock()
+			f.seen = nil
+			f.mu.Unlock()
+			a = c.answer
+			out := s.run("chain submit")
+			f.mu.Lock()
+			sent := len(f.seen)
+			f.mu.Unlock()
+			if !strings.Contains(out, c.says) || !strings.Contains(out, "root:2 not sent: it waits for root:revoke-") || sent != 1 {
+				t.Fatalf("%d sent, a Grant went out before the Revoke was in the verified chain:\n%s", sent, out)
+			}
+			a = commits
+			if out := s.run("chain submit"); strings.Count(out, " applied") != 2 {
+				t.Fatalf("the next submit:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestEveryRevokeOfTheSubmissionHoldsTheCounterDrafts(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer answer
+	}{{"the first Revoke lied about", liesFirst}, {"the second Revoke lied about", liesSecond}} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newShell(t, "a", "b", "c")
+			f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+			a := commits
+			srv := rpcServerAs(t, s, "anchor", f, &a)
+			writeChain(t, s, chainJSON(srv.URL, nowhere))
+			s.op(grantCmd, "root-key", "a")
+			s.op("grant -as root -subject c -label c -caps grant:t1 -limit 1 -term 30d", "root-key", "c")
+			s.run("chain submit")
+			s.op("revoke-era -as root -target root:1", "root-key")
+			s.op("revoke-era -as root -target root:2", "root-key")
+			s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 30d", "root-key", "b")
+			f.mu.Lock()
+			f.seen = nil
+			f.mu.Unlock()
+			a = c.answer
+			out := s.run("chain submit")
+			f.mu.Lock()
+			sent := len(f.seen)
+			f.mu.Unlock()
+			if sent != 2 || !strings.Contains(out, "root:3 not sent: it waits for root:revoke-") {
+				t.Fatalf("%d sent, a Grant went out while a Revoke of the submission was not in the verified chain:\n%s", sent, out)
+			}
+		})
+	}
+}
+
+func TestRevokeErrorDoesNotHoldCountersOnceVerified(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	s.op("revoke-era -as root -target root:1", "root-key")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	a = errsButCommits
+	if out := s.run("chain submit"); strings.Count(out, " applied") != 2 || strings.Contains(out, "not sent") {
+		t.Fatalf("a Revoke the chain applied despite an error answer held the Grant:\n%s", out)
+	}
+}
+
+func TestRevokePastItsNotAfterNamesItself(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	s.op("revoke-subject -as root -subject a", "root-key")
+	f.blank, f.step = 1, 8*86400
+	s.run("chain sync")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 30d", "root-key", "b")
+	a = rejects
+	if out := s.run("chain submit"); !strings.Contains(out, "which has expired (its NotAfter has passed): draft the Revoke again") {
+		t.Fatalf("submit:\n%s", out)
+	}
+}
+
+func TestRevokeOfAnExpiredEraLeavesTheQueue(t *testing.T) {
+	s := newShell(t, "a")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := commits
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.run("chain submit")
+	s.op("revoke-era -as root -target root:1", "root-key")
+	a = rejects
+	f.blank, f.step = 1, 2*86400
+	out := s.run("chain submit")
+	if !strings.Contains(out, "revokes an era that has expired") {
+		t.Fatalf("submit:\n%s", out)
+	}
+	if q := s.run("queue"); strings.Contains(q, "revoke-") {
+		t.Fatalf("the Revoke of an expired era stays queued:\n%s", q)
+	}
+}
+
 func TestPinnedAnchorKey(t *testing.T) {
 	s := newShell(t, "a")
 	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
@@ -703,12 +832,29 @@ func TestSubmitHoldsCountersAfterAnUnknownOutcome(t *testing.T) {
 	a = badGateway
 	sent := len(f.seen)
 	out := s.run("chain submit")
-	if !strings.Contains(out, "root:2 not sent: the outcome of root:revoke-") || len(f.seen) != sent+1 {
+	if !strings.Contains(out, "root:2 not sent: it waits for root:revoke-") || len(f.seen) != sent+1 {
 		t.Fatalf("a counter draft went out after an unknown outcome (%d sent):\n%s", len(f.seen)-sent, out)
 	}
 	a = commits
 	if out := s.run("chain submit"); strings.Count(out, " applied") != 2 {
 		t.Fatalf("after the anchor recovered:\n%s", out)
+	}
+}
+
+func TestSubmitHoldsCountersAfterAnUnknownCounterOutcome(t *testing.T) {
+	s := newShell(t, "a", "b")
+	f := s.asChain(t, chainJSON(nowhere, nowhere+"2"))
+	a := badGateway
+	srv := rpcServerAs(t, s, "anchor", f, &a)
+	writeChain(t, s, chainJSON(srv.URL, nowhere))
+	s.op(grantCmd, "root-key", "a")
+	s.op("grant -as root -subject b -label b -caps grant:t1 -limit 1 -term 1d", "root-key", "b")
+	out := s.run("chain submit")
+	f.mu.Lock()
+	sent := len(f.seen)
+	f.mu.Unlock()
+	if !strings.Contains(out, "root:2 not sent: the outcome of root:1 is not known yet") || sent != 1 {
+		t.Fatalf("a counter draft went out after an unknown outcome (%d sent):\n%s", sent, out)
 	}
 }
 
