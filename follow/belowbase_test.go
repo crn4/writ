@@ -1,11 +1,10 @@
 package follow
 
 import (
-	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -89,56 +88,17 @@ func TestHTTPBlocksStatus(t *testing.T) {
 	}
 }
 
-func TestStranded(t *testing.T) {
+func TestBelowBaseWhenEveryAnswerSaysSo(t *testing.T) {
 	ch := busyChain(t)
-	page, err := encodePage(&cmtPage{Last: ch.top, Blocks: []cmtDelivered{{Header: ch.headers[ch.top], Commit: ch.commits[ch.top], Txs: ch.txs[ch.top]}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	serve := func(status int) *HTTPBlocks {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(status)
-			if status == http.StatusOK {
-				w.Write(page)
-			}
-		}))
-		t.Cleanup(srv.Close)
-		hb, err := NewHTTPBlocks(srv.URL, srv.Client(), time.Second, 1<<20)
+	silent := &source{c: ch, err: &url.Error{Op: "Post", URL: "https://127.0.0.1:1/blocks", Err: errors.New("connection refused")}}
+	for range 20 {
+		p, err := NewPinned(ch.rooted(t), ch.trust(1), []Through{&source{c: ch, err: ErrBelowBase}, silent}, ch.now, trust, drift)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return hb
-	}
-	gone, busy, ok := serve(http.StatusGone), serve(http.StatusServiceUnavailable), serve(http.StatusOK)
-	for _, c := range []struct {
-		name    string
-		sources []*HTTPBlocks
-		want    bool
-	}{
-		{"every anchor below its base", []*HTTPBlocks{gone, gone}, true},
-		{"the others unreachable", []*HTTPBlocks{busy, gone}, true},
-		{"an archive still serves", []*HTTPBlocks{gone, ok}, false},
-		{"none below its base", []*HTTPBlocks{busy, busy}, false},
-		{"no anchors", nil, false},
-	} {
-		if got := Stranded(context.Background(), c.sources, uint64(ch.top-1)); got != c.want {
-			t.Errorf("%s: %v", c.name, got)
+		if _, err := p.Climb(ctx, ch.top); !errors.Is(err, ErrBelowBase) {
+			t.Fatalf("one anchor below its base, the other silent: %v", err)
 		}
-	}
-	hang := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
-		<-r.Context().Done()
-	}))
-	t.Cleanup(hang.Close)
-	slow, err := NewHTTPBlocks(hang.URL, hang.Client(), time.Minute, 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stopped, stop := context.WithCancel(context.Background())
-	time.AfterFunc(100*time.Millisecond, stop)
-	start := time.Now()
-	if Stranded(stopped, []*HTTPBlocks{slow, gone}, uint64(ch.top-1)) || time.Since(start) > 10*time.Second {
-		t.Fatalf("a stopped check: %v", time.Since(start))
 	}
 }
 

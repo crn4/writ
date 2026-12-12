@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -162,6 +163,13 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if fresh {
 		c.log.Info("a new ledger for this network package and these keys", "trusted", n.TrustHeight)
 	}
+	restored, err := follow.Settle(filepath.Join(dir, ledgerDir))
+	if err != nil {
+		return nil, err
+	}
+	if restored {
+		c.log.Warn("a replacement of the ledger was cut short; the old ledger is put back")
+	}
 	cleared, err := follow.ClearPartial(filepath.Join(dir, ledgerDir))
 	if err != nil {
 		return nil, err
@@ -179,23 +187,15 @@ func start(dir string, rawBundle, rawKeys []byte, open OpenTUN, bind conn.Bind, 
 	if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
 		return nil, err
 	}
-	want, marker := follow.Trust{Height: int64(n.TrustHeight), Hash: n.TrustHash}, filepath.Join(dir, strandedFile)
-	if !booted && set.Snapshot && n.TrustHeight >= 2 && n.TrustHeight > c.l.Height() && !follow.StrandTried(marker, want) && c.stranded(c.l.Height()) {
-		c.log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", c.l.Height(), "trusted", n.TrustHeight)
-		if err = follow.Strand(marker, want, filepath.Join(dir, ledgerDir)); err != nil {
-			return nil, errors.Join(err, follow.Unstrand(marker))
-		}
-		_, err = c.boot(&r)
-		if err := follow.Unstrand(marker); err != nil {
-			c.log.Warn("removing the record of a snapshot attempt", "err", err)
-		}
-		if err != nil {
+	if want := trustFor(n, r.trust, c.l.Height()); !booted && set.Snapshot && want.Height >= 2 && want.Height > int64(c.l.Height()) {
+		below := c.l.Height()
+		known, _ := ledgerAnchors(c.l.State())
+		urls := chain.BesideURLs(c.l.State(), c.entry, c.relayPort, c.net.URLs())
+		c.l = nil
+		if c.l, err = c.beside(&r, below, known, urls); err != nil {
 			return nil, err
 		}
 		c.root = r
-		if c.l, err = chain.OpenLedger(filepath.Join(dir, ledgerDir), &n.Genesis); err != nil {
-			return nil, err
-		}
 	}
 	if unverified(&r, c.l.Height()) {
 		c.log.Info("the ledger has no verified head yet; replaying it", "height", c.l.Height())
@@ -239,12 +239,30 @@ func (c *Core) liveConfig() chain.LiveConfig {
 
 func (c *Core) snapshot() *chain.Snapshot {
 	n, s := c.net, &c.set
-	return &chain.Snapshot{Genesis: &n.Genesis, Pins: c.pins, URLs: n.URLs(), Options: anchortls.Options{MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
+	return &chain.Snapshot{Genesis: &n.Genesis, Pins: c.pins, URLs: n.URLs(), Options: anchortls.Options{Dial: snapshotDial, MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
 		Timeout: time.Duration(s.Blocks), MaxAnswer: s.MaxAnswer, Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot),
-		For: time.Duration(s.SnapshotFor), Once: true, Log: c.log}
+		For: time.Duration(s.SnapshotFor), Once: true, Replace: replaceLedger, Log: c.log}
 }
 
-func (c *Core) stranded(from uint64) bool { return c.snapshot().Stranded(c.ctx, from) }
+var (
+	replaceLedger = ledger.Replace
+	ledgerAnchors = gate.Anchors
+	snapshotDial  func(ctx context.Context, network, addr string) (net.Conn, error)
+)
+
+func (c *Core) beside(r *root, below uint64, known []fresh.Anchor, urls []string) (*ledger.Ledger, error) {
+	next := root{identity: r.identity, trust: trustFor(c.net, r.trust, below)}
+	s := c.snapshot()
+	s.URLs = urls
+	replaced, _, err := s.Beside(c.ctx, filepath.Join(c.dir, ledgerDir), next.trust, below, known, func() error { return saveRoot(c.dir, &next) })
+	if err != nil {
+		return nil, err
+	}
+	if replaced {
+		*r = next
+	}
+	return chain.OpenLedger(filepath.Join(c.dir, ledgerDir), &c.net.Genesis)
+}
 
 func (c *Core) boot(r *root) (bool, error) {
 	trust := trustFor(c.net, r.trust, 0)

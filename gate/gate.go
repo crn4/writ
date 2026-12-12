@@ -125,6 +125,7 @@ type Gate struct {
 	tries       []Try
 	told        bool
 	toldAt      uint64
+	unknown     bool
 }
 
 func New(cfg Config, endpoints []Entry, check fresh.HeaderCheck, sets Sets, clock Clock, wall func() time.Time) (*Gate, error) {
@@ -168,6 +169,12 @@ func (g *Gate) SetRefresh(f func() error) {
 }
 
 func (g *Gate) Damaged() bool { return g.damaged }
+
+func (g *Gate) Unknown() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.unknown
+}
 
 func load(path string) (fresh.RuleState, error) {
 	b, err := os.ReadFile(path)
@@ -417,6 +424,7 @@ func (g *Gate) Round(ctx context.Context, anchors []fresh.Anchor, height func() 
 		}
 		passed := g.rule.Round(start, boot, weights, newest)
 		g.lastRound, g.lastPass = g.wall(), passed
+		g.unknown = !passed && sum.answered > 0 && sum.unknown == sum.answered
 		if g.rule.Failed() {
 			g.failedAt, g.failedClock = height(), start
 		}

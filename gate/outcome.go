@@ -19,7 +19,7 @@ var (
 	errDecode      = errors.New("the answer does not decode")
 	errOtherAnchor = errors.New("the answer is signed by another anchor than the entry's")
 	errSignature   = errors.New("the answer's signature does not verify")
-	errPulse       = errors.New("the pulse's signatures do not verify")
+	errPulse       = errors.New("the pulse's signatures do not verify by the anchors this node knows; after a change of the anchor set the node needs a trusted block above the change and a start from a snapshot below it")
 	errHead        = errors.New("the pulse's block does not verify")
 	errHeadLate    = errors.New("the pulse's block is later than the pulse by more than the clock drift")
 	errBehind      = errors.New("this node does not know the anchors at the pulse's height")
@@ -81,6 +81,7 @@ func invalid(err error) miss { return miss{code: CodeInvalid, class: classInvali
 
 type outcome struct {
 	asked, answered, counted int
+	unknown                  int
 	by                       [classes]int
 	first                    string
 	firstAt                  int
@@ -97,6 +98,9 @@ func (o *outcome) add(i int, name string, m miss) {
 		o.answered++
 	}
 	o.by[m.class]++
+	if errors.Is(m.err, errPulse) || errors.Is(m.err, errSignature) {
+		o.unknown++
+	}
 	if i < o.firstAt {
 		o.firstAt, o.first = i, name+": "+strings.TrimPrefix(describe(m.err), name+": ")
 	}

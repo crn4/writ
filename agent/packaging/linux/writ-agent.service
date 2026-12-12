@@ -1,7 +1,7 @@
 [Unit]
 Description=writ agent
-Wants=network-online.target
-After=network-online.target systemd-resolved.service
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target systemd-resolved.service
 
 [Service]
 Type=simple

@@ -23,6 +23,7 @@ var (
 	ErrConflict = errors.New("follow: the anchors signed conflicting headers")
 	ErrExpired  = errors.New("follow: the trusted header is older than the trusting period")
 	ErrAhead    = error(sourceError("follow: a block ahead of the node's clock"))
+	ErrStranded = errors.New("follow: the node cannot reach its trusted block from its ledger; it stops so that the next start takes a snapshot below the trusted block")
 )
 
 type sourceError string
@@ -57,7 +58,7 @@ func first(n int) int {
 
 func Fatal(err error) bool {
 	return errors.Is(err, ErrDiverged) || errors.Is(err, ErrUpgrade) || errors.Is(err, ledger.ErrBroken) || errors.Is(err, ErrConflict) || errors.Is(err, ErrExpired) ||
-		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld)
+		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld) || errors.Is(err, ErrStranded)
 }
 
 func (f *replay) ahead(t block.Time) error {

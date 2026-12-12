@@ -33,6 +33,7 @@ var (
 	ErrCatchUp  = errors.New("ledger: only a catch-up ledger is promoted")
 	ErrSnapshot = errors.New("ledger: the snapshot is not a base for this ledger")
 	ErrExists   = errors.New("ledger: the ledger directory already exists")
+	ErrSwap     = errors.New("ledger: the old ledger could not be put back after a failed replacement; the next start puts it back")
 	errCut      = errors.New("ledger: a torn last record was cut")
 )
 
@@ -396,6 +397,50 @@ func Install(from, to string) error {
 		return err
 	}
 	return osfile.SyncDir(filepath.Dir(to))
+}
+
+var rename = os.Rename
+
+func Replace(from, to string) error {
+	old := to + ".old"
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	if err := osfile.SyncDir(from); err != nil {
+		return err
+	}
+	if err := rename(to, old); err != nil {
+		return err
+	}
+	if err := rename(from, to); err != nil {
+		if back := rename(old, to); back != nil {
+			return errors.Join(ErrSwap, err, back)
+		}
+		return err
+	}
+	if err := osfile.SyncDir(filepath.Dir(to)); err == nil {
+		os.RemoveAll(old)
+	}
+	return nil
+}
+
+func Restore(dir string) (bool, error) {
+	old := dir + ".old"
+	if _, err := os.Lstat(old); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		return false, os.RemoveAll(old)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err := os.Rename(old, dir); err != nil {
+		return false, err
+	}
+	return true, osfile.SyncDir(filepath.Dir(dir))
 }
 
 func InitBase(dir string, base *snapshot.File) error {

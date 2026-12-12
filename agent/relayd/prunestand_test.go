@@ -186,10 +186,18 @@ func TestPrunedAnchorsStand(t *testing.T) {
 	t.Logf("bases: archive %d, by time %d and %d, by bytes %d (window 1 h)", earliest(archive), earliest(1), earliest(2), earliest(3))
 
 	c.WaitHeight(1, c.Height(1)+1)
+	s := run(dirA, urls(1, 2, 3, archive), first, firstHash, true)
+	if s.log.has("started from a snapshot") || s.log.has("no ledger taken from a snapshot") {
+		t.Fatalf("a relay with its old trusted block took a snapshot instead of climbing through the archive: %v", s.log.lines)
+	}
+	if h := height(dirA); h <= old {
+		t.Fatalf("a relay with its old trusted block stayed at %d below the pruned anchors' base", h)
+	}
+	c.WaitHeight(1, c.Height(1)+2)
 	top := c.Height(1) - 1
-	s := run(dirA, urls(1, 2, 3, archive), top, c.BlockHash(1, top), true)
-	if s.log.has("the anchors no longer hold the blocks above the ledger") || s.log.has("started from a snapshot") {
-		t.Fatalf("a relay below the pruned anchors' base did not climb through the archive: %v", s.log.lines)
+	s = run(dirA, urls(1, 2, 3, archive), top, c.BlockHash(1, top), true)
+	if !s.log.has("started from a snapshot beside the ledger below the trusted block") {
+		t.Fatalf("a relay below a new trusted block did not start from a snapshot beside its ledger: %v", s.log.lines)
 	}
 	if h := height(dirA); h < uint64(top) {
 		t.Fatalf("the relay stayed at %d", h)
@@ -240,7 +248,7 @@ func TestPrunedAnchorsStand(t *testing.T) {
 	c.WaitHeight(1, c.Height(1)+1)
 	trusted := c.Height(1) - 1
 	s = run(dirB, urls(1, 2, 3, archive), trusted, c.BlockHash(1, trusted), true)
-	if !s.log.has("the anchors no longer hold the blocks above the ledger") || !s.log.has("started from a snapshot") {
+	if !s.log.has("started from a snapshot beside the ledger below the trusted block") {
 		t.Fatalf("the relay below the base did not start again from a snapshot: %v", s.log.lines)
 	}
 	t.Logf("relay below the base, new trusted block %d: up in %v", trusted, s.up.Round(time.Millisecond))

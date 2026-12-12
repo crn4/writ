@@ -6,10 +6,12 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/agent/clock"
@@ -20,6 +22,7 @@ import (
 	"github.com/crn4/writ/fresh"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/roster"
 )
@@ -30,9 +33,8 @@ var (
 )
 
 const (
-	strandedFile = "ledger.stranded"
-	headFile     = "head"
-	freshFile    = "fresh"
+	headFile  = "head"
+	freshFile = "fresh"
 )
 
 type Params struct {
@@ -43,16 +45,22 @@ type Params struct {
 	Light     config.Light
 	Freshness config.Freshness
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
+	Wall      func() time.Time
 }
 
 type Chain struct {
 	*Live
-	Genesis  *genesis.Genesis
-	ChainID  []byte
-	log      *slog.Logger
-	ask      time.Duration
-	headPath string
-	saved    follow.Saved
+	Genesis       *genesis.Genesis
+	ChainID       []byte
+	log           *slog.Logger
+	ask           time.Duration
+	headPath      string
+	saved         follow.Saved
+	strandable    bool
+	strandedPause time.Duration
+	stopAt        time.Time
+	wall          func() time.Time
+	below         atomic.Bool
 }
 
 func Genesis(path string) (*genesis.Genesis, error) {
@@ -77,6 +85,15 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 		return nil, err
 	}
 	root := follow.Trust{Height: p.Light.TrustHeight, Hash: [32]byte(hash)}
+	wall := p.Wall
+	if wall == nil {
+		wall = time.Now
+	}
+	if restored, err := follow.Settle(filepath.Join(p.Dir, "ledger")); err != nil {
+		return nil, err
+	} else if restored {
+		log.Warn("a replacement of the ledger was cut short; the old ledger is put back")
+	}
 	if cleared, err := follow.ClearPartial(filepath.Join(p.Dir, "ledger")); err != nil {
 		return nil, err
 	} else if cleared {
@@ -103,33 +120,28 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
-	marker := filepath.Join(p.Dir, strandedFile)
-	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) && !follow.StrandTried(marker, root) && snap.Stranded(ctx, l.Height()) && ctx.Err() == nil {
-		log.Warn("the anchors no longer hold the blocks above the ledger; it starts again from a snapshot below the trusted block", "ledger", l.Height(), "trusted", root.Height)
-		if err := follow.Strand(marker, root, ledgerDir); err != nil {
-			return nil, errors.Join(err, follow.Unstrand(marker))
-		}
-		_, started, err := snap.Boot(ctx, ledgerDir, root)
-		if started {
-			removeHead(headPath, log)
-		}
-		if err := follow.Unstrand(marker); err != nil {
-			log.Warn("removing the record of a snapshot attempt", "err", err)
-		}
+	strandable := false
+	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) {
+		known, _ := ledgerAnchors(l.State())
+		snap.URLs = BesideURLs(l.State(), bootFrom(p.Anchors), p.RelayPort, snap.URLs)
+		replaced, busy, err := snap.Beside(ctx, ledgerDir, root, l.Height(), known, func() error { return dropHead(headPath) })
+		strandable = busy
 		if err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if saved, l, err = bind(ledgerDir, headPath, freshPath, g, root, log); err != nil {
-			return nil, err
+		if replaced {
+			if saved, l, err = bind(ledgerDir, headPath, freshPath, g, root, log); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), saved: saved, headPath: headPath, log: log}
+	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), saved: saved, headPath: headPath, log: log, strandable: strandable, strandedPause: time.Duration(p.Light.StrandedPause), wall: wall}
 	lc := p.Light
 	live, sources, tips, endpoints, err := NewLive(LiveConfig{ChainID: c.ChainID, Ledger: l, Pins: snap.Pins, Boot: bootFrom(p.Anchors), RelayPort: p.RelayPort,
 		Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute}, FreshTimeout: time.Duration(p.Freshness.Timeout),
@@ -152,7 +164,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	}
 	if c.Gate, err = gate.New(gate.Config{ChainID: c.ChainID, Rule: p.Freshness.Rule(p.Light.TrustPeriod), Timeout: time.Duration(p.Freshness.Timeout), SavePath: filepath.Join(p.Dir, freshFile), Trusted: uint64(max(p.Light.TrustHeight, 0)), Drift: time.Duration(p.Light.ClockDrift),
 		Log: log, LogEvery: time.Duration(p.Freshness.LogEvery)},
-		endpoints, c.Check, c.Sets, clock.System{}, time.Now); err != nil {
+		endpoints, c.check, c.Sets, clock.System{}, wall); err != nil {
 		return nil, err
 	}
 	c.Pinned.SetBase(c.Gate.Granted)
@@ -168,12 +180,50 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 	if st, err := c.Pinned.Standing(); st == follow.Refused {
 		return false, err
 	}
+	if err := c.checkStranded(); err != nil {
+		return false, err
+	}
 	timed := c.NoteTimed(c.Gate.Timed())
 	h, err := follow.Target(ctx, c.Pinned.Tips(), c.ask)
 	if err != nil || !timed {
 		return false, err
 	}
 	return c.climbed(c.Pinned.Climb(ctx, h))
+}
+
+func (c *Chain) checkStranded() error {
+	if !c.stranded() {
+		c.stopAt = time.Time{}
+		return nil
+	}
+	now := c.wall()
+	if c.stopAt.IsZero() {
+		d := c.strandedPause/2 + rand.N(c.strandedPause/2+1)
+		c.stopAt = now.Add(d)
+		c.log.Warn("the node cannot reach its trusted block from its ledger; it stops after a pause so that the next start takes a snapshot below the trusted block", "pause", d)
+		return nil
+	}
+	if now.Before(c.stopAt) {
+		return nil
+	}
+	return follow.ErrStranded
+}
+
+func (c *Chain) stranded() bool {
+	st, _ := c.Pinned.Standing()
+	return c.strandable && st == follow.Pending && (c.below.Load() || c.Gate.Unknown())
+}
+
+func (c *Chain) noteBelow(err error) {
+	if errors.Is(err, follow.ErrBelowBase) {
+		c.below.Store(true)
+	}
+}
+
+func (c *Chain) check(height uint64, hash [32]byte) (fresh.Head, error) {
+	h, err := c.Check(height, hash)
+	c.noteBelow(err)
+	return h, err
 }
 
 func (c *Chain) climbed(ok bool, err error) (bool, error) {
@@ -295,9 +345,22 @@ func snapshotOf(p *Params, g *genesis.Genesis, log *slog.Logger) (*Snapshot, err
 	for i := range p.Anchors {
 		urls[i] = p.Anchors[i].URL
 	}
-	return &Snapshot{Genesis: g, Pins: pinned, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
+	return &Snapshot{Genesis: g, Pins: pinned, Now: p.Wall, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
 		Timeout: time.Duration(p.Light.Timeout), MaxAnswer: p.Light.MaxAnswer, Trust: time.Duration(p.Light.TrustPeriod), Drift: time.Duration(p.Light.ClockDrift),
-		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Pause: time.Duration(p.Light.RetryPause), Longest: time.Duration(p.Light.RetryMax), Log: log}, nil
+		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Pause: time.Duration(p.Light.RetryPause), Longest: time.Duration(p.Light.RetryMax),
+		Rounds: p.Light.BesideRounds, Replace: replaceLedger, Log: log}, nil
+}
+
+var (
+	replaceLedger = ledger.Replace
+	ledgerAnchors = gate.Anchors
+)
+
+func dropHead(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return osfile.SyncDir(filepath.Dir(path))
 }
 
 func removeHead(path string, log *slog.Logger) {

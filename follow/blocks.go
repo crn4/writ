@@ -1,9 +1,6 @@
 package follow
 
 import (
-	"context"
-	"errors"
-
 	"github.com/crn4/writ/snapstart"
 )
 
@@ -21,18 +18,3 @@ var (
 	DecodePage    = snapstart.DecodePage
 	DecodePiece   = snapstart.DecodePiece
 )
-
-func Stranded(ctx context.Context, sources []*HTTPBlocks, from uint64) bool {
-	below := false
-	for _, s := range sources {
-		if ctx.Err() != nil {
-			return false
-		}
-		_, err := s.Through(ctx, int64(from), int64(from)+1)
-		if err == nil {
-			return false
-		}
-		below = below || errors.Is(err, ErrBelowBase)
-	}
-	return below
-}

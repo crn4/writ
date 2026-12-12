@@ -17,8 +17,9 @@ import (
 )
 
 var (
-	ErrRoot    = errors.New("follow: the anchors signed another block at the trusted height")
-	ErrPending = errors.New("follow: the ledger has not reached the trusted block")
+	ErrRoot        = errors.New("follow: the anchors signed another block at the trusted height")
+	ErrPending     = errors.New("follow: the ledger has not reached the trusted block")
+	ErrAnotherRoot = errors.New("follow: a source gave another block at the trusted height")
 )
 
 type Trust struct {
@@ -316,7 +317,7 @@ func (p *Pinned) climb(ctx context.Context) (*block.Header, error) {
 			if p.spoiled {
 				p.drop()
 			}
-			return nil, fmt.Errorf("%w: %w", ErrPending, err)
+			return nil, p.unreached(err)
 		}
 		p.conflict[p.next] = true
 		p.ignored.Add(1)
@@ -326,9 +327,16 @@ func (p *Pinned) climb(ctx context.Context) (*block.Header, error) {
 		p.next = (p.next + 1) % len(p.sources)
 	}
 	if slices.Contains(p.conflict, false) {
-		return nil, fmt.Errorf("%w: %v", ErrPending, err)
+		return nil, p.unreached(err)
 	}
 	return nil, p.refuse(err)
+}
+
+func (p *Pinned) unreached(err error) error {
+	if slices.Contains(p.conflict, true) {
+		return fmt.Errorf("%w: %w: %v", ErrPending, ErrAnotherRoot, err)
+	}
+	return fmt.Errorf("%w: %w", ErrPending, err)
 }
 
 func (p *Pinned) drop() {
@@ -339,7 +347,7 @@ func (p *Pinned) drop() {
 }
 
 func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (*block.Header, error) {
-	var last, served error
+	var last, served, gone error
 	withheld, below := 0, 0
 	for tries := 0; tries < len(p.sources); {
 		if err := ctx.Err(); err != nil {
@@ -363,7 +371,9 @@ func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (
 			continue
 		}
 		last = err
-		if !errors.Is(err, ErrBelowBase) {
+		if errors.Is(err, ErrBelowBase) {
+			gone = err
+		} else if !silent(err) {
 			served = err
 		}
 		p.next = (p.next + 1) % len(p.sources)
@@ -384,6 +394,9 @@ func (p *Pinned) reach(ctx context.Context, l *ledger.Ledger, to Trust, a aim) (
 	}
 	if below < len(p.sources) && served != nil {
 		return nil, served
+	}
+	if gone != nil {
+		return nil, gone
 	}
 	return nil, last
 }

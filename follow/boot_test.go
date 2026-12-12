@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 	"testing"
 	"time"
 
@@ -483,7 +485,7 @@ type firstAsked struct {
 	order *[]int
 }
 
-var errDown = &url.Error{Op: "Post", URL: "https://127.0.0.1:1/snapshot", Err: errors.New("connection refused")}
+var errDown = &url.Error{Op: "Post", URL: "https://127.0.0.1:1/snapshot", Err: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}}
 
 func (f *firstAsked) Through(context.Context, int64, int64) (Page, error) {
 	*f.order = append(*f.order, f.name)

@@ -3,6 +3,7 @@ package relayd
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/params"
@@ -64,19 +66,29 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	run := func(trusted int64, failing bool) *logLines {
+	hashes := map[int64]string{}
+	run := func(trusted int64, mode string) *logLines {
+		if _, ok := hashes[trusted]; !ok {
+			hashes[trusted] = hex.EncodeToString(c.BlockHash(0, trusted))
+		}
 		cfg := config.DefaultRelay()
 		cfg.Dir, cfg.Genesis = dir, gen
 		cfg.Anchors = []config.Anchor{{URL: c.URL(0)}}
-		cfg.Light.TrustHeight, cfg.Light.TrustHash = trusted, hex.EncodeToString(c.BlockHash(0, trusted))
+		cfg.Light.TrustHeight, cfg.Light.TrustHash = trusted, hashes[trusted]
 		cfg.Light.ClockDrift, cfg.Light.Snapshot = config.Duration(60*time.Second), true
 		cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(12*time.Second), config.Duration(2*time.Second)
 		cfg.Freshness.Lag = config.Duration(8 * time.Second)
 		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 		cfg.Relay.Listen = "127.0.0.1:0"
-		if failing {
+		switch mode {
+		case "large":
 			cfg.Light.MaxSnapshot = 1
+		case "busy", "tried":
+			cfg.Light.SnapshotFor, cfg.Light.BesideRounds = config.Duration(time.Millisecond), 2
+			cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: "https://127.0.0.1:1"})
+			cfg.Loop.Tick, cfg.Loop.Step = config.Duration(50*time.Millisecond), config.Duration(100*time.Millisecond)
 		}
+		cfg.Light.StrandedPause = config.Duration(1500 * time.Millisecond)
 		log := &logLines{}
 		r, err := Open(context.Background(), cfg, slog.New(log))
 		if err != nil {
@@ -85,17 +97,35 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- r.Run(ctx) }()
-		if failing {
-			time.Sleep(2 * time.Second)
-		} else {
-			within(t, 60*time.Second, "relay up", r.Up)
+		switch mode {
+		case "busy", "tried":
+			select {
+			case err := <-done:
+				if !errors.Is(err, follow.ErrStranded) {
+					t.Fatalf("a relay below the base whose anchors gave no snapshot stopped with %v: %v", err, log.lines)
+				}
+			case <-time.After(60 * time.Second):
+				t.Fatalf("a relay below the base whose anchors gave no snapshot kept running: %v", log.lines)
+			}
+			cancel()
+			return log
+		case "large":
+			select {
+			case err := <-done:
+				t.Fatalf("a relay below the base whose attempt cannot pass stopped: %v: %v", err, log.lines)
+			case <-time.After(10 * time.Second):
+			}
+			cancel()
+			<-done
+			return log
 		}
+		within(t, 60*time.Second, "relay up", r.Up)
 		cancel()
 		<-done
 		return log
 	}
 	first := c.Height(0) - 1
-	run(first, false)
+	run(first, "up")
 	l, err := ledger.Open(filepath.Join(dir, "ledger"), fold.Ed25519P256{})
 	if err != nil {
 		t.Fatal(err)
@@ -118,35 +148,51 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	}
 	c.WaitHeight(0, c.Height(0)+1)
 	stuck := c.Height(0) - 1
-	if log := run(stuck, true); !log.has("the anchors no longer hold the blocks above the ledger") || log.has("started from a snapshot") {
+	kept := func() {
+		t.Helper()
+		l, err := ledger.Open(filepath.Join(dir, "ledger"), fold.Ed25519P256{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if l.Height() != old {
+			t.Fatalf("a failed attempt left the ledger at %d, want %d", l.Height(), old)
+		}
+	}
+	const stays = "no ledger taken from a snapshot; the ledger stays below the trusted block"
+	if log := run(stuck, "busy"); !log.has(stays) || log.has("started from a snapshot") {
 		t.Fatalf("the first start below the base with a snapshot it cannot take: %v", log.lines)
 	}
-	if log := run(stuck, true); !log.has("the anchors no longer hold the blocks above the ledger") {
+	kept()
+	if _, err := os.Stat(filepath.Join(dir, "head")); err != nil {
+		t.Fatalf("a failed attempt removed the saved head: %v", err)
+	}
+	if log := run(stuck, "large"); !log.has(stays) {
 		t.Fatalf("a snapshot that failed without a crash is not tried at the next start: %v", log.lines)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "ledger.stranded"), []byte(fmt.Sprintf("%d:%s\n", stuck, hex.EncodeToString(c.BlockHash(0, stuck)))), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ledger.tried"), []byte(fmt.Sprintf("%d:%s:0:true\n", stuck, hashes[stuck])), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if log := run(stuck, true); log.has("the anchors no longer hold the blocks above the ledger") {
-		t.Fatalf("an attempt the client died in is tried again for the same trusted block: %v", log.lines)
+	if log := run(stuck, "tried"); log.has(stays) || !log.has("the last attempt to take a ledger from a snapshot did not finish") {
+		t.Fatalf("an attempt the client died in is tried again in the next start: %v", log.lines)
 	}
+	kept()
 	grant()
 	c.WaitHeight(0, c.Height(0)+2)
-	log := run(c.Height(0)-1, false)
-	if !log.has("the anchors no longer hold the blocks above the ledger") || !log.has("started from a snapshot") {
+	log := run(c.Height(0)-1, "up")
+	if !log.has("started from a snapshot beside the ledger below the trusted block") || log.has("the trusted block is not the one") {
 		t.Fatalf("the relay below the base did not start again from a snapshot: %v", log.lines)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ledger", ledger.SnapshotFile)); err != nil {
 		t.Fatal(err)
 	}
 	dir = t.TempDir()
-	log = run(c.Height(0)-1, true)
-	if n := slices.IndexFunc(log.lines, func(l string) bool { return strings.HasPrefix(l, "the anchors no longer hold") }); n >= 0 {
+	log = run(c.Height(0)-1, "large")
+	if n := slices.IndexFunc(log.lines, func(l string) bool { return strings.Contains(l, "the ledger stays below the trusted block") }); n >= 0 {
 		t.Fatalf("a new relay whose snapshot start failed tried it again in the same start: %v", log.lines)
 	}
 }
 
-func TestRelayAboveItsLedgerClimbsWhileTheBlocksAreHeld(t *testing.T) {
+func TestRelayAboveItsLedgerStartsBesideFromASnapshot(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
@@ -201,9 +247,22 @@ func TestRelayAboveItsLedgerClimbsWhileTheBlocksAreHeld(t *testing.T) {
 		return log
 	}
 	run(4)
-	c.WaitHeight(0, c.Height(0)+1)
+	c.WaitHeight(0, c.Height(0)+3)
 	log := run(c.Height(0) - 1)
-	if log.has("the anchors no longer hold the blocks above the ledger") || log.has("started from a snapshot") {
-		t.Fatalf("a relay whose blocks are held started again from a snapshot: %v", log.lines)
+	if !log.has("started from a snapshot beside the ledger below the trusted block") || log.has("the trusted block is not the one") {
+		t.Fatalf("a relay below a new trusted block did not start from a snapshot beside its ledger: %v", log.lines)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ledger", ledger.SnapshotFile)); err != nil {
+		t.Fatal(err)
+	}
+	l, err := ledger.Open(filepath.Join(dir, "ledger"), fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "head")); err != nil {
+		t.Fatal(err)
+	}
+	if log := run(int64(l.Height())); log.mentions("snapshot") || log.has("the trusted block is not the one") {
+		t.Fatalf("a relay whose ledger is at the trusted block took a snapshot: %v", log.lines)
 	}
 }

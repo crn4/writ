@@ -29,7 +29,7 @@ import (
 	"github.com/crn4/writ/sig"
 )
 
-func TestAStoppedStartBelowTheBaseIsTriedAgain(t *testing.T) {
+func TestAStoppedStartBelowTheTrustedBlockIsTriedAgain(t *testing.T) {
 	g := testGenesis()
 	s := sha256.Sum256([]byte("fresh"))
 	key, err := sig.NewPrivateKey(sig.Ed25519, s[:])
@@ -89,17 +89,22 @@ func TestAStoppedStartBelowTheBaseIsTriedAgain(t *testing.T) {
 	if _, err := Open(ctx, p, slog.New(slog.DiscardHandler)); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a start stopped below the base: %v", err)
 	}
-	if _, err := os.Lstat(filepath.Join(p.Dir, strandedFile)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("a stopped start left the record of its attempt: %v", err)
+	for _, name := range []string{"ledger.tried", "ledger.new", "ledger.old"} {
+		if _, err := os.Lstat(filepath.Join(p.Dir, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a stopped start left %s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(p.Dir, "ledger", "genesis.json")); err != nil {
+		t.Fatalf("a stopped start did not keep the ledger: %v", err)
 	}
 	hang.Store(false)
-	for i := range 2 {
+	for range 2 {
 		var buf bytes.Buffer
 		if _, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil))); err != nil {
 			t.Fatal(err)
 		}
-		if i == 1 && !strings.Contains(buf.String(), "the anchors no longer hold the blocks above the ledger") {
-			t.Fatalf("a ledger below the base is not tried again after a stopped start:\n%s", buf.String())
+		if !strings.Contains(buf.String(), "no ledger taken from a snapshot; the ledger stays below the trusted block") {
+			t.Fatalf("a ledger below the trusted block is not tried again after a stopped start:\n%s", buf.String())
 		}
 	}
 }

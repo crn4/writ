@@ -81,8 +81,8 @@ func saveRoot(dir string, r *root) error {
 }
 
 func wipe(dir string) error {
-	names := []string{rootFile, rootFile + ".tmp", freshFile, freshFile + ".tmp", ledgerDir, ledgerDir + ".new", ledgerDir + ".tried", ledgerDir + ".old", strandedFile}
-	for _, name := range []string{rootFile, freshFile, strandedFile} {
+	names := []string{rootFile, rootFile + ".tmp", freshFile, freshFile + ".tmp", ledgerDir, ledgerDir + ".new", ledgerDir + ".tried", ledgerDir + ".old", ledgerDir + ".refused", strandedFile}
+	for _, name := range []string{rootFile, freshFile, strandedFile, ledgerDir + ".refused", ledgerDir + ".tried"} {
 		left, err := filepath.Glob(filepath.Join(dir, "."+name+".*"))
 		if err != nil {
 			return err

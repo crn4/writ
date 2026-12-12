@@ -787,6 +787,9 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 	if !reach(p, 20*time.Second) || newLedger(p) {
 		t.Fatalf("a newer package after the trusting period: no access or a new ledger: %+v", p.core.Status())
 	}
+	beside := slices.ContainsFunc(thisRun(p.core.Status().Log), func(l string) bool {
+		return strings.Contains(l, "started from a snapshot beside the ledger below the trusted block")
+	})
 	p.core.Stop()
 	after, err := os.ReadFile(filepath.Join(dir, ledgerDir, ledger.BlocksFile))
 	if err != nil {
@@ -797,8 +800,8 @@ func TestPhoneBackAfterTheTrustingPeriod(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := decodeRoot(b)
-	if err != nil || r.trust.Height < h || !bytes.HasPrefix(after, before) {
-		t.Fatalf("root %d (package %d) %v, ledger kept %v", r.trust.Height, h, err, bytes.HasPrefix(after, before))
+	if err != nil || r.trust.Height < h || !beside || bytes.HasPrefix(after, before) {
+		t.Fatalf("root %d (package %d) %v, from a snapshot beside the ledger %v, old ledger kept %v", r.trust.Height, h, err, beside, bytes.HasPrefix(after, before))
 	}
 }
 
@@ -947,7 +950,8 @@ func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	n.c.Start(0)
 	n.c.WaitHeight(0, int64(ledgerAt)+1)
 	deadline := time.Now().Add(90 * time.Second)
-	for counter := uint64(2); ; counter++ {
+	counter := uint64(2)
+	for ; ; counter++ {
 		st, err := n.c.Client(0).Status(context.Background())
 		if err != nil {
 			t.Fatal(err)
@@ -964,40 +968,102 @@ func TestPhoneBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	}
 	n.c.WaitHeight(0, n.c.Height(0)+1)
 	newer := n.c.Height(0) - 1
-	stranded := func(c *Core) bool {
-		return slices.ContainsFunc(thisRun(c.logs.snapshot()), func(l string) bool { return strings.Contains(l, "no longer hold the blocks above the ledger") })
+	nb := n.bundleAt(n.c.URL(0), newer)
+	said := func(c *Core, msg string) bool {
+		return slices.ContainsFunc(thisRun(c.logs.snapshot()), func(l string) bool { return strings.Contains(l, msg) })
 	}
-	marker := filepath.Join(dir, strandedFile)
-	if err := os.WriteFile(marker, []byte(fmt.Sprintf("%d:%s\n", newer, hex.EncodeToString(n.c.BlockHash(0, newer)))), 0o600); err != nil {
+	const stays, skipped, beside = "the ledger stays below the trusted block", "this start keeps the ledger below the trusted block", "started from a snapshot beside the ledger below the trusted block"
+	kept := func(c *Core) {
+		t.Helper()
+		if h := c.l.Height(); h != ledgerAt {
+			t.Fatalf("a failed attempt left the ledger at %d, want %d:\n%s", h, ledgerAt, strings.Join(thisRun(c.logs.snapshot()), "\n"))
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ledgerDir+".tried"), []byte(fmt.Sprintf("%d:%s:0:true\n", newer, hex.EncodeToString(n.c.BlockHash(0, newer)))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	died := n.startPhone(dir, n.bundleAt(n.c.URL(0), newer), &sleepClock{})
-	if stranded(died.core) {
-		t.Fatal("an attempt the phone died in is tried again for the same trusted block")
+	died := n.startPhone(dir, nb, &sleepClock{})
+	if !said(died.core, skipped) || said(died.core, beside) {
+		t.Fatalf("an attempt the phone died in is tried again in the next start:\n%s", strings.Join(thisRun(died.core.logs.snapshot()), "\n"))
 	}
 	died.core.Stop()
-	if err := os.Remove(marker); err != nil {
-		t.Fatal(err)
+	kept(died.core)
+	n.c.Kill(0)
+	busy := n.startPhone(dir, nb, &sleepClock{})
+	if !said(busy.core, stays) || !said(busy.core, "no anchor gave a snapshot") {
+		t.Fatalf("a phone whose anchors give no snapshot:\n%s", strings.Join(thisRun(busy.core.logs.snapshot()), "\n"))
 	}
+	busy.core.Stop()
+	kept(busy.core)
+	n.c.Start(0)
+	n.c.WaitHeight(0, newer+1)
 	fresh := t.TempDir()
 	if err := os.WriteFile(filepath.Join(fresh, SettingsFile), []byte(strings.TrimSuffix(settings, "}")+`, "max_snapshot": 1}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	q := &phone{t: t, addr: address(t, n.bundleAt(n.c.URL(0), newer), n.phone)}
-	failed, err := start(fresh, n.bundleAt(n.c.URL(0), newer), n.phone, netTUN(&q.addr, &q.net), conn.NewStdNetBind(), &sleepClock{})
+	q := &phone{t: t, addr: address(t, nb, n.phone)}
+	failed, err := start(fresh, nb, n.phone, netTUN(&q.addr, &q.net), conn.NewStdNetBind(), &sleepClock{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stranded(failed) || started(failed.logs.snapshot()) {
+	if said(failed, stays) || started(failed.logs.snapshot()) {
 		t.Fatalf("a new phone whose snapshot failed tried it again in the same start:\n%s", strings.Join(failed.logs.snapshot(), "\n"))
 	}
 	failed.Stop()
+	k := anchortest.Key(t, "member after the restart")
+	n.c.WaitHeight(0, n.c.Submit(0, n.c.Grant(&k, counter))+2)
+	newer = n.c.Height(0) - 1
+	before, err := os.ReadFile(filepath.Join(dir, rootFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaceLedger = func(from, to string) error {
+		raw, err := os.ReadFile(filepath.Join(dir, rootFile))
+		if err != nil {
+			return err
+		}
+		if r, err := decodeRoot(raw); err != nil || r.trust.Height != newer {
+			t.Errorf("the root before the swap: %+v %v", r.trust, err)
+		}
+		if err := os.Rename(to, to+".old"); err != nil {
+			return err
+		}
+		return ledger.ErrSwap
+	}
+	t.Cleanup(func() { replaceLedger = ledger.Replace })
+	q = &phone{t: t, addr: address(t, n.bundleAt(n.c.URL(0), newer), n.phone)}
+	if c, err := start(dir, n.bundleAt(n.c.URL(0), newer), n.phone, netTUN(&q.addr, &q.net), conn.NewStdNetBind(), &sleepClock{}); !errors.Is(err, ledger.ErrSwap) {
+		if c != nil {
+			c.Stop()
+		}
+		t.Fatalf("a start whose swap could not put the ledger back: %v", err)
+	}
+	replaceLedger = ledger.Replace
 	again := n.startPhone(dir, n.bundleAt(n.c.URL(0), newer), &sleepClock{})
 	defer again.core.Stop()
+	if !said(again.core, "a replacement of the ledger was cut short") {
+		t.Fatalf("the start after a failed swap did not put the ledger back:\n%s", strings.Join(thisRun(again.core.logs.snapshot()), "\n"))
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, rootFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := decodeRoot(raw); err != nil || r.trust.Height != newer {
+		t.Fatalf("the root saved by a start beside the ledger: %+v %v", r.trust, err)
+	}
 	within(t, 10*time.Second, "the server after a start below the base", func() bool { return again.get(n.srvAddr, 300*time.Millisecond) })
-	logs := thisRun(again.core.logs.snapshot())
-	if !slices.ContainsFunc(logs, func(l string) bool { return strings.Contains(l, "no longer hold the blocks above the ledger") }) || !started(logs) {
-		t.Fatalf("the phone below the base did not start again from a snapshot:\n%s", strings.Join(logs, "\n"))
+	if !said(again.core, beside) {
+		t.Fatalf("the phone below the base did not start again from a snapshot:\n%s", strings.Join(thisRun(again.core.logs.snapshot()), "\n"))
+	}
+	again.core.Stop()
+	if err := os.WriteFile(filepath.Join(dir, rootFile), before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cut := n.startPhone(dir, n.bundleAt(n.c.URL(0), newer), &sleepClock{})
+	defer cut.core.Stop()
+	within(t, 10*time.Second, "the server after a start killed before it saved the root", func() bool { return cut.get(n.srvAddr, 300*time.Millisecond) })
+	if logs := strings.Join(thisRun(cut.core.logs.snapshot()), "\n"); strings.Contains(logs, "snapshot") || strings.Contains(logs, "replaying it") {
+		t.Fatalf("a start killed before it saved the root did not keep the new ledger:\n%s", logs)
 	}
 }
 
