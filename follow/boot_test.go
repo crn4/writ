@@ -529,6 +529,11 @@ func TestClearPartial(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, ledger.GenesisFile)); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{ledger.BlocksFile, ledger.GenesisFile + ".tmp"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if cleared, err := ClearPartial(dir); !cleared || err != nil {
 		t.Fatalf("a ledger without a genesis: %v %v", cleared, err)
 	}

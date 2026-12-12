@@ -133,10 +133,17 @@ func TestPinnedHeadsWithinTheDrift(t *testing.T) {
 		t.Fatalf("a lagging head as far ahead of the clock as the drift: %+v %v", h, err)
 	}
 	clock = clock.Add(-time.Second)
-	if _, err := c.fresh(t, p, at); !errors.Is(err, ErrSource) || Fatal(err) {
+	if _, err := c.fresh(t, p, at); !errors.Is(err, ErrAhead) || Fatal(err) {
 		t.Fatalf("a lagging head ahead of the clock by more than the drift: %v", err)
 	}
 	standing(t, p, Trusted, nil)
+	weak := c.pinned(t, l, c.trust(c.top), func() time.Time { return clock }, &source{c: c, edit: weakAt(c, at)})
+	if _, err := c.fresh(t, weak, c.top); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.fresh(t, weak, at); !errors.Is(err, ErrSource) || errors.Is(err, ErrAhead) || Fatal(err) {
+		t.Fatalf("a lagging head ahead of the clock that its anchors did not sign: %v", err)
+	}
 }
 
 func TestPinnedRefusalSticks(t *testing.T) {

@@ -1,6 +1,6 @@
 # writ relay
 
-`writ-relay run [-config FILE]` (default `/etc/writ/relay.json`) forwards WireGuard packets between nodes that cannot reach each other directly. Relays are run by anchors, as a process separate from the validator with its own follower and fold of the chain (`agent/chain`), so relayed traffic shares neither CPU nor memory with consensus. It forwards only while its own freshness check passes, exactly like an agent; a stale relay answers nothing, and sessions opened before resume when it is fresh again, if no node in them left force meanwhile. When the chain switches to rules this release does not implement, the relay stops relaying, logs `the network runs rules this release does not implement; install a newer writ-relay` and keeps running until it is stopped, so its unit stays active: watch its log, not the unit's state.
+`writ-relay run [-config FILE]` (default `/etc/writ/relay.json`) forwards WireGuard packets between nodes that cannot reach each other directly. It holds an exclusive lock on `lock` in its `dir` (created if missing) for as long as it runs; a second relay on the same `dir` stops at once with `another writ-relay holds the lock of its directory`, before it touches the ledger. Relays are run by anchors, as a process separate from the validator with its own follower and fold of the chain (`agent/chain`), so relayed traffic shares neither CPU nor memory with consensus. It forwards only while its own freshness check passes, exactly like an agent; a stale relay answers nothing, and sessions opened before resume when it is fresh again, if no node in them left force meanwhile. When the chain switches to rules this release does not implement, the relay stops relaying, logs `the network runs rules this release does not implement; install a newer writ-relay` and keeps running until it is stopped, so its unit stays active: watch its log, not the unit's state.
 
 ## Wire format (package `relay`)
 
@@ -24,7 +24,7 @@ The relay sees only WireGuard ciphertext and the pair of nodes; it cannot read o
 
 ## relay.json
 
-Unknown fields and trailing data are refused. `dir`, `genesis`, `anchors`, `light`, `freshness` and `loop` mean the same as in the agent's config (`docs/agent.md`, "agent.json"); the relay keeps its ledger, last verified head (`head`) and saved freshness round (`fresh`) under `dir`.
+Unknown fields and trailing data are refused. `dir`, `genesis`, `anchors`, `light`, `freshness` and `loop` mean the same as in the agent's config (`docs/agent.md`, "agent.json"); the relay keeps its ledger, last verified head (`head`), saved freshness round (`fresh`) and its instance lock (`lock`) under `dir`.
 
 | Field | Default | Meaning |
 | --- | --- | --- |

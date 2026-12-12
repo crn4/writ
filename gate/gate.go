@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"math/big"
@@ -282,12 +283,13 @@ func (g *Gate) record(name string, code Code, status uint16) {
 
 func failing(code Code) bool { return code != CodeOK && code != CodeNone && code != CodeLate }
 
-func Answered(timeout time.Duration) time.Duration {
-	return (timeout+time.Second-1)/time.Second*time.Second + 2*time.Second
+func (g *Gate) late(asked, back uint64) bool {
+	return back-asked >= uint64(fresh.Answered(g.cfg.Timeout)/time.Second)
 }
 
-func (g *Gate) late(asked, back uint64) bool {
-	return back-asked >= uint64(Answered(g.cfg.Timeout)/time.Second)
+func (g *Gate) failedLate(asked uint64) bool {
+	back, err := g.clock.Seconds()
+	return err == nil && g.late(asked, back)
 }
 
 func (g *Gate) Due(applied uint64) bool {
@@ -526,16 +528,19 @@ func (g *Gate) ask(ctx context.Context, e *Entry, anchors []fresh.Anchor, applie
 func (g *Gate) try(ctx context.Context, e *Entry, anchors []fresh.Anchor, applied uint64) (*fresh.Heard, *fresh.Answer, miss) {
 	var nonce fresh.Nonce
 	if _, err := rand.Read(nonce[:]); err != nil {
-		return nil, nil, miss{class: classOther, err: err}
+		return nil, nil, miss{class: classOther, err: err, unsent: true}
 	}
 	clock, err := g.clock.Seconds()
 	if err != nil {
-		return nil, nil, miss{class: classOther, err: err}
+		return nil, nil, miss{class: classOther, err: err, unsent: true}
 	}
 	actx, cancel := context.WithTimeout(ctx, g.cfg.Timeout)
 	b, err := e.Endpoint.Ask(actx, fresh.AppendPulseRequest(nil, &nonce))
 	cancel()
 	if err != nil {
+		if g.failedLate(clock) {
+			return nil, nil, miss{class: classNoAnswer, err: fmt.Errorf("%w: %w", errLateFailure, err)}
+		}
 		var st HTTPStatus
 		if errors.As(err, &st) {
 			return nil, nil, miss{code: CodeHTTP, status: uint16(min(max(int(st), 0), 999)), class: classHTTP, err: err}

@@ -26,6 +26,7 @@ var (
 	errAhead       = errors.New("the pulse is above the blocks this node applied")
 	errLeft        = errors.New("the anchor is not in the set at the head the round climbed to")
 	errLate        = errors.New("the answer came later than the request timeout by this node's continuous clock")
+	errLateFailure = errors.New("the request failed later than the request timeout by this node's continuous clock")
 )
 
 var refusals = [...]error{
@@ -73,6 +74,7 @@ type miss struct {
 	status uint16
 	class  class
 	err    error
+	unsent bool
 }
 
 func invalid(err error) miss { return miss{code: CodeInvalid, class: classInvalid, err: err} }
@@ -88,7 +90,9 @@ func (o *outcome) add(i int, name string, m miss) {
 	if m.err == nil {
 		return
 	}
-	o.asked++
+	if !m.unsent {
+		o.asked++
+	}
 	if m.class.answered() {
 		o.answered++
 	}

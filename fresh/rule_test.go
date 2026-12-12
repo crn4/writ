@@ -3,6 +3,7 @@ package fresh
 import (
 	"bytes"
 	"testing"
+	"time"
 
 	"github.com/crn4/writ/op"
 )
@@ -255,6 +256,16 @@ func TestOverThird(t *testing.T) {
 	} {
 		if OverThird(c.got, c.total) != c.ok {
 			t.Errorf("%d of %d", c.got, c.total)
+		}
+	}
+}
+
+func TestAnsweredBound(t *testing.T) {
+	for _, c := range []struct{ timeout, want time.Duration }{
+		{time.Second, 3 * time.Second}, {1500 * time.Millisecond, 4 * time.Second}, {5 * time.Second, 7 * time.Second}, {time.Millisecond, 3 * time.Second},
+	} {
+		if got := Answered(c.timeout); got != c.want {
+			t.Fatalf("timeout %v: %v, want %v", c.timeout, got, c.want)
 		}
 	}
 }

@@ -282,16 +282,6 @@ func TestLogNeedsAnInterval(t *testing.T) {
 	}
 }
 
-func TestAnsweredBound(t *testing.T) {
-	for _, c := range []struct{ timeout, want time.Duration }{
-		{time.Second, 3 * time.Second}, {1500 * time.Millisecond, 4 * time.Second}, {5 * time.Second, 7 * time.Second}, {time.Millisecond, 3 * time.Second},
-	} {
-		if got := Answered(c.timeout); got != c.want {
-			t.Fatalf("timeout %v: %v, want %v", c.timeout, got, c.want)
-		}
-	}
-}
-
 func TestSecondClockReadingFails(t *testing.T) {
 	w := newWorld(t)
 	g, l := w.logged(t, time.Minute)
@@ -405,5 +395,109 @@ func TestClockBackDuringTheRequestIsLate(t *testing.T) {
 	g.Round(ctx, w.set, func() uint64 { return w.head.Height })
 	if tr := g.Tries(nil)[0]; tr.Code != CodeLate {
 		t.Fatalf("anchor 0 %+v", tr)
+	}
+}
+
+func TestFailureAfterASleepIsLate(t *testing.T) {
+	gap := uint64(fresh.Answered(time.Second) / time.Second)
+	deadline := &url.Error{Op: "Post", URL: "https://192.0.2.1:26660/fresh", Err: context.DeadlineExceeded}
+	for _, c := range []struct {
+		name string
+		set  func(a *anchor)
+		gap  uint64
+		code Code
+	}{
+		{"a deadline at the wake-up", func(a *anchor) { a.err = deadline }, gap, CodeNone},
+		{"no answer at the wake-up", func(a *anchor) { a.silent = true }, gap, CodeNone},
+		{"a status at the wake-up", func(a *anchor) { a.status = 503 }, gap, CodeNone},
+		{"a deadline within the bound", func(a *anchor) { a.err = deadline }, gap - 1, CodeUnreachable},
+		{"no answer within the bound", func(a *anchor) { a.silent = true }, gap - 1, CodeUnreachable},
+		{"a status within the bound", func(a *anchor) { a.status = 503 }, gap - 1, CodeHTTP},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			g, l := w.logged(t, time.Second)
+			for _, a := range w.anchors[2:] {
+				a.silent = true
+			}
+			rounds := func() {
+				w.anchors[0].asks = 0
+				for i := 0; i < 64 && w.anchors[0].asks == 0; i++ {
+					w.advance(5)
+					g.Round(ctx, w.set, func() uint64 { return w.head.Height })
+				}
+			}
+			rounds()
+			before := g.Tries(nil)[0]
+			if before.Code != CodeOK {
+				t.Fatalf("anchor 0 before the failure: %+v", before)
+			}
+			c.set(w.anchors[0])
+			w.anchors[0].during = func() { w.advance(c.gap) }
+			rounds()
+			tries := g.Tries(nil)
+			if w.anchors[0].asks != 1 || tries[1].Code != CodeOK {
+				t.Fatalf("asked %d times, tries %+v", w.anchors[0].asks, tries)
+			}
+			if c.code == CodeNone && tries[0] != before {
+				t.Fatalf("a failure after a sleep changed the anchor's entry: %+v, was %+v", tries[0], before)
+			}
+			if c.code != CodeNone && (tries[0].Code != c.code || tries[0].Fails != 1) {
+				t.Fatalf("a failure within the bound: %+v", tries[0])
+			}
+			if got := strings.Join(l.lines(), "\n"); c.code == CodeNone && strings.Contains(got, " late=") {
+				t.Fatalf("a failure after a sleep logged as a late answer:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestFailureAfterASleepInAFailedRound(t *testing.T) {
+	w := newWorld(t)
+	g, l := w.logged(t, time.Second)
+	round(t, g, w)
+	before := g.Tries(nil)[0]
+	if before.Code != CodeOK && before.Code != CodeNone {
+		t.Fatalf("anchor 0 before the failure: %+v", before)
+	}
+	for _, a := range w.anchors[1:] {
+		a.silent = true
+	}
+	w.anchors[0].silent = true
+	w.anchors[0].during = func() { w.advance(uint64(fresh.Answered(time.Second) / time.Second)) }
+	w.advance(params.TTL)
+	l.buf.Reset()
+	if round(t, g, w) {
+		t.Fatal("a round passed without an answer")
+	}
+	if tr := g.Tries(nil)[0]; tr != before {
+		t.Fatalf("a failure after a sleep changed the anchor's entry: %+v, was %+v", tr, before)
+	}
+	got := strings.Join(l.lines(), "\n")
+	if !strings.Contains(got, " no_answer=4 ") || strings.Contains(got, " late=") || !strings.Contains(got, " asked=4 answered=0 ") {
+		t.Fatalf("logged\n%s", got)
+	}
+}
+
+func TestUnsentRequestIsNotAsked(t *testing.T) {
+	w := newWorld(t)
+	g, l := w.logged(t, time.Minute)
+	for _, a := range w.anchors {
+		a.silent = true
+	}
+	calls := 0
+	g.Round(ctx, w.set, func() uint64 {
+		if calls++; calls == 1 {
+			w.clock.failNext = true
+		}
+		return w.head.Height
+	})
+	asks := 0
+	for _, a := range w.anchors {
+		asks += a.asks
+	}
+	want := failedLine + `asked=3 answered=0 counted=0 no_answer=3 other=1 first=`
+	if got := strings.Join(l.lines(), "\n"); asks != 3 || !strings.HasPrefix(got, want) {
+		t.Fatalf("%d asks, logged\n%s\nwant the prefix\n%s", asks, got, want)
 	}
 }

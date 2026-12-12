@@ -10,6 +10,7 @@ import (
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/snapshot"
 	"github.com/crn4/writ/state"
@@ -84,7 +85,7 @@ func Init(dir string, g *genesis.Genesis) error {
 	if err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {
 		return err
 	}
-	return writeNew(filepath.Join(dir, GenesisFile), b)
+	return replaceFile(filepath.Join(dir, GenesisFile), b, true)
 }
 
 func Open(dir string, v fold.Verifier) (*Ledger, error) {
@@ -378,7 +379,7 @@ func InitSnapshot(dir string, b []byte) error {
 	if err := writeNew(filepath.Join(dir, SnapshotFile), b); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	return osfile.SyncDir(dir)
 }
 
 func Install(from, to string) error {
@@ -388,25 +389,13 @@ func Install(from, to string) error {
 		}
 		return err
 	}
-	if err := syncDir(from); err != nil {
+	if err := osfile.SyncDir(from); err != nil {
 		return err
 	}
 	if err := os.Rename(from, to); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(to))
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	err = d.Sync()
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
-	return err
+	return osfile.SyncDir(filepath.Dir(to))
 }
 
 func InitBase(dir string, base *snapshot.File) error {
@@ -772,7 +761,7 @@ func replaceFile(path string, b []byte, sync bool) error {
 	if err := os.Rename(tmp, path); err != nil {
 		return err
 	}
-	return syncDir(filepath.Dir(path))
+	return osfile.SyncDir(filepath.Dir(path))
 }
 
 func appendSync(path string, b []byte) error {

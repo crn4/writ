@@ -202,7 +202,7 @@ class AnchorList(anchors: List<AnchorEntry>) {
                 "late" -> "Answered after the time limit, as after this phone slept$since"
                 "http 503" -> "Not ready: clock not synchronized, no pulse yet, or its pulse is stale$since"
                 "invalid" -> "Its answer fails verification$since"
-                "stale" -> "Its pulse is not counted: behind the network or this phone's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this phone's last check$since"
+                "stale" -> "Its pulse is not counted: behind or too old$since"
                 else -> "Answers ${a.error}$since"
             }
         }

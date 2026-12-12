@@ -379,3 +379,50 @@ func TestFollow(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 }
+
+func TestInitWritesNoPartialGenesis(t *testing.T) {
+	src := newDev(t)
+	g := src.l.Genesis()
+	held := filepath.Join(t.TempDir(), "held")
+	if err := os.MkdirAll(held, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(held, BlocksFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(held, &g); err == nil {
+		t.Fatal("a ledger set up over an existing blocks file")
+	}
+	if _, err := os.Lstat(filepath.Join(held, GenesisFile)); !os.IsNotExist(err) {
+		t.Fatalf("a genesis before the blocks file: %v", err)
+	}
+	dir := filepath.Join(t.TempDir(), "chain")
+	if err := os.MkdirAll(filepath.Join(dir, GenesisFile+".tmp", "held"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(dir, &g); err == nil {
+		t.Fatal("the genesis was written while its temporary file could not be")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, GenesisFile)); !os.IsNotExist(err) {
+		t.Fatalf("a genesis file after a failed write: %v", err)
+	}
+	if _, err := Open(dir, fold.Ed25519P256{}); !os.IsNotExist(err) {
+		t.Fatalf("a ledger without its genesis opens with %v", err)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := Init(dir, &g); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, GenesisFile+".tmp")); !os.IsNotExist(err) {
+		t.Fatalf("the temporary genesis is left: %v", err)
+	}
+	l, err := Open(dir, fold.Ed25519P256{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Genesis().ChainID != g.ChainID {
+		t.Fatalf("genesis %q", l.Genesis().ChainID)
+	}
+}

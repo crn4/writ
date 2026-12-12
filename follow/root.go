@@ -26,8 +26,11 @@ func RootBlock(l *ledger.Ledger, h *block.Header, c *block.Commit, now time.Time
 		return ErrSource
 	}
 	t := h.Time.Seconds
-	if t <= 0 || uint64(t) < l.Time() || h.Time.After(timeOf(now.Add(drift))) {
+	if t <= 0 || uint64(t) < l.Time() {
 		return ErrSource
+	}
+	if h.Time.After(timeOf(now.Add(drift))) {
+		return ErrAhead
 	}
 	if own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {
 		return ErrDiverged

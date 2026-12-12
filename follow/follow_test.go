@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -361,8 +362,34 @@ func TestHeadWithinTheDrift(t *testing.T) {
 	c.same(t, l)
 	clock = c.now().Add(-drift - time.Second)
 	c.quiet(1)
-	if _, err := p.Climb(ctx, c.top); !errors.Is(err, ErrSource) || Fatal(err) {
+	_, err = p.Climb(ctx, c.top)
+	if !errors.Is(err, ErrAhead) || !errors.Is(err, ErrSource) || Fatal(err) || !strings.Contains(err.Error(), "follow: a block ahead of the node's clock") || strings.Contains(err.Error(), "do not verify") {
 		t.Fatalf("the head ahead of the clock by more than the drift: %v", err)
+	}
+	weak, err := NewPinned(c.rooted(t), c.trust(1), []Through{&source{c: c, edit: weakAt(c, c.top)}}, func() time.Time { return clock }, trust, drift)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = weak.Climb(ctx, c.top); !errors.Is(err, ErrSource) || errors.Is(err, ErrAhead) || Fatal(err) {
+		t.Fatalf("a head ahead of the clock that its anchors did not sign: %v", err)
+	}
+}
+
+func weakened(cm *types.Commit) *types.Commit {
+	cm = cloneCommit(cm)
+	for i := range cm.Signatures[:len(cm.Signatures)/3+1] {
+		cm.Signatures[i] = types.NewCommitSigAbsent()
+	}
+	return cm
+}
+
+func weakAt(c *testChain, h int64) func(*cmtPage) {
+	return func(p *cmtPage) {
+		for i := range p.Blocks {
+			if b := &p.Blocks[i]; b.Header.Height == h {
+				b.Commit = weakened(b.Commit)
+			}
+		}
 	}
 }
 

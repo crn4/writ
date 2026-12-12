@@ -22,7 +22,14 @@ var (
 	ErrWithheld = errors.New("follow: the source's blocks skip a block that changes the state")
 	ErrConflict = errors.New("follow: the anchors signed conflicting headers")
 	ErrExpired  = errors.New("follow: the trusted header is older than the trusting period")
+	ErrAhead    = error(sourceError("follow: a block ahead of the node's clock"))
 )
+
+type sourceError string
+
+func (e sourceError) Error() string { return string(e) }
+
+func (sourceError) Unwrap() error { return ErrSource }
 
 type Delivered = snapstart.Delivered
 
@@ -56,7 +63,7 @@ func Fatal(err error) bool {
 func (f *replay) ahead(t block.Time) error {
 	if f.since == 0 {
 		if t.After(timeOf(f.now().Add(f.drift))) {
-			return ErrSource
+			return ErrAhead
 		}
 		return nil
 	}

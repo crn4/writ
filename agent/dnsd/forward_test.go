@@ -2,10 +2,12 @@ package dnsd
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -225,5 +227,92 @@ func TestCloseCancelsForwarding(t *testing.T) {
 	s.Close()
 	if d := time.Since(started); d > 2*time.Second {
 		t.Fatalf("close waited %v for a silent upstream", d)
+	}
+}
+
+func TestStaleStopsTheResolverLoop(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		stream bool
+		stale  bool
+		replan bool
+		dials  int32
+	}{
+		{"udp, fresh", false, false, false, 2},
+		{"udp, stale during the first resolver", false, true, false, 1},
+		{"udp, an equal upstream applied again during the first resolver", false, false, true, 2},
+		{"tcp, fresh", true, false, false, 2},
+		{"tcp, stale during the first resolver", true, true, false, 1},
+		{"tcp, an equal upstream applied again during the first resolver", true, false, true, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, u, l := start(t, 4, time.Second)
+			up := upstream(53)
+			up.Resolvers = []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("127.0.0.1")}
+			var dials atomic.Int32
+			up.Control = func(string, string, syscall.RawConn) error {
+				if dials.Add(1) == 1 && c.stale {
+					s.SetUpstream(nil)
+				}
+				if dials.Load() == 1 && c.replan {
+					again := *up
+					s.SetUpstream(&again)
+				}
+				return errors.New("refused by the test")
+			}
+			s.SetUpstream(up)
+			if c.stream {
+				conn, err := net.Dial("tcp", l.Addr().String())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				q := query(7, "example", "org")
+				if _, err := conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil {
+					t.Fatal(err)
+				}
+				if !closedByServer(t, conn) {
+					t.Fatal("an answer without a resolver")
+				}
+			} else if r := askUDP(t, u, query(7, "example", "org"), time.Second); r != nil {
+				t.Fatalf("an answer without a resolver: %x", r)
+			}
+			if n := dials.Load(); n != c.dials {
+				t.Fatalf("%d resolvers dialled, want %d", n, c.dials)
+			}
+		})
+	}
+}
+
+func TestStaleDropsALateReply(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		s, u, l := start(t, 4, time.Second)
+		up := upstream(fakeUpstream(t, "ok"))
+		var dials atomic.Int32
+		up.Control = func(string, string, syscall.RawConn) error {
+			dials.Add(1)
+			s.SetUpstream(nil)
+			return nil
+		}
+		s.SetUpstream(up)
+		if stream {
+			conn, err := net.Dial("tcp", l.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			q := query(7, "example", "org")
+			if _, err := conn.Write(append(binary.BigEndian.AppendUint16(nil, uint16(len(q))), q...)); err != nil {
+				t.Fatal(err)
+			}
+			if !closedByServer(t, conn) {
+				t.Fatal("tcp: an answer passed on after the node went stale")
+			}
+		} else if r := askUDP(t, u, query(7, "example", "org"), time.Second); r != nil {
+			t.Fatalf("udp: an answer passed on after the node went stale: %x", r)
+		}
+		if n := dials.Load(); n != 1 {
+			t.Fatalf("stream %v: %d dials", stream, n)
+		}
 	}
 }

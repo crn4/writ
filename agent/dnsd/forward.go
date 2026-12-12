@@ -45,17 +45,20 @@ func (u *Upstream) source(r netip.Addr) netip.Addr {
 
 var buffers = sync.Pool{New: func() any { return new([65535]byte) }}
 
-func (u *Upstream) exchange(ctx context.Context, q []byte, stream bool) []byte {
+func (u *Upstream) exchange(ctx context.Context, q []byte, stream bool, current func() bool) []byte {
 	for _, r := range u.Resolvers {
+		if ctx.Err() != nil || !current() {
+			return nil
+		}
 		src := u.source(r)
-		if !src.IsValid() || ctx.Err() != nil {
+		if !src.IsValid() {
 			continue
 		}
 		reply := u.ask(ctx, q, src, r, stream)
 		if reply == nil {
 			continue
 		}
-		if dns.Unsafe(reply, u.inside) {
+		if dns.Unsafe(reply, u.inside) || !current() {
 			return nil
 		}
 		return reply

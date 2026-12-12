@@ -9,7 +9,6 @@ import (
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/fresh"
-	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"io"
 	"math"
@@ -77,7 +76,7 @@ type Freshness struct {
 }
 
 func (f *Freshness) Answered() Duration {
-	return Duration(gate.Answered(time.Duration(f.Timeout)))
+	return Duration(fresh.Answered(time.Duration(f.Timeout)))
 }
 
 func (f *Freshness) DriftFloor() Duration {

@@ -183,7 +183,7 @@ func (s *Server) serveConn(c *net.TCPConn) {
 			return
 		}
 		if up := s.forward(remote(c), in[:n]); up != nil {
-			reply := up.exchange(s.ctx, in[:n], true)
+			reply := up.exchange(s.ctx, in[:n], true, s.Forwarding)
 			if reply == nil {
 				return
 			}
@@ -230,7 +230,7 @@ func (s *Server) relay(c *net.UDPConn, to netip.AddrPort, up *Upstream, in []byt
 	go func() {
 		defer s.wg.Done()
 		defer func() { <-s.slots }()
-		if reply := up.exchange(s.ctx, q, false); reply != nil {
+		if reply := up.exchange(s.ctx, q, false, s.Forwarding); reply != nil {
 			c.WriteToUDPAddrPort(reply, to)
 		}
 	}()

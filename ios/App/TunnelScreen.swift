@@ -455,7 +455,7 @@ struct AnchorList: Equatable {
         case "late": return "Answered after the time limit, as after this iPhone slept" + since
         case "http 503": return "Not ready: clock not synchronized, no pulse yet, or its pulse is stale" + since
         case "invalid": return "Its answer fails verification" + since
-        case "stale": return "Its pulse is not counted: behind the network or this iPhone's last check, older than its own clock allows, for a block past the trusting period, or past the trusting period of this iPhone's last check" + since
+        case "stale": return "Its pulse is not counted: behind or too old" + since
         default: return "Answers \(a.error)" + since
         }
     }

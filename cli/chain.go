@@ -526,6 +526,7 @@ func (e *Env) chainInit(args []string) error {
 	}
 	if from == 0 {
 		if err := ledger.Init(e.Config.Chain(), &g); err != nil {
+			os.RemoveAll(e.Config.Chain())
 			return err
 		}
 	}

@@ -48,6 +48,7 @@ type anchor struct {
 	lead   uint64
 	stale  *fresh.Pulse
 	during func()
+	err    error
 	asks   int
 	late   int
 }
@@ -59,6 +60,9 @@ func (a *anchor) Ask(_ context.Context, req []byte) ([]byte, error) {
 	a.asks++
 	if a.w.climbed {
 		a.late++
+	}
+	if a.err != nil {
+		return nil, a.err
 	}
 	if a.silent {
 		return nil, errors.New("down")

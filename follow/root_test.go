@@ -109,13 +109,18 @@ func TestRoot(t *testing.T) {
 			}
 			return l
 		}, func() *types.SignedHeader { return c.signed(2) }, c.headers[2].Time, ErrSource},
-		{"a time ahead of the clock", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(-drift - time.Second), ErrSource},
+		{"a time ahead of the clock", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(-drift - time.Second), ErrAhead},
+		{"a time ahead of the clock, not signed", c.ledger, func() *types.SignedHeader {
+			sh := c.signed(1)
+			sh.Commit = weakened(sh.Commit)
+			return sh
+		}, at.Add(-drift - time.Second), ErrSource},
 		{"a time within the drift", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(-drift), nil},
 		{"older than the trusting period", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(trust), ErrOld},
 		{"just within the trusting period", c.ledger, func() *types.SignedHeader { return c.signed(1) }, at.Add(trust - time.Second), nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := rootSigned(tc.ledger(), tc.header(), tc.now, trust, drift); !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) {
+			if err := rootSigned(tc.ledger(), tc.header(), tc.now, trust, drift); !errors.Is(err, tc.want) || (tc.want == nil) != (err == nil) || tc.want != ErrAhead && errors.Is(err, ErrAhead) {
 				t.Fatalf("%v, want %v", err, tc.want)
 			}
 		})

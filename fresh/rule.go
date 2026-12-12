@@ -3,6 +3,7 @@ package fresh
 import (
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/op"
@@ -30,6 +31,10 @@ func (p RuleParams) Validate() error {
 		return ErrRule
 	}
 	return nil
+}
+
+func Answered(timeout time.Duration) time.Duration {
+	return (timeout+time.Second-1)/time.Second*time.Second + 2*time.Second
 }
 
 type Counted struct {

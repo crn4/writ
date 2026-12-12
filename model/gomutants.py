@@ -733,9 +733,9 @@ FOLLOW_MUTANTS = {
     'rootNoLedgerAge': [('follow/root.go', '\tif now.Sub(time.Unix(int64(l.Time()), 0)) >= trust {', '\tif now.Sub(time.Unix(int64(l.Time()), 0)) > 2*trust {')],
     'rootNoCommitCheck': [('follow/root.go', '\tif _, err := block.VerifySigned(chainID, h, c, vals); err != nil {', '\tif _, err := block.CheckSigned(chainID, h, c); err != nil && vals != nil {')],
     'rootNoNextValidatorsHash': [('follow/root.go', '\tif !ok || !next.Names(h.NextValidators) {', '\tif !ok || next == nil {')],
-    'rootNoTimeFloor': [('follow/root.go', ' || uint64(t) < l.Time() ||', ' ||')],
-    'rootAnyFuture': [('follow/root.go', ' || h.Time.After(timeOf(now.Add(drift))) {', ' {')],
-    'rootNoDrift': [('follow/root.go', ' || h.Time.After(timeOf(now.Add(drift))) {', ' || h.Time.After(timeOf(now)) {')],
+    'rootNoTimeFloor': [('follow/root.go', '\tif t <= 0 || uint64(t) < l.Time() {', '\tif t <= 0 {')],
+    'rootAnyFuture': [('follow/root.go', '\tif h.Time.After(timeOf(now.Add(drift))) {', '\tif false {')],
+    'rootNoDrift': [('follow/root.go', '\tif h.Time.After(timeOf(now.Add(drift))) {', '\tif h.Time.After(timeOf(now)) {')],
     'rootNoAppHash': [('follow/root.go', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {', '\tif own := l.State().AppHash(); !bytes.Equal(own[:], own[:]) {')],
     'rootAppHashFirst': [('follow/root.go', '\tvals, ok := validators(l, k-2)\n', '\tif own := l.State().AppHash(); !bytes.Equal(h.AppHash, own[:]) {\n\t\treturn ErrDiverged\n\t}\n\tvals, ok := validators(l, k-2)\n')],
     'followBlockBelowLedger': [('follow/follow.go', '\tif k <= int64(l.Height()) || k > last {', '\tif k > last {')],
@@ -1447,7 +1447,7 @@ EXIT_MORE_MUTANTS = {
     'rtnlNoRuleIif': [('agent/rtnl/rtnl.go', '\t\tif r.Iif != "" {\n\t\t\tw.attr(ruleAttrIifName, append([]byte(r.Iif), 0))\n\t\t}\n', '')],
     'resolvedExitNoDomain': [('agent/resolver/resolved.go', '\t\tif r.exit {\n\t\t\tdomains.pad(8)', '\t\tif false {\n\t\t\tdomains.pad(8)')],
     'resolvedExitNoRoute': [('agent/resolver/resolved.go', '\troute.bool(r.exit)', '\troute.bool(false)')],
-    'forwardRebinds': [('agent/dnsd/forward.go', '\t\tif dns.Unsafe(reply, u.inside) {\n\t\t\treturn nil\n\t\t}\n', '')],
+    'forwardRebinds': [('agent/dnsd/forward.go', '\t\tif dns.Unsafe(reply, u.inside) || !current() {', '\t\tif !current() {')],
     'forwardNoCancel': [('agent/dnsd/forward.go', '\tstop := context.AfterFunc(ctx, func() { c.Close() })\n\tdefer stop()\n', '')],
     'tickRelative': [('agent/privsep/privsep.go', '\t\tif periodic {\n\t\t\tc.SetReadDeadline(next)', '\t\tif periodic {\n\t\t\tnext = time.Now().Add(p.ops.Every)\n\t\t\tc.SetReadDeadline(next)')],
     'upstreamHalfExit': [('agent/run/run.go', 'slices.ContainsFunc(s, func(x dataplane.ChoiceState) bool { return x != dataplane.ChoiceInForce })', 's[0] != dataplane.ChoiceInForce')],
@@ -3981,7 +3981,7 @@ PACKAGES["phoneBootSavesOnAttempt"] = "agent/mobile:TestPhoneKeepsNoTrustedBlock
 MUTANTS["phoneRosterUnsubscribed"] = [("agent/mobile/mobile.go", "\tc.server = reach.New(c.serverConfig(r))\n\tc.SetOnRoster(c.rosterChanged)\n", "\tc.server = reach.New(c.serverConfig(r))\n")]
 PACKAGES["phoneRosterUnsubscribed"] = "agent/mobile:TestPhoneFollowsTheAnchorSet"
 
-MUTANTS["cmdWallClockTLS"] = [("cmd/writ-relay/main.go", "\t\"syscall\"\n", "\t\"syscall\"\n\t\"time\"\n\n\t\"github.com/crn4/writ/anchortls\"\n"), ("cmd/writ-relay/main.go", "var errUsage = errors.New(\"usage:\\n\" + usage)", "var errUsage = errors.New(\"usage:\\n\" + usage)\n\nvar _ = anchortls.Client(nil, nil, time.Now)")]
+MUTANTS["cmdWallClockTLS"] = [("cmd/writ-relay/main.go", "\t\"syscall\"\n", "\t\"syscall\"\n\t\"time\"\n\n\t\"github.com/crn4/writ/anchortls\"\n"), ("cmd/writ-relay/main.go", "\terrUsage   = errors.New(\"usage:\\n\" + usage)\n", "\terrUsage   = errors.New(\"usage:\\n\" + usage)\n\t_          = anchortls.Client(nil, nil, time.Now)\n")]
 PACKAGES["cmdWallClockTLS"] = "internal/layers:TestNodesCheckAnchorsOnTheGatesClock"
 
 MUTANTS["relayLinksPlan"] = [("cmd/writ-relay/main.go", "\t\"github.com/crn4/writ/agent/relayd\"\n", "\t\"github.com/crn4/writ/agent/relayd\"\n\t_ \"github.com/crn4/writ/agent/nodeplan\"\n")]
@@ -4064,6 +4064,34 @@ MUTANTS["memberExitsEarly"] = [("agent/member/worker.go", "\treturn uint64(max(w
 PACKAGES["memberExitsEarly"] = "agent/member:TestWorkerStopsAtNotAfter"
 MUTANTS["anchorParentAnyReaper"] = [("cmd/writ-anchor/parent.go", "\t\tfor ; now == pid; now = ppid() {", "\t\tfor ; now != 1; now = ppid() {")]
 PACKAGES["anchorParentAnyReaper"] = "cmd/writ-anchor:TestWatchParent"
+MUTANTS["ledgerGenesisInPlace"] = [("ledger/ledger.go", "\treturn replaceFile(filepath.Join(dir, GenesisFile), b, true)\n}", "\treturn writeNew(filepath.Join(dir, GenesisFile), b)\n}")]
+PACKAGES["ledgerGenesisInPlace"] = "ledger:TestInitWritesNoPartialGenesis"
+MUTANTS["relayNoDirLock"] = [("cmd/writ-relay/main.go", "\tunlock, err := osfile.Lock(filepath.Join(dir, lockFile))\n", "\tunlock, err := func() {}, error(nil)\n\t_ = filepath.Join\n")]
+PACKAGES["relayNoDirLock"] = "cmd/writ-relay:TestSecondRelayRefused"
+MUTANTS["dnsdLoopIgnoresStale"] = [("agent/dnsd/forward.go", "\t\tif ctx.Err() != nil || !current() {\n", "\t\tif ctx.Err() != nil {\n")]
+PACKAGES["dnsdLoopIgnoresStale"] = "agent/dnsd:TestStaleStopsTheResolverLoop"
+MUTANTS["gateFailureNeverLate"] = [("gate/gate.go", "\t\tif g.failedLate(clock) {\n", "\t\tif false && g.failedLate(clock) {\n")]
+PACKAGES["gateFailureNeverLate"] = "gate:TestFailureAfterASleep.*"
+MUTANTS["lateFailureLoggedLate"] = [("gate/gate.go", "miss{class: classNoAnswer, err: fmt.Errorf(\"%w: %w\", errLateFailure, err)}", "miss{class: classLate, err: fmt.Errorf(\"%w: %w\", errLateFailure, err)}")]
+PACKAGES["lateFailureLoggedLate"] = "gate:TestFailureAfterASleep.*"
+MUTANTS["gateAskedUnsent"] = [("gate/outcome.go", "\tif !m.unsent {\n\t\to.asked++\n", "\tif true {\n\t\to.asked++\n")]
+PACKAGES["gateAskedUnsent"] = "gate:TestUnsentRequestIsNotAsked"
+MUTANTS["followAheadAsSource"] = [("follow/follow.go", "\t\t\treturn ErrAhead\n", "\t\t\treturn ErrSource\n")]
+PACKAGES["followAheadAsSource"] = "follow:TestHeadWithinTheDrift"
+MUTANTS["rootAheadAsSource"] = [("follow/root.go", "\t\treturn ErrAhead\n", "\t\treturn ErrSource\n")]
+PACKAGES["rootAheadAsSource"] = "follow:TestRoot"
+MUTANTS["followAheadBeforeSignatures"] = [("follow/follow.go", "\thash, err := block.VerifySigned(f.chainID, h, c, vals)\n", "\tif err := f.ahead(h.Time); err != nil {\n\t\treturn err\n\t}\n\thash, err := block.VerifySigned(f.chainID, h, c, vals)\n")]
+PACKAGES["followAheadBeforeSignatures"] = "follow:TestHeadWithinTheDrift"
+MUTANTS["rootAheadBeforeSignatures"] = [("follow/root.go", "\tif _, err := block.VerifySigned(chainID, h, c, vals); err != nil {\n", "\tif h.Time.After(timeOf(now.Add(drift))) {\n\t\treturn ErrAhead\n\t}\n\tif _, err := block.VerifySigned(chainID, h, c, vals); err != nil {\n")]
+PACKAGES["rootAheadBeforeSignatures"] = "follow:TestRoot"
+MUTANTS["pinnedAheadBeforeSignatures"] = [("follow/pinned.go", "\tif !f.signed(l, d) {\n", "\tif err := f.ahead(h.Time); err != nil {\n\t\treturn nil, err\n\t}\n\tif !f.signed(l, d) {\n")]
+PACKAGES["pinnedAheadBeforeSignatures"] = "follow:TestPinnedHeadsWithinTheDrift"
+MUTANTS["ledgerGenesisFirst"] = [("ledger/ledger.go", "\tif err := writeNew(filepath.Join(dir, BlocksFile), nil); err != nil {\n\t\treturn err\n\t}\n\treturn replaceFile(filepath.Join(dir, GenesisFile), b, true)\n}", "\tif err := replaceFile(filepath.Join(dir, GenesisFile), b, true); err != nil {\n\t\treturn err\n\t}\n\treturn writeNew(filepath.Join(dir, BlocksFile), nil)\n}")]
+PACKAGES["ledgerGenesisFirst"] = "ledger:TestInitWritesNoPartialGenesis"
+MUTANTS["relayUnlocksEarly"] = [("cmd/writ-relay/main.go", "\tdefer unlock()\n", "\tunlock()\n")]
+PACKAGES["relayUnlocksEarly"] = "cmd/writ-relay:TestRelayHoldsTheLockWhileRunning"
+MUTANTS["dnsdLateReplyAfterStale"] = [("agent/dnsd/forward.go", "\t\tif dns.Unsafe(reply, u.inside) || !current() {\n", "\t\tif dns.Unsafe(reply, u.inside) {\n")]
+PACKAGES["dnsdLateReplyAfterStale"] = "agent/dnsd:TestStaleDropsALateReply"
 
 GOOSES = ("linux", "darwin", "windows", "android", "ios")
 CGO_ONLY = ("android", "ios")
