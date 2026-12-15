@@ -156,7 +156,7 @@ final class WritBarTests: XCTestCase {
     func testDeviceLines() {
         let now = Self.now
         let cases: [(AgentStatus.Peer, String, String)] = [
-            (peer("zusago", now - 40, state: "online"), "zusago", "online · direct"),
+            (peer("server", now - 40, state: "online"), "server", "online · direct"),
             (peer("office", now - 60, state: "online", relayed: true), "office", "online · via relay"),
             (peer("phone", now - 7200, state: "offline"), "phone", "offline · last seen 2 h ago"),
             (peer("kiosk", 0, state: "never"), "kiosk", "never connected"),

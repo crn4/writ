@@ -80,3 +80,7 @@ for i in 0 1 2 3; do ./writ-anchor run net/anchor-$i & done
 A network of one owner can run a single anchor: `-n 1` and one `-rpc` address. That anchor is trusted entirely — it cannot grant rights or forge operations, but it can censor them, reorder them or withhold a revocation (`docs/architecture.md`); run at least four once other users join.
 
 See `docs/anchor.md` for the anchor's files and settings.
+
+## License
+
+Apache License 2.0, see `LICENSE`.
