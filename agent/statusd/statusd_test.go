@@ -314,3 +314,38 @@ func TestAnchorsFromTries(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestStartingThenSet(t *testing.T) {
+	starting := NewStarting("v")
+	path := filepath.Join(dir(t), "status.sock")
+	l, err := Listen(path, me)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(l, starting, Config{Timeout: time.Second, Write: time.Second, Clients: 1, Refresh: time.Hour, Reader: me}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	go s.Serve()
+	read := func() Status {
+		var got Status
+		if err := json.Unmarshal(ask(t, path, nil), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(); got.Code != CodeStarting || got.Version != "v" || got.Error != "" {
+		t.Fatalf("before the snapshot: %+v", got)
+	}
+	s.Set(starting)
+	starting.Waiting(true, errors.Join(errors.New("no anchor gave a snapshot"), errors.New("dial tcp: connection refused")))
+	if got := read(); got.Code != CodeSnapshot || got.Error != "no anchor gave a snapshot" {
+		t.Fatalf("waiting for a snapshot: %+v", got)
+	}
+	starting.Waiting(false, nil)
+	s.Set(&source{st: Status{Network: "home", Height: 7}})
+	if got := read(); got.Code != "" || got.Height != 7 || got.Network != "home" {
+		t.Fatalf("after the agent opened: %+v", got)
+	}
+}

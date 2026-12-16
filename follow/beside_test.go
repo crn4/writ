@@ -394,7 +394,7 @@ func TestBootSilence(t *testing.T) {
 		if got := silent(tc.err); got != tc.silent {
 			t.Errorf("%s: silent %v", tc.name, got)
 		}
-		if got := unfit(tc.err); got != tc.unfit {
+		if got := kind(tc.err, false) > replyQuiet; got != tc.unfit {
 			t.Errorf("%s: unusable %v", tc.name, got)
 		}
 	}
@@ -652,13 +652,14 @@ func TestBootFirstStartAnotherBlockFromOneSource(t *testing.T) {
 	src := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}
 	dead := &snapSource{source: &source{c: c, err: errDown}, err: errDown}
 	b, _ := c.boot(t, foreign, src, dead)
-	b.Round, b.Pause, b.Longest = time.Second, time.Millisecond, 2*time.Millisecond
+	b.Round, b.Pause, b.Longest = 100*time.Millisecond, time.Millisecond, 2*time.Millisecond
 	src.marker = b.marker()
 	rounds := 1
 	b.Failed = func(int, error) { rounds++ }
 	bounded, stop := context.WithTimeout(ctx, 5*time.Second)
 	defer stop()
-	if _, err := b.Run(bounded); err == nil || bounded.Err() != nil || rounds != 1 {
-		t.Fatalf("a first start given another block at the trusted height by one source of two: %d rounds, %v", rounds, err)
+	start := time.Now()
+	if _, err := b.Run(bounded); err == nil || bounded.Err() != nil || rounds < 2 || time.Since(start) < b.hold() || src.pieces != 1 {
+		t.Fatalf("a first start given another block at the trusted height by one source of two: %d rounds, %d pieces, %v", rounds, src.pieces, err)
 	}
 }

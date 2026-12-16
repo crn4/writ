@@ -470,14 +470,14 @@ MUTANTS = {
     "baseBesideOld": [("ledger/ledger.go", "\t\tif _, err := os.Stat(filepath.Join(dir, baseFile)); !errors.Is(err, os.ErrNotExist) {", "\t\tif false {")],
     "initSnapshotUnchecked": [("ledger/ledger.go", "\to, err := snapshotStart(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcanon, err := genesis.Marshal(&o.genesis)", "\to, _ := snapshotStart(b)\n\tcanon, err := genesis.Marshal(&o.genesis)")],
     "installOverExisting": [("ledger/ledger.go", "\t\tif err == nil {\n\t\t\treturn ErrExists\n\t\t}\n\t\treturn err", "\t\t_ = err")],
-    "bootAtOrAboveRoot": [("snapstart/snapstart.go", "\tif first.Height >= below {", "\tif first.Height > below {")],
-    "bootNoSizeCap": [("snapstart/snapstart.go", "\tif first.Size > max {", "\tif false {")],
+    "bootAtOrAboveRoot": [("snapstart/snapstart.go", "\t\tif piece.Height >= below {", "\t\tif piece.Height > below {")],
+    "bootNoSizeCap": [("snapstart/snapstart.go", "\t\tif piece.Size > max {", "\t\tif false {")],
     "bootNoMarker": [("follow/boot.go", "\treturn os.WriteFile(b.marker(), nil, 0o600)\n", "\treturn nil\n")],
     "bootMarkerDeferred": [("follow/boot.go", "\tsources := make([]Through, len(b.Sources))\n", "\tdefer os.Remove(b.marker())\n\tsources := make([]Through, len(b.Sources))\n")],
     "bootAnyAppHashLength": [("snapstart/snapstart.go", "\tif len(next.Header.AppHash) != sha256.Size {", "\tif len(next.Header.AppHash) != sha256.Size && false {")],
-    "bootPieceHeight": [("snapstart/snapstart.go", "\t\tif p.Height != first.Height || ", "\t\tif ")],
-    "bootPieceSize": [("snapstart/snapstart.go", " || p.Size != first.Size || ", " || ")],
-    "bootPieceOverrun": [("snapstart/snapstart.go", " || uint64(len(file)+len(p.Data)) > first.Size {", " {")],
+    "bootPieceHeight": [("snapstart/snapstart.go", "\tif piece.Height != height || ", "\tif ")],
+    "bootPieceSize": [("snapstart/snapstart.go", " || piece.Size != p.Size || ", " || ")],
+    "bootPieceOverrun": [("snapstart/snapstart.go", " || off+uint64(len(piece.Data)) > p.Size {", " {")],
     "bootFirstSourceOnly": [("follow/boot.go", "\t\tos.RemoveAll(b.staging())\n\t\tif ctx.Err() != nil {", "\t\tos.RemoveAll(b.staging())\n\t\tif true {")],
     "bootAnyNextSet": [("snapstart/snapstart.go", "\tif !ok || !after.Names(next.Header.NextValidators) {", "\tif !ok || false && !after.Names(next.Header.NextValidators) {")],
     "bootKeepsStaleHead": [("agent/chain/chain.go", "\tif err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, fs.ErrNotExist) {")],
@@ -609,7 +609,7 @@ MUTANTS.update({
     "ledgerTickBreaksOnRules": [("ledger/ledger.go", "\th, err := l.chain.Tick(t)\n\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn err\n\t}\n", "\th, err := l.chain.Tick(t)\n")],
     "followApplyAsDiverged": [("follow/follow.go", "\t\t\t\tif errors.Is(err, fold.ErrUpgrade) {\n\t\t\t\t\treturn ErrUpgrade\n\t\t\t\t}\n", "")],
     "followTickRaw": [("follow/follow.go", "\tif errors.Is(err, fold.ErrUpgrade) {\n\t\treturn ErrUpgrade\n\t}\n\treturn err\n", "\treturn err\n")],
-    "bootTriesEveryAnchorOnRules": [("follow/boot.go", "\t\tif Fatal(err) || errors.Is(err, ErrInstall) {", "\t\tif errors.Is(err, ErrInstall) {")],
+    "bootTriesEveryAnchorOnRules": [("follow/boot.go", "\t\t\treturn replySettled\n\t\t}\n\t\treturn replyStop\n\tcase Fatal(err)", "\t\t\treturn replySettled\n\t\t}\n\t\treturn replyFault\n\tcase Fatal(err)")],
     "cliGateAnyAnchor": [("cli/chain.go", "\t\tif !ready[a.ID] {", "\t\tif false {")],
     "cliGateOldAnchor": [("cli/chain.go", "\t\tcase v < version:", "\t\tcase v < 0:")],
     "cliNoAnchorGate": [("cli/ops.go", "\t\tif err := b.e.anchorsImplement(b.l, *version); err != nil {", "\t\tif false {")],
@@ -1745,7 +1745,7 @@ MUTANTS["bootRoundUnbounded"] = [("follow/boot.go", "\tif b.Round > 0 {\n", "\ti
 MUTANTS["bootRetryIgnoresStop"] = [("follow/boot.go", "\t\tif sleep(ctx, jitter(b.Pause, b.Longest, n)) != nil {", "\t\tif sleep(context.Background(), jitter(b.Pause, b.Longest, n)) != nil {")]
 MUTANTS["jitterNoGrowth"] = [("follow/boot.go", "\t\td *= 2\n", "\t\td *= 1\n")]
 MUTANTS["jitterNoCeiling"] = [("follow/boot.go", "\td = min(d, max(longest, pause))\n", "")]
-MUTANTS["largeAsSource"] = [("snapstart/snapstart.go", "\t\treturn nil, 0, ErrLarge\n", "\t\treturn nil, 0, ErrSource\n")]
+MUTANTS["largeAsSource"] = [("snapstart/snapstart.go", "\t\t\treturn ErrLarge\n", "\t\t\treturn ErrSource\n")]
 PACKAGES.update({name: "follow:Test(BootRetr.*|Jitter|BootRefuses)$" for name in ("bootNoRetry", "bootRoundUnbounded", "bootRetryIgnoresStop", "jitterNoGrowth", "jitterNoCeiling", "largeAsSource")})
 MUTANTS["submitNoDailyHint"] = [("cli/chain.go", "\t\t\tif strings.Contains(reason, fold.ErrDaily.Error()) {\n", "\t\t\tif strings.Contains(reason, fold.ErrDaily.Error()) && false {\n")]
 PACKAGES["submitNoDailyHint"] = "cli:TestSubmitTrustsOnlyTheVerifiedChain$"
@@ -1755,7 +1755,7 @@ PACKAGES.update({name: "fold:Test(Checker.*|CheckAt.*)$" for name in ("checkerNo
 MUTANTS["bootRoundFixed"] = [("follow/boot.go", "b.Round<<min(n, roundGrowth)", "b.Round")]
 MUTANTS["bootRoundUncapped"] = [("follow/boot.go", "b.Round<<min(n, roundGrowth)", "b.Round<<n")]
 MUTANTS["bootMarkerDuringDownload"] = [("follow/boot.go", "\tif err := b.begin(); err != nil {\n\t\treturn 0, true, errors.Join(ErrInstall, err)\n\t}\n\th, err = b.build(", "\th, err = b.build(")]
-MUTANTS["bootInstallRetried"] = [("follow/boot.go", "\t\tif Fatal(err) || errors.Is(err, ErrInstall) {", "\t\tif Fatal(err) {")]
+MUTANTS["bootInstallRetried"] = [("follow/boot.go", "\tcase errors.Is(err, ErrInstall), errors.Is(err, ledger.ErrSwap):\n", "\tcase errors.Is(err, ledger.ErrSwap):\n")]
 MUTANTS["codeNoBusy"] = [("follow/code.go", "\tcase errors.Is(err, ErrBusy):\n\t\treturn \"busy\"\n", "")]
 PACKAGES.update({name: "follow:Test(Boot.*|Code.*)$" for name in ("bootRoundFixed", "bootRoundUncapped", "bootMarkerDuringDownload", "bootInstallRetried", "codeNoBusy")})
 MUTANTS["cliBootBusyAsReplay"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrBusy) {\n", "\tif errors.Is(err, follow.ErrBusy) && false {\n")]
@@ -1764,20 +1764,20 @@ MUTANTS["cliInitBusyAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBoo
 PACKAGES["cliInitBusyAsReplay"] = "cli:TestChainInit.*"
 MUTANTS["proposalNoFrame"] = [("anchor/node.go", "return int64(c.Blocks.LightBytes - proposalSlack + txFrame)", "return int64(c.Blocks.LightBytes - proposalSlack)")]
 PACKAGES["proposalNoFrame"] = "anchor:TestProposal.*"
-MUTANTS["bootDownVotes"] = [("follow/boot.go", "\t\tcase silent(err):\n", "\t\tcase false:\n")]
-MUTANTS["bootBusyIgnored"] = [("follow/boot.go", "\t\tdefault:\n\t\t\tbusy = true\n", "\t\tdefault:\n\t\t\tunusable = true\n")]
-MUTANTS["bootPendingUnusable"] = [("follow/boot.go", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tunusable = true\n")]
+MUTANTS["bootDownVotes"] = [("follow/boot.go", "\tcase silent(err):\n\t\treturn replyQuiet\n", "\tcase silent(err):\n\t\treturn replyFault\n")]
+MUTANTS["bootBusyIgnored"] = [("follow/boot.go", "\t\tbusy = busy || v == replyAgain\n", "\t\tbusy = false\n")]
+MUTANTS["bootPendingUnusable"] = [("follow/boot.go", "\t\treturn replyQuiet\n\t}\n\treturn replyAgain\n}", "\t\treturn replyQuiet\n\tcase errors.Is(err, ErrPending):\n\t\treturn replyFault\n\t}\n\treturn replyAgain\n}")]
 MUTANTS["bootCheckRetried"] = [("follow/boot.go", "\t\treturn 0, errors.Join(errCheck, err)\n", "\t\treturn 0, err\n")]
 PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootPendingUnusable", "bootCheckRetried")})
-MUTANTS["bootUnusableRetried"] = [("follow/boot.go", "\t\t\tunusable = true\n", "\t\t\tunusable = false\n")]
+MUTANTS["bootUnusableRetried"] = [("follow/boot.go", "\t\tif v > replyQuiet {\n\t\t\tb.spent[i] = v\n", "\t\tif false {\n\t\t\tb.spent[i] = v\n")]
 PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootDownVotes", "bootBusyIgnored", "bootUnusableRetried")})
-MUTANTS["unfitNoErrNoSnapshot"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}")]
-MUTANTS["unfitNoErrLarge"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrSource, ErrAnswer, ErrTooLong, errCheck}")]
-MUTANTS["unfitNoErrSource"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrAnswer, ErrTooLong, errCheck}")]
-MUTANTS["unfitNoErrAnswer"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrTooLong, errCheck}")]
-MUTANTS["unfitNoErrTooLong"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, errCheck}")]
-MUTANTS["unfitNoErrCheck"] = [("follow/boot.go", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck}", "[]error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong}")]
-MUTANTS["pendingBeforeUnfit"] = [("follow/boot.go", "\t\tcase unfit(err):\n\t\t\tunusable = true\n\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n", "\t\tcase errors.Is(err, ErrPending):\n\t\t\tbusy = true\n\t\tcase unfit(err):\n\t\t\tunusable = true\n")]
+MUTANTS["unfitNoErrNoSnapshot"] = [("follow/boot.go", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):", "\tcase errors.Is(err, ErrLarge):")]
+MUTANTS["unfitNoErrLarge"] = [("follow/boot.go", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):", "\tcase errors.Is(err, ErrNoSnapshot):")]
+MUTANTS["unfitNoErrSource"] = [("follow/boot.go", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):", "\tcase errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):")]
+MUTANTS["unfitNoErrAnswer"] = [("follow/boot.go", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):")]
+MUTANTS["unfitNoErrTooLong"] = [("follow/boot.go", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, errCheck):")]
+MUTANTS["unfitNoErrCheck"] = [("follow/boot.go", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):", "\tcase errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong):")]
+MUTANTS["pendingBeforeUnfit"] = [("follow/boot.go", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):", "\tcase errors.Is(err, ErrPending):\n\t\treturn replyAgain\n\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):")]
 MUTANTS["bootLocalRetried"] = [("follow/boot.go", "\t\treturn 0, true, errors.Join(ErrInstall, err)\n\t}\n\th, err = b.build(", "\t\treturn 0, true, err\n\t}\n\th, err = b.build(")]
 PACKAGES.update({name: "follow:TestBoot.*" for name in ("unfitNoErrNoSnapshot", "unfitNoErrLarge", "unfitNoErrSource", "unfitNoErrAnswer", "unfitNoErrTooLong", "unfitNoErrCheck", "pendingBeforeUnfit", "bootLocalRetried")})
 MUTANTS["bootInitRetried"] = [("follow/boot.go", "\tif err := ledger.InitSnapshot(b.staging(), file); err != nil {\n\t\treturn 0, errors.Join(ErrInstall, err)\n", "\tif err := ledger.InitSnapshot(b.staging(), file); err != nil {\n\t\treturn 0, err\n")]
@@ -4003,28 +4003,27 @@ BESIDE_MUTANTS = {
     "refusalKeptForAnotherBlock": [("follow/boot.go", "\tif err := os.Remove(b.refusal()); err != nil && !errors.Is(err, os.ErrNotExist) {", "\tif err := error(nil); err != nil && !errors.Is(err, os.ErrNotExist) {")],
     "refusalAnyTrustedBlock": [("follow/boot.go", "\treturn err == nil && bytes.Equal(r, trustRecord(b.Root))\n", "\treturn err == nil && bytes.Equal(r, r)\n")],
     "besideNoLedgerKeys": [("agent/chain/start.go", "\tkeys = anchortls.With(anchortls.With(keys, s.Pins), extra)\n", "\tkeys = anchortls.With(keys, s.Pins)\n\t_ = extra\n")],
-    "bootTransportUnfit": [("follow/boot.go", "\treturn errors.Is(err, ErrAnotherRoot)\n}\n\nfunc silent(err error) bool {", "\tvar u *url.Error\n\treturn errors.Is(err, ErrAnotherRoot) || errors.As(err, &u)\n}\n\nfunc silent(err error) bool {")],
+    "bootTransportUnfit": [("follow/boot.go", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge), errors.As(err, new(*url.Error)):")],
     "openBesideNoLedgerKeys": [("agent/chain/chain.go", "root, l.Height(), known, func() error { return dropHead(headPath) })", "root, l.Height(), known[:0], func() error { return dropHead(headPath) })")],
     "phoneBesideNoLedgerKeys": [("agent/mobile/mobile.go", "next.trust, below, known, func() error", "next.trust, below, known[:0], func() error")],
     "besideNoRosterURLs": [("agent/chain/chain.go", "\t\tsnap.URLs = BesideURLs(l.State(), bootFrom(p.Anchors), p.RelayPort, snap.URLs)\n", "")],
     "phoneBesideNoRosterURLs": [("agent/mobile/mobile.go", "\ts.URLs = urls\n", "\t_ = urls\n")],
     "besideURLsNoState": [("agent/chain/start.go", "\t\t\tout = append(out, u)\n", "")],
-    "partialConflictBusy": [("follow/boot.go", "\treturn errors.Is(err, ErrAnotherRoot)\n}\n\nfunc silent(err error) bool {", "\treturn false\n}\n\nfunc silent(err error) bool {")],
+    "partialConflictBusy": [("follow/boot.go", "\t\t\treturn replySettled\n\t\t}\n\t\treturn replyFault\n\tcase errors.Is(err, ErrUpgrade)", "\t\t\treturn replySettled\n\t\t}\n\t\treturn replyAgain\n\tcase errors.Is(err, ErrUpgrade)")],
     "partialConflictUnmarked": [("follow/pinned.go", "\tif slices.Contains(p.conflict, true) {\n\t\treturn fmt.Errorf(\"%w: %w: %v\", ErrPending, ErrAnotherRoot, err)\n\t}\n", "")],
     "belowBaseAllSources": [("follow/pinned.go", "\t\t} else if !silent(err) {\n", "\t\t} else if true {\n")],
     "belowBaseLostToSilence": [("follow/pinned.go", "\tif gone != nil {\n\t\treturn nil, gone\n\t}\n", "\t_ = gone\n")],
     "refuseAnyMode": [("follow/boot.go", "\tif !b.Beside || !errors.Is(err, ErrRoot) && !errors.Is(err, ErrExpired) {", "\tif !errors.Is(err, ErrRoot) && !errors.Is(err, ErrExpired) {")],
     "refusedStrandable": [("agent/chain/start.go", "a new trusted block is needed\", \"ledger\", below, \"trusted\", root.Height)\n\t\treturn false, false, nil\n", "a new trusted block is needed\", \"ledger\", below, \"trusted\", root.Height)\n\t\treturn false, true, nil\n")],
     "wipeKeepsRefused": [("agent/mobile/root.go", "ledgerDir + \".old\", ledgerDir + \".refused\", strandedFile}", "ledgerDir + \".old\", strandedFile}")],
-    "besideFinalNoRoot": [("follow/boot.go", "\t\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired), errors.Is(err, ErrAnotherRoot):", "\t\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrAnotherRoot):")],
-    "besideFinalNoAnotherRoot": [("follow/boot.go", "\t\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired), errors.Is(err, ErrAnotherRoot):", "\t\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):")],
-    "besideFinalNoUpgrade": [("follow/boot.go", "\t\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired), errors.Is(err, ErrAnotherRoot):", "\t\tcase errors.Is(err, ErrRoot), errors.Is(err, ErrExpired), errors.Is(err, ErrAnotherRoot):")],
-    "besideFinalNo404All": [("follow/boot.go", "\tcase absent == len(b.Sources):\n", "\tcase false:\n")],
-    "besideFinalAny404": [("follow/boot.go", "\tcase absent == len(b.Sources):\n", "\tcase absent > 0:\n")],
+    "besideFinalNoRoot": [("follow/boot.go", "\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):", "\tcase errors.Is(err, ErrUpgrade):")],
+    "besideFinalNoAnotherRoot": [("follow/boot.go", "\tcase errors.Is(err, ErrAnotherRoot):\n\t\tif beside {\n\t\t\treturn replySettled\n\t\t}\n", "\tcase errors.Is(err, ErrAnotherRoot):\n")],
+    "besideFinalNoUpgrade": [("follow/boot.go", "\tcase errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):", "\tcase errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):")],
+    "besideFinalNo404All": [("follow/boot.go", "\tcase spent == len(b.spent) && b.Beside && unfound:\n", "\tcase false:\n")],
+    "besideFinalAny404": [("follow/boot.go", "\t\t\tunfound = unfound && v == replyAbsent\n", "\t\t\tunfound = true\n")],
     "besideTriedFinalFirst": [("follow/boot.go", "\tif crashes >= 2 {\n", "\tif crashes >= 1 {\n")],
     "besideTriedOtherT": [("follow/boot.go", " || f[0]+\":\"+f[1]+\"\\n\" != string(trustRecord(b.Root))", "")],
-    "besideRetryAfterDownload": [("follow/boot.go", "\tcase after != nil:\n\t\treturn h, true, after\n", "\tcase after != nil:\n\t\treturn h, false, after\n")],
-    "besideLocalAsksOthers": [("follow/boot.go", "\t\tcase downloaded && (errors.Is(err, ErrAhead) || errors.Is(err, ErrInstall)):", "\t\tcase false && downloaded && (errors.Is(err, ErrAhead) || errors.Is(err, ErrInstall)):")],
+    "besideLocalAsksOthers": [("follow/boot.go", "\tcase Fatal(err), errors.Is(err, ErrAhead):", "\tcase Fatal(err):")],
     "strandedNoEvidence": [("agent/chain/chain.go", "(c.below.Load() || c.Gate.Unknown())", "true")],
     "besideNoConfiguredURLs": [("agent/chain/start.go", "\tout := slices.Clone(configured)\n", "\tout := slices.Clone(configured[:0])\n")],
     "refusedOnFirstStart": [("follow/boot.go", "\tif b.Beside && b.refused() {", "\tif b.refused() {")],
@@ -4033,11 +4032,9 @@ BESIDE_MUTANTS = {
     "besideUnmarkForgets": [("follow/boot.go", "\tif b.Beside && b.crashes > 0 {\n\t\treturn b.mark(b.crashes, false)\n\t}\n", "\tif false && b.Beside && b.crashes > 0 {\n\t\treturn b.mark(b.crashes, false)\n\t}\n")],
     "besideBeginNotBuilding": [("follow/boot.go", "\tif b.Beside {\n\t\treturn b.mark(b.crashes, true)\n\t}", "\tif b.Beside {\n\t\treturn b.mark(b.crashes, false)\n\t}")],
     "besideNoCrashIncrement": [("follow/boot.go", "\tif f[3] == \"true\" {\n\t\tcrashes++\n\t}\n", "")],
-    "besideTimeoutFinal": [("follow/boot.go", "\t\t\treturn h, true, after\n\t\tcase try.Err() != nil:\n\t\t\treturn h, false, err\n", "\t\t\treturn h, true, after\n\t\tcase try.Err() != nil:\n\t\t\treturn h, true, err\n")],
-    "besideCheckAsksNoOthers": [("follow/boot.go", "\t\tcase downloaded:\n\t\t\tafter = err\n", "\t\tcase downloaded:\n\t\t\treturn h, true, err\n")],
+    "besideTimeoutFinal": [("follow/boot.go", "\t\tcase try.Err() != nil:\n\t\t\treturn h, false, err\n", "\t\tcase try.Err() != nil:\n\t\t\treturn h, true, err\n")],
     "besideSettledStrandable": [("agent/chain/start.go", "a newer trusted block or a change of the configuration is needed\", \"ledger\", below, \"trusted\", root.Height, \"err\", err)\n\t\treturn false, false, nil\n", "a newer trusted block or a change of the configuration is needed\", \"ledger\", below, \"trusted\", root.Height, \"err\", err)\n\t\treturn false, true, nil\n")],
     "besideTriedNotStrandable": [("agent/chain/start.go", "this start keeps the ledger below the trusted block, \"+next, \"ledger\", below, \"trusted\", root.Height)\n\t\treturn false, true, nil\n", "this start keeps the ledger below the trusted block, \"+next, \"ledger\", below, \"trusted\", root.Height)\n\t\treturn false, false, nil\n")],
-    "besideTimeoutDropsFailure": [("follow/boot.go", "\t\tcase try.Err() != nil && after != nil:\n\t\t\treturn h, true, after\n", "")],
     "firstStartCountsBesideRecord": [("follow/boot.go", "\treturn len(raw) == 0 || strings.HasSuffix(string(raw), \":true\\n\")\n", "\treturn len(raw) >= 0\n")],
     "wipeKeepsTriedTemp": [("agent/mobile/root.go", "strandedFile, ledgerDir + \".refused\", ledgerDir + \".tried\"}", "strandedFile, ledgerDir + \".refused\"}")],
     "besideOtherErrNotStrandable": [("agent/chain/start.go", "\t\ts.Log.Warn(\"no ledger taken from a snapshot; the ledger stays below the trusted block, \"+next, \"ledger\", below, \"trusted\", root.Height, \"err\", err)\n\t\treturn false, true, nil\n", "\t\ts.Log.Warn(\"no ledger taken from a snapshot; the ledger stays below the trusted block, \"+next, \"ledger\", below, \"trusted\", root.Height, \"err\", err)\n\t\treturn false, errors.Is(err, follow.ErrBusy), nil\n")],
@@ -4048,7 +4045,7 @@ BESIDE_MUTANTS = {
     "strandedBlocks": [("agent/chain/chain.go", "\t\tc.stopAt = now.Add(d)\n", "\t\ttime.Sleep(d)\n\t\tc.stopAt = now.Add(d)\n")],
     "strandedNotCleared": [("agent/chain/chain.go", "\tif !c.stranded() {\n\t\tc.stopAt = time.Time{}\n", "\tif !c.stranded() {\n")],
     "strandedWaitsInStep": [("agent/chain/chain.go", "\tif err := c.checkStranded(); err != nil {\n\t\treturn false, err\n\t}\n", "\tif c.stranded() {\n\t\tselect {\n\t\tcase <-ctx.Done():\n\t\t\treturn false, ctx.Err()\n\t\tcase <-time.After(c.strandedPause):\n\t\t\treturn false, follow.ErrStranded\n\t\t}\n\t}\n")],
-    "besideAsksAbsentAgain": [("follow/boot.go", "\t\tif b.absent[i] {\n", "\t\tif false && b.absent[i] {\n")],
+    "besideAsksAbsentAgain": [("follow/boot.go", "\t\tif b.spent[i] != replyAgain {\n\t\t\tcontinue\n", "\t\tif false {\n\t\t\tcontinue\n")],
     "replaceSwapUnmarked": [("ledger/ledger.go", "\t\t\treturn errors.Join(ErrSwap, err, back)\n", "\t\t\treturn errors.Join(err, back)\n")],
     "restoreKeepsOld": [("ledger/ledger.go", "\t\treturn false, os.RemoveAll(old)\n", "\t\treturn false, nil\n")],
 }
@@ -4073,7 +4070,7 @@ PACKAGES.update({n: "agent/chain:TestStrandedStopsAfterAPause$" for n in ("stran
 PACKAGES["refuseAnyMode"] = "follow:TestBootFirstStartRecordsNoRefusal$"
 PACKAGES["refusedStrandable"] = "agent/chain:TestBesideAfterARefusalIsNotStrandable$"
 PACKAGES["wipeKeepsRefused"] = "agent/mobile:TestResetRemovesTheRecordOfARefusal$"
-PACKAGES.update({n: "follow:Test(BesideRoundVerdict|BesideAfterCrashes|BesideStopsAtUnknownRules)$" for n in ("besideFinalNoRoot", "besideFinalNoAnotherRoot", "besideFinalNoUpgrade", "besideFinalNo404All", "besideFinalAny404", "besideTriedFinalFirst", "besideTriedOtherT", "besideRetryAfterDownload", "besideLocalAsksOthers")})
+PACKAGES.update({n: "follow:Test(BesideRoundVerdict|BesideAfterCrashes|BesideStopsAtUnknownRules)$" for n in ("besideFinalNoRoot", "besideFinalNoAnotherRoot", "besideFinalNoUpgrade", "besideFinalNo404All", "besideFinalAny404", "besideTriedFinalFirst", "besideTriedOtherT", "besideLocalAsksOthers")})
 PACKAGES["strandedNoEvidence"] = "agent/chain:Test(ABusyStartBesideKeepsTheLedger|BesideWithAnchorsNoTransportTrustsKeepsRunning)$"
 PACKAGES["besideNoConfiguredURLs"] = "agent/chain:TestBesideAsksTheConfiguredAnchorsToo$"
 PACKAGES["refusedOnFirstStart"] = "follow:TestBootFirstStartIgnoresARefusal$"
@@ -4081,7 +4078,7 @@ PACKAGES["phoneRootOnFailure"] = "agent/mobile:TestPhoneBesideTrustsTheAnchorsOf
 PACKAGES["unknownSticky"] = "gate:TestUnknownIsForTheLastRound$"
 PACKAGES["strandedWaitsInStep"] = "agent/relayd:TestRelayBelowTheBaseStartsAgainFromASnapshot$"
 PACKAGES["besideAsksAbsentAgain"] = "follow:TestBesideDoesNotAskAgainAnAnchorWithoutASnapshot$"
-PACKAGES.update({n: "follow:Test(Boot|Beside|FirstStart).*" for n in ("besideUnmarkForgets", "besideBeginNotBuilding", "besideNoCrashIncrement", "besideTimeoutFinal", "besideCheckAsksNoOthers", "besideTimeoutDropsFailure", "firstStartCountsBesideRecord")})
+PACKAGES.update({n: "follow:Test(Boot|Beside|FirstStart).*" for n in ("besideUnmarkForgets", "besideBeginNotBuilding", "besideNoCrashIncrement", "besideTimeoutFinal", "firstStartCountsBesideRecord")})
 PACKAGES["besideSettledStrandable"] = "agent/chain:Test(Beside|ABusyStart|AStartBeside|Stranded).*"
 PACKAGES["besideTriedNotStrandable"] = "agent/chain:TestBesideAfterACrashIsStrandable$"
 PACKAGES["wipeKeepsTriedTemp"] = "agent/mobile:TestResetRemovesTheRecordOfAnAttempt$"
@@ -4214,6 +4211,91 @@ MUTANTS["relayUnlocksEarly"] = [("cmd/writ-relay/main.go", "\tdefer unlock()\n",
 PACKAGES["relayUnlocksEarly"] = "cmd/writ-relay:TestRelayHoldsTheLockWhileRunning"
 MUTANTS["dnsdLateReplyAfterStale"] = [("agent/dnsd/forward.go", "\t\tif dns.Unsafe(reply, u.inside) || !current() {\n", "\t\tif dns.Unsafe(reply, u.inside) {\n")]
 PACKAGES["dnsdLateReplyAfterStale"] = "agent/dnsd:TestStaleDropsALateReply"
+MUTANTS["resumeAnySource"] = [("snapstart/snapstart.go", "\tif p.Source == source && p.Size > 0 {", "\tif p.Size > 0 {")]
+PACKAGES["resumeAnySource"] = "follow:TestResumeStartsOverForAnotherSource$"
+MUTANTS["resumeForgets"] = [("follow/boot.go", "\tfile, h, err := snapstart.Resume(", "\tb.part = snapstart.Partial{}\n\tfile, h, err := snapstart.Resume(")]
+PACKAGES["resumeForgets"] = "follow:TestBootResumes$"
+MUTANTS["pieceIdleFlat"] = [("snapstart/blocks.go", "\t\tp.idle.Reset(p.timeout)\n", "")]
+PACKAGES["pieceIdleFlat"] = "follow:TestHTTPPieceIdle$"
+MUTANTS["pieceNoPrefix"] = [("snapstart/blocks.go", "\t\t\tp.Data = p.Data[:got]\n", "\t\t\tp.Data = nil\n")]
+PACKAGES["pieceNoPrefix"] = "follow:TestHTTPPieceIdle$"
+MUTANTS["pieceNoLengthCap"] = [("snapstart/blocks.go", "\tif res.ContentLength > b.max {\n", "\tif false {\n")]
+PACKAGES["pieceNoLengthCap"] = "follow:TestHTTPPieceIdle$"
+MUTANTS["pieceLengthMismatch"] = [("snapstart/blocks.go", "\tif err != nil || int64(at)+int64(n) != res.ContentLength {\n", "\tif err != nil {\n")]
+PACKAGES["pieceLengthMismatch"] = "follow:TestHTTPPiece$"
+MUTANTS["bootNoSourceBudget"] = [("follow/boot.go", "\t\tcase v <= replyQuiet && b.over(i):\n", "\t\tcase false:\n")]
+PACKAGES["bootNoSourceBudget"] = "follow:TestBootTrickleIsBounded$"
+MUTANTS["firstStartHoldIgnored"] = [("follow/boot.go", "\tcase !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):\n", "\tcase !b.Beside && !busy && spent > 0 && (last || true):\n")]
+PACKAGES["firstStartHoldIgnored"] = "follow:TestBootFirstStartAnotherBlockFromOneSource$"
+MUTANTS["firstStartNeverEnds"] = [("follow/boot.go", "\tcase !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):\n", "\tcase false && last:\n")]
+PACKAGES["firstStartNeverEnds"] = "follow:TestBootRoundVerdict$"
+MUTANTS["firstStartEndsWhileBusy"] = [("follow/boot.go", "\tcase !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):\n", "\tcase !b.Beside && spent > 0 && (last || time.Since(start) >= b.hold()):\n")]
+PACKAGES["firstStartEndsWhileBusy"] = "follow:TestBootRoundVerdict$"
+MUTANTS["verdictAfterTheRound"] = [("follow/boot.go", "\t\tcase try.Err() != nil:\n\t\t\treturn h, false, err\n", "\t\tcase try.Err() != nil && v <= replyQuiet:\n\t\t\treturn h, false, err\n")]
+PACKAGES["verdictAfterTheRound"] = "follow:TestBootNoVerdictAfterTheRound$"
+MUTANTS["verdictAnotherRootAfterPending"] = [("follow/boot.go", "\tcase errors.Is(err, ErrAnotherRoot):\n", "\tcase errors.Is(err, ErrPending):\n\t\treturn replyAgain\n\tcase errors.Is(err, ErrAnotherRoot):\n")]
+PACKAGES["verdictAnotherRootAfterPending"] = "follow:TestBootVerdict$"
+MUTANTS["verdictFatalNotStop"] = [("follow/boot.go", "\tcase Fatal(err), errors.Is(err, ErrAhead):", "\tcase errors.Is(err, ErrAhead):")]
+PACKAGES["verdictFatalNotStop"] = "follow:TestBootVerdict$"
+MUTANTS["statusAfterOpen"] = [("cmd/writ-agent/serve.go", "\tgo serveStatus(srv, log)\n\ta, err := open(starting.Waiting)\n", "\ta, err := open(starting.Waiting)\n\tgo serveStatus(srv, log)\n")]
+PACKAGES["statusAfterOpen"] = "cmd/writ-agent:TestStatusAnswersWhileOpening$"
+MUTANTS["statusOpenFailKeepsSocket"] = [("cmd/writ-agent/serve.go", "\tif err != nil {\n\t\tsrv.Close()\n\t\treturn nil, err\n", "\tif err != nil {\n\t\treturn nil, err\n")]
+PACKAGES["statusOpenFailKeepsSocket"] = "cmd/writ-agent:TestStatusOpenFails$"
+MUTANTS["statusSetKeepsCache"] = [("agent/statusd/statusd.go", "\ts.src, s.last = src, nil\n", "\ts.src = src\n")]
+PACKAGES["statusSetKeepsCache"] = "agent/statusd:TestStartingThenSet$"
+MUTANTS["statusNoFallback"] = [("cmd/writ-agent/main.go", "\tcase statusd.CodeSnapshot:\n", "\tcase \"\":\n")]
+PACKAGES["statusNoFallback"] = "cmd/writ-agent:TestStatusAnswersWhileOpening$"
+PACKAGES["bootPieceOverrun"] = "follow:TestBootRefusesAPieceBeyondTheSize$"
+PACKAGES["bootUnusableRetried"] = "follow:TestBootRoundVerdict$"
+PACKAGES.update({n: "follow:Test(BootVerdict|BootRoundVerdict|BesideRoundVerdict)$" for n in ("unfitNoErrTooLong", "unfitNoErrCheck")})
+MUTANTS["ownerNotFirst"] = [("follow/boot.go", "\tif at > 0 {\n", "\tif false {\n")]
+PACKAGES["ownerNotFirst"] = "follow:TestBootAsksTheOwnerFirst$"
+MUTANTS["blameLastSource"] = [("follow/boot.go", "\tcase spent == len(b.spent):\n\t\treturn h, true, b.blame\n", "\tcase spent == len(b.spent):\n\t\treturn h, true, err\n")]
+PACKAGES["blameLastSource"] = "follow:TestBootReportsTheFaultySource$"
+MUTANTS["blameAbsentOverFault"] = [("follow/boot.go", "\t\t\tif v == replyFault || b.blame == nil {\n", "\t\t\tif true {\n")]
+PACKAGES["blameAbsentOverFault"] = "follow:TestBootReportsTheFaultySource$"
+MUTANTS["waitingNotStarted"] = [("agent/chain/start.go", "\ts.wait(true, nil)\n\tdefer s.wait(false, nil)\n", "\tdefer s.wait(false, nil)\n")]
+PACKAGES["waitingNotStarted"] = "agent/chain:TestOpenReportsTheSnapshotWait$"
+MUTANTS["waitingNoRounds"] = [("agent/chain/start.go", "\t\t\ts.wait(true, err)\n", "")]
+PACKAGES["waitingNoRounds"] = "agent/chain:TestOpenReportsTheSnapshotWait$"
+MUTANTS["waitingNeverEnds"] = [("agent/chain/start.go", "\tdefer s.wait(false, nil)\n", "")]
+PACKAGES["waitingNeverEnds"] = "agent/chain:TestOpenReportsTheSnapshotWait$"
+MUTANTS["lastRoundIgnored"] = [("follow/boot.go", "\tcase !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):\n", "\tcase !b.Beside && !busy && spent > 0 && (last && false || time.Since(start) >= b.hold()):\n")]
+PACKAGES["lastRoundIgnored"] = "follow:TestBootOneRoundVerdict$"
+MUTANTS["budgetWholeAttempt"] = [("follow/boot.go", "\t\treturn all / 2\n", "\t\treturn all\n")]
+PACKAGES["budgetWholeAttempt"] = "follow:TestBootBesideTricklingOwner$"
+MUTANTS["budgetCountsSilence"] = [("follow/boot.go", "\t\tif held = held || got; held {\n", "\t\tif held = true; held {\n")]
+PACKAGES["budgetCountsSilence"] = "follow:TestBootWaitsForSilentAnchors$"
+MUTANTS["noContinuation"] = [("follow/boot.go", "\t\tif err == nil || !b.resuming(i) ||", "\t\tif true || !b.resuming(i) ||")]
+PACKAGES["noContinuation"] = "follow:TestBootTwoAnchorsThatCutTheirAnswers$"
+MUTANTS["continueAfterGone"] = [("follow/boot.go", " > replyQuiet || errors.Is(err, ErrSnapshotGone) {\n\t\t\treturn h, err", " > replyQuiet {\n\t\t\treturn h, err")]
+PACKAGES["continueAfterGone"] = "follow:TestBootGoneDropsThePartial$"
+MUTANTS["partialKeptAfterTurn"] = [("follow/boot.go", "\t\tb.part = snapstart.Partial{}\n\t\tif v > replyQuiet {", "\t\tif v > replyQuiet {")]
+PACKAGES["partialKeptAfterTurn"] = "follow:Test(BootDropsThePartialOfAFaultySource|BootGoneDropsThePartial)$"
+MUTANTS["partialDroppedAtTheDeadline"] = [("follow/boot.go", "\t\tcase try.Err() != nil:\n\t\t\treturn h, false, err\n", "\t\tcase try.Err() != nil:\n\t\t\tb.part = snapstart.Partial{}\n\t\t\treturn h, false, err\n")]
+PACKAGES["partialDroppedAtTheDeadline"] = "follow:TestBootAsksTheOwnerFirst$"
+MUTANTS["noMissTolerated"] = [("follow/boot.go", " || misses > maxMisses || ", " || misses > 0 || ")]
+PACKAGES["noMissTolerated"] = "follow:TestBootTurns$"
+MUTANTS["missesUnbounded"] = [("follow/boot.go", " || misses > maxMisses || ", " || ")]
+PACKAGES["missesUnbounded"] = "follow:TestBootTurnEndsAfterMisses$"
+MUTANTS["halfBudgetInOneRound"] = [("follow/boot.go", "\tif b.Pause > 0 && b.unspent() > 1 {\n", "\tif b.unspent() > 1 {\n")]
+PACKAGES["halfBudgetInOneRound"] = "follow:TestBootTurns$"
+MUTANTS["pausesNotCounted"] = [("follow/boot.go", "\t\tif held = held || got; held {\n", "\t\tif held = held || got; got {\n")]
+PACKAGES["pausesNotCounted"] = "follow:TestBootStingyOwnerIsBounded$"
+MUTANTS["budgetNotInTheCall"] = [("follow/boot.go", "\tif budget := b.budget(); budget > 0 {\n", "\tif budget := b.budget(); false && budget > 0 {\n")]
+PACKAGES["budgetNotInTheCall"] = "follow:TestBootBesideTricklingOwner$"
+MUTANTS["pieceNoLengthPathCap"] = [("snapstart/blocks.go", "\t\tif int64(len(raw)) > b.max {\n", "\t\tif false {\n")]
+PACKAGES["pieceNoLengthPathCap"] = "follow:TestHTTPPieceWithoutLength$"
+MUTANTS["statusMultiLine"] = [("agent/statusd/statusd.go", "strings.Cut(err.Error(), \"\\n\")", "strings.Cut(err.Error(), \"\\x00\")")]
+PACKAGES["statusMultiLine"] = "agent/statusd:TestStartingThenSet$"
+MUTANTS["statusNoFallbackInCommand"] = [("cmd/writ-agent/main.go", "\tif errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {\n\t\tif line, ok := startingLine", "\tif false && errors.Is(err, syscall.ECONNREFUSED) {\n\t\tif line, ok := startingLine")]
+PACKAGES["statusNoFallbackInCommand"] = "cmd/writ-agent:TestStatusCommandWhileStarting$"
+MUTANTS["statusClosedAfterTeardown"] = [("cmd/writ-agent/serve.go", "\tstop := context.AfterFunc(ctx, func() { s.status.Close() })\n\tdefer stop()\n", "")]
+PACKAGES["statusClosedAfterTeardown"] = "cmd/writ-agent:TestStatusAnswersWhileOpening$"
+MUTANTS["noPauseBetweenCuts"] = [("follow/boot.go", "\t\tif sleep(try, b.between(misses)) != nil {\n", "\t\tif false {\n")]
+PACKAGES["noPauseBetweenCuts"] = "follow:TestBootPausesBetweenCuts$"
+MUTANTS["halveWithSpentAnchors"] = [("follow/boot.go", "b.unspent() > 1 {", "len(b.Sources) > 1 {")]
+PACKAGES["halveWithSpentAnchors"] = "follow:TestBootBesideHalfBudgetOnlyWithAnotherAnchor$"
 
 GOOSES = ("linux", "darwin", "windows", "android", "ios")
 CGO_ONLY = ("android", "ios")

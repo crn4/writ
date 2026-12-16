@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -22,6 +23,7 @@ var (
 	ErrLarge        = errors.New("snapstart: the snapshot is larger than this client takes")
 	ErrSnapshotHead = errors.New("snapstart: the snapshot does not match the signed headers")
 	ErrBelowBase    = errors.New("snapstart: the anchor no longer holds the blocks above this ledger's height; a newer trusted block is needed")
+	ErrIdle         = fmt.Errorf("snapstart: no bytes from the anchor within the timeout: %w", context.DeadlineExceeded)
 )
 
 type Delivered = block.Record
@@ -73,8 +75,10 @@ func (b *HTTPBlocks) Through(ctx context.Context, from, to int64) (Page, error) 
 }
 
 func (b *HTTPBlocks) Piece(ctx context.Context, below, height, off uint64) (Piece, error) {
-	ctx, cancel := context.WithTimeout(ctx, b.timeout)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	idle := time.AfterFunc(b.timeout, func() { cancel(ErrIdle) })
+	defer idle.Stop()
 	q := codec.AppendArray(nil, 3)
 	q = codec.AppendUint(codec.AppendUint(codec.AppendUint(q, below), height), off)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.snap, bytes.NewReader(q))
@@ -84,7 +88,7 @@ func (b *HTTPBlocks) Piece(ctx context.Context, below, height, off uint64) (Piec
 	req.Header.Set("Content-Type", "application/cbor")
 	res, err := b.client.Do(req)
 	if err != nil {
-		return Piece{}, err
+		return Piece{}, idled(ctx, err)
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -96,32 +100,101 @@ func (b *HTTPBlocks) Piece(ctx context.Context, below, height, off uint64) (Piec
 	default:
 		return Piece{}, errors.New("snapstart: snapshot: " + res.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, b.max+1))
-	if err != nil {
-		return Piece{}, err
+	body := &progress{r: res.Body, idle: idle, timeout: b.timeout}
+	if res.ContentLength < 0 {
+		raw, err := io.ReadAll(io.LimitReader(body, b.max+1))
+		if err != nil {
+			return Piece{}, idled(ctx, err)
+		}
+		if int64(len(raw)) > b.max {
+			return Piece{}, ErrTooLong
+		}
+		return DecodePiece(raw)
 	}
-	if int64(len(body)) > b.max {
+	if res.ContentLength > b.max {
 		return Piece{}, ErrTooLong
 	}
-	return DecodePiece(body)
+	head := make([]byte, min(res.ContentLength, maxPieceHead))
+	if _, err := io.ReadFull(body, head); err != nil {
+		return Piece{}, idled(ctx, err)
+	}
+	p, at, n, err := pieceHead(head)
+	if err != nil || int64(at)+int64(n) != res.ContentLength {
+		return Piece{}, ErrAnswer
+	}
+	p.Data = make([]byte, n)
+	got := copy(p.Data, head[at:])
+	for got < len(p.Data) {
+		k, err := body.Read(p.Data[got:])
+		got += k
+		if err != nil && got < len(p.Data) {
+			p.Data = p.Data[:got]
+			if err == io.EOF {
+				err = io.ErrUnexpectedEOF
+			}
+			return p, idled(ctx, err)
+		}
+	}
+	return p, nil
 }
 
-func DecodePiece(b []byte) (Piece, error) {
+const maxPieceHead = 1 + 3*9
+
+type progress struct {
+	r       io.Reader
+	idle    *time.Timer
+	timeout time.Duration
+}
+
+func (p *progress) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.idle.Reset(p.timeout)
+	}
+	return n, err
+}
+
+func idled(ctx context.Context, err error) error {
+	if errors.Is(context.Cause(ctx), ErrIdle) {
+		return errors.Join(ErrIdle, err)
+	}
+	return err
+}
+
+func pieceHead(b []byte) (Piece, int, uint64, error) {
 	d := codec.NewDecoder(b)
 	if d.ArrayOf(3) != nil {
-		return Piece{}, ErrAnswer
+		return Piece{}, 0, 0, ErrAnswer
 	}
 	var p Piece
 	var err error
 	if p.Height, err = d.Uint(); err != nil || p.Height == 0 || p.Height > 1<<62 {
-		return Piece{}, ErrAnswer
+		return Piece{}, 0, 0, ErrAnswer
 	}
 	if p.Size, err = d.Uint(); err != nil || p.Size == 0 || p.Size > 1<<62 {
+		return Piece{}, 0, 0, ErrAnswer
+	}
+	at := d.Offset()
+	if at >= len(b) || b[at]&0xe0 != 0x40 {
+		return Piece{}, 0, 0, ErrAnswer
+	}
+	var h [9]byte
+	k := copy(h[:], b[at:])
+	h[0] &^= 0x40
+	hd := codec.NewDecoder(h[:k])
+	n, err := hd.Uint()
+	if err != nil || n == 0 || n > p.Size {
+		return Piece{}, 0, 0, ErrAnswer
+	}
+	return p, at + hd.Offset(), n, nil
+}
+
+func DecodePiece(b []byte) (Piece, error) {
+	p, at, n, err := pieceHead(b)
+	if err != nil || uint64(len(b)-at) != n {
 		return Piece{}, ErrAnswer
 	}
-	if p.Data, err = d.Bytes(); err != nil || len(p.Data) == 0 || uint64(len(p.Data)) > p.Size || d.Done() != nil {
-		return Piece{}, ErrAnswer
-	}
+	p.Data = b[at:]
 	return p, nil
 }
 

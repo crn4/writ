@@ -37,6 +37,12 @@ struct Summary: Equatable {
         case .status(let s) where s.code == "expired":
             (health, title, detail) = (.error, "Trust expired", "Not connected · needs a new network package")
             explain = "Offline longer than the network's trusting period."
+        case .status(let s) where s.code == "snapshot":
+            (health, title) = (.connecting, "Waiting for a snapshot")
+            detail = s.error.isEmpty ? "Asking the anchors for the network's state" : s.error
+            explain = "This Mac's ledger is empty or below its trusted block, so it downloads the network's state from an anchor first. On a slow link this takes a while."
+        case .status(let s) where s.code == "starting":
+            (health, title, detail, explain) = (.connecting, "Starting", "Opening the ledger", "")
         case .noSocket where loaded && noSocketSince.map { now - $0 >= Self.stuck } == true:
             (health, title, detail) = (.error, "Not starting", "The agent keeps stopping")
             explain = "Often: offline past the trusting period. sudo tail \(Self.log)"

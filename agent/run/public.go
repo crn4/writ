@@ -1,10 +1,12 @@
 package run
 
 import (
+	"log/slog"
 	"net"
 	"time"
 
 	"github.com/crn4/writ/agent/buildinfo"
+	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/peerview"
 	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/dataplane"
@@ -39,17 +41,12 @@ func (a *Agent) Public() statusd.Status {
 	return out
 }
 
-func (a *Agent) ServeStatus(l net.Listener) error {
-	sc := &a.cfg.Status
+func StatusServer(cfg *config.Config, l net.Listener, src statusd.Source, log *slog.Logger) (*statusd.Server, error) {
+	sc := &cfg.Status
 	reader, err := statusd.Reader(sc.User)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s, err := statusd.New(l, a, statusd.Config{Timeout: time.Duration(sc.Timeout), Write: time.Duration(sc.Write), Clients: sc.MaxClients, Refresh: time.Duration(sc.Refresh),
-		Reader: reader}, a.log)
-	if err != nil {
-		return err
-	}
-	a.status = s
-	return nil
+	return statusd.New(l, src, statusd.Config{Timeout: time.Duration(sc.Timeout), Write: time.Duration(sc.Write), Clients: sc.MaxClients, Refresh: time.Duration(sc.Refresh),
+		Reader: reader}, log)
 }

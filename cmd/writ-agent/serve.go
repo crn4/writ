@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/bound"
+	"github.com/crn4/writ/agent/buildinfo"
 	"github.com/crn4/writ/agent/clientroute"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/keys"
@@ -523,19 +524,67 @@ type runner interface {
 
 func childMain(cfg *config.Config) error {
 	return inChild(cfg, cfg.Keys(), func(ctx context.Context, k *keys.Keys, td tun.Device, parent *privsep.Client, log *slog.Logger) (runner, error) {
-		a, err := run.Open(ctx, *cfg, k, td, newBind(&cfg.Tunnel), log, parent)
+		return openServing(cfg, statusListener(), log, func(waiting func(bool, error)) (statusRunner, error) {
+			a, err := run.Open(ctx, *cfg, k, td, newBind(&cfg.Tunnel), log, parent, waiting)
+			if err != nil {
+				return nil, err
+			}
+			go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
+			return a, nil
+		})
+	})
+}
+
+type statusRunner interface {
+	runner
+	statusd.Source
+}
+
+type served struct {
+	statusRunner
+	status *statusd.Server
+}
+
+func (s served) Run(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { s.status.Close() })
+	defer stop()
+	defer s.status.Close()
+	return s.statusRunner.Run(ctx)
+}
+
+func openServing(cfg *config.Config, l net.Listener, log *slog.Logger, open func(waiting func(bool, error)) (statusRunner, error)) (runner, error) {
+	var srv *statusd.Server
+	starting := statusd.NewStarting(buildinfo.Revision())
+	if l != nil {
+		var err error
+		if srv, err = run.StatusServer(cfg, l, starting, log); err != nil {
+			l.Close()
+			log.Warn("status socket", "err", err)
+		}
+	}
+	if srv == nil {
+		r, err := open(nil)
 		if err != nil {
 			return nil, err
 		}
-		go announced(os.NewFile(routesFD, "routes"), a.RoutesChanged)
-		if l := statusListener(); l != nil {
-			if err := a.ServeStatus(l); err != nil {
-				l.Close()
-				log.Warn("status socket", "err", err)
-			}
-		}
-		return a, nil
-	})
+		return r, nil
+	}
+	go serveStatus(srv, log)
+	a, err := open(starting.Waiting)
+	if err != nil {
+		srv.Close()
+		return nil, err
+	}
+	srv.Set(a)
+	return served{a, srv}, nil
+}
+
+func serveStatus(srv *statusd.Server, log *slog.Logger) {
+	if err := srv.Serve(); !errors.Is(err, net.ErrClosed) {
+		log.Error("status socket stopped", "err", err)
+	}
 }
 
 func memberChild(cfg *config.Config, keyPath string, d *delegation.Delegation) error {

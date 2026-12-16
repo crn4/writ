@@ -35,6 +35,7 @@ type Snapshot struct {
 	Once      bool
 	Rounds    int
 	Replace   func(from, to string) error
+	Waiting   func(on bool, err error)
 	Now       func() time.Time
 	Log       *slog.Logger
 }
@@ -144,6 +145,7 @@ func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, besid
 	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: now, Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0)),
 		Round: s.For, Pause: s.Pause, Longest: s.Longest, Beside: beside, Before: before, Replace: s.Replace, Failed: func(round int, err error) {
 			s.Log.Warn("no snapshot taken yet; asking the anchors again", "round", round+1, "err", err)
+			s.wait(true, err)
 		}}
 	if beside {
 		b.Rounds = s.Rounds
@@ -152,6 +154,14 @@ func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, besid
 		b.Pause = 0
 	}
 	start := time.Now()
+	s.wait(true, nil)
+	defer s.wait(false, nil)
 	h, err := b.Run(ctx)
 	return h, time.Since(start), err
+}
+
+func (s *Snapshot) wait(on bool, err error) {
+	if s.Waiting != nil {
+		s.Waiting(on, err)
+	}
 }

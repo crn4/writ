@@ -188,7 +188,7 @@ func startGatewayNet(t *testing.T, c *anchortest.Cluster, gen string, k *keys.Ke
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := run.Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := run.Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

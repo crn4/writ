@@ -69,7 +69,7 @@ func childAgent(path string) {
 	if err != nil {
 		panic(err)
 	}
-	a, err := Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := Open(context.Background(), cfg, k, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil, nil)
 	if err != nil {
 		panic(err)
 	}
@@ -253,7 +253,7 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(context.Background(), n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent)
+	a, err := Open(context.Background(), n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent, nil)
 	if err != nil {
 		n.t.Fatal(err)
 	}
@@ -532,10 +532,10 @@ func TestAgentFromConfig(t *testing.T) {
 	srv.cfg.Genesis = writeGenesis(t, &other)
 	stopped, stop := context.WithCancel(context.Background())
 	stop()
-	if _, err := Open(stopped, srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, context.Canceled) {
+	if _, err := Open(stopped, srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("an agent started with a stopped context: %v", err)
 	}
-	if _, err := Open(context.Background(), srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil); !errors.Is(err, ErrGenesis) {
+	if _, err := Open(context.Background(), srv.cfg, srv.keys, nil, nil, slog.New(slog.DiscardHandler), nil, nil); !errors.Is(err, ErrGenesis) {
 		t.Fatalf("a ledger of another genesis opened: %v", err)
 	}
 }

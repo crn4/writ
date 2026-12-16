@@ -2,6 +2,7 @@ package follow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +36,7 @@ var (
 	ErrRefused      = errors.New("follow: an earlier start from a snapshot refused this trusted block; a new trusted block is needed")
 	errCheck        = errors.New("follow: the snapshot does not check")
 	ErrInstall      = errors.New("follow: the ledger could not be written from the snapshot")
+	ErrSlow         = errors.New("follow: the anchor took longer than a start from a snapshot allows")
 )
 
 type Piece = snapstart.Piece
@@ -58,7 +61,10 @@ type Boot struct {
 	Before  func() error
 	Replace func(from, to string) error
 	crashes int
-	absent  []bool
+	spent   []reply
+	used    []time.Duration
+	part    snapstart.Partial
+	blame   error
 	Failed  func(round int, err error)
 }
 
@@ -208,12 +214,13 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 }
 
 func (b *Boot) rounds(ctx context.Context, sources []Through, origin [sha256.Size]byte) (uint64, error) {
-	round := b.round
-	if b.Beside {
-		round = b.besideRound
-	}
+	b.spent = make([]reply, len(b.Sources))
+	b.used = make([]time.Duration, len(b.Sources))
+	b.part = snapstart.Partial{}
+	b.blame = nil
+	start := time.Now()
 	for n := 0; ; n++ {
-		h, final, err := round(ctx, n, sources, origin)
+		h, final, err := b.round(ctx, n, sources, origin, start)
 		if final {
 			return h, err
 		}
@@ -232,81 +239,163 @@ func (b *Boot) rounds(ctx context.Context, sources []Through, origin [sha256.Siz
 	}
 }
 
-func (b *Boot) round(ctx context.Context, n int, sources []Through, origin [sha256.Size]byte) (uint64, bool, error) {
+type reply uint8
+
+const (
+	replyAgain reply = iota
+	replyQuiet
+	replyAbsent
+	replyFault
+	replySettled
+	replyStop
+)
+
+func kind(err error, beside bool) reply {
+	switch {
+	case errors.Is(err, ErrInstall), errors.Is(err, ledger.ErrSwap):
+		return replyStop
+	case errors.Is(err, ErrAnotherRoot):
+		if beside {
+			return replySettled
+		}
+		return replyFault
+	case errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):
+		if beside {
+			return replySettled
+		}
+		return replyStop
+	case Fatal(err), errors.Is(err, ErrAhead):
+		return replyStop
+	case errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):
+		return replyAbsent
+	case errors.Is(err, ErrSource), errors.Is(err, ErrAnswer), errors.Is(err, ErrTooLong), errors.Is(err, errCheck):
+		return replyFault
+	case silent(err):
+		return replyQuiet
+	}
+	return replyAgain
+}
+
+func (b *Boot) hold() time.Duration {
+	return b.Round * (2<<roundGrowth - 1)
+}
+
+func (b *Boot) budget() time.Duration {
+	if b.Round <= 0 {
+		return 0
+	}
+	if b.Pause > 0 && b.Rounds == 0 {
+		return b.hold()
+	}
+	all := b.Round
+	for n := 1; n < b.Rounds && b.Pause > 0; n++ {
+		all += b.Round << min(n, roundGrowth)
+	}
+	if b.Pause > 0 && b.unspent() > 1 {
+		return all / 2
+	}
+	return all
+}
+
+func (b *Boot) unspent() int {
+	n := 0
+	for _, v := range b.spent {
+		if v == replyAgain {
+			n++
+		}
+	}
+	return n
+}
+
+func (b *Boot) over(i int) bool {
+	return b.budget() > 0 && b.used[i] >= b.budget()
+}
+
+func (b *Boot) resuming(i int) bool {
+	return b.part.Source == i && b.part.Size > 0
+}
+
+const maxMisses = 3
+
+func (b *Boot) turn(try context.Context, i int, sources []Through, origin [sha256.Size]byte) (uint64, error) {
+	held, misses := b.resuming(i), 0
+	mark := time.Now()
+	for {
+		h, got, err := b.from(try, i, sources, origin)
+		if held = held || got; held {
+			b.used[i] += time.Since(mark)
+		}
+		mark = time.Now()
+		if got {
+			misses = 0
+		} else {
+			misses++
+		}
+		if err == nil || !b.resuming(i) || misses > maxMisses || try.Err() != nil || b.over(i) || kind(err, b.Beside) > replyQuiet || errors.Is(err, ErrSnapshotGone) {
+			return h, err
+		}
+		if sleep(try, b.between(misses)) != nil {
+			return h, err
+		}
+	}
+}
+
+func (b *Boot) between(misses int) time.Duration {
+	base := cmp.Or(b.Pause, b.Round>>6)
+	return min(base<<misses, max(b.Longest, base))
+}
+
+func (b *Boot) round(ctx context.Context, n int, sources []Through, origin [sha256.Size]byte, start time.Time) (uint64, bool, error) {
 	try, cancel := b.roundContext(ctx, n)
 	defer cancel()
 	var h uint64
-	err, busy, unusable := error(ErrNoSnapshot), false, false
+	err, busy := error(ErrNoSnapshot), false
 	for _, i := range b.order() {
-		if h, _, err = b.from(try, b.Sources[i], sources, origin); err == nil {
+		if b.spent[i] != replyAgain {
+			continue
+		}
+		if h, err = b.turn(try, i, sources, origin); err == nil {
 			return h, true, nil
 		}
 		os.RemoveAll(b.staging())
 		if ctx.Err() != nil {
 			return h, true, errors.Join(err, ctx.Err())
 		}
-		if Fatal(err) || errors.Is(err, ErrInstall) {
-			return h, true, err
-		}
+		v := kind(err, b.Beside)
 		switch {
-		case try.Err() != nil:
-			return h, false, err
-		case unfit(err):
-			unusable = true
-		case errors.Is(err, ErrPending):
-			busy = true
-		case silent(err):
-		default:
-			busy = true
-		}
-	}
-	return h, unusable && !busy, err
-}
-
-func (b *Boot) besideRound(ctx context.Context, n int, sources []Through, origin [sha256.Size]byte) (uint64, bool, error) {
-	try, cancel := b.roundContext(ctx, n)
-	defer cancel()
-	var h uint64
-	var after error
-	err, absent := error(ErrNoSnapshot), 0
-	if len(b.absent) != len(b.Sources) {
-		b.absent = make([]bool, len(b.Sources))
-	}
-	for _, i := range b.order() {
-		if b.absent[i] {
-			absent++
-			continue
-		}
-		var downloaded bool
-		if h, downloaded, err = b.from(try, b.Sources[i], sources, origin); err == nil {
-			return h, true, nil
-		}
-		os.RemoveAll(b.staging())
-		switch {
-		case ctx.Err() != nil:
-			return h, true, errors.Join(err, ctx.Err())
-		case errors.Is(err, ledger.ErrSwap):
+		case v == replyStop:
 			return h, true, err
-		case errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired), errors.Is(err, ErrAnotherRoot):
+		case v == replySettled:
 			return h, true, settle(err)
-		case downloaded && (errors.Is(err, ErrAhead) || errors.Is(err, ErrInstall)):
-			return h, true, err
-		case try.Err() != nil && after != nil:
-			return h, true, after
 		case try.Err() != nil:
 			return h, false, err
-		case downloaded:
-			after = err
-		case errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):
-			b.absent[i] = true
-			absent++
+		case v <= replyQuiet && b.over(i):
+			v, err = replyFault, errors.Join(ErrSlow, err)
+		}
+		b.part = snapstart.Partial{}
+		if v > replyQuiet {
+			b.spent[i] = v
+			if v == replyFault || b.blame == nil {
+				b.blame = err
+			}
+		}
+		busy = busy || v == replyAgain
+	}
+	spent, unfound := 0, true
+	for _, v := range b.spent {
+		if v != replyAgain {
+			spent++
+			unfound = unfound && v == replyAbsent
 		}
 	}
+	last := b.Pause <= 0 || b.Rounds > 0 && n+1 >= b.Rounds
 	switch {
-	case after != nil:
-		return h, true, after
-	case absent == len(b.Sources):
-		return h, true, settle(err)
+	case spent == len(b.spent) && b.Beside && unfound:
+		return h, true, settle(b.blame)
+	case spent == len(b.spent):
+		return h, true, b.blame
+	case !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):
+		return h, true, b.blame
 	}
 	return h, false, err
 }
@@ -320,16 +409,14 @@ func (b *Boot) roundContext(ctx context.Context, n int) (context.Context, contex
 
 func (b *Boot) order() []int {
 	o := rand.Perm(len(b.Sources))
-	return o
-}
-
-func unfit(err error) bool {
-	for _, e := range []error{ErrNoSnapshot, ErrLarge, ErrSource, ErrAnswer, ErrTooLong, errCheck} {
-		if errors.Is(err, e) {
-			return true
-		}
+	if b.part.Size == 0 {
+		return o
 	}
-	return errors.Is(err, ErrAnotherRoot)
+	at := slices.Index(o, b.part.Source)
+	if at > 0 {
+		o[0], o[at] = o[at], o[0]
+	}
+	return o
 }
 
 func silent(err error) bool {
@@ -362,15 +449,21 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (b *Boot) from(ctx context.Context, s SnapshotSource, sources []Through, origin [sha256.Size]byte) (uint64, bool, error) {
-	file, h, err := snapstart.Download(ctx, s, uint64(b.Root.Height), b.Max)
+func (b *Boot) from(ctx context.Context, i int, sources []Through, origin [sha256.Size]byte) (uint64, bool, error) {
+	had := len(b.part.Data)
+	limited, cancel := ctx, context.CancelFunc(func() {})
+	if budget := b.budget(); budget > 0 {
+		limited, cancel = context.WithTimeout(ctx, budget-b.used[i])
+	}
+	file, h, err := snapstart.Resume(limited, b.Sources[i], i, uint64(b.Root.Height), b.Max, &b.part)
+	cancel()
 	if err != nil {
-		return 0, false, err
+		return 0, len(b.part.Data) > had, err
 	}
 	if err := b.begin(); err != nil {
 		return 0, true, errors.Join(ErrInstall, err)
 	}
-	h, err = b.build(ctx, s, sources, origin, file, h)
+	h, err = b.build(ctx, b.Sources[i], sources, origin, file, h)
 	if err != nil {
 		return h, true, errors.Join(err, b.unmark())
 	}

@@ -9,6 +9,7 @@ var (
 	ErrConfig    = snapstart.ErrConfig
 	ErrTooLong   = snapstart.ErrTooLong
 	ErrBelowBase = snapstart.ErrBelowBase
+	ErrIdle      = snapstart.ErrIdle
 )
 
 type HTTPBlocks = snapstart.HTTPBlocks

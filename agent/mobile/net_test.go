@@ -316,7 +316,7 @@ func (n *network) startServer() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := run.Open(context.Background(), cfg, n.srvKeys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	a, err := run.Open(context.Background(), cfg, n.srvKeys, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

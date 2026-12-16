@@ -9,7 +9,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/crn4/writ/agent/control"
@@ -164,6 +166,44 @@ func New(l net.Listener, src Source, cfg Config, log *slog.Logger) (*Server, err
 }
 
 func (s *Server) Close() error { return s.l.Close() }
+
+func (s *Server) Set(src Source) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.src, s.last = src, nil
+}
+
+const (
+	CodeStarting = "starting"
+	CodeSnapshot = "snapshot"
+)
+
+type Starting struct {
+	version string
+	wait    atomic.Pointer[string]
+}
+
+func NewStarting(version string) *Starting { return &Starting{version: version} }
+
+func (s *Starting) Waiting(on bool, err error) {
+	if !on {
+		s.wait.Store(nil)
+		return
+	}
+	why := ""
+	if err != nil {
+		why, _, _ = strings.Cut(err.Error(), "\n")
+	}
+	s.wait.Store(&why)
+}
+
+func (s *Starting) Public() Status {
+	st := Status{Version: s.version, Code: CodeStarting}
+	if w := s.wait.Load(); w != nil {
+		st.Code, st.Error = CodeSnapshot, *w
+	}
+	return st
+}
 
 func (s *Server) Serve() error {
 	wait := 5 * time.Millisecond

@@ -46,6 +46,7 @@ type Params struct {
 	Freshness config.Freshness
 	Dial      func(ctx context.Context, network, addr string) (net.Conn, error)
 	Wall      func() time.Time
+	Waiting   func(on bool, err error)
 }
 
 type Chain struct {
@@ -348,7 +349,7 @@ func snapshotOf(p *Params, g *genesis.Genesis, log *slog.Logger) (*Snapshot, err
 	return &Snapshot{Genesis: g, Pins: pinned, Now: p.Wall, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
 		Timeout: time.Duration(p.Light.Timeout), MaxAnswer: p.Light.MaxAnswer, Trust: time.Duration(p.Light.TrustPeriod), Drift: time.Duration(p.Light.ClockDrift),
 		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Pause: time.Duration(p.Light.RetryPause), Longest: time.Duration(p.Light.RetryMax),
-		Rounds: p.Light.BesideRounds, Replace: replaceLedger, Log: log}, nil
+		Rounds: p.Light.BesideRounds, Replace: replaceLedger, Waiting: p.Waiting, Log: log}, nil
 }
 
 var (

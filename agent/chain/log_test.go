@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -182,5 +183,48 @@ func TestOpenStopsTheSnapshotAttemptWithItsContext(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(p.Dir, "ledger")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a start that got no snapshot left a ledger: %v", err)
+	}
+}
+
+func TestOpenReportsTheSnapshotWait(t *testing.T) {
+	g := testGenesis()
+	gb, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := closed.Addr().String()
+	closed.Close()
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 5, hex.EncodeToString(make([]byte, 32)), true
+	d.Light.SnapshotFor, d.Light.RetryPause, d.Light.RetryMax = config.Duration(time.Second), config.Duration(10*time.Millisecond), config.Duration(20*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var mu sync.Mutex
+	var events []string
+	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://" + addr}}, Light: d.Light, Freshness: d.Freshness,
+		Waiting: func(on bool, err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			events = append(events, fmt.Sprint(on, err != nil))
+			if on && err != nil {
+				cancel()
+			}
+		}}
+	if _, err := Open(ctx, p, slog.New(slog.DiscardHandler)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("open: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) < 3 || events[0] != "true false" || events[1] != "true true" || events[len(events)-1] != "false false" {
+		t.Fatalf("the wait reported %v", events)
 	}
 }

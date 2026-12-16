@@ -33,7 +33,6 @@ import (
 	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/reflex"
 	"github.com/crn4/writ/agent/routes"
-	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
@@ -95,7 +94,6 @@ type Agent struct {
 	gate    *gate.Gate
 	network string
 	view    atomic.Pointer[peerview.View]
-	status  *statusd.Server
 }
 
 type Parent interface {
@@ -178,11 +176,11 @@ func (t *addressed) Stale() {
 	t.Installer.Stale()
 }
 
-func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Agent, error) {
+func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent, waiting func(on bool, err error)) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness}
+	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness, Waiting: waiting}
 	rb, rebinding := bind.(rebinder)
 	var dialer *bound.Dialer
 	if rebinding {
@@ -796,9 +794,6 @@ func (a *Agent) close() {
 	if a.ctl != nil {
 		a.ctl.Close()
 	}
-	if a.status != nil {
-		a.status.Close()
-	}
 	a.tun.Close()
 }
 
@@ -808,13 +803,6 @@ func (a *Agent) Run(ctx context.Context) error {
 			a.log.Error("control socket stopped", "err", err)
 		}
 	}()
-	if a.status != nil {
-		go func() {
-			if err := a.status.Serve(); !errors.Is(err, net.ErrClosed) {
-				a.log.Error("status socket stopped", "err", err)
-			}
-		}()
-	}
 	defer a.close()
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})

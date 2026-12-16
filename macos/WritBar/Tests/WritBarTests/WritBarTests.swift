@@ -37,6 +37,15 @@ final class WritBarTests: XCTestCase {
         XCTAssertNil(o?.peers.first?.state)
     }
 
+    func testDecodeStarting() {
+        let json = """
+        {"version":"abc","network":"","name":"","ipv6":"","ipv4":"","fresh":false,"fresh_left":0,"last_round":0,"round_ok":false,"up":false,"height":0,"protocol":0,"dns":"","error":"anchor down","code":"snapshot","peers":[],"anchors":[]}
+        """
+        let s = AgentStatus.decode(Data(json.utf8))
+        XCTAssertEqual(s?.code, "snapshot")
+        XCTAssertEqual(Summary(.status(s!), loaded: true, now: Self.now).title, "Waiting for a snapshot")
+    }
+
     func testDecodeAnchors() {
         let json = Self.sample.replacingOccurrences(of: "\"peers\":", with: "\"anchors\":[{\"url\":\"https://192.0.2.1:26668\",\"last_try\":5,\"last_ok\":4,\"error\":\"http 503\",\"fails\":2}],\"peers\":")
         let s = AgentStatus.decode(Data(json.utf8))
@@ -52,6 +61,9 @@ final class WritBarTests: XCTestCase {
             ("before the first check", .status(status(fresh: false, up: false, lastRound: 0)), true, .connecting, "Connecting", "First check of the network"),
             ("trust expired", .status(status(fresh: false, up: false, error: "any text", code: "expired", roundOk: false)), true, .error, "Trust expired", "Not connected · needs a new network package"),
             ("rules update", .status(status(fresh: false, up: false, error: "any text", code: "update", roundOk: false)), true, .error, "Update writ", "Not connected · the network runs newer rules"),
+            ("waiting for a snapshot", .status(status(fresh: false, up: false, error: "no anchor gave a snapshot", code: "snapshot", lastRound: 0)), true, .connecting, "Waiting for a snapshot", "no anchor gave a snapshot"),
+            ("waiting for a snapshot, first round", .status(status(fresh: false, up: false, code: "snapshot", lastRound: 0)), true, .connecting, "Waiting for a snapshot", "Asking the anchors for the network's state"),
+            ("opening the ledger", .status(status(fresh: false, up: false, code: "starting", lastRound: 0)), true, .connecting, "Starting", "Opening the ledger"),
             ("fresh, not enrolled", .status(status(up: false)), true, .connecting, "Not in the network", "Up to date, but this Mac has no place in the network"),
             ("loaded, no socket yet", .noSocket, true, .connecting, "Starting", "The agent is starting"),
             ("not loaded", .noSocket, false, .off, "Off", "The agent is not running"),

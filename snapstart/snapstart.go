@@ -41,29 +41,63 @@ func Fetch(ctx context.Context, s Source, g *genesis.Genesis, below, max uint64,
 }
 
 func Download(ctx context.Context, s Source, below, max uint64) ([]byte, uint64, error) {
-	first, err := s.Piece(ctx, below, 0, 0)
-	if err != nil {
-		return nil, 0, err
+	var p Partial
+	return Resume(ctx, s, 0, below, max, &p)
+}
+
+type Partial struct {
+	Source int
+	Height uint64
+	Size   uint64
+	Data   []byte
+}
+
+func Resume(ctx context.Context, s Source, source int, below, max uint64, p *Partial) ([]byte, uint64, error) {
+	var height, off uint64
+	if p.Source == source && p.Size > 0 {
+		height, off = p.Height, uint64(len(p.Data))
 	}
-	if first.Height >= below {
-		return nil, 0, ErrSource
-	}
-	if first.Size > max {
-		return nil, 0, ErrLarge
-	}
-	file := make([]byte, 0, len(first.Data))
-	file = append(file, first.Data...)
-	for uint64(len(file)) < first.Size {
-		p, err := s.Piece(ctx, below, first.Height, uint64(len(file)))
+	for {
+		piece, err := s.Piece(ctx, below, height, off)
+		if len(piece.Data) > 0 {
+			if terr := p.take(source, piece, height, off, below, max); terr != nil {
+				*p = Partial{}
+				return nil, 0, terr
+			}
+			height, off = p.Height, uint64(len(p.Data))
+		} else if err == nil {
+			err = ErrSource
+		}
 		if err != nil {
 			return nil, 0, err
 		}
-		if p.Height != first.Height || p.Size != first.Size || uint64(len(file)+len(p.Data)) > first.Size {
-			return nil, 0, ErrSource
+		if off == p.Size {
+			file, h := p.Data, p.Height
+			*p = Partial{}
+			return file, h, nil
 		}
-		file = append(file, p.Data...)
 	}
-	return file, first.Height, nil
+}
+
+func (p *Partial) take(source int, piece Piece, height, off, below, max uint64) error {
+	if off == 0 {
+		if piece.Height >= below {
+			return ErrSource
+		}
+		if piece.Size > max {
+			return ErrLarge
+		}
+		if uint64(len(piece.Data)) > piece.Size {
+			return ErrSource
+		}
+		*p = Partial{Source: source, Height: piece.Height, Size: piece.Size, Data: append(make([]byte, 0, len(piece.Data)), piece.Data...)}
+		return nil
+	}
+	if piece.Height != height || piece.Size != p.Size || off+uint64(len(piece.Data)) > p.Size {
+		return ErrSource
+	}
+	p.Data = append(p.Data, piece.Data...)
+	return nil
 }
 
 func Headers(ctx context.Context, s Through, h int64) (*Delivered, *Delivered, error) {

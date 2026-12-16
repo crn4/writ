@@ -6,21 +6,25 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/run"
+	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/delegation"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
@@ -116,15 +120,7 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	case "init":
 		return initKeys(&cfg, out)
 	case "status":
-		s, err := control.GetStatus(cfg.Control.Socket, callTimeout)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\nrelayed %d\nsymmetric nat %v\ndns %s\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers, s.Relayed, s.Symmetric, s.DNS)
-		for _, r := range s.Routes {
-			fmt.Fprintf(out, "route %s via %s: %s\n", r.Prefix, r.Gateway, r.State)
-		}
-		return nil
+		return status(&cfg, out)
 	case "uninstall":
 		return uninstall(&cfg)
 	case "route":
@@ -351,3 +347,50 @@ func writeBack(file string, info os.FileInfo, b []byte) error {
 	}
 	return err
 }
+
+func status(cfg *config.Config, out io.Writer) error {
+	s, err := control.GetStatus(cfg.Control.Socket, callTimeout)
+	if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED) {
+		if line, ok := startingLine(cfg.Status.Socket, callTimeout); ok {
+			fmt.Fprintln(out, line)
+			return nil
+		}
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "node %s\nwireguard %s\nheight %d\nfresh %v\ntunnel up %v\npeers %d\nrelayed %d\nsymmetric nat %v\ndns %s\n", s.Node, s.WireGuard, s.Height, s.Fresh, s.Up, s.Peers, s.Relayed, s.Symmetric, s.DNS)
+	for _, r := range s.Routes {
+		fmt.Fprintf(out, "route %s via %s: %s\n", r.Prefix, r.Gateway, r.State)
+	}
+	return nil
+}
+
+func startingLine(path string, timeout time.Duration) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	c, err := net.DialTimeout("unix", path, timeout)
+	if err != nil {
+		return "", false
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(timeout))
+	raw, err := io.ReadAll(io.LimitReader(c, maxStartingStatus))
+	var st statusd.Status
+	if err != nil || json.Unmarshal(raw, &st) != nil {
+		return "", false
+	}
+	switch st.Code {
+	case statusd.CodeSnapshot:
+		if st.Error != "" {
+			return "starting: waiting for a snapshot (" + st.Error + ")", true
+		}
+		return "starting: waiting for a snapshot", true
+	case statusd.CodeStarting:
+		return "starting: opening the ledger", true
+	}
+	return "", false
+}
+
+const maxStartingStatus = 64 << 10
