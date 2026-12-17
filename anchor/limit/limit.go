@@ -21,20 +21,28 @@ var ErrUnread = errors.New("limit: the body was not read within its bound")
 type Sources struct {
 	total     int
 	perSource int
+	burst     int
+	shared    int
 	bodyWait  time.Duration
 	bodyMost  time.Duration
 	bodies    *Sources
 	mu        sync.Mutex
 	open      int
+	extra     int
 	bySource  map[netip.Addr]int
 }
 
 func New(total, perSource int) *Sources {
-	return &Sources{total: total, perSource: perSource, bySource: map[netip.Addr]int{}}
+	return &Sources{total: total, perSource: perSource, burst: perSource, bySource: map[netip.Addr]int{}}
 }
 
 func NewRequests(total, perSource int, bodyWait, bodyMost time.Duration) *Sources {
+	return NewCalls(total, perSource, perSource, 0, bodyWait, bodyMost)
+}
+
+func NewCalls(total, perSource, burst, shared int, bodyWait, bodyMost time.Duration) *Sources {
 	l := New(total, perSource)
+	l.burst, l.shared = burst, shared
 	l.bodyWait, l.bodyMost, l.bodies = bodyWait, bodyMost, New(total, perSource)
 	return l
 }
@@ -65,11 +73,18 @@ func (l *Listener) Accept() (net.Conn, error) {
 func (l *Sources) Take(src netip.Addr) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.open >= l.total || l.bySource[src] >= l.perSource {
+	n := l.bySource[src]
+	if l.open >= l.total+l.shared || n >= l.burst {
 		return false
 	}
+	if n >= l.perSource {
+		if l.extra >= l.shared {
+			return false
+		}
+		l.extra++
+	}
 	l.open++
-	l.bySource[src]++
+	l.bySource[src] = n + 1
 	return true
 }
 
@@ -77,8 +92,12 @@ func (l *Sources) Release(src netip.Addr) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.open--
-	if n := l.bySource[src] - 1; n > 0 {
-		l.bySource[src] = n
+	n := l.bySource[src]
+	if n > l.perSource {
+		l.extra--
+	}
+	if n > 1 {
+		l.bySource[src] = n - 1
 	} else {
 		delete(l.bySource, src)
 	}

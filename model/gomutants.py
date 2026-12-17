@@ -2618,8 +2618,9 @@ MUTANTS.update(ROUTE_DNS_MUTANTS)
 PACKAGES.update({name: "./op/" for name in ("dnsInPartialByte", "dnsInAnySize", "dnsDecodeEmpty", "dnsDecodeUnbounded", "dnsDecodeMapped")})
 PACKAGES.update({name: "fold:Test(RouteDNS|SnapshotKeepsRouteDNS).*" for name in ("dnsUnchecked", "dnsOutside", "dnsReserved", "dnsUnroutable", "dnsNoNetwork", "dnsUnhashed", "dnsNotStored", "dnsNotRestored")})
 LIMIT_MUTANTS = {
-    "limitNoPerSource": [("anchor/limit/limit.go", "if l.open >= l.total || l.bySource[src] >= l.perSource {", "if l.open >= l.total {")],
-    "limitNoTotal": [("anchor/limit/limit.go", "if l.open >= l.total || l.bySource[src] >= l.perSource {", "if l.bySource[src] >= l.perSource {")],
+    "limitNoPerSource": [("anchor/limit/limit.go", "if l.open >= l.total+l.shared || n >= l.burst {", "if l.open >= l.total+l.shared {"),
+                         ("anchor/limit/limit.go", "\tif n >= l.perSource {\n\t\tif l.extra >= l.shared {", "\tif false {\n\t\tif l.extra >= l.shared {")],
+    "limitNoTotal": [("anchor/limit/limit.go", "if l.open >= l.total+l.shared || n >= l.burst {", "if n >= l.burst {")],
     "limitNoRelease": [("anchor/limit/limit.go", "c.once.Do(func() { c.l.Release(c.src) })", "c.once.Do(func() {})")],
     "limitReleaseEveryClose": [("anchor/limit/limit.go", "c.once.Do(func() { c.l.Release(c.src) })", "c.l.Release(c.src)")],
     "limitRefusalStopsAccept": [("anchor/limit/limit.go", "\t\tc.Close()\n\t}\n}", "\t\tc.Close()\n\t\treturn nil, net.ErrClosed\n\t}\n}")],
@@ -2632,6 +2633,22 @@ LIMIT_MUTANTS = {
 MUTANTS.update(LIMIT_MUTANTS)
 PACKAGES.update({name: "anchor/limit" for name in LIMIT_MUTANTS if name.startswith("limit")})
 PACKAGES.update({"serviceUnlimited": "anchor:TestServiceLimitsConnectionsPerSource", "serviceConnsUnchecked": "anchor:TestServiceConnsConfig"})
+BURST_MUTANTS = {
+    "burstFromShared": [("anchor/limit/limit.go", "\t\tif l.extra >= l.shared {", "\t\tif l.open >= l.total {")],
+    "burstNoReturn": [("anchor/limit/limit.go", "\tif n > l.perSource {\n\t\tl.extra--\n\t}\n", "")],
+    "burstOff": [("anchor/limit/limit.go", "\tl.burst, l.shared = burst, shared\n", "\tl.burst, l.shared = perSource, shared\n")],
+    "burstOnBodies": [("anchor/limit/limit.go", "l.bodies = bodyWait, bodyMost, New(total, perSource)", "l.bodies = bodyWait, bodyMost, func() *Sources { b := New(total, perSource); b.burst, b.shared = burst, shared; return b }()")],
+    "burstConfigUnchecked": [("anchor/node.go", "\tif c.RPCMaxRequests/minSources < c.RPCSourceRequests {", "\tif false {")],
+    "burstFloorUnchecked": [("anchor/node.go", "\tif c.RPCBurstRequests < c.RPCSourceRequests {", "\tif false {")],
+    "sharedRangeUnchecked": [("anchor/node.go", "\tif c.RPCSharedRequests < 0 || c.RPCSharedRequests >= c.ServiceMaxConns-c.RPCMaxRequests {", "\tif false {")],
+    "bodiesWithReserve": [("anchor/limit/limit.go", "l.bodies = bodyWait, bodyMost, New(total, perSource)", "l.bodies = bodyWait, bodyMost, New(total+shared, perSource)")],
+    "defaultReserveOff": [("anchor/node.go", "RPCBurstRequests: 16, RPCSharedRequests: 64,", "RPCBurstRequests: 4, RPCSharedRequests: 0,")],
+    "connsBoundaryUnchecked": [("anchor/node.go", "\tif c.ServiceMaxConns/minSources < c.ServiceSourceConns {", "\tif false {")],
+}
+MUTANTS.update(BURST_MUTANTS)
+PACKAGES.update({name: "anchor/limit" for name in BURST_MUTANTS if BURST_MUTANTS[name][0][0] == "anchor/limit/limit.go"})
+PACKAGES.update({name: "anchor:TestRPCLimitsConfig" for name in ("burstConfigUnchecked", "burstFloorUnchecked", "sharedRangeUnchecked", "defaultReserveOff")})
+PACKAGES["connsBoundaryUnchecked"] = "anchor:TestServiceConnsConfig"
 
 INVITE_MUTANTS = {
     "inviteNoCommit": [("invite/guest.go", "if err != nil || commit(&g.ticket.Host, &o.nonce) != g.ticket.Commit {", "if err != nil {")],
@@ -3413,7 +3430,7 @@ ANCHOR_CLI_MUTANTS.update({
 MUTANTS.update(ANCHOR_CLI_MUTANTS)
 PACKAGES.update({name: "./cli/" for name in ANCHOR_CLI_MUTANTS})
 MUTANTS["ledgerIgnoresRules"] = [("ledger/ledger.go", "\tl.chain = fold.NewReplica(s, v, t)\n\tl.Implements(rules)\n", "\tl.chain = fold.NewReplica(s, v, t)\n")]
-MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.bodyWait, l.bodyMost, l.bodies", "\tl := New(perSource, total)\n\tl.bodyWait, l.bodyMost, l.bodies")]
+MUTANTS["requestsSwapLimits"] = [("anchor/limit/limit.go", "\tl := New(total, perSource)\n\tl.burst, l.shared", "\tl := New(perSource, total)\n\tl.burst, l.shared")]
 PACKAGES["requestsSwapLimits"] = "anchor/limit:TestNewRequestsKeepsItsLimits"
 PACKAGES["ledgerIgnoresRules"] = "ledger:TestALedgerOpenedForNewerRulesFollowsTheUpgrade"
 
@@ -3787,7 +3804,7 @@ HEAVY_BODY_MUTANTS = {
     "rpcNotRouted": [("anchor/node.go", "\tm.Handle(\"/\", n.rpcRoute())\n", "\tm.Handle(\"/\", n.rpc)\n")],
     "heavyBodyKeepsDeadline": [("anchor/limit/limit.go", "\treturn b, rc.SetReadDeadline(time.Time{}) == nil", "\treturn b, true")],
     "bodyWaitInNanoseconds": [("anchor/node.go", "\twait := time.Duration(c.ServiceHeaderMS) * time.Millisecond\n", "\twait := time.Duration(c.ServiceHeaderMS)\n")],
-    "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait, most)", "limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait, most)")],
+    "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewCalls(c.RPCMaxRequests, c.RPCSourceRequests, c.RPCBurstRequests, c.RPCSharedRequests, wait, most)", "limit.NewCalls(c.Blocks.MaxRequests, c.Blocks.SourceRequests, c.RPCBurstRequests, c.RPCSharedRequests, wait, most)")],
     "rpcLimitUnchecked": [("anchor/node.go", "\tif c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {", "\tif false {")],
 }
 HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]

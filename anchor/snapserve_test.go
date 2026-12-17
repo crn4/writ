@@ -2,6 +2,7 @@ package anchor
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -310,31 +311,46 @@ func TestRPCHasItsOwnLimit(t *testing.T) {
 
 func TestRPCLimitsConfig(t *testing.T) {
 	for _, c := range []struct {
-		total, per int
-		ok         bool
+		name                      string
+		total, per, burst, shared int
+		why                       string
 	}{
-		{16, 4, true},
-		{1, 1, true},
-		{4, 0, false},
-		{4, 5, false},
-		{1024, 4, false},
+		{"defaults", 256, 4, 16, 64, ""},
+		{"a share of one place", 64, 1, 16, 64, ""},
+		{"without a reserve", 256, 4, 16, 0, ""},
+		{"the burst at the share", 256, 4, 4, 64, ""},
+		{"fewer than 64 sources take every place", 252, 4, 16, 64, "rpc_max_requests 252"},
+		{"fewer than 64 sources without a reserve", 16, 4, 16, 0, "rpc_max_requests 16"},
+		{"fewer than 64 sources with the burst at the share", 16, 4, 4, 64, "rpc_max_requests 16"},
+		{"one place", 1, 1, 1, 0, "rpc_max_requests 1"},
+		{"no share", 4, 0, 16, 0, "invalid"},
+		{"a share above the total", 4, 5, 16, 0, "invalid"},
+		{"as many as the connections", 4096, 4, 16, 0, "invalid"},
+		{"a burst below the share", 256, 4, 3, 64, "rpc_burst_per_source 3"},
+		{"a negative reserve", 256, 4, 16, -1, "rpc_shared_requests -1"},
+		{"a reserve that reaches the connections", 256, 4, 16, 4096 - 256, "rpc_shared_requests 3840"},
+		{"a reserve just below the connections", 256, 4, 16, 4096 - 257, ""},
 	} {
 		cfg := DefaultNodeConfig(t.TempDir())
-		cfg.RPCMaxRequests, cfg.RPCSourceRequests = c.total, c.per
-		if err := cfg.Validate(); (err == nil) != c.ok {
-			t.Errorf("%d/%d: %v", c.total, c.per, err)
+		if c.name == "defaults" && (cfg.RPCMaxRequests != c.total || cfg.RPCSourceRequests != c.per || cfg.RPCBurstRequests != c.burst || cfg.RPCSharedRequests != c.shared) {
+			t.Fatalf("defaults %d %d %d %d", cfg.RPCMaxRequests, cfg.RPCSourceRequests, cfg.RPCBurstRequests, cfg.RPCSharedRequests)
+		}
+		cfg.RPCMaxRequests, cfg.RPCSourceRequests, cfg.RPCBurstRequests, cfg.RPCSharedRequests = c.total, c.per, c.burst, c.shared
+		err := cfg.Validate()
+		if c.why == "" && err != nil || c.why != "" && (!errors.Is(err, ErrConfig) || !strings.Contains(err.Error(), c.why)) {
+			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 }
 
 func TestRequestLimitsFromTheConfig(t *testing.T) {
 	cfg := DefaultNodeConfig(t.TempDir())
-	cfg.ServiceHeaderMS, cfg.ServiceTimeoutMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests = 1234, 4321, 11, 3, 7, 2
+	cfg.ServiceHeaderMS, cfg.ServiceTimeoutMS, cfg.Blocks.MaxRequests, cfg.Blocks.SourceRequests, cfg.RPCMaxRequests, cfg.RPCSourceRequests, cfg.RPCBurstRequests, cfg.RPCSharedRequests = 1234, 4321, 11, 3, 7, 2, 5, 9
 	heavy, calls := requestLimits(&cfg)
 	if want := limit.NewRequests(11, 3, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(heavy, want) {
 		t.Fatalf("heavy %+v, want %+v", heavy, want)
 	}
-	if want := limit.NewRequests(7, 2, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
+	if want := limit.NewCalls(7, 2, 5, 9, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %+v, want %+v", calls, want)
 	}
 	cfg.Blocks.LightBytes, cfg.Blocks.MaxBytes = 5<<10, 3<<20
@@ -343,7 +359,7 @@ func TestRequestLimitsFromTheConfig(t *testing.T) {
 	if want := limit.NewRequests(11, 3, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(index.sizer.heavy, want) {
 		t.Fatalf("download pool %+v, want %+v", index.sizer.heavy, want)
 	}
-	if want := limit.NewRequests(7, 2, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
+	if want := limit.NewCalls(7, 2, 5, 9, 1234*time.Millisecond, 4321*time.Millisecond); !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls %+v, want %+v", calls, want)
 	}
 	if snaps.sizer != index.sizer || snaps.store != store || index.sizer.light != 5<<10 || index.sizer.full != 3<<20 || index.cfg != cfg.Blocks {

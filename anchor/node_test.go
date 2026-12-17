@@ -49,8 +49,8 @@ func TestTestnetSourceConns(t *testing.T) {
 		sourceConns int
 		want        int
 	}{
-		{"default", 0, 16},
-		{"a shared host", 64, 64},
+		{"default", 0, 64},
+		{"a smaller share", 32, 32},
 	} {
 		g := genesis.Genesis{ChainID: chainID, Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1,
 			RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}

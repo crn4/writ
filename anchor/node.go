@@ -72,6 +72,8 @@ type NodeConfig struct {
 	MaxRPCBody         int64          `json:"max_rpc_body"`
 	RPCMaxRequests     int            `json:"rpc_max_requests"`
 	RPCSourceRequests  int            `json:"rpc_max_requests_per_source"`
+	RPCBurstRequests   int            `json:"rpc_burst_per_source"`
+	RPCSharedRequests  int            `json:"rpc_shared_requests"`
 	PublicEndpoint     string         `json:"public_endpoint,omitempty"`
 	Endpoints          EndpointConfig `json:"endpoints"`
 	Blocks             BlocksConfig   `json:"blocks"`
@@ -85,6 +87,7 @@ const (
 	rpcEnvelope   = 1 << 10
 	rpcBodyMin    = (maxTxBytes+2)/3*4 + rpcEnvelope
 	maxRPCBody    = 1 << 20
+	minSources    = 64
 )
 
 func (c *NodeConfig) proposalBytes() int64 {
@@ -103,7 +106,7 @@ func (c *NodeConfig) newApp(v fold.Verifier) (*App, error) {
 func DefaultNodeConfig(home string) NodeConfig {
 	return NodeConfig{App: DefaultConfig(filepath.Join(home, "writ")), Moniker: filepath.Base(home),
 		P2P: "tcp://0.0.0.0:26656", RPC: "tcp://127.0.0.1:26657", Service: "tcp://0.0.0.0:26660", Reflect: "udp://0.0.0.0:26660", ReflectRate: 2000,
-		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 1024, ServiceSourceConns: 16, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 256 << 10, RPCMaxRequests: 256, RPCSourceRequests: 4,
+		CommitTimeoutMS: 1000, RedialSeconds: 30, MaxInboundPeers: 16, MaxIntroductions: 4, SigCacheLog: 16, ClockAlarmSeconds: 30, PulseSeconds: 5, LogLevel: LogInfo, ServiceTimeoutMS: 30000, ServiceHeaderMS: 5000, ServiceMaxConns: 4096, ServiceSourceConns: 64, TLSLifetimeHours: 720, TLSRenewHours: 168, MaxRPCBody: 256 << 10, RPCMaxRequests: 256, RPCSourceRequests: 4, RPCBurstRequests: 16, RPCSharedRequests: 64,
 		RPCMethods: []string{"status", "abci_info", "block", "validators", "broadcast_tx_commit", "broadcast_tx_sync"}, Endpoints: DefaultEndpointConfig(), Blocks: DefaultBlocksConfig(), Mailbox: DefaultMailboxConfig()}
 }
 
@@ -113,6 +116,18 @@ func (c *NodeConfig) Validate() error {
 	}
 	if c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {
 		return ErrConfig
+	}
+	if c.ServiceMaxConns/minSources < c.ServiceSourceConns {
+		return fmt.Errorf("%w: service_max_conns %d is below %d × service_max_conns_per_source (%d): fewer than %d sources could take every connection", ErrConfig, c.ServiceMaxConns, minSources, c.ServiceSourceConns, minSources)
+	}
+	if c.RPCMaxRequests/minSources < c.RPCSourceRequests {
+		return fmt.Errorf("%w: rpc_max_requests %d is below %d × rpc_max_requests_per_source (%d): fewer than %d sources could take every place", ErrConfig, c.RPCMaxRequests, minSources, c.RPCSourceRequests, minSources)
+	}
+	if c.RPCBurstRequests < c.RPCSourceRequests {
+		return fmt.Errorf("%w: rpc_burst_per_source %d is below rpc_max_requests_per_source (%d)", ErrConfig, c.RPCBurstRequests, c.RPCSourceRequests)
+	}
+	if c.RPCSharedRequests < 0 || c.RPCSharedRequests >= c.ServiceMaxConns-c.RPCMaxRequests {
+		return fmt.Errorf("%w: rpc_shared_requests %d is outside 0 to below service_max_conns less rpc_max_requests (%d)", ErrConfig, c.RPCSharedRequests, c.ServiceMaxConns-c.RPCMaxRequests)
 	}
 	if c.MaxRPCBody < rpcBodyMin || c.MaxRPCBody > maxRPCBody {
 		return fmt.Errorf("%w: max_rpc_body %d is outside %d–%d: the JSON-RPC call that carries the largest operation (%d) needs %d", ErrConfig, c.MaxRPCBody, rpcBodyMin, maxRPCBody, maxTxBytes, rpcBodyMin)
@@ -161,7 +176,7 @@ func downloads(c *NodeConfig, blocks blockStore, store *Store) (*blockIndex, *sn
 func requestLimits(c *NodeConfig) (heavy, calls *limit.Sources) {
 	wait := time.Duration(c.ServiceHeaderMS) * time.Millisecond
 	most := time.Duration(c.ServiceTimeoutMS) * time.Millisecond
-	return limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait, most), limit.NewRequests(c.RPCMaxRequests, c.RPCSourceRequests, wait, most)
+	return limit.NewRequests(c.Blocks.MaxRequests, c.Blocks.SourceRequests, wait, most), limit.NewCalls(c.RPCMaxRequests, c.RPCSourceRequests, c.RPCBurstRequests, c.RPCSharedRequests, wait, most)
 }
 
 func (n *Node) rpcRoute() http.HandlerFunc {

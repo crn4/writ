@@ -3,10 +3,13 @@
 package anchor
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -77,10 +80,14 @@ func rpcCtx() (context.Context, context.CancelFunc) {
 }
 
 type scaleAnchor struct {
-	t   *testing.T
-	w   *testNet
-	cl  *rpchttp.HTTP
-	url string
+	t           *testing.T
+	w           *testNet
+	cl          *rpchttp.HTTP
+	url         string
+	pid         int
+	log         string
+	conf        NodeConfig
+	rootCounter uint64
 }
 
 func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
@@ -103,6 +110,11 @@ func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
 	}
 	nc.ServiceSourceConns = scaleInt(t, "SCALE_SOURCE_CONNS", nc.ServiceSourceConns)
 	nc.RPCSourceRequests = scaleInt(t, "SCALE_RPC_PER_SOURCE", nc.RPCSourceRequests)
+	nc.ServiceMaxConns = scaleInt(t, "SCALE_MAX_CONNS", nc.ServiceMaxConns)
+	nc.RPCMaxRequests = scaleInt(t, "SCALE_RPC_MAX", nc.RPCMaxRequests)
+	nc.RPCBurstRequests = scaleInt(t, "SCALE_RPC_BURST", max(nc.RPCBurstRequests, nc.RPCSourceRequests))
+	nc.RPCSharedRequests = scaleInt(t, "SCALE_RPC_SHARED", nc.RPCSharedRequests)
+	nc.MaxRPCBody = int64(scaleInt(t, "SCALE_MAX_RPC_BODY", int(nc.MaxRPCBody)))
 	if err := nc.Validate(); err != nil {
 		t.Fatalf("the stand's node.json: %v", err)
 	}
@@ -119,6 +131,9 @@ func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
 	}
 	cmd.Stdout, cmd.Stderr = logf, logf
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	if os.Getenv("SCALE_GCTRACE") != "" {
+		cmd.Env = append(os.Environ(), "GODEBUG=gctrace=1")
+	}
 	proctest.Child(cmd)
 	err = cmd.Start()
 	logf.Close()
@@ -143,8 +158,8 @@ func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
-	t.Logf("anchor: per source %d, light %d, source conns %d, rpc per source %d", nc.Blocks.SourceRequests, nc.Blocks.LightBytes, nc.ServiceSourceConns, nc.RPCSourceRequests)
-	return &scaleAnchor{t: t, w: w, cl: cl, url: tn.URL(0)}
+	t.Logf("anchor: per source %d, light %d, source conns %d, rpc per source %d, burst %d, shared %d, max conns %d, rpc requests %d, max rpc body %d", nc.Blocks.SourceRequests, nc.Blocks.LightBytes, nc.ServiceSourceConns, nc.RPCSourceRequests, nc.RPCBurstRequests, nc.RPCSharedRequests, nc.ServiceMaxConns, nc.RPCMaxRequests, nc.MaxRPCBody)
+	return &scaleAnchor{t: t, w: w, cl: cl, url: tn.URL(0), pid: cmd.Process.Pid, log: filepath.Join(home, "anchor.log"), conf: nc}
 }
 
 func (a *scaleAnchor) height() int64 {
@@ -261,6 +276,7 @@ func (a *scaleAnchor) bulk(admins, nodes, senders int) {
 		}
 	}
 	a.waitIncluded(from, gs, 10*time.Minute)
+	a.rootCounter = uint64(admins)
 	s := &bulkStats{}
 	from = a.height()
 	start := time.Now()
@@ -312,11 +328,15 @@ func smallReceive(_, _ string, c syscall.RawConn) error {
 }
 
 func scaleClient(src net.IP, slow bool) *http.Client {
+	return scaleClientConns(src, slow, 4)
+}
+
+func scaleClientConns(src net.IP, slow bool, conns int) *http.Client {
 	d := &net.Dialer{LocalAddr: &net.TCPAddr{IP: src}, Timeout: 10 * time.Second}
 	if slow {
 		d.Control = smallReceive
 	}
-	return anchortls.NewClient(&tls.Config{InsecureSkipVerify: true}, anchortls.Options{Dial: d.DialContext, IdleConns: 1, MaxConns: 4})
+	return anchortls.NewClient(&tls.Config{InsecureSkipVerify: true}, anchortls.Options{Dial: d.DialContext, IdleConns: 1, MaxConns: conns})
 }
 
 type startStats struct {
@@ -405,7 +425,7 @@ func coldStart(ctx context.Context, url string, src net.IP, head int64, policy s
 }
 
 func slowReader(ctx context.Context, url string, src net.IP, head int64, conns int, held, refused *atomic.Int64) {
-	c := scaleClient(src, true)
+	c := scaleClientConns(src, true, conns)
 	defer c.CloseIdleConnections()
 	q := codec.AppendArray(nil, 3)
 	q = codec.AppendUint(codec.AppendUint(codec.AppendUint(q, uint64(head)+1), 0), 0)
@@ -454,13 +474,15 @@ func (a *scaleAnchor) coldStarts(clients int, same bool, slow int, policy string
 	slowCtx, stopSlow := context.WithCancel(ctx)
 	var held, refused atomic.Int64
 	var sw sync.WaitGroup
+	slowConns := scaleInt(t, "SCALE_SLOW_CONNS", 4)
 	for i := range slow {
 		src := source(t, 9, i)
 		sw.Add(1)
-		go func() { defer sw.Done(); slowReader(slowCtx, a.url, src, head, 4, &held, &refused) }()
+		go func() { defer sw.Done(); slowReader(slowCtx, a.url, src, head, slowConns, &held, &refused) }()
 	}
 	if slow > 0 {
-		time.Sleep(2 * time.Second)
+		time.Sleep(time.Duration(scaleInt(t, "SCALE_SLOW_WARMUP", 2)) * time.Second)
+		t.Logf("slow sources: %d × %d connections, %d answers held and %d refused when the clients start", slow, slowConns, held.Load(), refused.Load())
 	}
 	s := &startStats{}
 	start := time.Now()
@@ -521,5 +543,623 @@ func TestScaleStand(t *testing.T) {
 			time.Sleep(6 * time.Second)
 		}
 		a.coldStarts(n, f[1] == "1", slow, f[3], limit)
+	}
+}
+
+func memSource(base, n int) net.IP {
+	return net.IPv4(10, 9, byte(base+n/254), byte(1+n%254))
+}
+
+func procLines(path string) []string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	return strings.Split(string(b), "\n")
+}
+
+func procKiB(pid int, key string) int64 {
+	for _, l := range procLines(fmt.Sprintf("/proc/%d/status", pid)) {
+		if v, ok := strings.CutPrefix(l, key+":"); ok {
+			f := strings.Fields(v)
+			if len(f) > 0 {
+				n, _ := strconv.ParseInt(f[0], 10, 64)
+				return n
+			}
+		}
+	}
+	return -1
+}
+
+func sockKiB(pid int) int64 {
+	for _, l := range procLines(fmt.Sprintf("/proc/%d/net/sockstat", pid)) {
+		f := strings.Fields(l)
+		if len(f) == 0 || f[0] != "TCP:" {
+			continue
+		}
+		for i := 1; i+1 < len(f); i++ {
+			if f[i] == "mem" {
+				n, _ := strconv.ParseInt(f[i+1], 10, 64)
+				return n * int64(os.Getpagesize()) >> 10
+			}
+		}
+	}
+	return -1
+}
+
+func cpuTicks(pid int) int64 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return -1
+	}
+	s := string(b)
+	f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+	if len(f) < 13 {
+		return -1
+	}
+	u, _ := strconv.ParseInt(f[11], 10, 64)
+	k, _ := strconv.ParseInt(f[12], 10, 64)
+	return u + k
+}
+
+func (a *scaleAnchor) anchorPID() int {
+	if b, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", a.pid)); strings.TrimSpace(string(b)) != "ip" {
+		return a.pid
+	}
+	ds, _ := os.ReadDir("/proc")
+	for _, d := range ds {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+		if err != nil {
+			continue
+		}
+		s := string(b)
+		f := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+		if len(f) > 1 && f[1] == strconv.Itoa(a.pid) {
+			return pid
+		}
+	}
+	return a.pid
+}
+
+type memProbe struct {
+	pid             int
+	log             string
+	from            int64
+	cpu0            int64
+	start           time.Time
+	stop, done      chan struct{}
+	rss, anon, sock atomic.Int64
+	threads         atomic.Int64
+	lastGC          string
+}
+
+func gaugeMax(m *atomic.Int64, v int64) {
+	for {
+		c := m.Load()
+		if v <= c || m.CompareAndSwap(c, v) {
+			return
+		}
+	}
+}
+
+func (a *scaleAnchor) probe() *memProbe {
+	pid := a.anchorPID()
+	before := procKiB(pid, "VmHWM")
+	if err := os.WriteFile(fmt.Sprintf("/proc/%d/clear_refs", pid), []byte("5"), 0); err != nil {
+		a.t.Fatalf("clear_refs: %v", err)
+	}
+	fi, _ := os.Stat(a.log)
+	p := &memProbe{pid: pid, log: a.log, from: fi.Size(), cpu0: cpuTicks(pid), start: time.Now(), stop: make(chan struct{}), done: make(chan struct{})}
+	if b, err := os.ReadFile(a.log); err == nil {
+		lines := strings.Split(string(b[:min(int64(len(b)), p.from)]), "\n")
+		for i := len(lines) - 1; i >= 0; i-- {
+			if strings.HasPrefix(lines[i], "gc ") {
+				p.lastGC = lines[i]
+				break
+			}
+		}
+	}
+	a.t.Logf("probe: anchor pid %d, VmHWM %d KiB before the reset, %d KiB after (VmRSS %d KiB)", pid, before, procKiB(pid, "VmHWM"), procKiB(pid, "VmRSS"))
+	go func() {
+		defer close(p.done)
+		t := time.NewTicker(250 * time.Millisecond)
+		defer t.Stop()
+		for {
+			gaugeMax(&p.rss, procKiB(pid, "VmRSS"))
+			gaugeMax(&p.anon, procKiB(pid, "RssAnon"))
+			gaugeMax(&p.sock, sockKiB(pid))
+			gaugeMax(&p.threads, procKiB(pid, "Threads"))
+			select {
+			case <-p.stop:
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return p
+}
+
+func (p *memProbe) finish() string {
+	close(p.stop)
+	<-p.done
+	took := time.Since(p.start)
+	hwm := procKiB(p.pid, "VmHWM")
+	cpu := float64(cpuTicks(p.pid)-p.cpu0) / 100 / took.Seconds() * 100
+	var gcs, peakHeap, peakLive, peakGoal int64
+	if f, err := os.Open(p.log); err == nil {
+		f.Seek(p.from, io.SeekStart)
+		b, _ := io.ReadAll(f)
+		f.Close()
+		for _, l := range strings.Split(string(b), "\n") {
+			if !strings.HasPrefix(l, "gc ") {
+				continue
+			}
+			i := strings.Index(l, " MB, ")
+			if i < 0 {
+				continue
+			}
+			head := l[:i]
+			parts := strings.Split(head[strings.LastIndexByte(head, ' ')+1:], "->")
+			if len(parts) != 3 {
+				continue
+			}
+			gcs++
+			x, _ := strconv.ParseInt(parts[0], 10, 64)
+			y, _ := strconv.ParseInt(parts[1], 10, 64)
+			z, _ := strconv.ParseInt(parts[2], 10, 64)
+			peakHeap, peakLive = max(peakHeap, x, y), max(peakLive, z)
+			if g := strings.Fields(l[i+5:]); len(g) > 0 {
+				n, _ := strconv.ParseInt(g[0], 10, 64)
+				peakGoal = max(peakGoal, n)
+			}
+		}
+	}
+	if gcs == 0 {
+		return fmt.Sprintf("anchor memory over %v: VmHWM %d MiB, sampled VmRSS max %d MiB, RssAnon max %d MiB, TCP socket memory of the anchor netns max %d MiB, threads max %d, CPU %.0f%% of one core; no GC in the window, the last before it: %s",
+			took.Round(time.Second), hwm>>10, p.rss.Load()>>10, p.anon.Load()>>10, p.sock.Load()>>10, p.threads.Load(), cpu, p.lastGC)
+	}
+	return fmt.Sprintf("anchor memory over %v: VmHWM %d MiB, sampled VmRSS max %d MiB, RssAnon max %d MiB, TCP socket memory of the anchor netns max %d MiB, threads max %d, CPU %.0f%% of one core; Go heap (gctrace, %d GCs): heap at GC max %d MiB, live after GC max %d MiB, goal max %d MiB",
+		took.Round(time.Second), hwm>>10, p.rss.Load()>>10, p.anon.Load()>>10, p.sock.Load()>>10, p.threads.Load(), cpu, gcs, peakHeap, peakLive, peakGoal)
+}
+
+type sendStats struct {
+	conns, refused, expired, closed, failed, other atomic.Int64
+	held, heldMax, waiting, waitingMax             atomic.Int64
+}
+
+func slowSender(ctx context.Context, addr string, src net.IP, size int, fill bool, s *sendStats) {
+	head := fmt.Appendf(nil, "POST / HTTP/1.1\r\nHost: anchor\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n", size)
+	for ctx.Err() == nil {
+		d := &net.Dialer{LocalAddr: &net.TCPAddr{IP: src}, Timeout: 10 * time.Second}
+		c, err := d.DialContext(ctx, "tcp", addr)
+		if err != nil {
+			s.failed.Add(1)
+			sleepCtx(ctx, time.Second)
+			continue
+		}
+		tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true})
+		hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = tc.HandshakeContext(hctx)
+		cancel()
+		if err == nil {
+			_, err = tc.Write(head)
+		}
+		if err != nil {
+			s.closed.Add(1)
+			c.Close()
+			sleepCtx(ctx, time.Second)
+			continue
+		}
+		s.conns.Add(1)
+		gaugeMax(&s.heldMax, s.held.Add(1))
+		status := make(chan int, 1)
+		go func() {
+			r, err := http.ReadResponse(bufio.NewReader(tc), nil)
+			if err != nil {
+				status <- -1
+				return
+			}
+			r.Body.Close()
+			status <- r.StatusCode
+		}()
+		sent, open, waited := 0, true, false
+		if fill {
+			select {
+			case code := <-status:
+				status <- code
+			case <-time.After(300 * time.Millisecond):
+				if size > 64 {
+					if _, err := tc.Write(bytes.Repeat([]byte(" "), size-64)); err == nil {
+						sent = size - 64
+					}
+				}
+			}
+		}
+		tick := time.NewTicker(time.Second)
+		for open {
+			select {
+			case <-ctx.Done():
+				open = false
+			case code := <-status:
+				switch code {
+				case http.StatusTooManyRequests:
+					s.refused.Add(1)
+				case http.StatusBadRequest:
+					s.expired.Add(1)
+				case -1:
+					s.closed.Add(1)
+				default:
+					s.other.Add(1)
+				}
+				open = false
+			case <-tick.C:
+				if (sent >= 8 || fill) && !waited {
+					waited = true
+					gaugeMax(&s.waitingMax, s.waiting.Add(1))
+				}
+				if sent+4 > size {
+					continue
+				}
+				if _, err := tc.Write([]byte("    ")); err != nil {
+					s.closed.Add(1)
+					open = false
+				}
+				sent += 4
+			}
+		}
+		tick.Stop()
+		if waited {
+			s.waiting.Add(-1)
+		}
+		s.held.Add(-1)
+		c.Close()
+		sleepCtx(ctx, time.Second)
+	}
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}
+
+type readStats struct {
+	held, heldMax, answers, refused, failed atomic.Int64
+}
+
+func slowBlocksReader(ctx context.Context, url string, q []byte, src net.IP, conns int, s *readStats) {
+	c := scaleClientConns(src, true, conns)
+	defer c.CloseIdleConnections()
+	var wg sync.WaitGroup
+	for range conns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ctx.Err() == nil {
+				req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url+"/blocks", bytes.NewReader(q))
+				res, err := c.Do(req)
+				if err != nil {
+					s.failed.Add(1)
+					sleepCtx(ctx, 100*time.Millisecond)
+					continue
+				}
+				if res.StatusCode != http.StatusOK {
+					s.refused.Add(1)
+					res.Body.Close()
+					sleepCtx(ctx, 100*time.Millisecond)
+					continue
+				}
+				s.answers.Add(1)
+				gaugeMax(&s.heldMax, s.held.Add(1))
+				sleepCtx(ctx, 35*time.Second)
+				s.held.Add(-1)
+				res.Body.Close()
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+type commitStats struct {
+	committed, busy, subs, timeout, checkFail, other atomic.Int64
+	firstOther, firstCheck                           atomic.Pointer[string]
+}
+
+func commitOne(ctx context.Context, url string, src net.IP, tx []byte, s *commitStats) {
+	c := anchortls.WithTimeout(scaleClient(src, false), 60*time.Second)
+	defer c.CloseIdleConnections()
+	body := fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":"broadcast_tx_commit","params":{"tx":"%s"}}`, base64.StdEncoding.EncodeToString(tx))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url+"/", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.Do(req)
+	note := func(m string) {
+		s.other.Add(1)
+		s.firstOther.CompareAndSwap(nil, &m)
+	}
+	if err != nil {
+		note(err.Error())
+		return
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		s.busy.Add(1)
+		return
+	}
+	var r struct {
+		Result *struct {
+			CheckTx struct {
+				Code uint32 `json:"code"`
+				Log  string `json:"log"`
+			} `json:"check_tx"`
+			TxResult struct {
+				Code uint32 `json:"code"`
+			} `json:"tx_result"`
+			Height string `json:"height"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+			Data    string `json:"data"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		note(fmt.Sprintf("%d %.200s", res.StatusCode, b))
+		return
+	}
+	switch {
+	case r.Error != nil && strings.Contains(r.Error.Data, "max_subscription_clients"):
+		s.subs.Add(1)
+	case r.Error != nil && strings.Contains(r.Error.Data, "timed out"):
+		s.timeout.Add(1)
+	case r.Error != nil:
+		note(r.Error.Message + ": " + r.Error.Data)
+	case r.Result == nil:
+		note(fmt.Sprintf("%.200s", b))
+	case r.Result.CheckTx.Code != 0:
+		s.checkFail.Add(1)
+		m := r.Result.CheckTx.Log
+		s.firstCheck.CompareAndSwap(nil, &m)
+	case r.Result.TxResult.Code == 0 && r.Result.Height != "0":
+		s.committed.Add(1)
+	default:
+		note(fmt.Sprintf("%.200s", b))
+	}
+}
+
+func (a *scaleAnchor) bigEnrolls(n int) [][]byte {
+	t := a.t
+	ar, err := op.NewArea(op.AreaItem{Path: mustPath(t, "t1"), Subtree: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	caps, err := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: ar})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lim := params.Default().Limits
+	items := make([]op.Path, lim.MaxList)
+	for i := range items {
+		labels := []string{"t1"}
+		for d := 1; d < lim.MaxPathDepth; d++ {
+			l := fmt.Sprintf("l%d-%d-", i, d)
+			labels = append(labels, l+strings.Repeat("a", 63-len(l)))
+		}
+		items[i] = mustPath(t, labels...)
+	}
+	tags, err := op.NewPaths(items...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := &bulkStats{}
+	from := a.height()
+	keys := make([]sig.PrivateKey, n)
+	for i := range n {
+		a.rootCounter++
+		keys[i] = key(t, fmt.Sprintf("scale big admin %d", a.rootCounter))
+		o := op.Op{ChainID: []byte(chainID), Counter: a.rootCounter, NotAfter: uint64(time.Now().Unix()) + params.Day, Kind: op.KindGrant}
+		o.Body.Grant = op.Grant{Subject: pub(&keys[i]), Label: []byte(fmt.Sprintf("big%d", a.rootCounter)), Caps: caps, NodeLimit: 1, DeviceLimit: 1, FactLimit: 300, Term: a.w.time + 30*params.Day}
+		if err := a.send(a.w.sign(&o, &keys[i]), gs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.waitIncluded(from, gs, 5*time.Minute)
+	txs := make([][]byte, n)
+	for i := range n {
+		nk := key(t, fmt.Sprintf("scale big node %d", a.rootCounter-uint64(n)+uint64(i)))
+		name := fmt.Sprintf("big%d", a.rootCounter-uint64(n)+uint64(i))
+		o := op.Op{ChainID: []byte(chainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: pub(&keys[i]).ID(), HasEra: true,
+			Era: op.EraRef{Counter: a.rootCounter - uint64(n) + uint64(i) + 1}, Counter: 1, Kind: op.KindEnroll}
+		o.Body.Enroll = op.Enroll{Node: pub(&nk), WireGuard: sha256.Sum256([]byte(name)), Owner: op.Owner{Area: mustPath(t, "t1")}, Name: []byte(name), Tags: tags}
+		txs[i] = a.w.sign(&o, &keys[i], &nk)
+	}
+	t.Logf("big enrolls: %d grants included, each enroll %d bytes (%d in base64)", n, len(txs[0]), base64.StdEncoding.EncodedLen(len(txs[0])))
+	return txs
+}
+
+func (a *scaleAnchor) drainMempool(limit time.Duration) {
+	deadline := time.Now().Add(limit)
+	for {
+		ctx, cancel := rpcCtx()
+		r, err := a.cl.NumUnconfirmedTxs(ctx)
+		cancel()
+		if err == nil && r.Total == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			a.t.Logf("the mempool still holds %v transactions after %v", r, limit)
+			return
+		}
+		time.Sleep(time.Second)
+	}
+}
+
+func (a *scaleAnchor) lightQuery() []byte {
+	t := a.t
+	top := a.height()
+	type blk struct {
+		h    int64
+		size int
+	}
+	var bs []blk
+	for from := int64(1); from <= top; from += 20 {
+		ctx, cancel := rpcCtx()
+		info, err := a.cl.BlockchainInfo(ctx, from, min(from+19, top))
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range info.BlockMetas {
+			if m.NumTxs > 0 {
+				bs = append(bs, blk{m.Header.Height, m.BlockSize})
+			}
+		}
+	}
+	slices.SortFunc(bs, func(x, y blk) int { return int(x.h - y.h) })
+	budget := a.conf.Blocks.LightBytes - 16<<10
+	best, bi, bj := 0, 0, 0
+	for i := range bs {
+		sum := 0
+		for j := i; j < len(bs) && sum+bs[j].size <= budget; j++ {
+			sum += bs[j].size
+			if sum > best {
+				best, bi, bj = sum, i, j
+			}
+		}
+	}
+	if best == 0 {
+		t.Fatal("no block fits a light answer")
+	}
+	q := codec.AppendArray(nil, 3)
+	q = codec.AppendBool(codec.AppendUint(codec.AppendUint(q, uint64(bs[bi].h-1)), uint64(bs[bj].h)), false)
+	c := scaleClient(memSource(60, 0), false)
+	defer c.CloseIdleConnections()
+	res, err := c.Post(a.url+"/blocks", "application/cbor", bytes.NewReader(q))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the light query: %d %s", res.StatusCode, b)
+	}
+	t.Logf("light answer: blocks %d..%d (%d blocks, %d bytes of blocks), answer %d bytes", bs[bi].h, bs[bj].h, bj-bi+1, best, len(b))
+	return q
+}
+
+type memLoad struct {
+	senders, senderBytes, commits, readers int
+}
+
+func (a *scaleAnchor) memCell(name string, l memLoad, window time.Duration) {
+	t := a.t
+	var q []byte
+	if l.readers > 0 {
+		q = a.lightQuery()
+	}
+	var txs [][]byte
+	if l.commits > 0 {
+		txs = a.bigEnrolls(l.commits)
+	}
+	if l.senderBytes == 0 {
+		l.senderBytes = int(a.conf.MaxRPCBody)
+	}
+	time.Sleep(3 * time.Second)
+	p := a.probe()
+	ctx, cancel := context.WithTimeout(context.Background(), window)
+	defer cancel()
+	addr := strings.TrimPrefix(a.url, "https://")
+	var wg sync.WaitGroup
+	ss, rs, cs := &sendStats{}, &readStats{}, &commitStats{}
+	perSend := scaleInt(t, "SCALE_SEND_PER_SOURCE", a.conf.ServiceSourceConns)
+	fill := os.Getenv("SCALE_SEND_FILL") != ""
+	for i := range l.senders {
+		src := memSource(10, i/perSend)
+		wg.Add(1)
+		go func() { defer wg.Done(); slowSender(ctx, addr, src, l.senderBytes, fill, ss) }()
+	}
+	perRead := scaleInt(t, "SCALE_READ_PER_SOURCE", a.conf.RPCSourceRequests)
+	for i := 0; i < l.readers; i += perRead {
+		src := memSource(30, i/perRead)
+		wg.Add(1)
+		go func() { defer wg.Done(); slowBlocksReader(ctx, a.url, q, src, min(perRead, l.readers-i), rs) }()
+	}
+	if l.commits > 0 {
+		if l.senders+l.readers > 0 {
+			sleepCtx(ctx, 10*time.Second)
+		}
+		for i, tx := range txs {
+			src := memSource(50, i/a.conf.RPCSourceRequests)
+			wg.Add(1)
+			go func() { defer wg.Done(); commitOne(ctx, a.url, src, tx, cs) }()
+		}
+	}
+	<-ctx.Done()
+	if l.commits > 0 {
+		a.drainMempool(5 * time.Minute)
+	}
+	mem := p.finish()
+	wg.Wait()
+	t.Logf("cell %s: max conns %d, per source %d, rpc requests %d/%d per source, max rpc body %d", name, a.conf.ServiceMaxConns, a.conf.ServiceSourceConns, a.conf.RPCMaxRequests, a.conf.RPCSourceRequests, a.conf.MaxRPCBody)
+	if l.senders > 0 {
+		t.Logf("cell %s: %d slow senders (%d per source, Content-Length %d, all but 64 bytes at once %v, then 4 B/s): connections opened %d, open at once max %d, sending 3 s or longer without an answer at once max %d, 429 %d, 400 (body deadline) %d, closed by the anchor %d, dial failed %d, other %d",
+			name, l.senders, perSend, l.senderBytes, fill, ss.conns.Load(), ss.heldMax.Load(), ss.waitingMax.Load(), ss.refused.Load(), ss.expired.Load(), ss.closed.Load(), ss.failed.Load(), ss.other.Load())
+	}
+	if l.readers > 0 {
+		t.Logf("cell %s: %d slow /blocks readers (%d per source): answers held at once max %d, answers %d, 429 or other status %d, failed %d",
+			name, l.readers, perRead, rs.heldMax.Load(), rs.answers.Load(), rs.refused.Load(), rs.failed.Load())
+	}
+	if l.commits > 0 {
+		if p := cs.firstCheck.Load(); p != nil {
+			t.Logf("cell %s: the first CheckTx refusal: %.300s", name, *p)
+		}
+		if p := cs.firstOther.Load(); p != nil {
+			t.Logf("cell %s: the first other commit failure: %.300s", name, *p)
+		}
+		t.Logf("cell %s: %d broadcast_tx_commit: committed %d, 429 %d, max_subscription_clients %d, timed out %d, CheckTx refused %d, other %d",
+			name, l.commits, cs.committed.Load(), cs.busy.Load(), cs.subs.Load(), cs.timeout.Load(), cs.checkFail.Load(), cs.other.Load())
+	}
+	t.Logf("cell %s: %s", name, mem)
+}
+
+func TestScaleMemory(t *testing.T) {
+	bin := os.Getenv("WRIT_ANCHOR_BIN")
+	if bin == "" || os.Getenv("SCALE_ANCHOR_NETNS") == "" {
+		t.Skip("WRIT_ANCHOR_BIN and SCALE_ANCHOR_NETNS are not set")
+	}
+	a := startScaleAnchor(t, bin)
+	a.bulk(scaleInt(t, "SCALE_ADMINS", 480), scaleInt(t, "SCALE_NODES", 21), max(1, scaleInt(t, "SCALE_SENDERS", 16)))
+	window := time.Duration(scaleInt(t, "SCALE_CELL_SECONDS", 60)) * time.Second
+	for _, cell := range strings.Split(scaleStr("SCALE_MEM_CELLS", "idle"), ";") {
+		f := strings.Split(cell, ":")
+		num := func(i int) int {
+			if i >= len(f) {
+				return 0
+			}
+			n, err := strconv.Atoi(f[i])
+			if err != nil || n < 0 {
+				t.Fatalf("SCALE_MEM_CELLS: %q", cell)
+			}
+			return n
+		}
+		time.Sleep(5 * time.Second)
+		switch f[0] {
+		case "idle":
+			a.memCell(cell, memLoad{}, window)
+		case "send":
+			a.memCell(cell, memLoad{senders: num(1), senderBytes: num(2)}, window)
+		case "commit":
+			a.memCell(cell, memLoad{commits: num(1)}, window)
+		case "read":
+			a.memCell(cell, memLoad{readers: num(1)}, window)
+		case "combo":
+			a.memCell(cell, memLoad{senders: num(1), senderBytes: num(2), commits: num(3), readers: num(4)}, window)
+		default:
+			t.Fatalf("SCALE_MEM_CELLS: %q is not idle, send:N:BYTES, commit:N, read:N or combo:SENDERS:BYTES:COMMITS:READERS", cell)
+		}
 	}
 }

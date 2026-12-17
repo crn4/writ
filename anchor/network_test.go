@@ -352,14 +352,14 @@ func TestServiceLimitsConnectionsPerSource(t *testing.T) {
 	c := newCluster(t, 1, 0, 0)
 	c.waitHeight(0, 2)
 	addr := strings.TrimPrefix(c.tn.URL(0), "https://")
-	held := 0
+	per, held := DefaultNodeConfig(t.TempDir()).ServiceSourceConns, 0
 	for start := time.Now(); time.Since(start) < 15*time.Second; {
-		if held = holdFromOneSource(t, addr, 17); held != 17 {
+		if held = holdFromOneSource(t, addr, per+1); held != per+1 {
 			break
 		}
 	}
-	if held != 16 {
-		t.Fatalf("%d of 17 connections from one source held, want 16", held)
+	if held != per {
+		t.Fatalf("%d of %d connections from one source held, want %d", held, per+1, per)
 	}
 	client := c.tlsClient(c.freshAnchors())
 	deadline := time.Now().Add(10 * time.Second)
@@ -432,11 +432,17 @@ func holdFromOneSource(t *testing.T, addr string, n int) int {
 		}
 		conns = append(conns, conn)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	held := 0
+	timedOut := make(chan bool, len(conns))
 	for _, conn := range conns {
-		conn.SetReadDeadline(time.Now().Add(max(time.Until(deadline), 100*time.Millisecond)))
-		if _, err := conn.Read(make([]byte, 1)); isTimeout(err) {
+		go func() {
+			conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_, err := conn.Read(make([]byte, 1))
+			timedOut <- isTimeout(err)
+		}()
+	}
+	held := 0
+	for range conns {
+		if <-timedOut {
 			held++
 		}
 	}
