@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -213,5 +214,58 @@ func TestBesideDoesNotAskAgainAnAnchorWithoutASnapshot(t *testing.T) {
 	b.Failed = func(int, error) { rounds++ }
 	if _, err := b.Run(ctx); !errors.Is(err, ErrBusy) || rounds != 4 || large.pieces != 1 || down.pieces != 4 {
 		t.Fatalf("%d rounds, the anchor with a snapshot too large asked %d times, the silent one %d: %v", rounds, large.pieces, down.pieces, err)
+	}
+}
+
+func TestAStopInThePauseBetweenRoundsIsNoCrash(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 4
+	honest := c.snapshotAt(at, 0)
+	c.quiet(2)
+	for _, tc := range []struct {
+		name    string
+		beside  bool
+		crashes int
+	}{
+		{"a first start", false, 0},
+		{"beside, no crash before", true, 0},
+		{"beside, one crash before", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20, pageErr: errors.New("snapstart: blocks: 429 Too Many Requests")}
+			b, dir := c.boot(t, c.trust(c.top), src)
+			b.Beside, b.Pause, b.Longest = tc.beside, time.Hour, time.Hour
+			src.marker = b.marker()
+			if tc.beside {
+				b.Rounds = 4
+				c.below(t, dir, 3)
+				if tc.crashes > 0 {
+					if err := b.mark(tc.crashes, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			stop, cancel := context.WithCancel(ctx)
+			defer cancel()
+			var record []byte
+			paused := false
+			b.Failed = func(int, error) {
+				paused = true
+				record, _ = os.ReadFile(b.marker())
+				cancel()
+			}
+			if _, err := b.Run(stop); !paused || src.pieces == 0 || err == nil {
+				t.Fatalf("no pause after a download: %v", err)
+			}
+			if after, _ := os.ReadFile(b.marker()); (after == nil) != (record == nil) || !bytes.Equal(after, record) {
+				t.Fatalf("the record after a stop in the pause %q, in the pause %q", after, record)
+			}
+			src.pageErr, b.Failed, b.Pause = nil, nil, 0
+			asked := src.pieces
+			if h, err := b.Run(ctx); err != nil || h != uint64(at) || src.pieces == asked {
+				t.Fatalf("the start after a stop in the pause, record %q: %d %v", record, h, err)
+			}
+			c.same(t, opened(t, dir))
+		})
 	}
 }

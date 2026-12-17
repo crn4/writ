@@ -667,7 +667,7 @@ func TestInviteWithTheFirstAnchorDown(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tk.URL == c.URL(0) || !slices.Contains([]string{c.URL(1), c.URL(2), c.URL(3)}, tk.URL) {
-				t.Fatalf("the mailbox is at %s, not at another anchor of the package than the one down %s", tk.URL, c.URL(0))
+				t.Fatalf("the mailbox is at %s, not at another anchor of the package than the one down %s\n%s", tk.URL, c.URL(0), s.out.String())
 			}
 			d := newDevice(t, s, tc.device, nil)
 			code := d.offer()

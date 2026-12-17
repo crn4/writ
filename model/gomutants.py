@@ -4319,6 +4319,12 @@ MUTANTS["noPauseBetweenCuts"] = [("follow/boot.go", "\t\tif sleep(try, b.between
 PACKAGES["noPauseBetweenCuts"] = "follow:TestBootPausesBetweenCuts$"
 MUTANTS["halveWithSpentAnchors"] = [("follow/boot.go", "b.unspent() > 1 {", "len(b.Sources) > 1 {")]
 PACKAGES["halveWithSpentAnchors"] = "follow:TestBootBesideHalfBudgetOnlyWithAnotherAnchor$"
+MUTANTS["bootOpenNotInstall"] = [("follow/boot.go", "\tl, err := openLedger(b.staging(), fold.Ed25519P256{})\n\tif err != nil {\n\t\treturn 0, errors.Join(ErrInstall, err)\n", "\tl, err := openLedger(b.staging(), fold.Ed25519P256{})\n\tif err != nil {\n\t\treturn 0, err\n")]
+PACKAGES["bootOpenNotInstall"] = "follow:TestBootLocalFailureEndsTheRetries$"
+MUTANTS["pauseKeepsTheBuildRecord"] = [("follow/boot.go", "\t\treturn h, true, errors.Join(err, b.unmark())\n", "\t\treturn h, true, err\n")]
+PACKAGES["pauseKeepsTheBuildRecord"] = "follow:TestAStopInThePauseBetweenRoundsIsNoCrash$"
+MUTANTS["stopInPauseMarksBuilding"] = [("follow/boot.go", "\t\t\treturn 0, errors.Join(err, ctx.Err())\n", "\t\t\tb.mark(b.crashes, true)\n\t\t\treturn 0, errors.Join(err, ctx.Err())\n")]
+PACKAGES["stopInPauseMarksBuilding"] = "follow:TestAStopInThePauseBetweenRoundsIsNoCrash$"
 
 GOOSES = ("linux", "darwin", "windows", "android", "ios")
 CGO_ONLY = ("android", "ios")

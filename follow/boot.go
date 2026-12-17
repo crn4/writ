@@ -39,6 +39,8 @@ var (
 	ErrSlow         = errors.New("follow: the anchor took longer than a start from a snapshot allows")
 )
 
+var openLedger = ledger.Open
+
 type Piece = snapstart.Piece
 
 type SnapshotSource = snapstart.Source
@@ -489,7 +491,7 @@ func (b *Boot) build(ctx context.Context, s SnapshotSource, sources []Through, o
 	if err := ledger.InitSnapshot(b.staging(), file); err != nil {
 		return 0, errors.Join(ErrInstall, err)
 	}
-	l, err := ledger.Open(b.staging(), fold.Ed25519P256{})
+	l, err := openLedger(b.staging(), fold.Ed25519P256{})
 	if err != nil {
 		return 0, errors.Join(ErrInstall, err)
 	}

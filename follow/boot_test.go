@@ -787,8 +787,13 @@ func TestBootLocalFailureEndsTheRetries(t *testing.T) {
 	}{
 		{"the record of the attempt", func(b *Boot) error { return os.MkdirAll(filepath.Join(b.marker(), "x"), 0o700) }},
 		{"the new ledger", func(b *Boot) error { return os.WriteFile(b.staging(), nil, 0o600) }},
+		{"the new ledger, opened", func(*Boot) error {
+			openLedger = func(string, fold.Verifier) (*ledger.Ledger, error) { return nil, errors.New("too many open files") }
+			return nil
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			defer func() { openLedger = ledger.Open }()
 			s := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20}
 			busy := &snapSource{source: &source{c: c}, file: file, height: uint64(at), piece: 1 << 20, err: errors.New("snapstart: snapshot: 429 Too Many Requests")}
 			b, _ := c.boot(t, c.trust(c.top), busy, s)
