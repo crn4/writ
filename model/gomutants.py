@@ -4297,6 +4297,18 @@ MUTANTS["partialKeptAfterTurn"] = [("follow/boot.go", "\t\tb.part = snapstart.Pa
 PACKAGES["partialKeptAfterTurn"] = "follow:Test(BootDropsThePartialOfAFaultySource|BootGoneDropsThePartial)$"
 MUTANTS["partialDroppedAtTheDeadline"] = [("follow/boot.go", "\t\tcase try.Err() != nil:\n\t\t\treturn h, false, err\n", "\t\tcase try.Err() != nil:\n\t\t\tb.part = snapstart.Partial{}\n\t\t\treturn h, false, err\n")]
 PACKAGES["partialDroppedAtTheDeadline"] = "follow:TestBootAsksTheOwnerFirst$"
+MUTANTS["fileLostAtTheDeadline"] = [("follow/boot.go", "\t\tif ctx.Err() != nil && kind(err, b.Beside) <= replyQuiet {\n", "\t\tif false {\n")]
+PACKAGES["fileLostAtTheDeadline"] = "follow:TestBootKeepsTheFileWhenTheRoundCutsItsCheck$"
+MUTANTS["faultyFileKeptAtTheDeadline"] = [("follow/boot.go", "\t\tif ctx.Err() != nil && kind(err, b.Beside) <= replyQuiet {\n", "\t\tif ctx.Err() != nil {\n")]
+PACKAGES["faultyFileKeptAtTheDeadline"] = "follow:TestBootDropsAFileThatFailsItsCheckAtTheDeadline$"
+MUTANTS["fileKeptBeforeTheDeadline"] = [("follow/boot.go", "\t\tif ctx.Err() != nil && kind(err, b.Beside) <= replyQuiet {\n", "\t\tif kind(err, b.Beside) <= replyQuiet {\n")]
+PACKAGES["fileKeptBeforeTheDeadline"] = "follow:TestBootQuietCheckFailureDropsTheFile$"
+MUTANTS["completePartialKept"] = [("snapstart/snapstart.go", "\t\t\tfile, h := p.Data, p.Height\n\t\t\t*p = Partial{}\n", "\t\t\tfile, h := p.Data, p.Height\n")]
+PACKAGES["completePartialKept"] = "follow:TestBootDropsAFileThatFailsItsCheckAtTheDeadline$"
+MUTANTS["completePartialAskedAgain"] = [("snapstart/snapstart.go", "\t\tif p.Size > 0 && off == p.Size {\n", "\t\tif false {\n"), ("snapstart/snapstart.go", "\t\tif err != nil {\n\t\t\treturn nil, 0, err\n\t\t}\n\t}\n}\n", "\t\tif err != nil {\n\t\t\treturn nil, 0, err\n\t\t}\n\t\tif off == p.Size {\n\t\t\tfile, h := p.Data, p.Height\n\t\t\t*p = Partial{}\n\t\t\treturn file, h, nil\n\t\t}\n\t}\n}\n")]
+PACKAGES["completePartialAskedAgain"] = "follow:TestBootKeepsTheFileWhenTheRoundCutsItsCheck$"
+MUTANTS["checkUnderTheRound"] = [("follow/boot.go", "\th, err = b.build(limited, ", "\th, err = b.build(ctx, ")]
+PACKAGES["checkUnderTheRound"] = "follow:TestBootBudgetBoundsTheCheck$"
 MUTANTS["noMissTolerated"] = [("follow/boot.go", " || misses > maxMisses || ", " || misses > 0 || ")]
 PACKAGES["noMissTolerated"] = "follow:TestBootTurns$"
 MUTANTS["missesUnbounded"] = [("follow/boot.go", " || misses > maxMisses || ", " || ")]

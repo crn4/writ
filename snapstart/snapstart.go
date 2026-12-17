@@ -58,6 +58,11 @@ func Resume(ctx context.Context, s Source, source int, below, max uint64, p *Par
 		height, off = p.Height, uint64(len(p.Data))
 	}
 	for {
+		if p.Size > 0 && off == p.Size {
+			file, h := p.Data, p.Height
+			*p = Partial{}
+			return file, h, nil
+		}
 		piece, err := s.Piece(ctx, below, height, off)
 		if len(piece.Data) > 0 {
 			if terr := p.take(source, piece, height, off, below, max); terr != nil {
@@ -70,11 +75,6 @@ func Resume(ctx context.Context, s Source, source int, below, max uint64, p *Par
 		}
 		if err != nil {
 			return nil, 0, err
-		}
-		if off == p.Size {
-			file, h := p.Data, p.Height
-			*p = Partial{}
-			return file, h, nil
 		}
 	}
 }

@@ -457,16 +457,20 @@ func (b *Boot) from(ctx context.Context, i int, sources []Through, origin [sha25
 	if budget := b.budget(); budget > 0 {
 		limited, cancel = context.WithTimeout(ctx, budget-b.used[i])
 	}
+	defer cancel()
 	file, h, err := snapstart.Resume(limited, b.Sources[i], i, uint64(b.Root.Height), b.Max, &b.part)
-	cancel()
 	if err != nil {
 		return 0, len(b.part.Data) > had, err
 	}
+	at := h
 	if err := b.begin(); err != nil {
 		return 0, true, errors.Join(ErrInstall, err)
 	}
-	h, err = b.build(ctx, b.Sources[i], sources, origin, file, h)
+	h, err = b.build(limited, b.Sources[i], sources, origin, file, h)
 	if err != nil {
+		if ctx.Err() != nil && kind(err, b.Beside) <= replyQuiet {
+			b.part = snapstart.Partial{Source: i, Height: at, Size: uint64(len(file)), Data: file}
+		}
 		return h, true, errors.Join(err, b.unmark())
 	}
 	os.Remove(b.marker())

@@ -264,6 +264,150 @@ func TestBootAsksTheOwnerFirst(t *testing.T) {
 	}
 }
 
+type heldCheck struct {
+	*cutSource
+	held  bool
+	every bool
+	fail  bool
+	upTo  int64
+}
+
+func (s *heldCheck) Through(ctx context.Context, from, to int64) (Page, error) {
+	if (!s.held || s.every) && (s.upTo == 0 || to <= s.upTo) {
+		s.held = true
+		<-ctx.Done()
+		if s.fail {
+			return Page{}, ctx.Err()
+		}
+	}
+	return s.cutSource.Through(ctx, from, to)
+}
+
+func TestBootKeepsTheFileWhenTheRoundCutsItsCheck(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	var log []int
+	owner := &heldCheck{cutSource: c.cutting(file, at, 0), fail: true}
+	owner.name, owner.log = 1, &log
+	down := &cutSource{snapSource: &snapSource{source: &source{c: c, err: errDown}, err: errDown}, name: 2, log: &log}
+	b, dir := c.boot(t, c.trust(c.top), down, owner)
+	b.Round, b.Pause, b.Longest = 200*time.Millisecond, time.Millisecond, 2*time.Millisecond
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := b.Run(bounded); err != nil {
+		t.Fatal(err)
+	}
+	c.same(t, opened(t, dir))
+	if !owner.held || len(owner.offs) != 1 {
+		t.Fatalf("a file whose check the round cut was downloaded again: %v", owner.offs)
+	}
+	seen := false
+	for _, n := range log {
+		if n == 2 && seen {
+			t.Fatalf("the silent anchor was asked while the downloaded file was held: %v", log)
+		}
+		seen = seen || n == 1
+	}
+}
+
+func TestBootDropsAFileThatFailsItsCheckAtTheDeadline(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	liar := &heldCheck{cutSource: c.cutting(file, at, 0)}
+	liar.edit = func(off uint64, data []byte) []byte {
+		data = append([]byte(nil), data...)
+		data[len(data)-1] ^= 1
+		return data
+	}
+	b, _ := c.boot(t, c.trust(c.top), liar)
+	b.Round, b.Pause, b.Longest = 200*time.Millisecond, time.Millisecond, 2*time.Millisecond
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := b.Run(bounded); !errors.Is(err, errCheck) {
+		t.Fatal(err)
+	}
+	if !liar.held || len(liar.offs) != 2 || liar.offs[1] != 0 || b.spent[0] != replyFault {
+		t.Fatalf("a file that failed its check was kept: %v, %d", liar.offs, b.spent[0])
+	}
+}
+
+func TestBootBudgetBoundsAKeptFile(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	staller := &heldCheck{cutSource: c.cutting(file, at, 0), every: true, fail: true}
+	b, _ := c.boot(t, c.trust(c.top), staller)
+	b.Round, b.Pause, b.Longest = 20*time.Millisecond, time.Millisecond, 2*time.Millisecond
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	_, err := b.Run(bounded)
+	if !errors.Is(err, ErrSlow) || bounded.Err() != nil || b.spent[0] != replyFault || len(b.part.Data) != 0 {
+		t.Fatalf("an anchor whose check every round cuts kept its file past its budget: %v after %v of %v", err, b.used[0], b.budget())
+	}
+}
+
+func TestBootBudgetBoundsTheCheck(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	first := 0
+	for range 40 {
+		var log []int
+		staller := &heldCheck{cutSource: c.cutting(file, at, 0), every: true, fail: true, upTo: at + 1}
+		staller.name, staller.log = 1, &log
+		honest := c.cutting(file, at, 0)
+		honest.name, honest.log = 2, &log
+		b, dir := c.boot(t, c.trust(c.top), staller, honest)
+		b.Beside, b.Rounds, b.Round, b.Pause, b.Longest = true, 4, 20*time.Millisecond, time.Millisecond, 2*time.Millisecond
+		c.below(t, dir, 3)
+		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_, err := b.Run(bounded)
+		cancel()
+		if log[0] != 1 {
+			continue
+		}
+		first++
+		if half := b.Round * (1 + 2 + 4 + 8) / 2; err != nil || b.used[0] > half*3/2 || b.spent[0] != replyFault {
+			t.Fatalf("an anchor that holds the check of its file past its budget: %v after %v of %v", err, b.used[0], half)
+		}
+		c.same(t, opened(t, dir))
+		if first == 3 {
+			return
+		}
+	}
+	t.Fatalf("the anchor that holds its check was asked first %d times", first)
+}
+
+func TestBootQuietCheckFailureDropsTheFile(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 3
+	c.quiet(2)
+	file := c.snapshotAt(at, 0)
+	owner := c.cutting(file, at, 0)
+	owner.pageErr = errDown
+	honest := c.cutting(file, at, 0)
+	honest.change = func(int, *Piece) error {
+		if len(owner.offs) == 0 {
+			return errors.New("snapstart: snapshot: 429 Too Many Requests")
+		}
+		return nil
+	}
+	b, dir := c.boot(t, c.trust(c.top), owner, honest)
+	b.Round, b.Pause, b.Longest = 50*time.Millisecond, time.Millisecond, 2*time.Millisecond
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := b.Run(bounded); err != nil || b.spent[0] != replyAgain {
+		t.Fatalf("a file whose headers failed before the end of the round was kept: %v, %v", err, b.spent)
+	}
+	c.same(t, opened(t, dir))
+}
+
 func TestBootTurnEndsAfterMisses(t *testing.T) {
 	c := busyChain(t)
 	at := c.top - 3
@@ -676,27 +820,38 @@ func TestBootBesideHalfBudgetOnlyWithAnotherAnchor(t *testing.T) {
 	at := c.top - 4
 	file := c.snapshotAt(at, 0)
 	c.quiet(2)
-	took := 0
-	for range 12 {
-		slow := c.cutting(file, at, 100)
-		slow.delay = 2500 * time.Microsecond
-		b, dir := c.boot(t, c.trust(c.top), slow, &snapSource{source: &source{c: c}})
+	whole, half := 0, 0
+	for range 40 {
+		var log []int
+		slow := c.cutting(file, at, 1)
+		slow.delay, slow.name, slow.log = 2500*time.Microsecond, 1, &log
+		none := &cutSource{snapSource: &snapSource{source: &source{c: c}}, name: 2, log: &log}
+		b, dir := c.boot(t, c.trust(c.top), slow, none)
 		b.Beside, b.Rounds, b.Round, b.Pause, b.Longest = true, 4, 20*time.Millisecond, time.Millisecond, 2*time.Millisecond
 		c.below(t, dir, 3)
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		_, err := b.Run(bounded)
 		cancel()
-		switch {
-		case err == nil:
-			took++
-			c.same(t, opened(t, dir))
-		case !errors.Is(err, ErrSlow) || b.used[0] < b.budget()/2:
-			t.Fatalf("a slow anchor beside one without a snapshot: %v after %v of %v", err, b.used[0], b.budget())
+		all := b.Round * (1 + 2 + 4 + 8)
+		if !errors.Is(err, ErrSlow) && !errors.Is(err, ErrBusy) || b.spent[1] != replyAbsent {
+			t.Fatalf("an anchor that never finishes beside one without a snapshot: %v, %v", err, b.spent)
+		}
+		if log[0] == 2 {
+			whole++
+			if b.used[0] < all*3/4 {
+				t.Fatalf("a slow anchor asked after the one without a snapshot did not get the whole budget: %v of %v", b.used[0], all)
+			}
+		} else {
+			half++
+			if !errors.Is(err, ErrSlow) || b.used[0] < all/2 || b.used[0] >= all*3/4 {
+				t.Fatalf("a slow anchor asked before the other one: %v after %v of %v", err, b.used[0], all)
+			}
+		}
+		if whole > 0 && half > 0 {
+			return
 		}
 	}
-	if took == 0 {
-		t.Fatal("a slow anchor asked after the one without a snapshot did not get the whole budget")
-	}
+	t.Fatalf("one order of the anchors never came: %d asked after the other, %d before", whole, half)
 }
 
 func TestBootPausesBetweenCuts(t *testing.T) {
