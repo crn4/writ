@@ -3553,6 +3553,27 @@ PULSE_RETRY_MUTANTS = {
 MUTANTS.update(PULSE_RETRY_MUTANTS)
 PACKAGES.update({name: "anchor:TestPulseGatherRetriesATransportErrorOnce" for name in PULSE_RETRY_MUTANTS})
 
+REVOKES_FIRST_MUTANTS = {
+    "inviteSendsPastRevoke": [("cli/invite.go", "\tif err := e.revokesFirst(l); err != nil {\n\t\treturn 0, nil, nil, fmt.Errorf(\"invite: %w\", err)\n\t}\n", "")],
+    "inviteFinishSendsPastRevoke": [("cli/invite.go", "\tif err := e.revokesFirst(l); err != nil {\n\t\tr.notice(h, invite.Notice{Outcome: invite.Cancelled})\n", "\tif err := error(nil); err != nil {\n\t\tr.notice(h, invite.Notice{Outcome: invite.Cancelled})\n")],
+    "anchorDraftPastRevoke": [("cli/anchor.go", "\tif err := e.revokesFirst(l); err != nil {\n\t\treturn nil, err\n\t}\n", "")],
+    "anchorSendPastRevoke": [("cli/anchor.go", "\tif err := e.revokesFirst(l); err != nil {\n\t\treturn 0, fmt.Errorf(", "\tif err := error(nil); err != nil {\n\t\treturn 0, fmt.Errorf(")],
+    "revokesFirstCountsCounters": [("cli/dev.go", "\tps, err := e.collect(l, e.queue(), true, false)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif len(ps) == 0 {", "\tps, err := e.collect(l, e.queue(), false, false)\n\tif err != nil {\n\t\treturn err\n\t}\n\tif len(ps) == 0 {")],
+    "revokesFirstCountsApplied": [("cli/dev.go", "\t\t\tcase revoked(s, &d.Op, l.Time()):\n\t\t\t\tif revokesOnly {", "\t\t\tcase !revokesOnly && revoked(s, &d.Op, l.Time()):\n\t\t\t\tif revokesOnly {")],
+    "revokesFirstNoExpiry": [("cli/dev.go", "\tif ps[0].d.Op.NotAfter <= l.Time() {\n", "\tif false {\n")],
+}
+MUTANTS.update(REVOKES_FIRST_MUTANTS)
+PACKAGES.update({"inviteSendsPastRevoke": "agent/clichain:TestInviteOnChain", "inviteFinishSendsPastRevoke": "agent/clichain:TestInviteOnChain",
+                 "anchorDraftPastRevoke": "cli:TestAnchorAddRefuses", "anchorSendPastRevoke": "cli:TestAnchorAddRefuses", "revokesFirstCountsCounters": "cli:TestRevokesFirst",
+                 "revokesFirstCountsApplied": "cli:TestRevokesFirst", "revokesFirstNoExpiry": "cli:TestRevokesFirstNamesAnExpiredRevoke"})
+
+FRESH_REPLAY_MUTANTS = {
+    "freshNotReplayable": [("anchortls/client.go", "\treq.Header[\"Idempotency-Key\"] = nil\n", "")],
+    "freshIdempotencyKeySent": [("anchortls/client.go", "\treq.Header[\"Idempotency-Key\"] = nil\n", "\treq.Header[\"Idempotency-Key\"] = []string{\"1\"}\n")],
+}
+MUTANTS.update(FRESH_REPLAY_MUTANTS)
+PACKAGES.update({name: "gate:TestFreshAskAgainOnAConnectionClosedWhileIdle" for name in FRESH_REPLAY_MUTANTS})
+
 ROSTER_SET_MUTANTS = {
     "chainEntryAnchorDropped": [("agent/chain/live.go", "gate.Entry{Name: e.URL, Anchor: e.Anchor, Endpoint: gate.NewHTTP(e.URL, l.fresh)}", "gate.Entry{Name: e.URL, Endpoint: gate.NewHTTP(e.URL, l.fresh)}")],
     "agentRosterUnsubscribed": [("agent/run/run.go", "\tsrc.SetOnRoster(a.useRoster)\n", "")],

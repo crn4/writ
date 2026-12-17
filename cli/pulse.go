@@ -31,7 +31,7 @@ func askPulse(ctx context.Context, client *http.Client, url string) (fresh.Answe
 	if _, err := rand.Read(nonce[:]); err != nil {
 		return fresh.Answer{}, nonce, err
 	}
-	b, code, err := anchortls.Post(ctx, client, url+"/fresh", "application/cbor", fresh.AppendPulseRequest(nil, &nonce), maxPulseAnswer)
+	b, code, err := anchortls.PostRead(ctx, client, url+"/fresh", "application/cbor", fresh.AppendPulseRequest(nil, &nonce), maxPulseAnswer)
 	if err != nil {
 		return fresh.Answer{}, nonce, err
 	}

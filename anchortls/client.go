@@ -73,12 +73,13 @@ func WithBound(tc *tls.Config, record func(op.KeyID)) *tls.Config {
 	return tc
 }
 
-func Post(ctx context.Context, c *http.Client, url, contentType string, body []byte, limit int64) ([]byte, int, error) {
+func PostRead(ctx context.Context, c *http.Client, url, contentType string, body []byte, limit int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", contentType)
+	req.Header["Idempotency-Key"] = nil
 	res, err := c.Do(req)
 	if err != nil {
 		return nil, 0, err

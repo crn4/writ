@@ -602,6 +602,51 @@ func TestInviteOnChain(t *testing.T) {
 		}
 	})
 
+	t.Run("a signed Revoke queued", func(t *testing.T) {
+		o.dropRevokesAfter(t)
+		o.op("revoke-subject -as root -subject a", "root-key")
+		s := o.invite(t, flags, 10)
+		err := s.end()
+		if err == nil || !strings.Contains(err.Error(), "send it first with writ chain submit") || s.prompts.Load() != 0 {
+			t.Fatalf("%v\n%s", err, s.out.String())
+		}
+	})
+
+	t.Run("a signed Revoke queued before the signature", func(t *testing.T) {
+		other := o.clone(t)
+		other.op("revoke-subject -as root -subject a", "root-key")
+		drafts, err := filepath.Glob(filepath.Join(other.e.Config.Queue(), "root", "revoke-*"))
+		if err != nil || len(drafts) != 1 {
+			t.Fatalf("queued Revokes %q: %v", drafts, err)
+		}
+		raw, err := os.ReadFile(drafts[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		o.dropRevokesAfter(t)
+		s := o.invite(t, flags, 240)
+		d := newDevice(t, s, "phone9", nil)
+		code := d.offer()
+		s.await(codePrompt)
+		dir := filepath.Join(o.e.Config.Queue(), "root")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(drafts[0])), raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.typeLine(code)
+		d.sign(s.await(confirmLine)[1])
+		n := d.notice()
+		err = s.end()
+		if n.Outcome != invite.Cancelled || err == nil || !strings.Contains(err.Error(), "send it first with writ chain submit") {
+			t.Fatalf("notice %+v, %v\n%s", n, err, s.out.String())
+		}
+		if out := o.run("chain show"); strings.Contains(out, "phone9") {
+			t.Fatalf("a refused invitation left a node:\n%s", out)
+		}
+	})
+
 	t.Run("queued operations", func(t *testing.T) {
 		o.run(fmt.Sprintf("op enroll -as a -era root:1 -node %s -wg %s -name later -area t1", "srv", o.wgKey()))
 		s := o.invite(t, flags, 240)
@@ -610,6 +655,17 @@ func TestInviteOnChain(t *testing.T) {
 		}
 		if out := o.run("chain show"); strings.Contains(out, "phone4") || strings.Contains(out, "phone5") || strings.Contains(out, "phone6") {
 			t.Fatalf("a refused invitation left a node:\n%s", out)
+		}
+	})
+}
+
+func (o *operator) dropRevokesAfter(t *testing.T) {
+	t.Cleanup(func() {
+		files, _ := filepath.Glob(filepath.Join(o.e.Config.Queue(), "root", "revoke-*"))
+		for _, f := range files {
+			if err := os.Remove(f); err != nil {
+				t.Error(err)
+			}
 		}
 	})
 }

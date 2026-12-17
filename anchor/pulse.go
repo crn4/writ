@@ -138,7 +138,7 @@ type peerHTTP struct {
 }
 
 func (h *peerHTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
-	b, code, err := anchortls.Post(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxPeerAnswer)
+	b, code, err := anchortls.PostRead(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxPeerAnswer)
 	if err == nil && code != http.StatusOK {
 		return nil, ErrNoPulse
 	}

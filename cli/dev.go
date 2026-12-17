@@ -288,6 +288,21 @@ func (e *Env) block(after uint64, submit bool) error {
 	return nil
 }
 
+func (e *Env) revokesFirst(l *ledger.Ledger) error {
+	ps, err := e.collect(l, e.queue(), true, false)
+	if err != nil {
+		return err
+	}
+	if len(ps) == 0 {
+		return nil
+	}
+	ref := e.nameOf(ps[0].d.Op.Author) + ":" + ps[0].name
+	if ps[0].d.Op.NotAfter <= l.Time() {
+		return fmt.Errorf("the Revoke %s is queued and signed but has expired (its NotAfter has passed): draft the Revoke again, then drop this one with writ queue drop %s", ref, ref)
+	}
+	return fmt.Errorf("the Revoke %s is queued and signed; send it first with writ chain submit, or drop it with writ queue drop %s", ref, ref)
+}
+
 func (e *Env) queuedRevokes(l *ledger.Ledger) ([][]byte, error) {
 	ps, err := e.collect(l, e.queue(), true, false)
 	if err != nil {

@@ -182,6 +182,9 @@ func (e *Env) rootDraft(l *ledger.Ledger, body op.AnchorSet, notAfter uint64) (*
 	if len(queued) > 0 {
 		return nil, fmt.Errorf("root drafts %v are queued: one change at a time; submit or drop them first: %w", queued, ErrValue)
 	}
+	if err := e.revokesFirst(l); err != nil {
+		return nil, err
+	}
 	o := op.Op{ChainID: s.ChainID(), Author: root, Counter: e.last(s, root) + 1, NotAfter: notAfter, Kind: op.KindAnchorSet}
 	o.Body.AnchorSet = body
 	lim := s.Params().Limits
@@ -476,6 +479,9 @@ func (e *Env) liveAfter(l *ledger.Ledger, c *chainConfig, removed op.ValidatorKe
 }
 
 func (e *Env) sendRoot(l *ledger.Ledger, c *chainConfig, d *draft.Draft, tx []byte) (uint64, error) {
+	if err := e.revokesFirst(l); err != nil {
+		return 0, fmt.Errorf("%w; the operation is not sent and expires at %s", err, optext.Stamp(d.Op.NotAfter))
+	}
 	clients, err := e.clients(l, c)
 	if err != nil {
 		return 0, err

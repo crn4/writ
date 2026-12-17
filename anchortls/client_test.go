@@ -37,7 +37,7 @@ func TestClientRefusesRedirects(t *testing.T) {
 		if res.StatusCode != http.StatusTemporaryRedirect {
 			t.Fatalf("%s: %d", name, res.StatusCode)
 		}
-		if _, code, err := Post(context.Background(), c, srv.URL+"/fresh", "application/cbor", []byte{1}, 64); err != nil || code != http.StatusTemporaryRedirect {
+		if _, code, err := PostRead(context.Background(), c, srv.URL+"/fresh", "application/cbor", []byte{1}, 64); err != nil || code != http.StatusTemporaryRedirect {
 			t.Fatalf("%s: post %d %v", name, code, err)
 		}
 	}
@@ -55,13 +55,13 @@ func TestClientBounds(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := NewClient(&tls.Config{InsecureSkipVerify: true}, Options{Timeout: 5 * time.Second})
-	if b, code, err := Post(context.Background(), c, srv.URL, "application/cbor", nil, 100); err != nil || code != http.StatusOK || len(b) != 100 {
+	if b, code, err := PostRead(context.Background(), c, srv.URL, "application/cbor", nil, 100); err != nil || code != http.StatusOK || len(b) != 100 {
 		t.Fatalf("an answer at the bound: %d %d %v", len(b), code, err)
 	}
-	if _, _, err := Post(context.Background(), c, srv.URL, "application/cbor", nil, 99); !errors.Is(err, ErrTooLong) {
+	if _, _, err := PostRead(context.Background(), c, srv.URL, "application/cbor", nil, 99); !errors.Is(err, ErrTooLong) {
 		t.Fatalf("an answer over the bound: %v", err)
 	}
-	if _, _, err := Post(context.Background(), c, srv.URL+"/header", "application/cbor", nil, 100); err == nil {
+	if _, _, err := PostRead(context.Background(), c, srv.URL+"/header", "application/cbor", nil, 100); err == nil {
 		t.Fatal("a header over the default bound was taken")
 	}
 }

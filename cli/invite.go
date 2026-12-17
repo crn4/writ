@@ -168,6 +168,9 @@ func (r *inviter) check(head Head) (uint64, []byte, *bundle.Network, error) {
 	if next != last+1 {
 		return 0, nil, nil, errors.New("invite: this key has queued operations; submit or drop them first")
 	}
+	if err := e.revokesFirst(l); err != nil {
+		return 0, nil, nil, fmt.Errorf("invite: %w", err)
+	}
 	ahead := int64((invite.OpenSlack-invite.BoxGrace)/time.Second) - int64(e.Config.Invite)
 	skew := int64(e.Now()) - int64(e.chainTime(l))
 	if skew > ahead {
@@ -329,6 +332,10 @@ func (r *inviter) finish(h *invite.Host, d *draft.Draft) error {
 	if err := e.current(l); err != nil {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
 		return err
+	}
+	if err := e.revokesFirst(l); err != nil {
+		r.notice(h, invite.Notice{Outcome: invite.Cancelled})
+		return fmt.Errorf("invite: %w", err)
 	}
 	if err := e.enrollCheck(l, d); err != nil {
 		r.notice(h, invite.Notice{Outcome: invite.Cancelled})

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -554,6 +555,16 @@ func TestAnchorAddRefuses(t *testing.T) {
 		{name: "root drafts queued", rules: 1, setup: func(r *joinRig) {
 			r.s.run("op root-keys -as root -keys root-key -threshold 1")
 		}, want: "one change at a time"},
+		{name: "a signed Revoke queued", rules: 1, setup: func(r *joinRig) { r.queueRevoke()() }, want: "send it first with writ chain submit"},
+		{name: "a signed Revoke queued while the newcomer co-signs", rules: 1, setup: func(r *joinRig) {
+			show := r.queueRevoke()
+			good := r.served.cosign
+			var once sync.Once
+			r.served.cosign = func(d *draft.Draft) []byte {
+				once.Do(show)
+				return good(d)
+			}
+		}, want: "send it first with writ chain submit", contact: true},
 		{name: "the newcomer not answering", rules: 1, setup: func(r *joinRig) { r.dials[ncAddr] = "127.0.0.1:1" }, args: []string{"-wait", "2s"}, want: "did not co-sign", contact: true},
 		{name: "the newcomer not started within the wait", rules: 1, setup: func(r *joinRig) { r.served.down = 1 << 20 }, args: []string{"-wait", "2s"}, want: "not started", contact: true},
 		{name: "the newcomer refusing", rules: 1, setup: func(r *joinRig) { r.served.cosign = func(*draft.Draft) []byte { return nil } }, want: "removes this anchor", contact: true},
@@ -621,6 +632,41 @@ func (r *joinRig) addDirect(b op.Anchor, key string, at uint64) {
 	r.apply(at, rootEnvelope(r.t, r.s, r.ledger(), &o, &k))
 	if n := len(r.ledger().State().Control().Anchors); n != before+1 {
 		r.t.Fatalf("%d anchors", n)
+	}
+}
+
+func (r *joinRig) queueRevoke() func() {
+	r.t.Helper()
+	ref := r.s.op("grant -as root -subject other -label other -caps grant:t1 -limit 1 -term 1d", "root-key", "other")
+	q := r.s.e.queue()
+	l := r.ledger()
+	lim := l.State().Params().Limits
+	name := strings.TrimPrefix(ref, "root:")
+	d, err := q.Get(op.KeyID{}, name, &lim)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	tx, err := d.AppendEnvelope(nil, 1)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.apply(l.Time()+1, tx)
+	if err := q.Done(op.KeyID{}, name); err != nil {
+		r.t.Fatal(err)
+	}
+	r.s.op("revoke-subject -as root -subject other", "root-key")
+	revokes, err := filepath.Glob(filepath.Join(r.s.e.Config.Queue(), "root", "revoke-*"))
+	if err != nil || len(revokes) != 1 {
+		r.t.Fatalf("queued Revokes %q: %v", revokes, err)
+	}
+	aside := filepath.Join(r.t.TempDir(), "revoke")
+	if err := os.Rename(revokes[0], aside); err != nil {
+		r.t.Fatal(err)
+	}
+	return func() {
+		if err := os.Rename(aside, revokes[0]); err != nil {
+			r.t.Error(err)
+		}
 	}
 }
 
@@ -872,5 +918,25 @@ func TestAnchorRemoveOfFourWithOneSilent(t *testing.T) {
 				t.Fatal("sent")
 			}
 		})
+	}
+}
+
+func TestAnchorRemoveWaitsForAQueuedRevoke(t *testing.T) {
+	r := newJoinRig(t, 1)
+	r.addDirect(r.nc, "nc", rigStart+1)
+	r.set = []int{0, 1}
+	r.queueRevoke()()
+	cmd := fmt.Sprintf("anchor remove %x -key root-key", r.nc.Validator[:])
+	if out, err := r.s.exec(cmd); err == nil || !strings.Contains(err.Error(), "send it first with writ chain submit") || slices.Contains(r.seen(), "broadcast") {
+		t.Fatalf("%v\n%s\nsteps %q", err, out, r.seen())
+	}
+	revokes, _ := filepath.Glob(filepath.Join(r.s.e.Config.Queue(), "root", "revoke-*"))
+	for _, f := range revokes {
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, err := r.s.exec(cmd); err != nil || !strings.Contains(out, "removed in block") {
+		t.Fatalf("%v\n%s", err, out)
 	}
 }

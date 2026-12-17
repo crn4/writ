@@ -627,7 +627,7 @@ func NewHTTP(url string, client *http.Client) *HTTP {
 }
 
 func (h *HTTP) Ask(ctx context.Context, req []byte) ([]byte, error) {
-	b, code, err := anchortls.Post(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxAnswer)
+	b, code, err := anchortls.PostRead(ctx, h.client, h.url+"/fresh", "application/cbor", req, maxAnswer)
 	if err == nil && code != http.StatusOK {
 		return nil, HTTPStatus(code)
 	}
