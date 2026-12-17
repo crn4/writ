@@ -1732,6 +1732,12 @@ MUTANTS["mempoolTxDefault"] = [("anchor/node.go", "\tcfg.Mempool.MaxTxBytes = ma
 MUTANTS["proposalNotWired"] = [("anchor/node.go", "\tapp.proposal = c.proposalBytes()\n", "")]
 PACKAGES["mempoolTxDefault"] = "anchor:TestProposalBelowLightBytes$"
 PACKAGES["proposalNotWired"] = "anchor:TestProposalBelowLightBytes$"
+MUTANTS["mempoolBelowLargest"] = [("anchor/node.go", "\tmaxTxBytes    = 160 << 10\n", "\tmaxTxBytes    = 128 << 10\n")]
+MUTANTS["listOverMempool"] = [("params/params.go", "op.Limits{MaxList: 256, MaxPathDepth: 8}", "op.Limits{MaxList: 320, MaxPathDepth: 8}")]
+PACKAGES["mempoolBelowLargest"] = "anchor:TestLargestOperationsFitTheMempool$"
+PACKAGES["listOverMempool"] = "anchor:TestLargestOperationsFitTheMempool$"
+MUTANTS["labelOverMempool"] = [("codec/decode.go", "const MaxLabelSize = 63\n", "const MaxLabelSize = 80\n")]
+PACKAGES["labelOverMempool"] = "anchor:TestLargestOperationsFitTheMempool$"
 MUTANTS["checkerCarriesForever"] = [("fold/check.go", "\t\tif i < c.tail {\n", "\t\tif i < 0 {\n")]
 PACKAGES["checkerCarriesForever"] = "fold:TestChecker(CarriesThePoolOneBlock|CarriesOnlyTheNewOnce)$"
 MUTANTS["proposalUncapped"] = [("anchor/app.go", "\tif a.proposal > 0 {\n\t\tlimit = min(limit, a.proposal)\n\t}\n", "")]

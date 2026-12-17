@@ -17,8 +17,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,12 +26,8 @@ import (
 	"testing"
 	"time"
 
-	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
-
 	"github.com/crn4/writ/anchortls"
 	"github.com/crn4/writ/codec"
-	"github.com/crn4/writ/genesis"
-	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -80,86 +74,36 @@ func rpcCtx() (context.Context, context.CancelFunc) {
 }
 
 type scaleAnchor struct {
+	*standAnchor
 	t           *testing.T
-	w           *testNet
-	cl          *rpchttp.HTTP
-	url         string
-	pid         int
-	log         string
-	conf        NodeConfig
 	rootCounter uint64
 }
 
 func startScaleAnchor(t *testing.T, bin string) *scaleAnchor {
-	root := key(t, "scale root")
-	w := &testNet{t: t, root: root, time: uint64(time.Now().Unix())}
-	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}
-	tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: scaleStr("SCALE_HOST", "127.0.0.1"), BasePort: freeBase(t, 1), CommitMS: 1000, Renewal: 10}
-	if err := tn.Generate(&g); err != nil {
-		t.Fatal(err)
-	}
-	home := tn.Home(0)
-	nc, err := LoadNodeConfig(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = scaleInt(t, "SCALE_SNAPSHOT_OPS", 5000), 86400, 1
-	nc.Blocks.SourceRequests = scaleInt(t, "SCALE_PER_SOURCE", nc.Blocks.SourceRequests)
-	if v := scaleInt(t, "SCALE_LIGHT_KIB", 0); v > 0 {
-		nc.Blocks.LightBytes = v << 10
-	}
-	nc.ServiceSourceConns = scaleInt(t, "SCALE_SOURCE_CONNS", nc.ServiceSourceConns)
-	nc.RPCSourceRequests = scaleInt(t, "SCALE_RPC_PER_SOURCE", nc.RPCSourceRequests)
-	nc.ServiceMaxConns = scaleInt(t, "SCALE_MAX_CONNS", nc.ServiceMaxConns)
-	nc.RPCMaxRequests = scaleInt(t, "SCALE_RPC_MAX", nc.RPCMaxRequests)
-	nc.RPCBurstRequests = scaleInt(t, "SCALE_RPC_BURST", max(nc.RPCBurstRequests, nc.RPCSourceRequests))
-	nc.RPCSharedRequests = scaleInt(t, "SCALE_RPC_SHARED", nc.RPCSharedRequests)
-	nc.MaxRPCBody = int64(scaleInt(t, "SCALE_MAX_RPC_BODY", int(nc.MaxRPCBody)))
-	if err := nc.Validate(); err != nil {
-		t.Fatalf("the stand's node.json: %v", err)
-	}
-	if err := SaveNodeConfig(home, &nc); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "run", home)
-	if ns := os.Getenv("SCALE_ANCHOR_NETNS"); ns != "" {
-		cmd = exec.Command("ip", "netns", "exec", ns, bin, "run", home)
-	}
-	logf, err := os.Create(filepath.Join(home, "anchor.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdout, cmd.Stderr = logf, logf
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	o := standOptions{root: "scale root", host: scaleStr("SCALE_HOST", "127.0.0.1"), netns: os.Getenv("SCALE_ANCHOR_NETNS"), tune: func(nc *NodeConfig) {
+		nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = scaleInt(t, "SCALE_SNAPSHOT_OPS", 5000), 86400, 1
+		nc.Blocks.SourceRequests = scaleInt(t, "SCALE_PER_SOURCE", nc.Blocks.SourceRequests)
+		if v := scaleInt(t, "SCALE_LIGHT_KIB", 0); v > 0 {
+			nc.Blocks.LightBytes = v << 10
+		}
+		nc.ServiceSourceConns = scaleInt(t, "SCALE_SOURCE_CONNS", nc.ServiceSourceConns)
+		nc.RPCSourceRequests = scaleInt(t, "SCALE_RPC_PER_SOURCE", nc.RPCSourceRequests)
+		nc.ServiceMaxConns = scaleInt(t, "SCALE_MAX_CONNS", nc.ServiceMaxConns)
+		nc.RPCMaxRequests = scaleInt(t, "SCALE_RPC_MAX", nc.RPCMaxRequests)
+		nc.RPCBurstRequests = scaleInt(t, "SCALE_RPC_BURST", max(nc.RPCBurstRequests, nc.RPCSourceRequests))
+		nc.RPCSharedRequests = scaleInt(t, "SCALE_RPC_SHARED", nc.RPCSharedRequests)
+		nc.MaxRPCBody = int64(scaleInt(t, "SCALE_MAX_RPC_BODY", int(nc.MaxRPCBody)))
+		if err := nc.Validate(); err != nil {
+			t.Fatalf("the stand's node.json: %v", err)
+		}
+	}}
 	if os.Getenv("SCALE_GCTRACE") != "" {
-		cmd.Env = append(os.Environ(), "GODEBUG=gctrace=1")
+		o.env = []string{"GODEBUG=gctrace=1"}
 	}
-	proctest.Child(cmd)
-	err = cmd.Start()
-	logf.Close()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); cmd.Wait() })
-	cl, err := rpchttp.New(tn.RPC(0), "/websocket")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(time.Minute); ; {
-		ctx, cancel := rpcCtx()
-		st, err := cl.Status(ctx)
-		cancel()
-		if err == nil && st.SyncInfo.LatestBlockHeight >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			log, _ := os.ReadFile(filepath.Join(home, "anchor.log"))
-			t.Fatalf("the anchor does not start:\n%s", log[max(0, len(log)-3000):])
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
+	s := startStand(t, bin, o)
+	nc := s.conf
 	t.Logf("anchor: per source %d, light %d, source conns %d, rpc per source %d, burst %d, shared %d, max conns %d, rpc requests %d, max rpc body %d", nc.Blocks.SourceRequests, nc.Blocks.LightBytes, nc.ServiceSourceConns, nc.RPCSourceRequests, nc.RPCBurstRequests, nc.RPCSharedRequests, nc.ServiceMaxConns, nc.RPCMaxRequests, nc.MaxRPCBody)
-	return &scaleAnchor{t: t, w: w, cl: cl, url: tn.URL(0), pid: cmd.Process.Pid, log: filepath.Join(home, "anchor.log"), conf: nc}
+	return &scaleAnchor{standAnchor: s, t: t}
 }
 
 func (a *scaleAnchor) height() int64 {
@@ -206,10 +150,17 @@ func (a *scaleAnchor) send(tx []byte, s *bulkStats) error {
 
 func (a *scaleAnchor) waitIncluded(from int64, s *bulkStats, limit time.Duration) {
 	deadline := time.Now().Add(limit)
+	stall := time.Duration(scaleInt(a.t, "SCALE_STALL_SECONDS", 120)) * time.Second
+	moved, included := time.Now(), s.txs
 	next := from + 1
 	for want := int(s.sent.Load()); s.txs < want; {
 		if time.Now().After(deadline) {
 			a.t.Fatalf("only %d of %d operations included in %v", s.txs, want, limit)
+		}
+		if s.txs > included {
+			moved, included = time.Now(), s.txs
+		} else if time.Since(moved) > stall {
+			a.t.Fatalf("no operation included for %v: %d of %d", stall, s.txs, want)
 		}
 		top := a.height()
 		for next <= top {
@@ -236,36 +187,17 @@ func (a *scaleAnchor) waitIncluded(from int64, s *bulkStats, limit time.Duration
 
 func (a *scaleAnchor) bulk(admins, nodes, senders int) {
 	t := a.t
-	ar, err := op.NewArea(op.AreaItem{Path: mustPath(t, "t1"), Subtree: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	caps, err := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: ar})
-	if err != nil {
-		t.Fatal(err)
-	}
+	caps := enrollCaps(t)
 	keys := make([]sig.PrivateKey, admins)
 	grants := make([][]byte, admins)
 	for i := range admins {
-		keys[i] = key(t, fmt.Sprintf("scale admin %d", i))
-		o := op.Op{ChainID: []byte(chainID), Counter: uint64(i + 1), NotAfter: uint64(time.Now().Unix()) + params.Day, Kind: op.KindGrant}
-		o.Body.Grant = op.Grant{Subject: pub(&keys[i]), Label: []byte(fmt.Sprintf("admin%d", i)), Caps: caps, NodeLimit: uint32(nodes),
-			DeviceLimit: 1, FactLimit: uint32(2*nodes + 4), Term: a.w.time + 30*params.Day}
-		grants[i] = a.w.sign(&o, &keys[i])
+		keys[i] = adminKey(t, uint64(i))
+		grants[i] = adminGrant(a.w, &keys[i], uint64(i+1), fmt.Sprintf("admin%d", i), caps, uint32(nodes), uint32(2*nodes+4))
 	}
 	enrolls := make([][][]byte, admins)
 	for i := range admins {
 		for j := range nodes {
-			n := key(t, fmt.Sprintf("scale node %d %d", i, j))
-			name := fmt.Sprintf("n%d-%d", i, j)
-			tags, err := op.NewPaths(mustPath(t, "t1", name))
-			if err != nil {
-				t.Fatal(err)
-			}
-			o := op.Op{ChainID: []byte(chainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: pub(&keys[i]).ID(), HasEra: true,
-				Era: op.EraRef{Counter: uint64(i + 1)}, Counter: uint64(j + 1), Kind: op.KindEnroll}
-			o.Body.Enroll = op.Enroll{Node: pub(&n), WireGuard: sha256.Sum256([]byte(name)), Owner: op.Owner{Area: mustPath(t, "t1")}, Name: []byte(name), Tags: tags}
-			enrolls[i] = append(enrolls[i], a.w.sign(&o, &keys[i], &n))
+			enrolls[i] = append(enrolls[i], nodeEnroll(t, a.w, &keys[i], uint64(i+1), uint64(j+1), fmt.Sprintf("n%d-%d", i, j), op.Paths{}))
 		}
 	}
 	gs := &bulkStats{}
@@ -341,12 +273,20 @@ func scaleClientConns(src net.IP, slow bool, conns int) *http.Client {
 
 type startStats struct {
 	mu                         sync.Mutex
-	done                       []time.Duration
+	done, download             []time.Duration
 	failed                     int
 	busy, closed, other, below atomic.Int64
 	tries, downloads           atomic.Int64
+	pages, cut                 atomic.Int64
 	firstOther                 atomic.Pointer[string]
+	snapshots                  map[snapshotKey]*fetched
 	bytes                      atomic.Int64
+}
+
+func (s *startStats) add(list *[]time.Duration, d time.Duration) {
+	s.mu.Lock()
+	*list = append(*list, d)
+	s.mu.Unlock()
 }
 
 func classify(err error, s *startStats) {
@@ -388,40 +328,156 @@ func retried[T any](ctx context.Context, policy string, s *startStats, f func() 
 	}
 }
 
-func coldStart(ctx context.Context, url string, src net.IP, head int64, policy string, s *startStats) error {
-	c := scaleClient(src, false)
-	defer c.CloseIdleConnections()
-	b, err := snapstart.NewHTTPBlocks(url, c, 30*time.Second, 8<<20)
+type coldTarget struct {
+	url    string
+	head   int64
+	origin [sha256.Size]byte
+}
+
+type snapshotKey struct {
+	sum [sha256.Size]byte
+	h   uint64
+}
+
+type fetched struct {
+	data     []byte
+	h        uint64
+	at, next *snapstart.Delivered
+	clients  int
+}
+
+func (s *startStats) keep(data []byte, h uint64, at, next *snapstart.Delivered) {
+	k := snapshotKey{sha256.Sum256(data), h}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.snapshots == nil {
+		s.snapshots = map[snapshotKey]*fetched{}
+	}
+	if f, ok := s.snapshots[k]; ok {
+		f.clients++
+		return
+	}
+	s.snapshots[k] = &fetched{data: data, h: h, at: at, next: next, clients: 1}
+}
+
+func coldStart(ctx context.Context, c coldTarget, src net.IP, policy string, s *startStats) (time.Duration, error) {
+	start := time.Now()
+	cl := scaleClient(src, false)
+	defer cl.CloseIdleConnections()
+	b, err := snapstart.NewHTTPBlocks(c.url, cl, 30*time.Second, 8<<20)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	type file struct {
 		data []byte
 		h    uint64
 	}
 	f, err := retried(ctx, policy, s, func() (file, error) {
-		d, h, err := snapstart.Download(ctx, b, uint64(head)+1, 1<<30)
+		d, h, err := snapstart.Download(ctx, b, uint64(c.head)+1, 1<<30)
 		return file{d, h}, err
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
+	s.add(&s.download, time.Since(start))
 	s.bytes.Add(int64(len(f.data)))
 	s.downloads.Add(1)
-	if _, err := retried(ctx, policy, s, func() (int, error) {
-		_, _, err := snapstart.Headers(ctx, b, int64(f.h))
+	type heads struct{ at, next *snapstart.Delivered }
+	hs, err := retried(ctx, policy, s, func() (heads, error) {
+		at, next, err := snapstart.Headers(ctx, b, int64(f.h))
+		return heads{at, next}, err
+	})
+	if err != nil {
 		return 0, err
-	}); err != nil {
-		return err
 	}
-	for from := int64(f.h) + 1; from < head; {
-		p, err := retried(ctx, policy, s, func() (snapstart.Page, error) { return b.Through(ctx, from, head) })
+	for from := int64(f.h) + 1; from < c.head; {
+		p, err := retried(ctx, policy, s, func() (snapstart.Page, error) { return b.Through(ctx, from, c.head) })
 		if err != nil {
-			return err
+			return 0, err
+		}
+		s.pages.Add(1)
+		if p.Last < c.head {
+			s.cut.Add(1)
 		}
 		from = p.Last
 	}
-	return nil
+	network := time.Since(start)
+	s.keep(f.data, f.h, hs.at, hs.next)
+	return network, nil
+}
+
+func (s *startStats) checkSnapshots(t *testing.T, origin [sha256.Size]byte, repeat int) string {
+	if len(s.snapshots) == 0 {
+		return "no snapshot to check"
+	}
+	var b strings.Builder
+	for _, f := range s.snapshots {
+		var took []time.Duration
+		var err error
+		for range repeat {
+			start := time.Now()
+			if _, err = snapstart.Check(f.data, f.h, f.at, f.next, origin, []byte(chainID), 1); err != nil {
+				break
+			}
+			took = append(took, time.Since(start))
+		}
+		fmt.Fprintf(&b, "snapshot at %d (%d bytes, %d clients): ", f.h, len(f.data), f.clients)
+		if err != nil {
+			fmt.Fprintf(&b, "check FAILED: %v; ", err)
+			t.Errorf("the anchor's snapshot at %d fails the client check: %v", f.h, err)
+			continue
+		}
+		fmt.Fprintf(&b, "check one thread p50 %s max %s over %d runs; ", percentile(took, 0, 50), percentile(took, 0, 100), len(took))
+	}
+	return strings.TrimSuffix(b.String(), "; ")
+}
+
+type cpuSampler struct {
+	stop       chan struct{}
+	done       chan struct{}
+	top        float64
+	n          int
+	start, end int64
+	took       time.Duration
+}
+
+func (a *scaleAnchor) sampleCPU() *cpuSampler {
+	pid := a.anchorPID()
+	c := &cpuSampler{stop: make(chan struct{}), done: make(chan struct{}), start: cpuTicks(pid)}
+	begin := time.Now()
+	go func() {
+		defer close(c.done)
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		prev, at := c.start, time.Now()
+		for {
+			select {
+			case <-c.stop:
+				c.end, c.took = cpuTicks(pid), time.Since(begin)
+				return
+			case now := <-tick.C:
+				cur := cpuTicks(pid)
+				pct := float64(cur-prev) / 100 / now.Sub(at).Seconds() * 100
+				c.n, c.top = c.n+1, max(c.top, pct)
+				prev, at = cur, now
+			}
+		}
+	}()
+	return c
+}
+
+func (c *cpuSampler) finish() string {
+	close(c.stop)
+	<-c.done
+	if c.start < 0 || c.end < 0 {
+		return "anchor CPU unknown (no /proc entry)"
+	}
+	top := "-"
+	if c.n > 0 {
+		top = fmt.Sprintf("%.0f%%", c.top)
+	}
+	return fmt.Sprintf("anchor CPU %.0f%% of one core over %v, per second max %s (%d samples)",
+		float64(c.end-c.start)/100/c.took.Seconds()*100, c.took.Round(100*time.Millisecond), top, c.n)
 }
 
 func slowReader(ctx context.Context, url string, src net.IP, head int64, conns int, held, refused *atomic.Int64) {
@@ -485,7 +541,8 @@ func (a *scaleAnchor) coldStarts(clients int, same bool, slow int, policy string
 		t.Logf("slow sources: %d × %d connections, %d answers held and %d refused when the clients start", slow, slowConns, held.Load(), refused.Load())
 	}
 	s := &startStats{}
-	start := time.Now()
+	target := coldTarget{url: a.url, head: head, origin: a.origin}
+	cpu := a.sampleCPU()
 	var wg sync.WaitGroup
 	for i := range clients {
 		src := source(t, 2, i)
@@ -495,19 +552,21 @@ func (a *scaleAnchor) coldStarts(clients int, same bool, slow int, policy string
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			err := coldStart(ctx, a.url, src, head, policy, s)
+			network, err := coldStart(ctx, target, src, policy, s)
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			if err != nil {
 				s.failed++
 				return
 			}
-			s.done = append(s.done, time.Since(start))
+			s.done = append(s.done, network)
 		}()
 	}
 	wg.Wait()
+	usage := cpu.finish()
 	stopSlow()
 	sw.Wait()
+	checked := s.checkSnapshots(t, a.origin, max(1, scaleInt(t, "SCALE_CHECK_RUNS", 3)))
 	where := fmt.Sprintf("%d sources", clients)
 	if same {
 		where = "one source"
@@ -515,9 +574,10 @@ func (a *scaleAnchor) coldStarts(clients int, same bool, slow int, policy string
 	if p := s.firstOther.Load(); p != nil {
 		t.Logf("the first other failure: %s", *p)
 	}
-	t.Logf("cold start (download, no check) at height %d: %d clients from %s, %d slow sources (held %d answers, refused %d), retry %s: started %d, failed %d; over all clients p50 %s p95 %s max %s; tries %d, 429 %d, closed %d, below the base %d, other %d; snapshot bytes per download %d",
+	t.Logf("cold start at height %d: %d clients from %s, %d slow sources (held %d answers, refused %d), retry %s: reached the head %d, failed %d; from the start to the head, without the check, p50 %s p95 %s max %s; snapshot download p50 %s p95 %s max %s; tries %d, 429 %d, closed %d, below the base %d, other %d; block pages %d, cut short of the head %d; snapshot bytes per download %d; %s until the last client reached the head; after the cell, apart from it: %s",
 		head, clients, where, slow, held.Load(), refused.Load(), policy, len(s.done), s.failed, percentile(s.done, s.failed, 50), percentile(s.done, s.failed, 95),
-		percentile(s.done, s.failed, 100), s.tries.Load(), s.busy.Load(), s.closed.Load(), s.below.Load(), s.other.Load(), s.bytes.Load()/max(1, s.downloads.Load()))
+		percentile(s.done, s.failed, 100), percentile(s.download, 0, 50), percentile(s.download, 0, 95), percentile(s.download, 0, 100),
+		s.tries.Load(), s.busy.Load(), s.closed.Load(), s.below.Load(), s.other.Load(), s.pages.Load(), s.cut.Load(), s.bytes.Load()/max(1, s.downloads.Load()), usage, checked)
 }
 
 func TestScaleStand(t *testing.T) {
@@ -933,14 +993,7 @@ func commitOne(ctx context.Context, url string, src net.IP, tx []byte, s *commit
 
 func (a *scaleAnchor) bigEnrolls(n int) [][]byte {
 	t := a.t
-	ar, err := op.NewArea(op.AreaItem{Path: mustPath(t, "t1"), Subtree: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	caps, err := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: ar})
-	if err != nil {
-		t.Fatal(err)
-	}
+	caps := enrollCaps(t)
 	lim := params.Default().Limits
 	items := make([]op.Path, lim.MaxList)
 	for i := range items {
@@ -958,24 +1011,19 @@ func (a *scaleAnchor) bigEnrolls(n int) [][]byte {
 	gs := &bulkStats{}
 	from := a.height()
 	keys := make([]sig.PrivateKey, n)
+	first := a.rootCounter + 1
 	for i := range n {
 		a.rootCounter++
 		keys[i] = key(t, fmt.Sprintf("scale big admin %d", a.rootCounter))
-		o := op.Op{ChainID: []byte(chainID), Counter: a.rootCounter, NotAfter: uint64(time.Now().Unix()) + params.Day, Kind: op.KindGrant}
-		o.Body.Grant = op.Grant{Subject: pub(&keys[i]), Label: []byte(fmt.Sprintf("big%d", a.rootCounter)), Caps: caps, NodeLimit: 1, DeviceLimit: 1, FactLimit: 300, Term: a.w.time + 30*params.Day}
-		if err := a.send(a.w.sign(&o, &keys[i]), gs); err != nil {
+		if err := a.send(adminGrant(a.w, &keys[i], a.rootCounter, fmt.Sprintf("big%d", a.rootCounter), caps, 1, 300), gs); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a.waitIncluded(from, gs, 5*time.Minute)
 	txs := make([][]byte, n)
 	for i := range n {
-		nk := key(t, fmt.Sprintf("scale big node %d", a.rootCounter-uint64(n)+uint64(i)))
-		name := fmt.Sprintf("big%d", a.rootCounter-uint64(n)+uint64(i))
-		o := op.Op{ChainID: []byte(chainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: pub(&keys[i]).ID(), HasEra: true,
-			Era: op.EraRef{Counter: a.rootCounter - uint64(n) + uint64(i) + 1}, Counter: 1, Kind: op.KindEnroll}
-		o.Body.Enroll = op.Enroll{Node: pub(&nk), WireGuard: sha256.Sum256([]byte(name)), Owner: op.Owner{Area: mustPath(t, "t1")}, Name: []byte(name), Tags: tags}
-		txs[i] = a.w.sign(&o, &keys[i], &nk)
+		era := first + uint64(i)
+		txs[i] = nodeEnroll(t, a.w, &keys[i], era, 1, fmt.Sprintf("big%d", era-1), tags)
 	}
 	t.Logf("big enrolls: %d grants included, each enroll %d bytes (%d in base64)", n, len(txs[0]), base64.StdEncoding.EncodedLen(len(txs[0])))
 	return txs

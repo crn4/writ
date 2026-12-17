@@ -3,6 +3,7 @@
 package scale
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -40,10 +41,13 @@ func smallReceiveBuffer(_, _ string, c syscall.RawConn) error {
 	return err
 }
 
+const clientRmem = "client tcp_rmem "
+
 type written struct {
 	done    bool
 	elapsed time.Duration
 	sent    int
+	rmem    string
 }
 
 func TestHoldClient(t *testing.T) {
@@ -51,6 +55,8 @@ func TestHoldClient(t *testing.T) {
 	if addr == "" {
 		t.Skip("run by TestWriteBlocksForSlowReader")
 	}
+	rmem, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_rmem")
+	fmt.Printf("%s%s\n", clientRmem, strings.TrimSpace(string(rmem)))
 	d := net.Dialer{}
 	if os.Getenv("SCALE_RCVBUF") != "" {
 		d.Control = smallReceiveBuffer
@@ -75,6 +81,8 @@ func client(addr string) *exec.Cmd {
 
 func writeTo(t *testing.T, ln net.Listener, size int, limit time.Duration) written {
 	cmd := client(ln.Addr().String())
+	var out bytes.Buffer
+	cmd.Stdout = &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +103,16 @@ func writeTo(t *testing.T, ln net.Listener, size int, limit time.Duration) writt
 		cmd.Process.Kill()
 		t.Fatal("the client did not connect in 10 s")
 	}
+	stopped := false
+	stop := func() {
+		if !stopped {
+			stopped = true
+			cmd.Process.Kill()
+			<-exited
+		}
+	}
 	defer func() {
-		cmd.Process.Kill()
-		<-exited
+		stop()
 		raw.Close()
 	}()
 	c := raw.(*tls.Conn)
@@ -109,7 +124,14 @@ func writeTo(t *testing.T, ln net.Listener, size int, limit time.Duration) writt
 	c.SetWriteDeadline(time.Now().Add(limit))
 	start := time.Now()
 	n, err := c.Write(body)
-	return written{done: err == nil, elapsed: time.Since(start), sent: n}
+	w := written{done: err == nil, elapsed: time.Since(start), sent: n}
+	stop()
+	for _, l := range strings.Split(out.String(), "\n") {
+		if v, ok := strings.CutPrefix(l, clientRmem); ok {
+			w.rmem = v
+		}
+	}
+	return w
 }
 
 func TestWriteBlocksForSlowReader(t *testing.T) {
@@ -125,12 +147,17 @@ func TestWriteBlocksForSlowReader(t *testing.T) {
 	host, _ := os.Hostname()
 	wmem, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_wmem")
 	rmem, _ := os.ReadFile("/proc/sys/net/ipv4/tcp_rmem")
-	t.Logf("host %s netns %q tcp_wmem %q tcp_rmem %q", host, os.Getenv("SCALE_NETNS"), strings.TrimSpace(string(wmem)), strings.TrimSpace(string(rmem)))
+	t.Logf("server host %s tcp_wmem %q tcp_rmem %q; client netns %q", host, strings.TrimSpace(string(wmem)), strings.TrimSpace(string(rmem)), os.Getenv("SCALE_NETNS"))
+	clientShown := false
 	for _, kib := range []int{16, 32, 64, 96, 128, 192, 256, 384, 512, 1024, 4096} {
 		var line strings.Builder
 		fmt.Fprintf(&line, "%5d KiB:", kib)
 		for range 3 {
 			r := writeTo(t, ln, kib<<10, 2*time.Second)
+			if !clientShown {
+				t.Logf("client tcp_rmem %q", r.rmem)
+				clientShown = true
+			}
 			fmt.Fprintf(&line, "  done=%-5v %7.1f ms sent %7d", r.done, float64(r.elapsed.Microseconds())/1000, r.sent)
 		}
 		t.Log(line.String())

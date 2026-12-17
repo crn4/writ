@@ -4,12 +4,10 @@ package anchor
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -21,10 +19,7 @@ import (
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 	"github.com/cometbft/cometbft/types"
 
-	"github.com/crn4/writ/genesis"
-	"github.com/crn4/writ/internal/proctest"
 	"github.com/crn4/writ/op"
-	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/snapshot"
 )
@@ -84,50 +79,15 @@ func standOnce(t *testing.T, bin string, on bool, admins, nodes, rate int, floor
 	if on {
 		name = "with snapshots"
 	}
-	root := key(t, "stand root")
-	w := &testNet{t: t, root: root, time: uint64(time.Now().Unix())}
-	g := genesis.Genesis{ChainID: chainID, Time: w.time, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}
-	tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: freeBase(t, 1), CommitMS: 1000, Renewal: 10}
-	if err := tn.Generate(&g); err != nil {
-		t.Fatal(err)
-	}
-	home := tn.Home(0)
-	nc, err := LoadNodeConfig(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = 1<<30, 1<<40, floor
-	if on {
-		nc.App.SnapshotOps, nc.App.SnapshotSeconds = standInt("WRIT_STAND_SNAPSHOT_OPS", 5000), 86400
-	}
-	if err := SaveNodeConfig(home, &nc); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "run", home)
-	proctest.Child(cmd)
-	logf, err := os.Create(filepath.Join(home, "anchor.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd.Stdout, cmd.Stderr = logf, logf
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { cmd.Process.Kill(); cmd.Wait() }()
-	cl, err := rpchttp.New(tn.RPC(0), "/websocket")
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := startStand(t, bin, standOptions{root: "stand root", host: "127.0.0.1", tune: func(nc *NodeConfig) {
+		nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = 1<<30, 1<<40, floor
+		if on {
+			nc.App.SnapshotOps, nc.App.SnapshotSeconds = standInt("WRIT_STAND_SNAPSHOT_OPS", 5000), 86400
+		}
+	}})
+	defer a.stop()
+	w, cl, nc := a.w, a.cl, a.conf
 	ctx := context.Background()
-	for deadline := time.Now().Add(time.Minute); ; {
-		if st, err := cl.Status(ctx); err == nil && st.SyncInfo.LatestBlockHeight >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the anchor does not start")
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
 	st, _ := cl.Status(ctx)
 	from := st.SyncInfo.LatestBlockHeight
 	tick := time.NewTicker(time.Second / time.Duration(rate))
@@ -139,25 +99,15 @@ func standOnce(t *testing.T, bin string, on bool, admins, nodes, rate int, floor
 			t.Fatalf("broadcast: %v %+v", err, res)
 		}
 	}
-	a, _ := op.NewArea(op.AreaItem{Path: mustPath(t, "t1"), Subtree: true})
-	caps, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
+	caps := enrollCaps(t)
 	keys := make([]sig.PrivateKey, admins)
 	for i := range admins {
-		keys[i] = key(t, fmt.Sprintf("stand admin %d", i))
-		o := op.Op{ChainID: []byte(chainID), Counter: uint64(i + 1), NotAfter: uint64(time.Now().Unix()) + params.Day, Kind: op.KindGrant}
-		o.Body.Grant = op.Grant{Subject: pub(&keys[i]), Label: []byte(fmt.Sprintf("admin%d", i)), Caps: caps, NodeLimit: uint32(nodes),
-			DeviceLimit: 1, FactLimit: uint32(2*nodes + 4), Term: w.time + 30*params.Day}
-		send(w.sign(&o, &keys[i]))
+		keys[i] = adminKey(t, uint64(i))
+		send(adminGrant(w, &keys[i], uint64(i+1), fmt.Sprintf("admin%d", i), caps, uint32(nodes), uint32(2*nodes+4)))
 	}
 	for j := range nodes {
 		for i := range admins {
-			n := key(t, fmt.Sprintf("stand node %d %d", i, j))
-			name := fmt.Sprintf("n%d-%d", i, j)
-			tags, _ := op.NewPaths(mustPath(t, "t1", name))
-			o := op.Op{ChainID: []byte(chainID), NotAfter: uint64(time.Now().Unix()) + params.Day, Author: pub(&keys[i]).ID(), HasEra: true,
-				Era: op.EraRef{Counter: uint64(i + 1)}, Counter: uint64(j + 1), Kind: op.KindEnroll}
-			o.Body.Enroll = op.Enroll{Node: pub(&n), WireGuard: sha256.Sum256([]byte(name)), Owner: op.Owner{Area: mustPath(t, "t1")}, Name: []byte(name), Tags: tags}
-			send(w.sign(&o, &keys[i], &n))
+			send(nodeEnroll(t, w, &keys[i], uint64(i+1), uint64(j+1), fmt.Sprintf("n%d-%d", i, j), op.Paths{}))
 		}
 	}
 	time.Sleep(15 * time.Second)
@@ -182,14 +132,10 @@ func standOnce(t *testing.T, bin string, on bool, admins, nodes, rate int, floor
 		t.Fatal(err)
 	}
 	r.snapshots = hs
-	canon, err := genesis.Marshal(&g)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, h := range hs {
-		standVerify(t, cl, filepath.Join(nc.App.Dir, fmt.Sprintf("%020d%s", h, snapshotExt)), h, sha256.Sum256(canon))
+		standVerify(t, cl, filepath.Join(nc.App.Dir, fmt.Sprintf("%020d%s", h, snapshotExt)), h, a.origin)
 	}
-	b, _ := os.ReadFile(filepath.Join(home, "anchor.log"))
+	b, _ := os.ReadFile(a.log)
 	for _, line := range strings.Split(string(b), "\n") {
 		if strings.Contains(line, "snapshot written") || strings.Contains(line, "snapshot is not written") {
 			r.took = append(r.took, line[strings.Index(line, "]")+1:])
