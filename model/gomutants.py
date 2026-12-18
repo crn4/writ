@@ -3705,6 +3705,8 @@ PACKAGES.update({n: "gate:Test.*" for n in ("gateNoClimbPastChange", "gateClimbA
 PACKAGES.update({n: "follow:TestHeadWithoutALiveTime" for n in ("followNoTrustBound", "followBoundNotFatal", "followOpenIgnoresLive", "followOpenFromLedger", "followClimbNoSince", "followHeadNoSince", "followHeadKeepsSince", "followClimbKeepsSince", "followBoundNoDrift")})
 PACKAGES.update({n: "gate:Test.*" for n in ("gateNoSavedGrant", "gateDriftOptional")})
 PACKAGES["mobileNoLive"] = "agent/mobile:TestPhoneAfterAnAnchorRemoval"
+MUTANTS["gateNoClimbPastChangeStand"] = MUTANTS["gateNoClimbPastChange"]
+PACKAGES["gateNoClimbPastChangeStand"] = "agent/mobile:TestPhoneThroughAReplacementOfOneOfTwo@stand"
 PACKAGES["cliClimbToHighest"] = "cli:TestPulseFromSeveralAnchors"
 PACKAGES.update({n: "cli:TestPulseFromSeveralAnchors" for n in ("cliNoClimbAhead", "cliClimbAheadFirst")})
 RAISE_MUTANTS = {

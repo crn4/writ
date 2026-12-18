@@ -141,4 +141,4 @@ Every Go package of the module, by layer. `internal/layers` (a test, so part of 
 | `agent/nft/nfttest` | nftables test helpers |
 | `roster/rostertest` | roster test helpers |
 | `agent/join/jointest` | join test helpers |
-| `anchor/anchortest` | anchor networks for tests |
+| `anchor/anchortest` | anchor networks for tests, and anchors in network namespaces for stands |
