@@ -224,6 +224,10 @@ func (c *Chain) Stranding() (fails int, stopsAt int64) {
 	return c.fails, c.stopsAt.Load()
 }
 
+func RefusalTerm(base, most time.Duration) func(fails int) time.Duration {
+	return func(fails int) time.Duration { return strandedPause(base, most, fails) }
+}
+
 func strandedPause(base, most time.Duration, fails int) time.Duration {
 	d := base
 	for range min(fails, 62) {
@@ -369,7 +373,7 @@ func snapshotOf(p *Params, g *genesis.Genesis, log *slog.Logger) (*Snapshot, err
 	return &Snapshot{Genesis: g, Pins: pinned, Now: p.Wall, URLs: urls, Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute},
 		Timeout: time.Duration(p.Light.Timeout), MaxAnswer: p.Light.MaxAnswer, Trust: time.Duration(p.Light.TrustPeriod), Drift: time.Duration(p.Light.ClockDrift),
 		Max: uint64(p.Light.MaxSnapshot), For: time.Duration(p.Light.SnapshotFor), Pause: time.Duration(p.Light.RetryPause), Longest: time.Duration(p.Light.RetryMax),
-		Rounds: p.Light.BesideRounds, Replace: replaceLedger, Waiting: p.Waiting, Log: log}, nil
+		Rounds: p.Light.BesideRounds, Term: RefusalTerm(time.Duration(p.Light.StrandedPause), time.Duration(p.Light.StrandedPauseMax)), Replace: replaceLedger, Waiting: p.Waiting, Log: log}, nil
 }
 
 var (

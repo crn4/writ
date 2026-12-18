@@ -16,6 +16,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
@@ -170,5 +171,43 @@ func TestAStartBesideWithTheClockBehindIsStrandable(t *testing.T) {
 	}
 	if !ch.strandable || ch.Ledger.Height() == uint64(top) || strings.Contains(buf.String(), "asking the anchors again") {
 		t.Fatalf("a start beside the ledger with the clock behind: strandable %v, ledger %d\n%s", ch.strandable, ch.Ledger.Height(), buf.String())
+	}
+}
+
+func TestAStartBesideOnUnknownRulesIsNotStrandable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c.WaitHeight(0, 3)
+	gb, err := genesis.Marshal(&c.G)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 2, hex.EncodeToString(c.BlockHash(0, 2)), false
+	d.Light.RetryPause, d.Light.RetryMax = config.Duration(10*time.Millisecond), config.Duration(20*time.Millisecond)
+	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: c.URL(0)}}, Light: d.Light, Freshness: d.Freshness}
+	if _, err := Open(context.Background(), p, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	for v := uint64(1); v <= fold.Rules+1; v++ {
+		c.WaitTime(0, c.Upgrade(0, v, v))
+	}
+	c.WaitHeight(0, c.Height(0)+3)
+	top := c.Height(0) - 1
+	p.Light.Snapshot, p.Light.TrustHeight, p.Light.TrustHash = true, top, hex.EncodeToString(c.BlockHash(0, top))
+	var buf bytes.Buffer
+	ch, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ch.strandable || ch.Ledger.Height() == uint64(top) || !strings.Contains(buf.String(), "no ledger taken from a snapshot: it runs rules this release does not implement") {
+		t.Fatalf("a start beside the ledger on unknown rules: strandable %v, ledger %d\n%s", ch.strandable, ch.Ledger.Height(), buf.String())
 	}
 }

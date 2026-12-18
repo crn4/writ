@@ -360,8 +360,18 @@ func TestBootBesideRefusesATrustedBlockOnce(t *testing.T) {
 				t.Fatalf("the next attempt for the same trusted block: %v after %d more pieces, %d failed attempts", err, src.pieces-asked, b.Fails())
 			}
 			b.Now = c.now
+			if tc.now != nil {
+				if h, err := b.Run(ctx); err != nil || h != uint64(at) {
+					t.Fatalf("the same trusted block with the clock set back behind the refusal: %d %v", h, err)
+				}
+				absent(t, b.refusal())
+				if l := opened(t, dir); int64(l.Height()) != c.top {
+					t.Fatalf("the ledger is at %d", l.Height())
+				}
+				return
+			}
 			if _, err := b.Run(ctx); !errors.Is(err, ErrRefused) {
-				t.Fatalf("the same trusted block with the clock set right: %v", err)
+				t.Fatalf("the same trusted block within the refusal's term: %v", err)
 			}
 			b.Root = c.trust(c.top - 1)
 			if h, err := b.Run(ctx); err != nil || h != uint64(at) {
@@ -516,10 +526,10 @@ func TestBesideRoundVerdict(t *testing.T) {
 		{"one too large, one silent", []*snapSource{good(), down()}, root, uint64(len(honest) - 1), nil, false, false, true, 0},
 		{"every anchor silent", []*snapSource{down(), down()}, root, 0, nil, false, false, true, 0},
 		{"a snapshot that does not check", []*snapSource{unchecked()}, root, 0, nil, false, false, false, 1},
-		{"another block at the trusted height from every anchor", []*snapSource{good()}, foreign, 0, nil, false, true, false, 1},
+		{"another block at the trusted height from every anchor", []*snapSource{good()}, foreign, 0, nil, false, false, false, 1},
 		{"another block at the trusted height from one anchor, one silent", []*snapSource{good(), dead()}, foreign, 0, nil, false, false, true, 1},
 		{"a snapshot that does not check from every anchor", []*snapSource{unchecked(), unchecked()}, root, 0, nil, false, false, false, 2},
-		{"a trusted block older than the trusting period", []*snapSource{good()}, root, 0, func() time.Time { return c.now().Add(trust) }, false, true, false, 1},
+		{"a trusted block older than the trusting period", []*snapSource{good()}, root, 0, func() time.Time { return c.now().Add(trust) }, false, false, false, 1},
 		{"blocks ahead of the clock", []*snapSource{good(), good()}, root, 0, func() time.Time { return c.now().Add(-time.Hour) }, false, false, false, 1},
 		{"a ledger that cannot be put in place here", []*snapSource{good(), good()}, root, 0, nil, true, false, false, 1},
 	} {
@@ -557,6 +567,10 @@ func TestBesideRoundVerdict(t *testing.T) {
 			}
 			if raw, err := os.ReadFile(b.marker()); err != nil || !strings.HasSuffix(string(raw), ":1:false\n") {
 				t.Fatalf("the record after a failed attempt: %q %v", raw, err)
+			}
+			recorded := errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired)
+			if _, serr := os.Stat(b.refusal()); (serr == nil) != recorded {
+				t.Fatalf("a refusal recorded %v after %v", serr == nil, err)
 			}
 			if l := opened(t, dir); l.Height() != 3 {
 				t.Fatalf("the ledger is at %d", l.Height())

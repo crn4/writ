@@ -241,8 +241,13 @@ func (c *Core) snapshot() *chain.Snapshot {
 	n, s := c.net, &c.set
 	return &chain.Snapshot{Genesis: &n.Genesis, Pins: c.pins, URLs: n.URLs(), Options: anchortls.Options{Dial: snapshotDial, MaxHeader: int64(s.MaxHeader), HeaderTimeout: time.Duration(s.Blocks)},
 		Timeout: time.Duration(s.Blocks), MaxAnswer: s.MaxAnswer, Trust: time.Duration(s.TrustPeriod), Drift: time.Duration(s.ClockDrift), Max: uint64(s.MaxSnapshot),
-		For: time.Duration(s.SnapshotFor), Once: true, Replace: replaceLedger, Log: c.log}
+		For: time.Duration(s.SnapshotFor), Once: true, Term: chain.RefusalTerm(refusalPause, refusalPauseMax), Replace: replaceLedger, Log: c.log}
 }
+
+const (
+	refusalPause    = 5 * time.Minute
+	refusalPauseMax = 4 * time.Hour
+)
 
 var (
 	replaceLedger = ledger.Replace

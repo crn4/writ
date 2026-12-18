@@ -34,6 +34,7 @@ type Snapshot struct {
 	Longest   time.Duration
 	Once      bool
 	Rounds    int
+	Term      func(fails int) time.Duration
 	Replace   func(from, to string) error
 	Waiting   func(on bool, err error)
 	Now       func() time.Time
@@ -116,10 +117,14 @@ func (s *Snapshot) besideFailed(stopped bool, err error, fails int, below uint64
 		s.Log.Warn("an anchor's TLS binding looked expired by this device's clock; the clock may be ahead", "now", s.now()())
 	}
 	next := "and the node stops for its next start if it cannot reach the trusted block"
+	after := next
 	if s.Once {
-		next = "and the next start asks again"
+		next, after = "and the next start asks again", "and the first start after the term asks again"
 	}
 	switch {
+	case errors.Is(err, follow.ErrNoTerm):
+		s.Log.Error("a start beside the ledger has no term for a refusal; no snapshot is taken", "err", err)
+		return Beside{}, err
 	case errors.Is(err, ledger.ErrSwap):
 		s.Log.Error("the ledger was moved aside for one from a snapshot and could not be put back", "err", err)
 		return Beside{}, err
@@ -127,10 +132,10 @@ func (s *Snapshot) besideFailed(stopped bool, err error, fails int, below uint64
 		s.Log.Info("the snapshot attempt stopped; the ledger stays below the trusted block", "ledger", below, "trusted", root.Height)
 		return Beside{}, nil
 	case errors.Is(err, follow.ErrRefused):
-		s.Log.Warn("an earlier start refused this trusted block from a snapshot (the anchors signed another block at its height, or it was older than the trusting period by this device's clock); the ledger stays below it and a new trusted block is needed, or, if the clock was wrong, setting it right and removing ledger.refused", "ledger", below, "trusted", root.Height, "failed", fails)
-		return Beside{Fails: fails}, nil
+		s.Log.Warn("an earlier start refused this trusted block from a snapshot (the anchors signed another block at its height, or it was older than the trusting period by this device's clock); no snapshot is taken before that refusal's term ends, the ledger stays below the trusted block, "+after, "ledger", below, "trusted", root.Height, "err", err, "failed", fails)
+		return Beside{Stranding: true, Fails: fails}, nil
 	case errors.Is(err, follow.ErrSettled):
-		s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block until the next start, and a newer trusted block, a new release or a fixed clock is needed", "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
+		s.Log.Warn("no ledger taken from a snapshot: it runs rules this release does not implement; the ledger stays below the trusted block and a new release is needed", "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
 		return Beside{Fails: fails}, nil
 	case errors.Is(err, follow.ErrTried):
 		s.Log.Warn("the last attempt to take a ledger from a snapshot did not finish; this start keeps the ledger below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails)
@@ -160,7 +165,7 @@ func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, besid
 		sources[i] = b
 	}
 	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: s.now(), Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0)),
-		Round: s.For, Pause: s.Pause, Longest: s.Longest, Beside: beside, Before: before, Replace: s.Replace, Failed: func(round int, err error) {
+		Round: s.For, Pause: s.Pause, Longest: s.Longest, Beside: beside, Term: s.Term, Before: before, Replace: s.Replace, Failed: func(round int, err error) {
 			s.Log.Warn("no snapshot taken yet; asking the anchors again", "round", round+1, "err", err)
 			s.wait(true, err)
 		}}

@@ -32,7 +32,8 @@ var (
 	ErrSnapshotHead = snapstart.ErrSnapshotHead
 	ErrLarge        = snapstart.ErrLarge
 	ErrBusy         = errors.New("follow: no anchor gave a snapshot this time")
-	ErrRefused      = errors.New("follow: an earlier start from a snapshot refused this trusted block; a new trusted block is needed")
+	ErrNoTerm       = errors.New("follow: a start beside the ledger has no term for a refusal")
+	ErrRefused      = errors.New("follow: an earlier start from a snapshot refused this trusted block; the next start from a snapshot waits until its term is over")
 	errCheck        = errors.New("follow: the snapshot does not check")
 	ErrInstall      = errors.New("follow: the ledger could not be written from the snapshot")
 	ErrSlow         = errors.New("follow: the anchor took longer than a start from a snapshot allows")
@@ -59,6 +60,7 @@ type Boot struct {
 	Longest time.Duration
 	Rounds  int
 	Beside  bool
+	Term    func(fails int) time.Duration
 	Before  func() error
 	Replace func(from, to string) error
 	fails   int
@@ -110,9 +112,51 @@ func trustRecord(t Trust) []byte {
 	return []byte(strconv.FormatInt(t.Height, 10) + ":" + hex.EncodeToString(t.Hash[:]) + "\n")
 }
 
-func (b *Boot) refused() bool {
+func (b *Boot) refused() (match, held bool, until time.Time) {
 	r, err := os.ReadFile(b.refusal())
-	return err == nil && bytes.Equal(r, trustRecord(b.Root))
+	if err != nil {
+		return false, false, until
+	}
+	own := trustRecord(b.Root)
+	rest, ok := bytes.CutPrefix(r, own[:len(own)-1])
+	if !ok {
+		return false, false, until
+	}
+	if string(rest) == "\n" {
+		return true, false, until
+	}
+	field, colon := strings.CutPrefix(string(rest), ":")
+	field, line := strings.CutSuffix(field, "\n")
+	term, err := strconv.ParseInt(field, 10, 64)
+	if !colon || !line || err != nil || term < 0 {
+		return false, false, until
+	}
+	info, err := os.Stat(b.refusal())
+	if err != nil {
+		return true, false, until
+	}
+	at, now := info.ModTime(), b.clock()
+	until = at.Add(time.Duration(term))
+	return true, !at.After(now) && now.Before(until), until
+}
+
+func (b *Boot) clock() time.Time {
+	if b.Now == nil {
+		return time.Now()
+	}
+	return b.Now()
+}
+
+func (b *Boot) refuse() error {
+	p := max(b.Term(b.fails), 0)
+	term := p/2 + rand.N(p/2+1)
+	own := trustRecord(b.Root)
+	r := append(own[:len(own)-1:len(own)-1], ":"+strconv.FormatInt(int64(term), 10)+"\n"...)
+	if err := osfile.WriteAtomic(b.refusal(), r, 0o600); err != nil {
+		return err
+	}
+	now := b.clock()
+	return os.Chtimes(b.refusal(), now, now)
 }
 
 func settle(err error) error { return fmt.Errorf("%w: %w", ErrSettled, err) }
@@ -174,6 +218,9 @@ func (b *Boot) ended(ctx context.Context, err error) error {
 	}
 	if ctx.Err() == nil {
 		b.fails = min(b.fails+1, maxFails)
+		if errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) {
+			err = errors.Join(err, b.refuse())
+		}
 	}
 	if b.fails == 0 {
 		return errors.Join(err, os.Remove(b.marker()))
@@ -192,16 +239,12 @@ func (b *Boot) unmark() error {
 	return os.Remove(b.marker())
 }
 
-func (b *Boot) refuse(err error) error {
-	if !b.Beside || !errors.Is(err, ErrRoot) && !errors.Is(err, ErrExpired) {
-		return err
-	}
-	return errors.Join(err, osfile.WriteAtomic(b.refusal(), trustRecord(b.Root), 0o600))
-}
-
 func (b *Boot) Run(ctx context.Context) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
+	}
+	if b.Beside && b.Term == nil {
+		return 0, ErrNoTerm
 	}
 	if _, err := os.Lstat(b.Dir); !b.Beside && !errors.Is(err, os.ErrNotExist) {
 		return 0, errors.Join(ledger.ErrExists, err)
@@ -213,16 +256,24 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 		return 0, err
 	}
 	b.fails, b.marked = 0, false
-	if b.Beside && b.refused() {
-		b.fails, _, _, _ = b.record()
-		return 0, settle(ErrRefused)
-	}
-	if err := os.Remove(b.refusal()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return 0, err
+	refused, held, until := b.refused()
+	if !b.Beside || !refused {
+		if err := os.Remove(b.refusal()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
 	}
 	if b.Beside {
-		if err := b.tried(); err != nil {
+		err := b.tried()
+		if held {
+			return 0, errors.Join(fmt.Errorf("%w; its term ends at %s", ErrRefused, until.Format(time.RFC3339)), err)
+		}
+		if err != nil {
 			return 0, err
+		}
+		if refused {
+			if err := b.refuse(); err != nil {
+				return 0, err
+			}
 		}
 	} else if raw, err := os.ReadFile(b.marker()); err == nil {
 		if crashed(raw) {
@@ -244,7 +295,7 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 		sources[i] = b.Sources[i]
 	}
 	h, err := b.rounds(ctx, sources, sha256.Sum256(canon))
-	return h, b.ended(ctx, b.refuse(err))
+	return h, b.ended(ctx, err)
 }
 
 func (b *Boot) rounds(ctx context.Context, sources []Through, origin [sha256.Size]byte) (uint64, error) {
@@ -290,10 +341,12 @@ func kind(err error, beside bool) reply {
 		return replyStop
 	case errors.Is(err, ErrAnotherRoot):
 		return replyFault
-	case errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):
+	case errors.Is(err, ErrUpgrade):
 		if beside {
 			return replySettled
 		}
+		return replyStop
+	case errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):
 		return replyStop
 	case Fatal(err), errors.Is(err, ErrAhead):
 		return replyStop
@@ -500,6 +553,7 @@ func (b *Boot) from(ctx context.Context, i int, sources []Through, origin [sha25
 		return h, true, errors.Join(err, b.unmark())
 	}
 	os.Remove(b.marker())
+	os.Remove(b.refusal())
 	return h, true, nil
 }
 

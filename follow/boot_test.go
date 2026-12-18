@@ -287,7 +287,7 @@ func (s *snapSource) Through(ctx context.Context, from, to int64) (Page, error) 
 func (c *testChain) boot(t *testing.T, root Trust, sources ...SnapshotSource) (*Boot, string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "ledger")
-	return &Boot{Dir: dir, Genesis: &c.g, Root: root, Sources: sources, Now: c.now, Trust: trust, Drift: drift, Max: 64 << 20, Threads: 2}, dir
+	return &Boot{Dir: dir, Genesis: &c.g, Root: root, Sources: sources, Now: c.now, Trust: trust, Drift: drift, Max: 64 << 20, Threads: 2, Term: func(int) time.Duration { return time.Hour }}, dir
 }
 
 func opened(t *testing.T, dir string) *ledger.Ledger {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -151,7 +152,7 @@ func TestStrandedPause(t *testing.T) {
 	}
 }
 
-func TestBesideAfterARefusalIsNotStrandable(t *testing.T) {
+func TestBesideAfterARefusalWaitsForItsTerm(t *testing.T) {
 	g := testGenesis()
 	d := config.Default()
 	p := Params{Anchors: []config.Anchor{{URL: "https://127.0.0.1:1"}}, Light: d.Light, Freshness: d.Freshness}
@@ -162,10 +163,10 @@ func TestBesideAfterARefusalIsNotStrandable(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "ledger")
 	root := follow.Trust{Height: 5}
-	if err := os.WriteFile(dir+".refused", []byte("5:"+hex.EncodeToString(root.Hash[:])+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(dir+".refused", []byte("5:"+hex.EncodeToString(root.Hash[:])+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Beside(context.Background(), dir, root, 0, nil, nil); got != (Beside{}) || err != nil || !strings.Contains(buf.String(), "an earlier start refused this trusted block") {
+	if got, err := s.Beside(context.Background(), dir, root, 0, nil, nil); got != (Beside{Stranding: true}) || err != nil || !strings.Contains(buf.String(), "before that refusal's term ends") {
 		t.Fatalf("a start beside the ledger after a refusal: %+v %v\n%s", got, err, buf.String())
 	}
 }
@@ -278,11 +279,13 @@ func TestBesideFailedVerdict(t *testing.T) {
 		fails   bool
 	}{
 		{"the swap could not be undone", false, ledger.ErrSwap, Beside{}, true},
+		{"no term for a refusal", false, follow.ErrNoTerm, Beside{}, true},
 		{"a stop", true, errors.Join(follow.ErrBusy, context.Canceled), Beside{}, false},
-		{"a recorded refusal", false, settled(follow.ErrRefused), Beside{Fails: 3}, false},
+		{"a refusal within its term", false, follow.ErrRefused, Beside{Stranding: true, Fails: 3}, false},
+		{"a refusal within its term after a crash", false, errors.Join(follow.ErrRefused, follow.ErrTried), Beside{Stranding: true, Fails: 3}, false},
 		{"unknown rules", false, settled(follow.ErrUpgrade), Beside{Fails: 3}, false},
-		{"older than the trusting period", false, settled(follow.ErrExpired), Beside{Fails: 3}, false},
-		{"another block from every anchor", false, settled(follow.ErrRoot), Beside{Fails: 3}, false},
+		{"older than the trusting period", false, follow.ErrExpired, Beside{Stranding: true, Fails: 3}, false},
+		{"another block from every anchor", false, follow.ErrRoot, Beside{Stranding: true, Fails: 3}, false},
 		{"a skip after a crash", false, follow.ErrTried, Beside{Stranding: true, Fails: 3}, false},
 		{"busy anchors", false, errors.Join(follow.ErrBusy, errors.New("429")), Beside{Stranding: true, Fails: 3}, false},
 		{"no snapshot below the trusted block", false, follow.ErrNoSnapshot, Beside{Stranding: true, Fails: 3}, false},
@@ -300,7 +303,7 @@ func TestBesideFailedVerdict(t *testing.T) {
 	}
 }
 
-func TestBesideRefusedOpenIsNotStrandable(t *testing.T) {
+func TestBesideRefusedOpenIsStrandable(t *testing.T) {
 	g := testGenesis()
 	srv, _ := anchorOfTheGenesis(t, g.ChainID, http.StatusNotFound)
 	for _, tc := range []struct {
@@ -308,7 +311,7 @@ func TestBesideRefusedOpenIsNotStrandable(t *testing.T) {
 		refused    bool
 		strandable bool
 	}{
-		{"a refusal recorded for the trusted block", true, false},
+		{"a refusal recorded for the trusted block", true, true},
 		{"no refusal", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -329,7 +332,7 @@ func TestBesideRefusedOpenIsNotStrandable(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.refused {
-				if err := os.WriteFile(filepath.Join(p.Dir, "ledger.refused"), []byte("5:"+hex.EncodeToString(make([]byte, 32))+"\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(p.Dir, "ledger.refused"), []byte("5:"+hex.EncodeToString(make([]byte, 32))+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -372,5 +375,60 @@ func TestStrandedClearsItsStopWhenRefused(t *testing.T) {
 	}
 	if _, at := c.Stranding(); at != 0 {
 		t.Fatalf("the status shows a stop at %d after the trusted block was refused", at)
+	}
+}
+
+func TestARefusalHoldsForTheStrandedPause(t *testing.T) {
+	d := config.Default()
+	d.Light.StrandedPause, d.Light.StrandedPauseMax = config.Duration(3*time.Minute), config.Duration(time.Hour)
+	p := Params{Anchors: []config.Anchor{{URL: "https://127.0.0.1:1"}}, Light: d.Light, Freshness: d.Freshness}
+	s, err := snapshotOf(&p, testGenesis(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for fails, want := range []time.Duration{3 * time.Minute, 6 * time.Minute, 12 * time.Minute, 24 * time.Minute, 48 * time.Minute, time.Hour, time.Hour} {
+		if got := s.Term(fails); got != want {
+			t.Errorf("after %d failed attempts the term is %v, want %v", fails, got, want)
+		}
+	}
+}
+
+func TestBesideAfterARefusalTermTriesWithTheStrandedPause(t *testing.T) {
+	g := testGenesis()
+	srv, asked := anchorOfTheGenesis(t, g.ChainID, http.StatusNotFound)
+	d := config.Default()
+	d.Light.SnapshotFor, d.Light.Timeout = config.Duration(time.Second), config.Duration(5*time.Second)
+	d.Light.StrandedPause, d.Light.StrandedPauseMax = config.Duration(3*time.Minute), config.Duration(time.Hour)
+	p := Params{Anchors: []config.Anchor{{URL: srv.URL}}, Light: d.Light, Freshness: d.Freshness}
+	s, err := snapshotOf(&p, g, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Rounds = 1
+	dir := filepath.Join(t.TempDir(), "ledger")
+	root := follow.Trust{Height: 5}
+	own := "5:" + hex.EncodeToString(root.Hash[:])
+	if err := os.WriteFile(dir+".refused", []byte(own+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	set := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(dir+".refused", set, set); err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now()
+	if _, err := s.Beside(context.Background(), dir, root, 0, nil, nil); err != nil || asked.Load() == 0 {
+		t.Fatalf("a start after the term of a refusal asked for a snapshot %d times: %v", asked.Load(), err)
+	}
+	raw, err := os.ReadFile(dir + ".refused")
+	if err != nil {
+		t.Fatal(err)
+	}
+	field, ok := strings.CutPrefix(strings.TrimSuffix(string(raw), "\n"), own+":")
+	n, perr := strconv.ParseInt(field, 10, 64)
+	if !ok || perr != nil || time.Duration(n) < 90*time.Second || time.Duration(n) > 3*time.Minute {
+		t.Fatalf("the refusal written again before the attempt: %q", raw)
+	}
+	if info, err := os.Stat(dir + ".refused"); err != nil || info.ModTime().Before(before.Add(-time.Second)) {
+		t.Fatalf("the refusal was not written again at the start: %v", err)
 	}
 }
