@@ -80,7 +80,6 @@ func TestGatewayForwards(t *testing.T) {
 		{"the LAN opening a flow", false, func() bool { return f.Outbound(ip4(ip("10.1.1.2"), v4(1), protoTCP, ports(443, 5001))) }},
 		{"another port", false, func() bool { return f.Received(ip4(v4(1), lan, protoTCP, ports(5000, 80))) }},
 		{"a client without the Allow", false, func() bool { return f.Received(ip4(v4(2), lan, protoTCP, ports(5000, 443))) }},
-		{"a source of another peer than the sender", false, func() bool { return f.from(ip4(v4(2), lan, protoTCP, ports(5002, 443)), 1) }},
 		{"a source that is no node", false, func() bool { return f.Received(ip4(ip("10.9.9.9"), lan, protoTCP, ports(5000, 443))) }},
 		{"IPv6 into a routed prefix", true, func() bool { return f.Received(ip6(addr(1), ip("2001:db8::5"), protoTCP, ports(5000, 443))) }},
 		{"IPv6 into the network", false, func() bool { return f.Received(ip6(addr(1), addr(2), protoTCP, ports(5000, 443))) }},
@@ -268,8 +267,8 @@ func TestFragments(t *testing.T) {
 			t.Errorf("%s: got %v", c.name, !c.ok)
 		}
 	}
-	if f.from(fragment4(udp, 0x0010, 7), 2) || !f.from(fragment4(udp, 0x0010, 7), 1) {
-		t.Fatal("a later fragment delivered by another peer's key")
+	if !f.Received(fragment4(udp, 0x0010, 7)) {
+		t.Fatal("a later fragment of the flow")
 	}
 	lan := ip("10.1.1.1")
 	query := ip4(v4(1), lan, protoUDP, ports(5000, 53))
@@ -401,7 +400,7 @@ func TestViewChangeDuringPacket(t *testing.T) {
 	f.Swap(view(policy{}))
 	s := f.shard(h)
 	s.mu.Lock()
-	_, _, _, ok := f.inbound(old, s, &p, &k, h, &sender{})
+	_, ok := f.inbound(old, s, &p, &k, h)
 	s.mu.Unlock()
 	if ok || f.Len() != 0 {
 		t.Fatal("a packet decided on a replaced view opened a flow")
@@ -422,7 +421,6 @@ func TestGatewayOpenFlowChecks(t *testing.T) {
 	}{
 		{"IPv4 options on an open forwarded flow", false, func() bool { return f.Received(withOptions(ip4(v4(1), lan, protoTCP, ports(5000, 443)))) }},
 		{"IPv4 options from the LAN", false, func() bool { return f.Outbound(withOptions(ip4(lan, v4(1), protoTCP, ports(443, 5000)))) }},
-		{"an open forwarded flow delivered by another peer's key", false, func() bool { return f.from(ip4(v4(1), lan, protoTCP, ports(5000, 443)), 2) }},
 		{"an error about an echo flow", true, func() bool {
 			return f.Outbound(ip4(ip("10.9.9.9"), v4(1), protoICMP, icmp4Error(11, ip4(v4(1), lan, protoICMP, echo(8, 7)))))
 		}},
@@ -484,7 +482,7 @@ func TestViewChangeEverywhere(t *testing.T) {
 		s := f.shard(h)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		_, _, _, ok := f.outbound(same, s, &p, &k, h)
+		_, ok := f.outbound(same, s, &p, &k, h)
 		return ok
 	}() {
 		t.Fatal("outbound decided on a replaced view")
@@ -492,20 +490,20 @@ func TestViewChangeEverywhere(t *testing.T) {
 	parse(ip4(ip("10.9.9.9"), v4(1), protoICMP, icmp4Error(3, ip4(v4(1), lan, protoTCP, ports(5000, 443)))), &p)
 	k := key{local: p.in.dst, remote: p.in.src, proto: p.in.proto, lport: p.in.dport, rport: p.in.sport}
 	f.Received(ip4(v4(1), lan, protoTCP, ports(5000, 443)))
-	if f.reported(same, &p, &k, &p.dst, &sender{}) {
+	if f.reported(same, &p, &k, &p.dst) {
 		t.Fatal("an error decided on a replaced view")
 	}
 	if !f.Received(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4000, 53)), 0x2000, 3)) {
 		t.Fatal("refused")
 	}
 	parse(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4000, 53)), 0x0010, 3), &p)
-	if f.later(same, &p, false, &sender{}) {
+	if f.later(same, &p, false) {
 		t.Fatal("a later fragment decided on a replaced view")
 	}
 	parse(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4002, 53)), 0x2000, 9), &p)
-	f.frags.record(f, same, &p, false, 1, 0, false)
+	f.frags.record(f, same, &p, false, 0)
 	parse(fragment4(ip4(v4(1), v4(me), protoUDP, ports(4002, 53)), 0x0010, 9), &p)
-	if f.later(f.view.Load(), &p, false, &sender{}) {
+	if f.later(f.view.Load(), &p, false) {
 		t.Fatal("a fragment recorded on a replaced view")
 	}
 }

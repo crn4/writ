@@ -139,9 +139,9 @@ func (r *reference) routedOut(target int, proto uint8, lport, tport uint16, repl
 	return true
 }
 
-func (r *reference) routedIn(peer state.FID, check bool, target int, proto uint8, lport, tport uint16, reply bool) bool {
+func (r *reference) routedIn(target int, proto uint8, lport, tport uint16, reply bool) bool {
 	gw, ok := r.viaOf(target)
-	if !r.live || !ok || check && peer != gw {
+	if !r.live || !ok {
 		return false
 	}
 	node, open := r.routed[refRouted{target, proto, lport, tport}]
@@ -204,8 +204,8 @@ func (r *reference) swap(live bool, grants map[grant]bool, members []state.FID) 
 	}
 }
 
-func (r *reference) inbound(v6 bool, peer, src state.FID, proto uint8, sport, dport uint16, reply bool) bool {
-	if !r.live || src != peer || !r.known(src) {
+func (r *reference) inbound(v6 bool, src state.FID, proto uint8, sport, dport uint16, reply bool) bool {
+	if !r.live || !r.known(src) {
 		return false
 	}
 	k := refKey{v6, src, proto, dport, sport}
@@ -256,16 +256,6 @@ func build(proto uint8, src, dst [16]byte, sport, dport uint16, reply bool, v6 b
 		return ip6(src, dst, proto, l4)
 	}
 	return ip4(src, dst, proto, l4)
-}
-
-func slotOf(f *Filter, n state.FID) int {
-	if n != memberA && n != memberB {
-		return int(n) - 1
-	}
-	if v := f.view.Load(); v != nil {
-		return v.Peers.(memberPeers).slot(n)
-	}
-	return -1
 }
 
 func FuzzFilter(f *testing.F) {
@@ -345,21 +335,9 @@ func FuzzFilter(f *testing.F) {
 					peerAddr, meAddr = v4(node), v4(me)
 				}
 				if op == 1 {
-					pkt := build(proto, peerAddr, meAddr, sport, dport, reply, v6)
-					if e>>2%4 == 3 {
-						want := r.inbound(v6, node, node, proto, sport, dport, reply)
-						if got := flt.Received(pkt); got != want {
-							t.Fatalf("received from %d, proto %d %d→%d: got %v, want %v", node, proto, sport, dport, got, want)
-						}
-						break
-					}
-					peer := state.FID(e>>2%4 + 1)
-					if member {
-						peer = []state.FID{node, memberA + memberB - node, 1}[e>>2%4]
-					}
-					want := r.inbound(v6, peer, node, proto, sport, dport, reply)
-					if got := flt.Inbound(pkt, fid(peer), slotOf(flt, peer)); got != want {
-						t.Fatalf("inbound from %d via %d, proto %d %d→%d: got %v, want %v", node, peer, proto, sport, dport, got, want)
+					want := r.inbound(v6, node, proto, sport, dport, reply)
+					if got := flt.Received(build(proto, peerAddr, meAddr, sport, dport, reply, v6)); got != want {
+						t.Fatalf("received from %d, proto %d %d→%d: got %v, want %v", node, proto, sport, dport, got, want)
 					}
 				} else {
 					want := r.outbound(v6, node, proto, sport, dport, reply)
@@ -406,18 +384,9 @@ func FuzzFilter(f *testing.F) {
 					}
 					break
 				}
-				pkt := build(proto, lan, v4(me), tport, lport, reply, false)
-				if e>>1%4 == 3 {
-					want := r.routedIn(0, false, target, proto, lport, tport, reply)
-					if got := flt.Received(pkt); got != want {
-						t.Fatalf("routed reply from %s, proto %d: got %v, want %v", lanTargets[target], proto, got, want)
-					}
-					break
-				}
-				peer := state.FID(e>>1%4 + 1)
-				want := r.routedIn(peer, true, target, proto, lport, tport, reply)
-				if got := flt.from(pkt, peer); got != want {
-					t.Fatalf("routed reply from %s via %d, proto %d: got %v, want %v", lanTargets[target], peer, proto, got, want)
+				want := r.routedIn(target, proto, lport, tport, reply)
+				if got := flt.Received(build(proto, lan, v4(me), tport, lport, reply, false)); got != want {
+					t.Fatalf("routed reply from %s, proto %d: got %v, want %v", lanTargets[target], proto, got, want)
 				}
 			}
 			if flt.Len() != len(r.flows)+len(r.fwd)+len(r.routed) {

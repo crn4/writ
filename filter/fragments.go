@@ -1,10 +1,6 @@
 package filter
 
-import (
-	"sync"
-
-	"github.com/crn4/writ/state"
-)
+import "sync"
 
 type fragKey struct {
 	src, dst [16]byte
@@ -14,12 +10,10 @@ type fragKey struct {
 }
 
 type fragment struct {
-	key    fragKey
-	node   state.FID
-	slot   int32
-	routed bool
-	used   bool
-	until  int64
+	key   fragKey
+	slot  int32
+	used  bool
+	until int64
 }
 
 type fragments struct {
@@ -28,7 +22,6 @@ type fragments struct {
 	spare  []fragment
 	n      int
 	counts []int32
-	addr   [16]byte
 }
 
 func fragHash(seed *seeds, k *fragKey) uint64 {
@@ -52,7 +45,7 @@ func (t *fragments) find(slots []fragment, k *fragKey, h uint64) (int, bool) {
 	}
 }
 
-func (t *fragments) record(f *Filter, v *View, p *packet, out bool, node state.FID, slot int, routed bool) {
+func (t *fragments) record(f *Filter, v *View, p *packet, out bool, slot int) {
 	k := fragKey{src: p.src, dst: p.dst, proto: p.proto, out: out, id: p.id}
 	h := fragHash(f.seed, &k)
 	now := f.now()
@@ -65,12 +58,12 @@ func (t *fragments) record(f *Filter, v *View, p *packet, out bool, node state.F
 	if slot >= len(t.counts) || t.counts[slot] >= int32(f.cfg.FragPeer) || 4*(t.n+1) > 3*len(t.slots) {
 		return
 	}
-	t.slots[i] = fragment{key: k, node: node, slot: int32(slot), routed: routed, used: true, until: now + int64(f.cfg.FragIdle)}
+	t.slots[i] = fragment{key: k, slot: int32(slot), used: true, until: now + int64(f.cfg.FragIdle)}
 	t.n++
 	t.counts[slot]++
 }
 
-func (f *Filter) later(v *View, p *packet, out bool, from *sender) bool {
+func (f *Filter) later(v *View, p *packet, out bool) bool {
 	t := &f.frags
 	k := fragKey{src: p.src, dst: p.dst, proto: p.proto, out: out, id: p.id}
 	h := fragHash(f.seed, &k)
@@ -81,18 +74,7 @@ func (f *Filter) later(v *View, p *packet, out bool, from *sender) bool {
 		return false
 	}
 	i, found := t.find(t.slots, &k, h)
-	if !found || t.slots[i].until <= now {
-		return false
-	}
-	t.addr = p.src
-	if out {
-		t.addr = p.dst
-	}
-	node, slot, ok := v.Peers.Peer(&t.addr)
-	if t.slots[i].routed {
-		node, slot, ok = v.Peers.Via(&t.addr)
-	}
-	return ok && node == t.slots[i].node && !from.differs(node, slot)
+	return found && t.slots[i].until > now
 }
 
 func (t *fragments) reset(v *View) {

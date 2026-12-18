@@ -2,24 +2,18 @@ goos: darwin
 goarch: arm64
 pkg: github.com/crn4/writ/filter
 cpu: Apple M2 Pro
-BenchmarkInboundEstablished-4    	60256844	        19.54 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundEstablished-4    	61550563	        19.61 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundEstablished-4    	62615094	        19.53 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundEstablished-4    	61304510	        21.70 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundEstablished-4    	61927093	        19.47 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundEstablished-4    	61761356	        19.46 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62820235	        19.26 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62726782	        19.66 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62455948	        19.27 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62517228	        19.84 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62001484	        19.22 ns/op	       0 B/op	       0 allocs/op
 BenchmarkReceivedEstablished-4   	62567618	        19.18 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	16268566	        74.95 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	16345470	        74.29 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	16519557	        74.02 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	16376700	        74.91 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	16007433	        74.05 ns/op	       0 B/op	       0 allocs/op
-BenchmarkInboundFirst-4          	15934218	        74.32 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	16268566	        74.95 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	16345470	        74.29 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	16519557	        74.02 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	16376700	        74.91 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	16007433	        74.05 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReceivedFirst-4         	15934218	        74.32 ns/op	       0 B/op	       0 allocs/op
 BenchmarkForwardFirst-4          	16204938	        72.32 ns/op	       0 B/op	       0 allocs/op
 BenchmarkForwardFirst-4          	16761824	        72.22 ns/op	       0 B/op	       0 allocs/op
 BenchmarkForwardFirst-4          	16450458	        73.11 ns/op	       0 B/op	       0 allocs/op

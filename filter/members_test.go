@@ -26,15 +26,6 @@ func (m memberPeers) Peer(a *[16]byte) (state.FID, int, bool) {
 
 func (m memberPeers) Count() int { return m.Peers.Nodes() + len(m.ids) }
 
-func (m memberPeers) slot(n state.FID) int {
-	for i, id := range m.ids {
-		if id == n {
-			return m.Peers.Nodes() + i
-		}
-	}
-	return -1
-}
-
 func withMembers(v *View, ids ...state.FID) *View {
 	v.Peers = memberPeers{v.Peers, ids}
 	return v
@@ -48,7 +39,6 @@ func TestMembers(t *testing.T) {
 	v := withMembers(view(pol), memberA, memberB)
 	f.Swap(v)
 	a, b := memberAddr(memberA), memberAddr(memberB)
-	ps := v.Peers.(memberPeers)
 	if !f.Received(ip6(a, addr(me), protoTCP, ports(5000, 22))) || !f.Received(ip6(b, addr(me), protoTCP, ports(5001, 22))) {
 		t.Fatal("members refused on the pool's port")
 	}
@@ -64,25 +54,9 @@ func TestMembers(t *testing.T) {
 		{"a new flow towards a member", false, func() bool { return f.Outbound(ip6(addr(me), a, protoTCP, ports(6000, 22))) }},
 		{"an error about A's flow from A", true, func() bool { return f.Received(ip6(a, addr(me), protoICMPv6, icmp6Error(1, sent))) }},
 		{"an error about A's flow from B", false, func() bool { return f.Received(ip6(b, addr(me), protoICMPv6, icmp6Error(1, sent))) }},
-		{"an error about A's flow from B, checked", false, func() bool {
-			return f.Inbound(ip6(b, addr(me), protoICMPv6, icmp6Error(1, sent)), pool, ps.slot(memberB))
-		}},
-		{"A's flow delivered as B", false, func() bool {
-			return f.Inbound(ip6(a, addr(me), protoTCP, ports(5000, 22)), pool, ps.slot(memberB))
-		}},
-		{"A's flow delivered as A", true, func() bool {
-			return f.Inbound(ip6(a, addr(me), protoTCP, ports(5000, 22)), pool, ps.slot(memberA))
-		}},
-		{"a new flow from A delivered as B", false, func() bool {
-			return f.Inbound(ip6(a, addr(me), protoTCP, ports(5003, 22)), pool, ps.slot(memberB))
-		}},
+		{"A's flow again", true, func() bool { return f.Received(ip6(a, addr(me), protoTCP, ports(5000, 22))) }},
 		{"A's first fragment", true, func() bool { return f.Received(frag) }},
-		{"A's later fragment delivered as B", false, func() bool {
-			return f.Inbound(fragment6(ip6(a, addr(me), protoTCP, ports(5000, 22)), 1, false, 77), pool, ps.slot(memberB))
-		}},
-		{"A's later fragment delivered as A", true, func() bool {
-			return f.Inbound(fragment6(ip6(a, addr(me), protoTCP, ports(5000, 22)), 1, false, 77), pool, ps.slot(memberA))
-		}},
+		{"A's later fragment", true, func() bool { return f.Received(fragment6(ip6(a, addr(me), protoTCP, ports(5000, 22)), 1, false, 77)) }},
 	} {
 		if c.do() != c.ok {
 			t.Errorf("%s: got %v", c.name, !c.ok)
@@ -98,9 +72,8 @@ func TestMembers(t *testing.T) {
 	if f.Outbound(sent) || f.Received(ip6(a, addr(me), protoTCP, ports(5000, 22))) {
 		t.Fatal("the flow of a member that left is open")
 	}
-	ps = f.view.Load().Peers.(memberPeers)
 	back := ip6(addr(me), b, protoTCP, ports(22, 5001))
-	if !f.Inbound(ip6(b, addr(me), protoTCP, ports(5001, 22)), pool, ps.slot(memberB)) || !f.Outbound(back) ||
+	if !f.Received(ip6(b, addr(me), protoTCP, ports(5001, 22))) || !f.Outbound(back) ||
 		!f.Received(ip6(b, addr(me), protoICMPv6, icmp6Error(1, back))) {
 		t.Fatal("member B lost its flow when its slot moved")
 	}
