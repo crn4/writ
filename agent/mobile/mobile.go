@@ -254,11 +254,11 @@ func (c *Core) beside(r *root, below uint64, known []fresh.Anchor, urls []string
 	next := root{identity: r.identity, trust: trustFor(c.net, r.trust, below)}
 	s := c.snapshot()
 	s.URLs = urls
-	replaced, _, err := s.Beside(c.ctx, filepath.Join(c.dir, ledgerDir), next.trust, below, known, func() error { return saveRoot(c.dir, &next) })
+	got, err := s.Beside(c.ctx, filepath.Join(c.dir, ledgerDir), next.trust, below, known, func() error { return saveRoot(c.dir, &next) })
 	if err != nil {
 		return nil, err
 	}
-	if replaced {
+	if got.Replaced {
 		*r = next
 	}
 	return chain.OpenLedger(filepath.Join(c.dir, ledgerDir), &c.net.Genesis)

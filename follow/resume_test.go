@@ -659,8 +659,8 @@ func TestBootVerdict(t *testing.T) {
 	}{
 		{"the ledger cannot be written", errors.Join(ErrInstall, errors.New("disk full")), replyStop, replyStop},
 		{"the swap fails", ledger.ErrSwap, replyStop, replyStop},
-		{"another block at the trusted height", pending(ErrAnotherRoot), replyFault, replySettled},
-		{"another block, reported directly", ErrAnotherRoot, replyFault, replySettled},
+		{"another block at the trusted height", pending(ErrAnotherRoot), replyFault, replyFault},
+		{"another block, reported directly", ErrAnotherRoot, replyFault, replyFault},
 		{"unknown rules", ErrUpgrade, replyStop, replySettled},
 		{"the trusted block refused", ErrRoot, replyStop, replySettled},
 		{"the trusting period passed", ErrExpired, replyStop, replySettled},

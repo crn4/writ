@@ -59,7 +59,9 @@ type Chain struct {
 	saved         follow.Saved
 	strandable    bool
 	strandedPause time.Duration
+	fails         int
 	stopAt        time.Time
+	stopsAt       atomic.Int64
 	wall          func() time.Time
 	below         atomic.Bool
 }
@@ -104,9 +106,8 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
-	booted := false
+	booted, started := false, false
 	if p.Light.Snapshot && root.Height >= 2 {
-		var started bool
 		if booted, started, err = snap.Boot(ctx, filepath.Join(p.Dir, "ledger"), root); err != nil {
 			return nil, err
 		} else if started {
@@ -121,19 +122,19 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if err != nil {
 		return nil, err
 	}
-	strandable := false
+	strandable, fails := booted && !started, 0
 	if !booted && p.Light.Snapshot && root.Height >= 2 && l.Height() < uint64(root.Height) {
 		known, _ := ledgerAnchors(l.State())
 		snap.URLs = BesideURLs(l.State(), bootFrom(p.Anchors), p.RelayPort, snap.URLs)
-		replaced, busy, err := snap.Beside(ctx, ledgerDir, root, l.Height(), known, func() error { return dropHead(headPath) })
-		strandable = busy
+		got, err := snap.Beside(ctx, ledgerDir, root, l.Height(), known, func() error { return dropHead(headPath) })
+		strandable, fails = got.Stranding, got.Fails
 		if err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if replaced {
+		if got.Replaced {
 			if saved, l, err = bind(ledgerDir, headPath, freshPath, g, root, log); err != nil {
 				return nil, err
 			}
@@ -142,7 +143,7 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 	if n := l.Cut(); n > 0 {
 		log.Warn("the ledger's last record was torn and is cut; its block is fetched again", "bytes", n, "height", l.Height())
 	}
-	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), saved: saved, headPath: headPath, log: log, strandable: strandable, strandedPause: time.Duration(p.Light.StrandedPause), wall: wall}
+	c := &Chain{Genesis: g, ChainID: []byte(g.ChainID), saved: saved, headPath: headPath, log: log, strandable: strandable, strandedPause: strandedPause(time.Duration(p.Light.StrandedPause), time.Duration(p.Light.StrandedPauseMax), fails), fails: fails, wall: wall}
 	lc := p.Light
 	live, sources, tips, endpoints, err := NewLive(LiveConfig{ChainID: c.ChainID, Ledger: l, Pins: snap.Pins, Boot: bootFrom(p.Anchors), RelayPort: p.RelayPort,
 		Options: anchortls.Options{Dial: p.Dial, IdleConns: 4, IdleTimeout: time.Minute}, FreshTimeout: time.Duration(p.Freshness.Timeout),
@@ -178,10 +179,10 @@ func Open(ctx context.Context, p Params, log *slog.Logger) (*Chain, error) {
 }
 
 func (c *Chain) Step(ctx context.Context) (bool, error) {
-	if st, err := c.Pinned.Standing(); st == follow.Refused {
+	if err := c.checkStranded(); err != nil {
 		return false, err
 	}
-	if err := c.checkStranded(); err != nil {
+	if st, err := c.Pinned.Standing(); st == follow.Refused {
 		return false, err
 	}
 	timed := c.NoteTimed(c.Gate.Timed())
@@ -193,15 +194,20 @@ func (c *Chain) Step(ctx context.Context) (bool, error) {
 }
 
 func (c *Chain) checkStranded() error {
-	if !c.stranded() {
+	if st, _ := c.Pinned.Standing(); !c.strandable || st != follow.Pending {
 		c.stopAt = time.Time{}
+		c.stopsAt.Store(0)
 		return nil
 	}
 	now := c.wall()
 	if c.stopAt.IsZero() {
+		if !c.evidence() {
+			return nil
+		}
 		d := c.strandedPause/2 + rand.N(c.strandedPause/2+1)
 		c.stopAt = now.Add(d)
-		c.log.Warn("the node cannot reach its trusted block from its ledger; it stops after a pause so that the next start takes a snapshot below the trusted block", "pause", d)
+		c.stopsAt.Store(c.stopAt.Unix())
+		c.log.Warn("the node cannot reach its trusted block from its ledger; it stops after a pause so that the next start takes a snapshot below the trusted block", "pause", d, "failed", c.fails)
 		return nil
 	}
 	if now.Before(c.stopAt) {
@@ -210,9 +216,23 @@ func (c *Chain) checkStranded() error {
 	return follow.ErrStranded
 }
 
-func (c *Chain) stranded() bool {
-	st, _ := c.Pinned.Standing()
-	return c.strandable && st == follow.Pending && (c.below.Load() || c.Gate.Unknown())
+func (c *Chain) evidence() bool {
+	return c.below.Load() || c.Gate.Unknown()
+}
+
+func (c *Chain) Stranding() (fails int, stopsAt int64) {
+	return c.fails, c.stopsAt.Load()
+}
+
+func strandedPause(base, most time.Duration, fails int) time.Duration {
+	d := base
+	for range min(fails, 62) {
+		if d >= most {
+			break
+		}
+		d *= 2
+	}
+	return max(min(d, most), base)
 }
 
 func (c *Chain) noteBelow(err error) {

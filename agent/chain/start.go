@@ -61,7 +61,7 @@ func (s *Snapshot) snapshotSources(extra []fresh.Anchor) ([]*follow.HTTPBlocks, 
 		return nil, nil, err
 	}
 	keys = anchortls.With(anchortls.With(keys, s.Pins), extra)
-	client := anchortls.NewClient(anchortls.Client([]byte(s.Genesis.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, time.Now), s.Options)
+	client := anchortls.NewClient(anchortls.Client([]byte(s.Genesis.ChainID), func() ([]fresh.Anchor, error) { return keys, nil }, s.now()), s.Options)
 	var sources []*follow.HTTPBlocks
 	for _, u := range s.URLs {
 		src, err := follow.NewHTTPBlocks(u, client, s.Timeout, s.MaxAnswer)
@@ -78,7 +78,7 @@ func (s *Snapshot) Boot(ctx context.Context, dir string, root follow.Trust) (tri
 	if _, err := os.Lstat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return false, false, nil
 	}
-	h, took, err := s.run(ctx, dir, root, false, nil, nil)
+	h, took, _, err := s.run(ctx, dir, root, false, nil, nil)
 	switch {
 	case errors.Is(err, errSources):
 		return false, false, nil
@@ -96,8 +96,25 @@ func (s *Snapshot) Boot(ctx context.Context, dir string, root follow.Trust) (tri
 	return true, true, nil
 }
 
-func (s *Snapshot) Beside(ctx context.Context, dir string, root follow.Trust, below uint64, keys []fresh.Anchor, before func() error) (bool, bool, error) {
-	h, took, err := s.run(ctx, dir, root, true, keys, before)
+type Beside struct {
+	Replaced  bool
+	Stranding bool
+	Fails     int
+}
+
+func (s *Snapshot) Beside(ctx context.Context, dir string, root follow.Trust, below uint64, keys []fresh.Anchor, before func() error) (Beside, error) {
+	h, took, fails, err := s.run(ctx, dir, root, true, keys, before)
+	if err == nil {
+		s.Log.Info("started from a snapshot beside the ledger below the trusted block", "height", h, "ledger", below, "trusted", root.Height, "took", took)
+		return Beside{Replaced: true}, nil
+	}
+	return s.besideFailed(ctx.Err() != nil, err, fails, below, root)
+}
+
+func (s *Snapshot) besideFailed(stopped bool, err error, fails int, below uint64, root follow.Trust) (Beside, error) {
+	if !stopped && errors.Is(err, anchortls.ErrExpired) {
+		s.Log.Warn("an anchor's TLS binding looked expired by this device's clock; the clock may be ahead", "now", s.now()())
+	}
 	next := "and the node stops for its next start if it cannot reach the trusted block"
 	if s.Once {
 		next = "and the next start asks again"
@@ -105,44 +122,44 @@ func (s *Snapshot) Beside(ctx context.Context, dir string, root follow.Trust, be
 	switch {
 	case errors.Is(err, ledger.ErrSwap):
 		s.Log.Error("the ledger was moved aside for one from a snapshot and could not be put back", "err", err)
-		return false, false, err
-	case err != nil && ctx.Err() != nil:
+		return Beside{}, err
+	case stopped:
 		s.Log.Info("the snapshot attempt stopped; the ledger stays below the trusted block", "ledger", below, "trusted", root.Height)
-		return false, false, nil
+		return Beside{}, nil
 	case errors.Is(err, follow.ErrRefused):
-		s.Log.Warn("an earlier start refused this trusted block from a snapshot (another block at its height, or older than the trusting period); the ledger stays below it and a new trusted block is needed", "ledger", below, "trusted", root.Height)
-		return false, false, nil
+		s.Log.Warn("an earlier start refused this trusted block from a snapshot (the anchors signed another block at its height, or it was older than the trusting period by this device's clock); the ledger stays below it and a new trusted block is needed, or, if the clock was wrong, setting it right and removing ledger.refused", "ledger", below, "trusted", root.Height, "failed", fails)
+		return Beside{Fails: fails}, nil
 	case errors.Is(err, follow.ErrSettled):
-		s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block, and a newer trusted block or a change of the configuration is needed", "ledger", below, "trusted", root.Height, "err", err)
-		return false, false, nil
+		s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block until the next start, and a newer trusted block, a new release or a fixed clock is needed", "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
+		return Beside{Fails: fails}, nil
 	case errors.Is(err, follow.ErrTried):
-		s.Log.Warn("the last attempt to take a ledger from a snapshot did not finish; this start keeps the ledger below the trusted block, "+next, "ledger", below, "trusted", root.Height)
-		return false, true, nil
-	case err != nil:
-		s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block, "+next, "ledger", below, "trusted", root.Height, "err", err)
-		return false, true, nil
+		s.Log.Warn("the last attempt to take a ledger from a snapshot did not finish; this start keeps the ledger below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails)
+		return Beside{Stranding: true, Fails: fails}, nil
 	}
-	s.Log.Info("started from a snapshot beside the ledger below the trusted block", "height", h, "ledger", below, "trusted", root.Height, "took", took)
-	return true, false, nil
+	s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
+	return Beside{Stranding: true, Fails: fails}, nil
+}
+
+func (s *Snapshot) now() func() time.Time {
+	if s.Now == nil {
+		return time.Now
+	}
+	return s.Now
 }
 
 var errSources = errors.New("agent: no snapshot sources")
 
-func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, beside bool, extra []fresh.Anchor, before func() error) (uint64, time.Duration, error) {
+func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, beside bool, extra []fresh.Anchor, before func() error) (uint64, time.Duration, int, error) {
 	blocks, done, err := s.snapshotSources(extra)
 	if err != nil {
-		return 0, 0, errors.Join(errSources, err)
+		return 0, 0, 0, errors.Join(errSources, err)
 	}
 	defer done()
 	sources := make([]follow.SnapshotSource, len(blocks))
 	for i, b := range blocks {
 		sources[i] = b
 	}
-	now := s.Now
-	if now == nil {
-		now = time.Now
-	}
-	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: now, Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0)),
+	b := follow.Boot{Dir: dir, Genesis: s.Genesis, Root: root, Sources: sources, Now: s.now(), Trust: s.Trust, Drift: s.Drift, Max: s.Max, Threads: min(4, runtime.GOMAXPROCS(0)),
 		Round: s.For, Pause: s.Pause, Longest: s.Longest, Beside: beside, Before: before, Replace: s.Replace, Failed: func(round int, err error) {
 			s.Log.Warn("no snapshot taken yet; asking the anchors again", "round", round+1, "err", err)
 			s.wait(true, err)
@@ -157,7 +174,7 @@ func (s *Snapshot) run(ctx context.Context, dir string, root follow.Trust, besid
 	s.wait(true, nil)
 	defer s.wait(false, nil)
 	h, err := b.Run(ctx)
-	return h, time.Since(start), err
+	return h, time.Since(start), b.Fails(), err
 }
 
 func (s *Snapshot) wait(on bool, err error) {

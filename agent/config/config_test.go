@@ -42,7 +42,8 @@ func TestLoad(t *testing.T) {
 		len(must(c.Light.Hash())) != 32 || !c.Endpoints.Discover || c.Control.Allow[0] != 1000 || c.Tunnel.ListenPort != 51820 ||
 		!c.DNS.Enabled || c.DNS.Port != 53 || time.Duration(c.DNS.TTL) != 5*time.Second || !c.Pool.Receiver || c.Pool.MaxMembers != 64 ||
 		time.Duration(c.Pool.CookieRotate) != 2*time.Minute || time.Duration(c.Pool.Idle) != 5*time.Minute || c.Pool.Buckets != 256 ||
-		c.Pool.Deny != 16*c.Pool.MaxMembers || c.Pool.QueueShare != 4 || c.Pool.SourceFloor != 1 {
+		c.Pool.Deny != 16*c.Pool.MaxMembers || c.Pool.QueueShare != 4 || c.Pool.SourceFloor != 1 ||
+		time.Duration(c.Light.StrandedPause) != 5*time.Minute || time.Duration(c.Light.StrandedPauseMax) != 4*time.Hour {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -119,6 +120,8 @@ func TestLoadRefuses(t *testing.T) {
 		{"too many rounds beside a ledger", `"light": {"trust_height": 7,`, `"light": {"snapshot_beside_rounds": 9, "trust_height": 7,`},
 		{"no pause before a stranded node stops", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "0s", "trust_height": 7,`},
 		{"a pause before a stranded node stops over an hour", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "61m", "trust_height": 7,`},
+		{"a ceiling of the pause below the pause", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "10m", "snapshot_stranded_pause_max": "9m", "trust_height": 7,`},
+		{"a ceiling of the pause over a day", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause_max": "25h", "trust_height": 7,`},
 		{"slack below the lag", `"ttl": "2m"`, `"ttl": "2m", "slack": "10s", "lag": "20s"`},
 		{"a lag above the protocol's", `"ttl": "2m"`, `"ttl": "2m", "slack": "40s", "lag": "21s"`},
 		{"slack below the lag and the longest counted answer", `"ttl": "2m"`, `"ttl": "2m", "slack": "25s", "lag": "20s", "timeout": "3500ms"`},

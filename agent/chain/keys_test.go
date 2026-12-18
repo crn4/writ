@@ -79,10 +79,10 @@ func TestBesideTrustsTheAnchorsOfTheLedger(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "ledger")
 	root := follow.Trust{Height: 5}
-	if _, _, err := s.Beside(context.Background(), dir, root, 0, nil, nil); err != nil || asked.Load() != 0 {
+	if _, err := s.Beside(context.Background(), dir, root, 0, nil, nil); err != nil || asked.Load() != 0 {
 		t.Fatalf("an anchor outside the genesis and the pins was asked for a snapshot %d times: %v", asked.Load(), err)
 	}
-	if _, _, err := s.Beside(context.Background(), dir, root, 0, other, nil); err != nil || asked.Load() == 0 {
+	if _, err := s.Beside(context.Background(), dir, root, 0, other, nil); err != nil || asked.Load() == 0 {
 		t.Fatalf("an anchor of the ledger was not asked for a snapshot: %v", err)
 	}
 }
@@ -283,12 +283,12 @@ func TestBesideWithoutASnapshot(t *testing.T) {
 		urls       []string
 		strandable bool
 	}{
-		{"every anchor has no snapshot", []string{srv.URL}, false},
+		{"every anchor has no snapshot", []string{srv.URL}, true},
 		{"one anchor has no snapshot, one is silent", []string{srv.URL, "https://127.0.0.1:1"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if ch := besideOpen(t, g, tc.urls, nil); ch.strandable != tc.strandable {
-				t.Fatalf("strandable %v", ch.strandable)
+			if ch := besideOpen(t, g, tc.urls, nil); ch.strandable != tc.strandable || ch.fails != 1 || ch.strandedPause != 100*time.Millisecond {
+				t.Fatalf("strandable %v after %d failed attempts, pause %v", ch.strandable, ch.fails, ch.strandedPause)
 			}
 		})
 	}

@@ -25,6 +25,7 @@ func (a *Agent) Public() statusd.Status {
 		out.LastRound, out.RoundOK = at.Unix(), ok
 	}
 	out.Anchors = statusd.Anchors(a.gate.Tries(nil))
+	out.Snapshot, out.StopsAt = a.chain.Stranding()
 	v := a.view.Load()
 	if v == nil {
 		return out

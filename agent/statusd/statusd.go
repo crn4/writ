@@ -45,6 +45,8 @@ type Status struct {
 	DNS       string   `json:"dns"`
 	Error     string   `json:"error"`
 	Code      string   `json:"code"`
+	Snapshot  int      `json:"snapshot_fails"`
+	StopsAt   int64    `json:"stops_at"`
 	Peers     []Peer   `json:"peers"`
 	Anchors   []Anchor `json:"anchors"`
 }

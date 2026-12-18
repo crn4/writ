@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -120,7 +122,9 @@ func TestBootBeside(t *testing.T) {
 				return
 			}
 			if !tc.marker {
-				absent(t, b.marker())
+				if raw, err := os.ReadFile(b.marker()); err != nil || !strings.HasSuffix(string(raw), ":1:false\n") || b.Fails() != 1 {
+					t.Fatalf("the record after a failed attempt: %q %v", raw, err)
+				}
 				return
 			}
 			if h, err := b.Run(ctx); err != nil || h != uint64(at) {
@@ -352,8 +356,8 @@ func TestBootBesideRefusesATrustedBlockOnce(t *testing.T) {
 				t.Fatalf("the first attempt: %v after %d pieces", err, src.pieces)
 			}
 			asked := src.pieces
-			if _, err := b.Run(ctx); !errors.Is(err, ErrRefused) || src.pieces != asked {
-				t.Fatalf("the next attempt for the same trusted block: %v after %d more pieces", err, src.pieces-asked)
+			if _, err := b.Run(ctx); !errors.Is(err, ErrRefused) || src.pieces != asked || b.Fails() != 1 {
+				t.Fatalf("the next attempt for the same trusted block: %v after %d more pieces, %d failed attempts", err, src.pieces-asked, b.Fails())
 			}
 			b.Now = c.now
 			if _, err := b.Run(ctx); !errors.Is(err, ErrRefused) {
@@ -448,8 +452,8 @@ func TestBootBesideAnotherBlockFromOneSource(t *testing.T) {
 	c.below(t, dir, 3)
 	rounds := 1
 	b.Failed = func(int, error) { rounds++ }
-	if _, err := b.Run(ctx); err == nil || errors.Is(err, ErrRoot) || errors.Is(err, ErrBusy) || rounds != 1 {
-		t.Fatalf("another block at the trusted height from one source of two: %d rounds, %v", rounds, err)
+	if _, err := b.Run(ctx); err == nil || errors.Is(err, ErrRoot) || errors.Is(err, ErrSettled) || !errors.Is(err, ErrBusy) || rounds != 4 || src.pieces != 1 {
+		t.Fatalf("another block at the trusted height from one source of two: %d rounds, %d pieces, %v", rounds, src.pieces, err)
 	}
 	absent(t, b.refusal())
 	if l := opened(t, dir); l.Height() != 3 {
@@ -505,14 +509,16 @@ func TestBesideRoundVerdict(t *testing.T) {
 		retry     bool
 		downloads int
 	}{
-		{"every anchor without a snapshot", []*snapSource{none(), none()}, root, 0, nil, false, true, false, 0},
+		{"every anchor without a snapshot", []*snapSource{none(), none()}, root, 0, nil, false, false, false, 0},
 		{"one without a snapshot, one silent", []*snapSource{none(), down()}, root, 0, nil, false, false, true, 0},
 		{"one without a snapshot, one busy", []*snapSource{none(), busy()}, root, 0, nil, false, false, true, 0},
-		{"every snapshot too large", []*snapSource{good(), good()}, root, uint64(len(honest) - 1), nil, false, true, false, 0},
+		{"every snapshot too large", []*snapSource{good(), good()}, root, uint64(len(honest) - 1), nil, false, false, false, 0},
+		{"one too large, one silent", []*snapSource{good(), down()}, root, uint64(len(honest) - 1), nil, false, false, true, 0},
 		{"every anchor silent", []*snapSource{down(), down()}, root, 0, nil, false, false, true, 0},
 		{"a snapshot that does not check", []*snapSource{unchecked()}, root, 0, nil, false, false, false, 1},
 		{"another block at the trusted height from every anchor", []*snapSource{good()}, foreign, 0, nil, false, true, false, 1},
-		{"another block at the trusted height from one anchor, one silent", []*snapSource{good(), dead()}, foreign, 0, nil, false, true, false, 1},
+		{"another block at the trusted height from one anchor, one silent", []*snapSource{good(), dead()}, foreign, 0, nil, false, false, true, 1},
+		{"a snapshot that does not check from every anchor", []*snapSource{unchecked(), unchecked()}, root, 0, nil, false, false, false, 2},
 		{"a trusted block older than the trusting period", []*snapSource{good()}, root, 0, func() time.Time { return c.now().Add(trust) }, false, true, false, 1},
 		{"blocks ahead of the clock", []*snapSource{good(), good()}, root, 0, func() time.Time { return c.now().Add(-time.Hour) }, false, false, false, 1},
 		{"a ledger that cannot be put in place here", []*snapSource{good(), good()}, root, 0, nil, true, false, false, 1},
@@ -546,8 +552,11 @@ func TestBesideRoundVerdict(t *testing.T) {
 					downloads++
 				}
 			}
-			if final := errors.Is(err, ErrSettled); err == nil || final != tc.final || (rounds > 1) != tc.retry || downloads != tc.downloads {
-				t.Fatalf("final %v, %d rounds, %d downloads: %v", errors.Is(err, ErrSettled), rounds, downloads, err)
+			if final := errors.Is(err, ErrSettled); err == nil || final != tc.final || (rounds > 1) != tc.retry || downloads != tc.downloads || b.Fails() != 1 {
+				t.Fatalf("final %v, %d rounds, %d downloads, %d failed attempts: %v", errors.Is(err, ErrSettled), rounds, downloads, b.Fails(), err)
+			}
+			if raw, err := os.ReadFile(b.marker()); err != nil || !strings.HasSuffix(string(raw), ":1:false\n") {
+				t.Fatalf("the record after a failed attempt: %q %v", raw, err)
 			}
 			if l := opened(t, dir); l.Height() != 3 {
 				t.Fatalf("the ledger is at %d", l.Height())
@@ -565,15 +574,16 @@ func TestBesideAfterCrashes(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		record   Trust
-		crashes  int
+		fails    int
 		building bool
 		want     error
-		final    bool
+		after    int
 	}{
-		{"one crash", root, 0, true, ErrTried, false},
-		{"a second crash", root, 1, true, ErrTriedAgain, true},
-		{"one crash and a skipped start", root, 1, false, nil, false},
-		{"a crash for another trusted block", c.trust(c.top - 1), 0, true, nil, false},
+		{"one crash", root, 0, true, ErrTried, 1},
+		{"a crash after failed attempts", root, 1, true, ErrTried, 2},
+		{"a crash after many failed attempts", root, 40, true, ErrTried, 41},
+		{"failed attempts and a skipped start", root, 1, false, nil, 0},
+		{"a crash for another trusted block", c.trust(c.top - 1), 0, true, nil, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}
@@ -581,7 +591,7 @@ func TestBesideAfterCrashes(t *testing.T) {
 			b.Beside = true
 			src.marker = b.marker()
 			c.below(t, dir, 3)
-			if err := b.mark(tc.crashes, tc.building); err != nil {
+			if err := b.mark(tc.fails, tc.building); err != nil {
 				t.Fatal(err)
 			}
 			b.Root = root
@@ -594,9 +604,16 @@ func TestBesideAfterCrashes(t *testing.T) {
 				c.same(t, opened(t, dir))
 				return
 			}
-			if !errors.Is(err, tc.want) || errors.Is(err, ErrSettled) != tc.final || src.pieces != 0 {
-				t.Fatalf("%v after %d pieces", err, src.pieces)
+			if !errors.Is(err, tc.want) || errors.Is(err, ErrSettled) || src.pieces != 0 || b.Fails() != tc.after {
+				t.Fatalf("%d failed attempts, %v after %d pieces", b.Fails(), err, src.pieces)
 			}
+			if raw, err := os.ReadFile(b.marker()); err != nil || !strings.HasSuffix(string(raw), ":"+strconv.Itoa(tc.after)+":false\n") {
+				t.Fatalf("the record after a crash: %q %v", raw, err)
+			}
+			if _, err := b.Run(ctx); err != nil {
+				t.Fatalf("the start after the skipped one: %v", err)
+			}
+			c.same(t, opened(t, dir))
 		})
 	}
 }

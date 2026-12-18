@@ -66,7 +66,7 @@ func TestRelayGivenAnotherBlockAtItsTrustedHeightDownloadsOnce(t *testing.T) {
 		} else {
 			select {
 			case err := <-done:
-				if errors.Is(err, follow.ErrStranded) {
+				if errors.Is(err, follow.ErrStranded) && !dead {
 					t.Fatalf("a relay given another block at its trusted height stopped for a snapshot: %v", log.lines)
 				}
 				return log
@@ -87,7 +87,7 @@ func TestRelayGivenAnotherBlockAtItsTrustedHeightDownloadsOnce(t *testing.T) {
 	const refused = "an earlier start refused this trusted block from a snapshot"
 	for range 2 {
 		log := run(top, wrong, false, true)
-		if !log.has("no ledger taken from a snapshot") || log.has(refused) || log.has("no snapshot taken yet; asking the anchors again") {
+		if !log.has("no ledger taken from a snapshot") || log.has(refused) {
 			t.Fatalf("a start given another block at its trusted height by one anchor of two: %v", log.lines)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "ledger.refused")); !os.IsNotExist(err) {

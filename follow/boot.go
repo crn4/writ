@@ -28,7 +28,6 @@ var (
 	ErrNoSnapshot   = snapstart.ErrNoSnapshot
 	ErrSnapshotGone = snapstart.ErrSnapshotGone
 	ErrTried        = errors.New("follow: the last start from a snapshot did not finish; this start does not take one")
-	ErrTriedAgain   = errors.New("follow: two starts from a snapshot for this trusted block did not finish; a new trusted block is needed")
 	ErrSettled      = errors.New("follow: no start from a snapshot can reach this trusted block until it or the configuration changes")
 	ErrSnapshotHead = snapstart.ErrSnapshotHead
 	ErrLarge        = snapstart.ErrLarge
@@ -62,7 +61,8 @@ type Boot struct {
 	Beside  bool
 	Before  func() error
 	Replace func(from, to string) error
-	crashes int
+	fails   int
+	marked  bool
 	spent   []reply
 	used    []time.Duration
 	part    snapstart.Partial
@@ -117,38 +117,68 @@ func (b *Boot) refused() bool {
 
 func settle(err error) error { return fmt.Errorf("%w: %w", ErrSettled, err) }
 
-func (b *Boot) mark(crashes int, building bool) error {
-	r := strconv.FormatInt(b.Root.Height, 10) + ":" + hex.EncodeToString(b.Root.Hash[:]) + ":" + strconv.Itoa(crashes) + ":" + strconv.FormatBool(building) + "\n"
+func (b *Boot) mark(fails int, building bool) error {
+	r := strconv.FormatInt(b.Root.Height, 10) + ":" + hex.EncodeToString(b.Root.Hash[:]) + ":" + failsTag + ":" + strconv.Itoa(fails) + ":" + strconv.FormatBool(building) + "\n"
+	b.marked = building
 	return osfile.WriteAtomic(b.marker(), []byte(r), 0o600)
 }
 
-func (b *Boot) tried() error {
+func (b *Boot) Fails() int { return b.fails }
+
+func (b *Boot) record() (fails int, building, ok bool, err error) {
 	raw, err := os.ReadFile(b.marker())
+	if err != nil {
+		return 0, false, false, err
+	}
+	f := strings.Split(strings.TrimSuffix(string(raw), "\n"), ":")
+	if len(f) == 4 {
+		f = []string{f[0], f[1], failsTag, f[2], f[3]}
+	}
+	if len(f) != 5 || f[2] != failsTag || f[0]+":"+f[1]+"\n" != string(trustRecord(b.Root)) || f[4] != "true" && f[4] != "false" {
+		return 0, false, false, nil
+	}
+	fails, err = strconv.Atoi(f[3])
+	if err != nil || fails < 0 || fails > maxFails {
+		return 0, false, false, nil
+	}
+	return fails, f[4] == "true", true, nil
+}
+
+func (b *Boot) tried() error {
+	fails, building, ok, err := b.record()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	f := strings.Split(strings.TrimSuffix(string(raw), "\n"), ":")
-	crashes, cerr := 0, error(nil)
-	if len(f) == 4 {
-		crashes, cerr = strconv.Atoi(f[2])
-	}
-	if len(f) != 4 || cerr != nil || crashes < 0 || f[0]+":"+f[1]+"\n" != string(trustRecord(b.Root)) || f[3] != "true" && f[3] != "false" {
+	if !ok {
 		return os.Remove(b.marker())
 	}
-	if f[3] == "true" {
-		crashes++
-	}
-	b.crashes = crashes
-	if crashes >= 2 {
-		return errors.Join(settle(ErrTriedAgain), b.mark(crashes, false))
-	}
-	if f[3] == "true" {
-		return errors.Join(ErrTried, b.mark(crashes, false))
+	b.fails = fails
+	if building {
+		b.fails = min(fails+1, maxFails)
+		return errors.Join(ErrTried, b.mark(b.fails, false))
 	}
 	return nil
+}
+
+const (
+	maxFails = 1 << 20
+	failsTag = "fails"
+)
+
+func (b *Boot) ended(ctx context.Context, err error) error {
+	if err == nil || !b.Beside {
+		return err
+	}
+	if ctx.Err() == nil {
+		b.fails = min(b.fails+1, maxFails)
+	}
+	if b.fails == 0 {
+		return errors.Join(err, os.Remove(b.marker()))
+	}
+	return errors.Join(err, b.mark(b.fails, false))
 }
 
 func crashed(raw []byte) bool {
@@ -156,8 +186,8 @@ func crashed(raw []byte) bool {
 }
 
 func (b *Boot) unmark() error {
-	if b.Beside && b.crashes > 0 {
-		return b.mark(b.crashes, false)
+	if b.Beside {
+		return nil
 	}
 	return os.Remove(b.marker())
 }
@@ -182,7 +212,9 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 	if err := os.RemoveAll(b.staging()); err != nil {
 		return 0, err
 	}
+	b.fails, b.marked = 0, false
 	if b.Beside && b.refused() {
+		b.fails, _, _, _ = b.record()
 		return 0, settle(ErrRefused)
 	}
 	if err := os.Remove(b.refusal()); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -212,7 +244,7 @@ func (b *Boot) Run(ctx context.Context) (uint64, error) {
 		sources[i] = b.Sources[i]
 	}
 	h, err := b.rounds(ctx, sources, sha256.Sum256(canon))
-	return h, b.refuse(err)
+	return h, b.ended(ctx, b.refuse(err))
 }
 
 func (b *Boot) rounds(ctx context.Context, sources []Through, origin [sha256.Size]byte) (uint64, error) {
@@ -257,9 +289,6 @@ func kind(err error, beside bool) reply {
 	case errors.Is(err, ErrInstall), errors.Is(err, ledger.ErrSwap):
 		return replyStop
 	case errors.Is(err, ErrAnotherRoot):
-		if beside {
-			return replySettled
-		}
 		return replyFault
 	case errors.Is(err, ErrUpgrade), errors.Is(err, ErrRoot), errors.Is(err, ErrExpired):
 		if beside {
@@ -383,17 +412,14 @@ func (b *Boot) round(ctx context.Context, n int, sources []Through, origin [sha2
 		}
 		busy = busy || v == replyAgain
 	}
-	spent, unfound := 0, true
+	spent := 0
 	for _, v := range b.spent {
 		if v != replyAgain {
 			spent++
-			unfound = unfound && v == replyAbsent
 		}
 	}
 	last := b.Pause <= 0 || b.Rounds > 0 && n+1 >= b.Rounds
 	switch {
-	case spent == len(b.spent) && b.Beside && unfound:
-		return h, true, settle(b.blame)
 	case spent == len(b.spent):
 		return h, true, b.blame
 	case !b.Beside && !busy && spent > 0 && (last || time.Since(start) >= b.hold()):
@@ -458,7 +484,7 @@ func (b *Boot) from(ctx context.Context, i int, sources []Through, origin [sha25
 		limited, cancel = context.WithTimeout(ctx, budget-b.used[i])
 	}
 	defer cancel()
-	file, h, err := snapstart.Resume(limited, b.Sources[i], i, uint64(b.Root.Height), b.Max, &b.part)
+	file, h, err := snapstart.Resume(limited, b.marking(b.Sources[i]), i, uint64(b.Root.Height), b.Max, &b.part)
 	if err != nil {
 		return 0, len(b.part.Data) > had, err
 	}
@@ -479,9 +505,34 @@ func (b *Boot) from(ctx context.Context, i int, sources []Through, origin [sha25
 
 func (b *Boot) begin() error {
 	if b.Beside {
-		return b.mark(b.crashes, true)
+		if b.marked {
+			return nil
+		}
+		return b.mark(b.fails, true)
 	}
 	return os.WriteFile(b.marker(), nil, 0o600)
+}
+
+type marking struct {
+	SnapshotSource
+	b *Boot
+}
+
+func (b *Boot) marking(s SnapshotSource) SnapshotSource {
+	if !b.Beside {
+		return s
+	}
+	return marking{s, b}
+}
+
+func (m marking) Piece(ctx context.Context, below, height, off uint64) (Piece, error) {
+	p, err := m.SnapshotSource.Piece(ctx, below, height, off)
+	if len(p.Data) > 0 {
+		if merr := m.b.begin(); merr != nil {
+			return Piece{}, errors.Join(ErrInstall, merr)
+		}
+	}
+	return p, err
 }
 
 func (b *Boot) build(ctx context.Context, s SnapshotSource, sources []Through, origin [sha256.Size]byte, file []byte, h uint64) (uint64, error) {

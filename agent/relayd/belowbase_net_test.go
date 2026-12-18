@@ -98,7 +98,7 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { done <- r.Run(ctx) }()
 		switch mode {
-		case "busy", "tried":
+		case "busy", "tried", "large", "crashed":
 			select {
 			case err := <-done:
 				if !errors.Is(err, follow.ErrStranded) {
@@ -108,15 +108,6 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 				t.Fatalf("a relay below the base whose anchors gave no snapshot kept running: %v", log.lines)
 			}
 			cancel()
-			return log
-		case "large":
-			select {
-			case err := <-done:
-				t.Fatalf("a relay below the base whose attempt cannot pass stopped: %v: %v", err, log.lines)
-			case <-time.After(10 * time.Second):
-			}
-			cancel()
-			<-done
 			return log
 		}
 		within(t, 60*time.Second, "relay up", r.Up)
@@ -185,10 +176,21 @@ func TestRelayBelowTheBaseStartsAgainFromASnapshot(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "ledger", ledger.SnapshotFile)); err != nil {
 		t.Fatal(err)
 	}
-	dir = t.TempDir()
-	log = run(c.Height(0)-1, "large")
-	if n := slices.IndexFunc(log.lines, func(l string) bool { return strings.Contains(l, "the ledger stays below the trusted block") }); n >= 0 {
-		t.Fatalf("a new relay whose snapshot start failed tried it again in the same start: %v", log.lines)
+	for _, first := range []string{"large", "crashed"} {
+		dir = t.TempDir()
+		if first == "crashed" {
+			if err := os.WriteFile(filepath.Join(dir, "ledger.tried"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		top := c.Height(0) - 1
+		log = run(top, first)
+		if n := slices.IndexFunc(log.lines, func(l string) bool { return strings.Contains(l, "the ledger stays below the trusted block") }); n >= 0 || !log.has("not started from a snapshot; the ledger is replayed from the genesis") {
+			t.Fatalf("a new relay whose snapshot start failed (%s) did not replay or tried again in the same start: %v", first, log.lines)
+		}
+		if log := run(top, "up"); !log.has("started from a snapshot beside the ledger below the trusted block") {
+			t.Fatalf("a relay that replayed from the genesis into the anchor's base (%s) did not start beside its ledger: %v", first, log.lines)
+		}
 	}
 }
 
