@@ -27,7 +27,7 @@ for os in darwin linux; do
 	done
 done
 pkgs=$(GOOS=windows go list ./...)
-pkgs=$(printf '%s\n' "$pkgs" | grep -v '^github.com/crn4/writ/agent/' | grep -v '^github.com/crn4/writ/cmd/writ$' | grep -v '^github.com/crn4/writ/cmd/writ-\(agent\|relay\|ios\|android\)$')
+pkgs=$(printf '%s\n' "$pkgs" | grep -v '^github.com/crn4/writ/agent/' | grep -v '^github.com/crn4/writ/cmd/writ-\(ios\|android\)$')
 GOOS=windows go vet $pkgs || { echo "vet failed: windows"; exit 1; }
 ran=$((ran + 1))
 ndk_version=$(sed -n 's/^ndk_version=//p' android/build-core.sh)

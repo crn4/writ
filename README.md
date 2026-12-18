@@ -44,7 +44,7 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 `docs/packages.md` maps every package to its layer; `internal/layers` enforces it.
 
 ```sh
-./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent and its commands, android for the phone core when the NDK is installed), mutant patterns, go test -short
+./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent packages and the phone libraries, android for the phone core when the NDK is installed), mutant patterns, go test -short
 ./check.sh full       # the same without -short (CometBFT networks included)
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline

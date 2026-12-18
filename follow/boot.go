@@ -127,9 +127,13 @@ func (b *Boot) refused() (match, held bool, until time.Time) {
 	}
 	field, colon := strings.CutPrefix(string(rest), ":")
 	field, line := strings.CutSuffix(field, "\n")
+	field, rules, ruled := strings.Cut(field, ":")
 	term, err := strconv.ParseInt(field, 10, 64)
 	if !colon || !line || err != nil || term < 0 {
 		return false, false, until
+	}
+	if !ruled || rules != strconv.FormatUint(fold.Rules, 10) {
+		return true, false, until
 	}
 	info, err := os.Stat(b.refusal())
 	if err != nil {
@@ -151,7 +155,7 @@ func (b *Boot) refuse() error {
 	p := max(b.Term(b.fails), 0)
 	term := p/2 + rand.N(p/2+1)
 	own := trustRecord(b.Root)
-	r := append(own[:len(own)-1:len(own)-1], ":"+strconv.FormatInt(int64(term), 10)+"\n"...)
+	r := append(own[:len(own)-1:len(own)-1], ":"+strconv.FormatInt(int64(term), 10)+":"+strconv.FormatUint(fold.Rules, 10)+"\n"...)
 	if err := osfile.WriteAtomic(b.refusal(), r, 0o600); err != nil {
 		return err
 	}
@@ -218,7 +222,7 @@ func (b *Boot) ended(ctx context.Context, err error) error {
 	}
 	if ctx.Err() == nil {
 		b.fails = min(b.fails+1, maxFails)
-		if errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) {
+		if errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) || errors.Is(err, ErrUpgrade) {
 			err = errors.Join(err, b.refuse())
 		}
 	}

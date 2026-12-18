@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -209,5 +211,63 @@ func TestAStartBesideOnUnknownRulesIsNotStrandable(t *testing.T) {
 	}
 	if ch.strandable || ch.Ledger.Height() == uint64(top) || !strings.Contains(buf.String(), "no ledger taken from a snapshot: it runs rules this release does not implement") {
 		t.Fatalf("a start beside the ledger on unknown rules: strandable %v, ledger %d\n%s", ch.strandable, ch.Ledger.Height(), buf.String())
+	}
+}
+
+func TestRestartsBesideOnUnknownRulesTakeOneSnapshotPerTerm(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c.WaitHeight(0, 3)
+	gb, err := genesis.Marshal(&c.G)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 2, hex.EncodeToString(c.BlockHash(0, 2)), false
+	d.Light.RetryPause, d.Light.RetryMax = config.Duration(10*time.Millisecond), config.Duration(20*time.Millisecond)
+	var dials atomic.Int32
+	dialer := &net.Dialer{}
+	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: c.URL(0)}}, Light: d.Light, Freshness: d.Freshness,
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dials.Add(1)
+			return dialer.DialContext(ctx, network, addr)
+		}}
+	if _, err := Open(context.Background(), p, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	for v := uint64(1); v <= fold.Rules+1; v++ {
+		c.WaitTime(0, c.Upgrade(0, v, v))
+	}
+	c.WaitHeight(0, c.Height(0)+3)
+	top := c.Height(0) - 1
+	p.Light.Snapshot, p.Light.TrustHeight, p.Light.TrustHash = true, top, hex.EncodeToString(c.BlockHash(0, top))
+	start := func(i int) string {
+		t.Helper()
+		var buf bytes.Buffer
+		dials.Store(0)
+		ch, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil)))
+		if err != nil {
+			t.Fatalf("start %d: %v\n%s", i, err, buf.String())
+		}
+		if ch.Ledger.Height() == uint64(top) {
+			t.Fatalf("start %d took a ledger under unknown rules", i)
+		}
+		return fmt.Sprintf("%d dials\n%s", dials.Load(), buf.String())
+	}
+	log := start(0)
+	if dials.Load() == 0 || !strings.Contains(log, "no ledger taken from a snapshot: it runs rules this release does not implement") {
+		t.Fatalf("the first start: %s", log)
+	}
+	for i := 1; i <= 3; i++ {
+		if log := start(i); dials.Load() != 0 || !strings.Contains(log, "an earlier start refused this trusted block") {
+			t.Fatalf("a restart within the term asked an anchor before it followed: %s", log)
+		}
 	}
 }

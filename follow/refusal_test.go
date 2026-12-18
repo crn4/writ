@@ -7,7 +7,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/op"
 )
+
+var ownRules = strconv.FormatUint(fold.Rules, 10)
 
 func refusalTerm(t *testing.T, b *Boot) (time.Duration, time.Time) {
 	t.Helper()
@@ -20,8 +25,9 @@ func refusalTerm(t *testing.T, b *Boot) (time.Duration, time.Time) {
 	if !ok {
 		t.Fatalf("a refusal of another trusted block: %q", raw)
 	}
-	n, err := strconv.ParseInt(strings.TrimSuffix(rest, "\n"), 10, 64)
-	if err != nil {
+	field, rules, _ := strings.Cut(strings.TrimSuffix(rest, "\n"), ":")
+	n, err := strconv.ParseInt(field, 10, 64)
+	if err != nil || rules != ownRules {
 		t.Fatalf("the term of a refusal: %q", raw)
 	}
 	info, err := os.Stat(b.refusal())
@@ -100,12 +106,15 @@ func TestBesideRefusalEndsWithTheTrustedBlockTaken(t *testing.T) {
 		name  string
 		since time.Duration
 		term  time.Duration
+		rules string
 		taken bool
 	}{
-		{"within its term", -time.Minute, time.Hour, false},
-		{"after its term", -2 * time.Hour, time.Hour, true},
-		{"written in the future", time.Hour, time.Hour, true},
-		{"from an older release", -time.Minute, -1, true},
+		{"within its term", -time.Minute, time.Hour, ":" + ownRules, false},
+		{"after its term", -2 * time.Hour, time.Hour, ":" + ownRules, true},
+		{"written in the future", time.Hour, time.Hour, ":" + ownRules, true},
+		{"from an older release", -time.Minute, -1, "", true},
+		{"from a release without its rules", -time.Minute, time.Hour, "", true},
+		{"from a release on other rules", -time.Minute, time.Hour, ":" + strconv.FormatUint(fold.Rules+1, 10), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			src := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}
@@ -117,7 +126,7 @@ func TestBesideRefusalEndsWithTheTrustedBlockTaken(t *testing.T) {
 			own := trustRecord(root)
 			record := string(own)
 			if tc.term >= 0 {
-				record = string(own[:len(own)-1]) + ":" + strconv.FormatInt(int64(tc.term), 10) + "\n"
+				record = string(own[:len(own)-1]) + ":" + strconv.FormatInt(int64(tc.term), 10) + tc.rules + "\n"
 			}
 			if err := os.WriteFile(b.refusal(), []byte(record), 0o600); err != nil {
 				t.Fatal(err)
@@ -256,7 +265,7 @@ func TestARefusalIsDroppedForAnotherTrustedBlockAndOnAFirstStart(t *testing.T) {
 				c.below(t, dir, 3)
 			}
 			own := trustRecord(tc.of)
-			if err := os.WriteFile(b.refusal(), []byte(string(own[:len(own)-1])+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
+			if err := os.WriteFile(b.refusal(), []byte(string(own[:len(own)-1])+":"+strconv.FormatInt(int64(time.Hour), 10)+":"+ownRules+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			now := c.now()
@@ -283,7 +292,7 @@ func TestBesideWithoutATermTakesNothing(t *testing.T) {
 	src.marker = b.marker()
 	c.below(t, dir, 3)
 	own := trustRecord(root)
-	record := []byte(string(own[:len(own)-1]) + ":" + strconv.FormatInt(int64(time.Hour), 10) + "\n")
+	record := []byte(string(own[:len(own)-1]) + ":" + strconv.FormatInt(int64(time.Hour), 10) + ":" + ownRules + "\n")
 	if err := os.WriteFile(b.refusal(), record, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -300,5 +309,118 @@ func TestBesideWithoutATermTakesNothing(t *testing.T) {
 	absent(t, b.marker())
 	if l := opened(t, dir); l.Height() != 3 {
 		t.Fatalf("the ledger is at %d", l.Height())
+	}
+}
+
+func TestBesideStartsOnUnknownRulesDownloadOncePerTerm(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.ref.Implements(fold.Rules + 1)
+	c.next(c.grant())
+	c.toRules(fold.Rules)
+	T := int64(c.ref.Time()) + 3*gap
+	up := op.Op{Kind: op.KindUpgrade}
+	up.Body.Upgrade = op.Upgrade{Version: fold.Rules + 1, At: uint64(T)}
+	c.next(c.rootOp(&up))
+	c.nextAt(T)
+	c.next(c.grant())
+	at := c.top
+	c.quiet(2)
+	src := &snapSource{source: &source{c: c}, file: c.snapshotAt(at, 0), height: uint64(at), piece: 512}
+	now := c.now()
+	dir := ""
+	start := func() *Boot {
+		b, d := c.boot(t, c.trust(c.top), src)
+		if dir == "" {
+			dir = d
+		}
+		b.Dir = dir
+		b.Beside = true
+		b.Now = func() time.Time { return now }
+		b.Term = func(fails int) time.Duration { return time.Duration(fails) * time.Hour }
+		src.marker = b.marker()
+		return b
+	}
+	c.below(t, start().Dir, 1)
+	downloads := 0
+	run := func(want error, fails int) {
+		t.Helper()
+		asked := src.pieces
+		src.change = func(n int, _ *Piece) error {
+			if n == asked+1 {
+				downloads++
+			}
+			return nil
+		}
+		b := start()
+		if _, err := b.Run(ctx); !errors.Is(err, want) || b.Fails() != fails {
+			t.Fatalf("at %v: %v, %d failed attempts", now.Sub(c.now()), err, b.Fails())
+		}
+	}
+	run(ErrUpgrade, 1)
+	term, set := refusalTerm(t, start())
+	if term < 30*time.Minute || term > time.Hour || !set.Equal(now) {
+		t.Fatalf("the refusal after unknown rules: term %v, set at %v", term, set.Sub(c.now()))
+	}
+	for range 5 {
+		run(ErrRefused, 1)
+		now = now.Add(term / 6)
+	}
+	if downloads != 1 {
+		t.Fatalf("%d downloads within the term", downloads)
+	}
+	now = set.Add(term)
+	run(ErrUpgrade, 2)
+	if downloads != 2 {
+		t.Fatalf("%d downloads after the term", downloads)
+	}
+}
+
+func TestBesideRefusalOfAReleaseOnOtherRulesIsWrittenAgainAndTriedAtOnce(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 4
+	honest := c.snapshotAt(at, 0)
+	c.quiet(2)
+	foreign := c.trust(c.top)
+	foreign.Hash[0] ^= 1
+	for _, tc := range []struct {
+		name     string
+		rules    uint64
+		download bool
+	}{
+		{"other rules", fold.Rules + 1, true},
+		{"these rules", fold.Rules, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}
+			b, dir := c.boot(t, foreign, src)
+			b.Beside = true
+			src.marker = b.marker()
+			c.below(t, dir, 3)
+			now := c.now()
+			b.Now = func() time.Time { return now }
+			b.Term = func(int) time.Duration { return 4 * time.Hour }
+			own := trustRecord(foreign)
+			record := string(own[:len(own)-1]) + ":" + strconv.FormatInt(int64(time.Hour), 10) + ":" + strconv.FormatUint(tc.rules, 10) + "\n"
+			if err := os.WriteFile(b.refusal(), []byte(record), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			set := now.Add(-time.Minute)
+			if err := os.Chtimes(b.refusal(), set, set); err != nil {
+				t.Fatal(err)
+			}
+			src.change = func(n int, _ *Piece) error {
+				if term, at := refusalTerm(t, b); n == 1 && (!at.Equal(now) || term < 2*time.Hour) {
+					t.Fatalf("the refusal was not written again with these rules before the download: term %v, set at %v", term, at.Sub(now))
+				}
+				return nil
+			}
+			_, err := b.Run(ctx)
+			if src.pieces > 0 != tc.download || tc.download && !errors.Is(err, ErrRoot) || !tc.download && !errors.Is(err, ErrRefused) {
+				t.Fatalf("%v after %d pieces", err, src.pieces)
+			}
+			if _, set := refusalTerm(t, b); tc.download && !set.Equal(now) {
+				t.Fatalf("the refusal after the attempt was set at %v", set.Sub(now))
+			}
+		})
 	}
 }

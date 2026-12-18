@@ -4372,7 +4372,10 @@ STRANDED_MUTANTS = {
     'besideFailNotCounted': [('follow/boot.go', '\t\tb.fails = min(b.fails+1, maxFails)\n\t\tif errors.Is(err, ErrRoot)', '\t\tif errors.Is(err, ErrRoot)')],
     "besideStopCounts": [("follow/boot.go", "\tif ctx.Err() == nil {\n\t\tb.fails = min(b.fails+1, maxFails)\n", "\tif true {\n\t\tb.fails = min(b.fails+1, maxFails)\n")],
     "besideMarkAfterDownload": [("follow/boot.go", "snapstart.Resume(limited, b.marking(b.Sources[i]), i,", "snapstart.Resume(limited, b.Sources[i], i,")],
-    'besideExpiredNotRecorded': [('follow/boot.go', '\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) {', '\t\tif errors.Is(err, ErrRoot) {')],
+    'besideExpiredNotRecorded': [('follow/boot.go', '\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) || errors.Is(err, ErrUpgrade) {', '\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrUpgrade) {')],
+    'refusalIgnoresRules': [('follow/boot.go', '\tif !ruled || rules != strconv.FormatUint(fold.Rules, 10) {', '\tif _ = rules; !ruled {')],
+    'refusalWithoutRules': [('follow/boot.go', '+":"+strconv.FormatUint(fold.Rules, 10)+"\\n"...)', '+"\\n"...)')],
+    'besideUpgradeNotRecorded': [('follow/boot.go', '\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) || errors.Is(err, ErrUpgrade) {', '\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) {')],
     "strandedResetOnEvidence": [("agent/chain/chain.go", "\tif c.stopAt.IsZero() {\n\t\tif !c.evidence() {", "\tif !c.evidence() {\n\t\tc.stopAt = time.Time{}\n\t\treturn nil\n\t}\n\tif c.stopAt.IsZero() {\n\t\tif !c.evidence() {")],
     "strandedPauseFlat": [("agent/chain/chain.go", "strandedPause: strandedPause(time.Duration(p.Light.StrandedPause), time.Duration(p.Light.StrandedPauseMax), fails),", "strandedPause: time.Duration(p.Light.StrandedPause),")],
     "strandedPauseUncapped": [("agent/chain/chain.go", "\treturn max(min(d, most), base)\n", "\treturn max(d, base)\n")],
@@ -4397,6 +4400,9 @@ PACKAGES.update({n: "follow:Test(BesideRoundVerdict|BootVerdict|BootBesideAnothe
 PACKAGES.update({n: "follow:Test(BesideAfterCrashes|BesideCrashGuard|BesideCountsACrashInTheDownload)$" for n in ("besideCrashFinal", "besideMarkAfterDownload")})
 PACKAGES.update({n: "follow:Test(BesideRoundVerdict|BootBeside|AStopInThePauseBetweenRoundsIsNoCrash|BesideCountsAFailedAttempt)$" for n in ("besideFailNotCounted", "besideStopCounts")})
 PACKAGES["besideExpiredNotRecorded"] = "follow:TestBootBesideRefusesATrustedBlockOnce$"
+PACKAGES["refusalIgnoresRules"] = "follow:TestBesideRefusal.*"
+PACKAGES["refusalWithoutRules"] = "follow:TestBesideRefusal.*"
+PACKAGES["besideUpgradeNotRecorded"] = "follow:TestBesideStartsOnUnknownRulesDownloadOncePerTerm$"
 PACKAGES.update({n: "agent/chain:Test(Stranded.*|BesideWithoutASnapshot)$" for n in ("strandedResetOnEvidence", "strandedPauseFlat", "strandedPauseUncapped", "strandedNoStatus")})
 PACKAGES["firstStartNotStrandable"] = "agent/chain:TestAFirstStartWithoutASnapshotIsStrandable$"
 PACKAGES.update({n: "agent/chain:TestSnapshotTransportUsesTheWallClock$" for n in ("snapshotTLSRealClock", "snapshotClockNoHint")})

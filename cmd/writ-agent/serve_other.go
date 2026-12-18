@@ -38,3 +38,5 @@ func route(*config.Config, []string, bool, io.Writer) error { return errors.ErrU
 func uninstall(*config.Config) error { return errors.ErrUnsupported }
 
 func keepOwner(*os.File, os.FileInfo) error { return nil }
+
+func joinCmd([]string, io.Reader, io.Writer) error { return errors.ErrUnsupported }

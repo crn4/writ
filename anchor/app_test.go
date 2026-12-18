@@ -158,7 +158,7 @@ func (w *testNet) grant(subject *sig.PrivateKey, counter uint64) []byte {
 	c, _ := op.NewCaps(op.Cap{Action: op.ActEnroll, Area: a})
 	o := op.Op{ChainID: []byte(w.chainName()), Counter: counter, NotAfter: w.time + params.Day, Kind: op.KindGrant}
 	o.Body.Grant = op.Grant{Subject: pub(subject), Label: []byte(fmt.Sprintf("admin%d", counter)), Caps: c, NodeLimit: 2, DeviceLimit: 2,
-		FactLimit: 20, Term: start + 30*params.Day}
+		FactLimit: 20, Term: max(w.time, start) + 30*params.Day}
 	return w.sign(&o, subject)
 }
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/crn4/writ/agent/config"
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
@@ -163,7 +164,10 @@ func TestBesideAfterARefusalWaitsForItsTerm(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "ledger")
 	root := follow.Trust{Height: 5}
-	if err := os.WriteFile(dir+".refused", []byte("5:"+hex.EncodeToString(root.Hash[:])+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(dir+".refused", []byte("5:"+hex.EncodeToString(root.Hash[:])+":"+strconv.FormatInt(int64(time.Hour), 10)+":"+strconv.FormatUint(fold.Rules, 10)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(dir+".refused", time.Now(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := s.Beside(context.Background(), dir, root, 0, nil, nil); got != (Beside{Stranding: true}) || err != nil || !strings.Contains(buf.String(), "before that refusal's term ends") {
@@ -332,7 +336,7 @@ func TestBesideRefusedOpenIsStrandable(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.refused {
-				if err := os.WriteFile(filepath.Join(p.Dir, "ledger.refused"), []byte("5:"+hex.EncodeToString(make([]byte, 32))+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(p.Dir, "ledger.refused"), []byte("5:"+hex.EncodeToString(make([]byte, 32))+":"+strconv.FormatInt(int64(time.Hour), 10)+":"+strconv.FormatUint(fold.Rules, 10)+"\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -408,7 +412,7 @@ func TestBesideAfterARefusalTermTriesWithTheStrandedPause(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "ledger")
 	root := follow.Trust{Height: 5}
 	own := "5:" + hex.EncodeToString(root.Hash[:])
-	if err := os.WriteFile(dir+".refused", []byte(own+":"+strconv.FormatInt(int64(time.Hour), 10)+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(dir+".refused", []byte(own+":"+strconv.FormatInt(int64(time.Hour), 10)+":"+strconv.FormatUint(fold.Rules, 10)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	set := time.Now().Add(-2 * time.Hour)
@@ -424,8 +428,9 @@ func TestBesideAfterARefusalTermTriesWithTheStrandedPause(t *testing.T) {
 		t.Fatal(err)
 	}
 	field, ok := strings.CutPrefix(strings.TrimSuffix(string(raw), "\n"), own+":")
+	field, ruled := strings.CutSuffix(field, ":"+strconv.FormatUint(fold.Rules, 10))
 	n, perr := strconv.ParseInt(field, 10, 64)
-	if !ok || perr != nil || time.Duration(n) < 90*time.Second || time.Duration(n) > 3*time.Minute {
+	if !ok || !ruled || perr != nil || time.Duration(n) < 90*time.Second || time.Duration(n) > 3*time.Minute {
 		t.Fatalf("the refusal written again before the attempt: %q", raw)
 	}
 	if info, err := os.Stat(dir + ".refused"); err != nil || info.ModTime().Before(before.Add(-time.Second)) {
