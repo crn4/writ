@@ -1317,8 +1317,8 @@ ROUTES_MUTANTS = {
     'routedAsOwnPermit': [('filter/filter.go', '\tif !routed {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}', '\tif true {\n\t\treturn v.Policy.Permitted(v.Self, node, proto, port)\n\t}')],
     'errOuterAny': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(&s.addr)\n\treturn ok && node == fl.node && slot == int(fl.slot)', '\treturn true')],
     'errViaOnOwn': [('filter/filter.go', '\tif !fl.routed {\n\t\treturn false\n\t}\n\tnode, slot, ok := v.Peers.Via(&s.addr)', '\tnode, slot, ok := v.Peers.Via(&s.addr)')],
-    'routeWithoutChoice': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := r, true; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
-    'routeNotIntersected': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := ch.Prefix, r.Bits == r.Bits; ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {')],
+    'routeWithoutChoice': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok {', 'if p, ok := r, true; ok {')],
+    'routeNotIntersected': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok {', 'if p, ok := ch.Prefix, r.Bits == r.Bits; ok {')],
     'buildOverlapAllowed': [('dataplane/routes.go', '\tif !disjoint(all) {\n\t\treturn ErrChoice\n\t}\n\treturn nil\n}\n\nfunc (c *Config) Via', '\treturn nil\n}\n\nfunc (c *Config) Via')],
     'routeAnyNode': [('dataplane/routes.go', '\t\tif !ok || s.Key(kid).Role != state.RoleNode {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(', '\t\tif !ok {\n\t\t\tcontinue\n\t\t}\n\t\tj, ok := c.slot(')],
     'routeDuplicates': [('dataplane/routes.go', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok {\n\t\t\t\t\tcontinue', '\t\t\t\tif _, ok := access.Overlap(&kept[n-1], &p); ok && false {\n\t\t\t\t\tcontinue')],
@@ -1382,7 +1382,8 @@ ROUTES_MORE_MUTANTS = {
     'chooseKeepsAllowed': [('agent/nodeplan/nodeplan.go', 'table != s.table || chosen != s.chosen || joined', 'table != s.table || joined')],
     'rpSkipsOff': [('agent/clientroute/sysctl.go', '\tif err != nil || cur == "2" {', '\tif err != nil || cur != "1" {')],
     'viaOnGateway': [('filter/filter.go', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, ok, ok', '\tnode, slot, ok := v.Peers.Via(a)\n\treturn node, slot, false, ok')],
-    'keepsNetworkAddrs': [('dataplane/routes.go', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {', 'if p, ok := access.Overlap(&ch.Prefix, &r); ok && len(ex) >= 0 {')],
+    'keepsNetworkAddrs': [('dataplane/routes.go', '\t\t\t\tc.Peers[j].Routes = without(p, ex, c.Peers[j].Routes)\n', '\t\t\t\tc.Peers[j].Routes = append(c.Peers[j].Routes, ex[:0]...)\n\t\t\t\tc.Peers[j].Routes = append(c.Peers[j].Routes, p)\n')],
+    'exitWhole': [('dataplane/routes.go', '\t\t\treturn without(hi, ex, without(lo, ex, out))\n', '\t\t\treturn append(out, p)\n')],
     'explainNoAllow': [('dataplane/routes.go', '\t\tif out[i] == ChoiceNoAllow && c.allowed(t, gw, &ch.Prefix) {', '\t\tif out[i] == ChoiceNoAllow {')],
     'explainAllowAnySource': [('dataplane/routes.go', '\t\tif !t.Gateway(r) || !t.From(r, c.Self) {', '\t\tif !t.Gateway(r) {')],
     'rtnlUIDsAlways': [('agent/rtnl/rtnl.go', '\t\tif r.UIDs {', '\t\tif true {')],
@@ -1428,7 +1429,9 @@ EXIT_MUTANTS = {
 }
 MUTANTS.update(EXIT_MUTANTS)
 PACKAGES.update({name: "./dataplane/" for name in ("exitAnyGateways", "exitSameFamily")})
-PACKAGES.update({name: "fold:TestDataPlane.*" for name in ("sentinelIgnored", "noExcluded")})
+PACKAGES.update({name: "./dataplane/" for name in ("sentinelIgnored", "noExcluded", "exitWhole")})
+MUTANTS["exitWholeLive"] = MUTANTS["exitWhole"]
+PACKAGES["exitWholeLive"] = "agent/tunnel:TestExitCannot.*"
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_MUTANTS if name.startswith(("guard", "chosen", "exitNo", "exitDHCP", "exitForward", "redirect", "physical", "removal", "fromRules", "blocking"))})
 PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "agent/run:TestExitUpstream", "resolverAnyAddress": "agent/config:Test.*",
                  "forwardKeptNames": "./dns/"})

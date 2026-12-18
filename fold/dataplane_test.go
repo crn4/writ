@@ -246,6 +246,7 @@ func TestDataPlaneRoutes(t *testing.T) {
 	n.okErr(n.assertRoute("A", "a", "gw", prefix4(10, 0, 0, 0, 8), prefix4(10, 1, 0, 0, 16), prefix4(192, 168, 0, 0, 16)))
 	n.okErr(n.assertRoute("A", "a", "gw2", prefix4(172, 16, 0, 0, 12), prefix4(10, 0, 0, 0, 8)))
 	n.okErr(n.assertRoute("A", "a", "gw3", prefix4(0, 0, 0, 0, 0), prefix6(0)))
+	n.okErr(n.assertRoute("A", "a", "gw", prefix4(64, 0, 0, 0, 2)))
 	n.okErr(n.assertGateway("A", "a", "t1", "t1", prefix4(10, 0, 0, 0, 8)))
 	tb := access.NewBuilder().Build(n.s, n.now)
 	choice := []dataplane.Choice{
@@ -311,14 +312,52 @@ func TestDataPlaneRoutes(t *testing.T) {
 	if err := dataplane.CheckChoice(n.s.Params().NetworkPrefix, exit, 8); err != nil {
 		t.Fatal(err)
 	}
+	ula := n.s.Params().NetworkPrefix
 	ex, err := dataplane.Build(n.s, tb, n.fid("client"), exit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gw3 := n.fid("gw3")
 	for _, p := range ex.Peers {
-		if p.Node == gw3 && !slices.Equal(p.Routes, []op.Prefix{prefix4(0, 0, 0, 0, 0), prefix6(0)}) || p.Node != gw3 && len(p.Routes) != 0 {
+		if p.Node == gw3 && !slices.Equal(p.Routes, slices.Concat(dataplane.Routable(ula, prefix4(0, 0, 0, 0, 0)), dataplane.Routable(ula, prefix6(0)))) || p.Node != gw3 && len(p.Routes) != 0 {
 			t.Fatalf("exit routes of %d: %v", p.Node, p.Routes)
+		}
+	}
+	own := []op.Prefix{prefix4(100, 64, 0, 0, 10), prefix4(127, 0, 0, 0, 8), prefix6(48, ula[:]...), prefix6(10, 0xfe, 0x80)}
+	for _, p := range ex.Peers {
+		for _, r := range p.Routes {
+			if slices.ContainsFunc(own, func(x op.Prefix) bool { _, ok := access.Overlap(&r, &x); return ok }) {
+				t.Fatalf("exit route %v of %d overlaps an excluded range", r, p.Node)
+			}
+		}
+	}
+	again, err := dataplane.Build(n.s, tb, n.fid("client"), exit)
+	if err != nil || !slices.EqualFunc(again.Peers, ex.Peers, func(a, b dataplane.Peer) bool { return slices.Equal(a.Routes, b.Routes) }) {
+		t.Fatalf("a second build gives other exit routes: %v", err)
+	}
+	narrow := []dataplane.Choice{{Gateway: n.id("gw"), Prefix: prefix4(0, 0, 0, 0, 0)}, {Gateway: n.id("gw"), Prefix: prefix6(0)}}
+	nx, err := dataplane.Build(n.s, tb, n.fid("client"), narrow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range nx.Peers {
+		if p.Node == n.fid("gw") && !slices.Equal(p.Routes, slices.Concat([]op.Prefix{prefix4(10, 0, 0, 0, 8)}, dataplane.Routable(ula, prefix4(64, 0, 0, 0, 2)), []op.Prefix{prefix4(192, 168, 0, 0, 16)})) || p.Node != n.fid("gw") && len(p.Routes) != 0 {
+			t.Fatalf("exit through a narrower Route, routes of %d: %v", p.Node, p.Routes)
+		}
+	}
+	for _, x := range []struct {
+		addr [16]byte
+		ok   bool
+	}{
+		{dataplane.Mapped([4]byte{64, 0, 0, 1}), true},
+		{dataplane.Mapped([4]byte{10, 2, 0, 1}), true},
+		{dataplane.Mapped([4]byte{126, 255, 255, 255}), true},
+		{dataplane.Mapped([4]byte{100, 64, 0, 9}), false},
+		{dataplane.Mapped([4]byte{127, 0, 0, 1}), false},
+		{dataplane.Mapped([4]byte{8, 8, 8, 8}), false},
+	} {
+		if _, _, ok := nx.Via(&x.addr); ok != x.ok {
+			t.Errorf("exit through a narrower Route, via %x: %v", x.addr, ok)
 		}
 	}
 	netAddr := dataplane.Address(n.s.Params().NetworkPrefix, n.pub("nobody").Bytes)

@@ -14,6 +14,9 @@
 // A forwarded packet's source is the client's own node address (transit traffic from a prefix source
 // is not modelled), and a LAN target stands for a prefix, so the subtraction of a gateway's connected
 // subnets from a wider Route is left to the agent. DNS answers only for the node itself and its peers.
+// An agent's apply is atomic here (peers, AllowedIPs and the filter's view change in one step); the
+// agent changes them one after another, which is safe only because no gateway's AllowedIPs, an exit's
+// included, contain a network address, and that is checked by the agent's tests, not by this model.
 // One protocol, no source ports.
 module dataplane {
   const MUTANTS: Set[str]

@@ -61,7 +61,7 @@ func TestASourceReachesTheNodeOnlyFromItsOwnPeer(t *testing.T) {
 	n2 := newNode(t, 2, open{}, e, netip.AddrFrom4(v4(2)), ip(10))
 	a := newNode(t, 3, open{}, e, behindA, behindB, netip.AddrFrom4(v4(2)))
 	b := newNode(t, 4, open{}, e, behindB)
-	exit := newNode(t, 5, open{}, e, ip(2), netip.AddrFrom4(v4(2)), ip4(198, 51, 100, 7), internet6, ip(10))
+	exit := newNode(t, 5, open{}, e, ip(2), netip.AddrFrom4(v4(2)), ip4(198, 51, 100, 7), internet6, ip(10), ip(77), netip.AddrFrom4(v4(77)), ip4(127, 0, 0, 9))
 	ma := newNode(t, 10, open{}, e)
 	mb := newNode(t, 11, open{}, e, ip(10))
 	for _, n := range []*node{n2, a, b, exit, ma, mb} {
@@ -126,7 +126,7 @@ func TestASourceReachesTheNodeOnlyFromItsOwnPeer(t *testing.T) {
 		{"a node with a member's address", n2, ip(10), false},
 	})
 
-	exitPlan := both(withMembers(routedPlan(me, []*node{n2, exit}, map[*node][]string{exit: {"0.0.0.0/0", "::/0"}}), ma))
+	exitPlan := both(withMembers(exitPlan(me, []*node{n2, exit}, exit), ma))
 	if err := me.tun.Apply(exitPlan, policy{}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +136,9 @@ func TestASourceReachesTheNodeOnlyFromItsOwnPeer(t *testing.T) {
 		{"another peer's /128", exit, ip(2), false},
 		{"another peer's /32", exit, netip.AddrFrom4(v4(2)), false},
 		{"a member's /128", exit, ip(10), false},
+		{"a network address of no peer", exit, ip(77), false},
+		{"an address in 100.64.0.0/10 of no peer", exit, netip.AddrFrom4(v4(77)), false},
+		{"a loopback address", exit, ip4(127, 0, 0, 9), false},
 		{"the peer's own /32", n2, netip.AddrFrom4(v4(2)), true},
 		{"the member's own /128", ma, ip(10), true},
 	})

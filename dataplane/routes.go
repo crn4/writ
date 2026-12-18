@@ -72,6 +72,27 @@ func inside(p, of *op.Prefix) bool {
 	return ok && n == *p
 }
 
+func without(p op.Prefix, ex []op.Prefix, out []op.Prefix) []op.Prefix {
+	for i := range ex {
+		if inside(&p, &ex[i]) {
+			return out
+		}
+		if _, ok := access.Overlap(&p, &ex[i]); ok {
+			lo, hi := p, p
+			lo.Bits++
+			hi.Bits++
+			hi.Addr[p.Bits>>3] |= 0x80 >> (p.Bits & 7)
+			return without(hi, ex, without(lo, ex, out))
+		}
+	}
+	return append(out, p)
+}
+
+func Routable(ula params.ULA, p op.Prefix) []op.Prefix {
+	n := network(ula)
+	return without(p, excluded(&n), nil)
+}
+
 func isDefault(p *op.Prefix) bool { return p.Bits == 0 && (p.Size == 4 || p.Size == 16) }
 
 func IsExit(choice []Choice) bool {
@@ -148,8 +169,8 @@ func (c *Config) route(s *state.State, t *access.Table, choice []Choice) error {
 			continue
 		}
 		for _, r := range t.Routes(c.Peers[j].Node) {
-			if p, ok := access.Overlap(&ch.Prefix, &r); ok && !slices.ContainsFunc(ex, func(x op.Prefix) bool { return inside(&p, &x) }) {
-				c.Peers[j].Routes = append(c.Peers[j].Routes, p)
+			if p, ok := access.Overlap(&ch.Prefix, &r); ok {
+				c.Peers[j].Routes = without(p, ex, c.Peers[j].Routes)
 			}
 		}
 	}
