@@ -282,3 +282,35 @@ func mustPath(t *testing.T, p string) op.Path {
 	}
 	return x
 }
+
+func TestInviteNamesSkippedAnchors(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		json  bool
+		boxes []mailboxAt
+		want  string
+	}{
+		{"in the package's order", false, []mailboxAt{{url: "https://a:1", err: errors.New("down")}, {url: "https://b:1", err: fmt.Errorf("%w: refused", ErrUnreachable)}},
+			"no mailbox at https://a:1: down\nno mailbox at https://b:1: chain not reachable: refused\n"},
+		{"an anchor's reason is not a terminal command", false, []mailboxAt{{url: "https://a:1\x1b]0;t\x07", err: errors.New("said \x1b[2J\u009b31m\r done")}},
+			"no mailbox at https://a:1?]0;t?: said ?[2J?31m? done\n"},
+		{"one that answered is not named", false, []mailboxAt{{url: "https://a:1"}}, ""},
+		{"none with -json", true, []mailboxAt{{url: "https://a:1", err: errors.New("down")}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			r := &inviter{e: &Env{Out: &out}, flags: inviteFlags{json: tc.json}}
+			r.skipped(tc.boxes)
+			if out.String() != tc.want {
+				t.Fatalf("%q, want %q", out.String(), tc.want)
+			}
+		})
+	}
+}
+
+func TestNoMailboxNamesEveryAnchor(t *testing.T) {
+	err := noMailbox([]mailboxAt{{url: "https://a:1", err: fmt.Errorf("%w: down", ErrUnreachable)}, {url: "https://b:1", err: errors.New("refused")}})
+	if !errors.Is(err, ErrUnreachable) || err.Error() != "invite: https://a:1: chain not reachable: down\ninvite: https://b:1: refused" {
+		t.Fatalf("%v", err)
+	}
+}

@@ -131,7 +131,7 @@ func TestResolverStates(t *testing.T) {
 	}
 	time.Sleep(slow * 50 * time.Millisecond)
 	unanswered(13)
-	if g := r.gatewayStats(); g == nil || g.Asked != 3 || g.Late != 3 || g.Answered != 0 {
+	if g := r.gatewayStats(); g == nil || g.Asked != 3 || g.Late != 3 || g.Answered != 0 || g.LateAt < start.Unix() || g.OKAt != 0 {
 		t.Fatalf("counters %+v", g)
 	}
 	free()

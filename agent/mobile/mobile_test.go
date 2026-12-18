@@ -8,12 +8,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -618,6 +624,61 @@ func TestStartStopOffline(t *testing.T) {
 	}
 	if _, err := start(dir, b, k, failing, conn.NewDefaultBind(), clock.System{}); !errors.Is(err, ErrSettings) || opened {
 		t.Fatalf("invalid settings: %v", err)
+	}
+}
+
+func TestWakeDropsIdleAnchorConnections(t *testing.T) {
+	b, k := offline(t, 5), newKeys(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, SettingsFile), []byte(`{"memory_limit": 0, "procs": 0, "snapshot": false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addr := address(t, b, k)
+	c, err := start(dir, b, k, netTUN(&addr, nil), conn.NewDefaultBind(), clock.System{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.Stop)
+	var accepted atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok") }))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			accepted.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	get := func() bool {
+		reused := false
+		ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotConn: func(i httptrace.GotConnInfo) { reused = i.Reused }})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.HTTP.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, res.Body)
+		res.Body.Close()
+		return reused
+	}
+	for i, step := range []struct {
+		name   string
+		before func()
+		reused bool
+		conns  int32
+	}{
+		{"first", func() {}, false, 1},
+		{"idle", func() {}, true, 1},
+		{"after Wake", c.Wake, false, 2},
+		{"idle after Wake", func() {}, true, 2},
+		{"after PathChanged", c.PathChanged, false, 3},
+	} {
+		step.before()
+		if reused := get(); reused != step.reused || accepted.Load() != step.conns {
+			t.Fatalf("step %d %s: reused %v, %d connections, want %v and %d", i, step.name, reused, accepted.Load(), step.reused, step.conns)
+		}
 	}
 }
 

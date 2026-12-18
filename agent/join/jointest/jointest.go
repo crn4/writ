@@ -120,7 +120,7 @@ func Pub(t testing.TB, k *sig.PrivateKey) op.PubKey {
 
 func Bundle(t testing.TB, anchor op.PubKey, relay string) []byte {
 	t.Helper()
-	g := genesis.Genesis{ChainID: ChainID, Time: 1_800_000_000, Params: params.Default(), Threshold: 1,
+	g := genesis.Genesis{ChainID: ChainID, Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(Pub(t, Key(t)))},
 		Anchors:  []genesis.Anchor{{Validator: hex.EncodeToString(Pub(t, Key(t)).Bytes), Freshness: genesis.KeyOf(anchor)}}}
 	g.Params.NetworkPrefix = params.ULA{0xfd, 1, 2, 3, 4, 5}

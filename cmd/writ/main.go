@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode"
 
 	"golang.org/x/term"
 
@@ -18,24 +17,16 @@ import (
 	"github.com/crn4/writ/cli/config"
 	"github.com/crn4/writ/cli/tint"
 	"github.com/crn4/writ/keyfile"
+	"github.com/crn4/writ/optext"
 )
 
 func main() {
 	mode, args := colorMode(os.Args[1:])
 	if err := run(mode, args); err != nil {
 		d, _ := tint.Choose(mode, term.IsTerminal(int(os.Stderr.Fd())), os.Getenv)
-		fmt.Fprintln(os.Stderr, tint.New(d).Paint(tint.Bad, "writ:"), shown(err.Error()))
+		fmt.Fprintln(os.Stderr, tint.New(d).Paint(tint.Bad, "writ:"), optext.Shown(err.Error()))
 		os.Exit(1)
 	}
-}
-
-func shown(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
-			return r
-		}
-		return '?'
-	}, s)
 }
 
 func colorMode(args []string) (string, []string) {

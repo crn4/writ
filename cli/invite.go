@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	neturl "net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -236,10 +237,11 @@ func (r *inviter) run() error {
 	if err != nil {
 		return err
 	}
-	h, err := r.openBox(at, head, timeout, time.Duration(r.cfg.AnchorTimeoutMS)*time.Millisecond)
+	h, chosen, err := r.openBox(at, head, timeout, time.Duration(r.cfg.AnchorTimeoutMS)*time.Millisecond)
 	if err != nil {
 		return err
 	}
+	r.skipped(at[:chosen])
 	defer h.Close()
 	defer r.box.Release()
 	t := h.Ticket()
@@ -570,53 +572,70 @@ func precheck(l *ledger.Ledger, d *draft.Draft, now uint64) error {
 type mailboxAt struct {
 	url    string
 	anchor op.PubKey
+	err    error
 }
 
 func reachable(s *state.State, pinned []genesis.Key, urls []string, tc *tls.Config, timeout time.Duration) ([]mailboxAt, error) {
 	found := make([]mailboxAt, len(urls))
-	errs := make([]error, len(urls))
 	var wg sync.WaitGroup
 	for i, u := range urls {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			found[i].url = u
-			found[i].anchor, errs[i] = anchorAt(s, pinned, u, tc, timeout)
+			found[i].anchor, found[i].err = anchorAt(s, pinned, u, tc, timeout)
 		}()
 	}
 	wg.Wait()
-	var out []mailboxAt
-	for i := range found {
-		if errs[i] == nil {
-			out = append(out, found[i])
-		}
+	if !slices.ContainsFunc(found, func(b mailboxAt) bool { return b.err == nil }) {
+		return nil, noMailbox(found)
 	}
-	if len(out) == 0 {
-		return nil, errors.Join(errs...)
-	}
-	return out, nil
+	return found, nil
 }
 
-func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Duration) (*invite.Host, error) {
+func noMailbox(boxes []mailboxAt) error {
+	errs := make([]error, 0, len(boxes))
+	for _, b := range boxes {
+		errs = append(errs, fmt.Errorf("invite: %s: %w", b.url, b.err))
+	}
+	return errors.Join(errs...)
+}
+
+func (r *inviter) skipped(boxes []mailboxAt) {
+	if r.flags.json {
+		return
+	}
+	for _, b := range boxes {
+		if b.err == nil {
+			continue
+		}
+		fmt.Fprintf(r.e.Out, "no mailbox at %s: %s\n", optext.Shown(b.url), optext.Shown(b.err.Error()))
+	}
+}
+
+func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Duration) (*invite.Host, int, error) {
 	e := r.e
 	s := r.l.State()
-	var errs []error
-	for _, b := range boxes {
+	for i := range boxes {
+		b := &boxes[i]
+		if b.err != nil {
+			continue
+		}
 		h, err := invite.NewHost(s.ChainID(), b.url, b.anchor, r.now().Add(time.Duration(e.Config.Invite)*time.Second), r.now, e.Rand)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		t := h.Ticket()
 		c, err := mailbox.New(t, timeout, time.Now)
 		if err != nil {
 			h.Close()
-			return nil, err
+			return nil, 0, err
 		}
 		o := invite.Open{Mailbox: t.Mailbox(), Key: r.author, Height: head.Height, HeaderHash: head.Hash, Expires: t.Expires + uint64(invite.BoxGrace/time.Second)}
 		if err := o.Sign(r.k, s.ChainID(), e.Rand); err != nil {
 			h.Close()
 			c.Release()
-			return nil, err
+			return nil, 0, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), ask)
 		tok, err := c.Open(ctx, &o)
@@ -624,14 +643,17 @@ func (r *inviter) openBox(boxes []mailboxAt, head Head, timeout, ask time.Durati
 		if err != nil {
 			h.Close()
 			c.Release()
-			errs = append(errs, fmt.Errorf("%s: %w", b.url, err))
+			if u, ok := errors.AsType[*neturl.Error](err); ok {
+				err = u.Err
+			}
+			b.err = err
 			continue
 		}
 		r.box, r.until = c, time.Unix(int64(t.Expires), 0).Add(invite.BoxGrace)
 		r.slot, r.open = invite.Slot{Mailbox: t.Mailbox(), Token: tok}, true
-		return h, nil
+		return h, i, nil
 	}
-	return nil, errors.Join(errs...)
+	return nil, 0, noMailbox(boxes)
 }
 
 func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, timeout time.Duration) (op.PubKey, error) {
@@ -653,7 +675,7 @@ func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, 
 	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: c}
 	conn, err := d.DialContext(context.Background(), "tcp", u.Host)
 	if err != nil {
-		return op.PubKey{}, fmt.Errorf("invite: %s: %w: %w", url, ErrUnreachable, err)
+		return op.PubKey{}, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	conn.Close()
 	keys, err := anchorKeys(s, pinned)

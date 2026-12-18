@@ -2747,7 +2747,7 @@ CLI_ANCHORS_MUTANTS = {
     "cliPulseLagLate": [("cli/pulse.go", "\t\tif !ok || t+fresh.DefaultLag < a.Clock {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append", "\t\tif !ok || t+fresh.DefaultLag < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tif got = append")],
     "cliPulseFewAddresses": [("cli/pulse.go", "\tif urls := rosterURLs(l.State(), c.RPC); !covered(len(urls), len(keys)) {", "\tif urls := rosterURLs(l.State(), c.RPC); false && !covered(len(urls), len(keys)) {")],
     "cliPulseSequential": [("cli/pulse.go", "\t\twg.Add(1)\n\t\tgo func() {", "\t\twg.Add(1)\n\t\tfunc() {")],
-    "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\tcontinue", "\t\t\terrs = append(errs, fmt.Errorf(\"%s: %w\", b.url, err))\n\t\t\treturn nil, errors.Join(errs...)")],
+    "inviteNoFallbackAfterOpen": [("cli/invite.go", "\t\t\tb.err = err\n\t\t\tcontinue\n", "\t\t\tb.err = err\n\t\t\treturn nil, 0, noMailbox(boxes)\n")],
     "inviteOneMailbox": [("cli/invite.go", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs(), tc,", "reachable(l.State(), r.cfg.AnchorKeys, n.URLs()[:1], tc,")],
 }
 MUTANTS.update(CLI_ANCHORS_MUTANTS)
@@ -2782,7 +2782,7 @@ BAR_MUTANTS = {
     "secretEchoOn": [("cmd/writ/secret_stdin.go", "\tt.Lflag &^= unix.ECHO\n", "")],
     "secretSpinsOnEOF": [("cmd/writ/secret_stdin.go", "\t\tif err == nil || err == unix.EIO {\n\t\t\terr = io.EOF\n\t\t}\n\t\tclear(line[:cap(line)])", "\t\tif err == nil {\n\t\t\tcontinue\n\t\t}\n\t\t_ = io.EOF\n\t\tclear(line[:cap(line)])")],
     "secretClosesStdin": [("cmd/writ/secret_stdin.go", "\tf := os.NewFile(uintptr(fd), \"stdin\")", "\tsyscall.Close(fd)\n\tf := os.Stdin")],
-    "shownKeepsEscape": [("cmd/writ/main.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
+    "shownKeepsEscape": [("optext/optext.go", "if r == '\\n' || r == '\\t' || unicode.IsPrint(r) {", "if r == '\\n' || r == '\\t' || r == 0x1b || unicode.IsPrint(r) {")],
     "reachTxAnyChange": [("agent/reach/reach.go", "sent := st.Tx > b.tx", "sent := st.Tx != b.tx")],
     "reachNoSendGap": [("agent/reach/reach.go", " || now.Sub(b.sent) > 2*w.cfg.Switch", "")],
     "reachSentNotKept": [("agent/reach/reach.go", "tx: b.tx, sent: b.sent, ", "tx: b.tx, ")],
@@ -2805,10 +2805,10 @@ BAR_MUTANTS = {
     "reachUnparkNothing": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\t_, _ = id, b\n")],
     "reachUnparkKeepsTrying": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\tb.moves, b.parked = 0, time.Time{}\n\t\tw.best[id] = b\n")],
     "reachHoldKeepsTrying": [("agent/reach/reach.go", "\t\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\t}\n\t\tswitch {", "\t\t\tb.moves, b.parked = 0, time.Time{}\n\t\t}\n\t\tswitch {")],
-    "phonePathNoLookup": [("agent/mobile/mobile.go", "\tc.HTTP.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.HTTP.CloseIdleConnections()\n")],
+    "phonePathNoLookup": [("agent/mobile/mobile.go", "\t}\n\tc.HTTP.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\t}\n\tc.HTTP.CloseIdleConnections()\n")],
     "phoneAgainIgnored": [("agent/mobile/server.go", "l.due(now, silent, again)", "l.due(now, silent, false)")],
     "reachNewListKeepsTrying": [("agent/reach/reach.go", "\t\t} else if ok && !b.parked.IsZero() {\n\t\t\ts.trying = time.Time{}\n", "")],
-    "phoneWakeNoLookup": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.reround.Store(true)\n", "\tc.d.Lapse()\n")],
+    "phoneWakeNoLookup": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.HTTP.CloseIdleConnections()\n\tc.reround.Store(true)\n", "\tc.d.Lapse()\n\tc.HTTP.CloseIdleConnections()\n")],
     "phoneNoHold": [("agent/mobile/server.go", "Hold: time.Duration(s.ServerLookup),", "")],
     "phoneAgainKeepsWait": [("agent/mobile/server.go", "l.next, l.wait = time.Time{}, 0", "l.next = time.Time{}")],
     "phoneNoKnownAddress": [("agent/mobile/server.go", "WireGuard: *k, Known: c.net.Endpoint}", "WireGuard: *k}")],
@@ -2839,10 +2839,22 @@ PACKAGES.update({n: "agent/mobile:TestPhone$" for n in ("phonePathNoLookup", "ph
 PACKAGES.update({"phoneAgainKeepsWait": "agent/mobile:TestLookups", "phoneNoKnownAddress": "agent/mobile:TestServerPolicyAndKnownAddress", "phoneNoHold": "agent/mobile:TestServerPolicyAndKnownAddress", "phonePrivateServer": "agent/mobile:TestServerPolicyAndKnownAddress"})
 PACKAGES.update({"phoneIdleIsSilent": "agent/mobile:TestServerSilent"})
 PACKAGES.update({"routableUnbound": "agent/run:TestRoutable.*"})
-PACKAGES.update({"shownKeepsEscape": "cmd/writ:TestShownError", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
+PACKAGES.update({"shownKeepsEscape": "optext:TestShown", "poolHelloShare": "agent/reflex:TestOneSourceHelloBurst",
                  "inviteJSONNoCodeEvent": "agent/clichain:TestInviteOnChain", "inviteJSONNoSigned": "agent/clichain:TestInviteOnChain",
                  "phoneDNSLocalSlot": "agent/mobile:TestResolverStates", "phoneDNSRepeats": "agent/mobile:TestResolverStates",
                  "phoneDNSSilent": "agent/mobile:TestResolverStates"})
+MUTANTS.update({
+    "phoneDNSLateNotCounted": [("agent/mobile/resolve.go", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n\t\tr.stats.late.Add(1)\n", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n")],
+    "phoneDNSLateAtNotKept": [("agent/mobile/resolve.go", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n", "\tcase <-t.C:\n")],
+    "phoneWakeKeepsIdleConns": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.HTTP.CloseIdleConnections()\n", "\tc.d.Lapse()\n")],
+    "inviteSkippedSilent": [("cli/invite.go", "\t\tfmt.Fprintf(r.e.Out, \"no mailbox at %s: %s\\n\", optext.Shown(b.url), optext.Shown(b.err.Error()))\n", "")],
+    "inviteSkippedRaw": [("cli/invite.go", "optext.Shown(b.err.Error()))\n", "b.err.Error())\n")],
+    "inviteBoxLastFirst": [("cli/invite.go", "\tfor i := range boxes {\n\t\tb := &boxes[i]\n", "\tfor j := range boxes {\n\t\ti := len(boxes) - 1 - j\n\t\tb := &boxes[i]\n")],
+})
+PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteSkippedSilent", "inviteBoxLastFirst")})
+PACKAGES["inviteSkippedRaw"] = "cli:TestInviteNamesSkippedAnchors"
+PACKAGES.update({"phoneDNSLateNotCounted": "agent/mobile:TestResolverStates", "phoneDNSLateAtNotKept": "agent/mobile:TestResolverStates",
+                 "phoneWakeKeepsIdleConns": "agent/mobile:TestWakeDropsIdleAnchorConnections"})
 PACKAGES.update({name: "agent/clichain:TestInviteOnChain" for name in INVITE_CLI_MUTANTS})
 PACKAGES.update({name: "./cli/" for name in ("inviteAnchorWordFirst", "inviteUnverifiedAdded", "inviteCodeNoDeadline", "inviteAddedByCounter")})
 QR_MUTANTS = {
@@ -4390,6 +4402,24 @@ def changed_files(ref):
     return set(git("diff", "--name-only", ref, "--")) | set(git("ls-files", "--others", "--exclude-standard"))
 
 
+def mutants_at(ref):
+    path = "model/gomutants.py"
+    r = subprocess.run(["git", "--no-optional-locks", "cat-file", "-e", f"{ref}:{path}"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        return {}
+    r = subprocess.run(["git", "--no-optional-locks", "show", f"{ref}:{path}"], cwd=ROOT, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"git show {ref}:{path}: {r.stderr.strip()}")
+    ns = {"__name__": "gomutants_at_ref", "__file__": os.path.join(ROOT, path)}
+    try:
+        exec(compile(r.stdout, f"{ref}:{path}", "exec"), ns)
+    except Exception as e:
+        sys.exit(f"the mutants of {ref} do not load: {e}")
+    if not isinstance(ns.get("MUTANTS"), dict):
+        sys.exit(f"no MUTANTS in {ref}:{path}")
+    return ns["MUTANTS"]
+
+
 def build_mutants(names, limit=600):
     work = workdir("writ-mut-")
     built, broken, skipped = [], [], []
@@ -4464,7 +4494,7 @@ def open_journal():
 
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
-  --build-changed=REF  go vet the mutants of the files changed since the git commit REF, under their GOOS and build tags
+  --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
   --procs=N            sets GOMAXPROCS and go -p of the runs (GOMAXPROCS 4 and go's -p when not given); not a cap on the CPUs that the tests' own processes use
   --retries=N          reruns of a failing mutant (caught only when the same tests fail every time) and of a red base (default 1)
   --quint, --quint-only, --no-baseline, --fuzz=SECONDS  the fold mutants against the model"""
@@ -4545,11 +4575,12 @@ if __name__ == "__main__":
         SRC = snapshot
         if since is not None:
             changed = changed_files(since)
-            todo = [n for n in (names or MUTANTS) if any(f in changed for f, _, _ in MUTANTS[n])]
+            before = mutants_at(since)
+            todo = [n for n in (names or MUTANTS) if any(f in changed for f, _, _ in MUTANTS[n]) or before.get(n) != MUTANTS[n]]
             built, broken, skipped = build_mutants(todo)
             for line in broken + skipped:
                 print(line, flush=True)
-            print(f"{len(built)} of {len(todo)} mutants of the files changed since {since} build, {len(broken)} do not, {len(skipped)} skipped", flush=True)
+            print(f"{len(built)} of {len(todo)} mutants of the files changed or mutants new or changed since {since} build, {len(broken)} do not, {len(skipped)} skipped", flush=True)
             sys.exit(1 if broken else 0)
         baseline = baseline_module("--no-baseline" not in sys.argv) if quint else None
         missed = skipped = flaky = 0

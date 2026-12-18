@@ -380,6 +380,7 @@ func (c *Core) Wake() {
 		return
 	}
 	c.d.Lapse()
+	c.HTTP.CloseIdleConnections()
 	c.reround.Store(true)
 	c.force.Store(true)
 	c.d.Wake()

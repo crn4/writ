@@ -50,7 +50,7 @@ func TestLate(t *testing.T) {
 		{"no anchors", []string{"a"}, nil, "a", false, false},
 		{"no anchors and no connection yet", nil, nil, "a", false, false},
 	} {
-		l := NewLate(chain, time.Now)
+		l := NewLate(chain, func() time.Time { return now })
 		for _, b := range c.before {
 			if err := verify(l, certOf(b)); err != nil {
 				t.Fatalf("%s: before the snapshot: %v", c.name, err)

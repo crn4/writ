@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
@@ -51,7 +52,7 @@ func Validator(seed string) op.ValidatorKey {
 func New(t testing.TB, genesisAnchors ...string) *Chain {
 	t.Helper()
 	c := &Chain{root: Key(t, "root")}
-	c.G = genesis.Genesis{ChainID: ChainID, Time: 1_800_000_000, Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(Pub(&c.root))}}
+	c.G = genesis.Genesis{ChainID: ChainID, Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1, RootKeys: []genesis.Key{genesis.KeyOf(Pub(&c.root))}}
 	for _, name := range genesisAnchors {
 		f := Key(t, "freshness "+name)
 		v := Validator(name)

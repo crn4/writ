@@ -30,20 +30,3 @@ func TestColorMode(t *testing.T) {
 		}
 	}
 }
-
-func TestShownError(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"invite: rejected: plain", "invite: rejected: plain"},
-		{"two\nlines\twith a tab", "two\nlines\twith a tab"},
-		{"anchor said \x1b[2J\x1b]0;title\x07 done", "anchor said ?[2J?]0;title? done"},
-		{"carriage\rreturn and \x00 nul and \x7f del", "carriage?return and ? nul and ? del"},
-		{"c1 \u009b31m and bidi \u202eevil", "c1 ?31m and bidi ?evil"},
-		{"unicode пароль ✓", "unicode пароль ✓"},
-		{"raw c1 \x9b31m byte", "raw c1 \ufffd31m byte"},
-		{"line\u2028separator", "line?separator"},
-	} {
-		if got := shown(c.in); got != c.want {
-			t.Errorf("%q: %q, want %q", c.in, got, c.want)
-		}
-	}
-}

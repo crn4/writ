@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/crn4/writ/op"
 )
@@ -247,4 +248,13 @@ func Op(o *op.Op, name namer) string {
 		line("rules version %d from %s", body.Upgrade.Version, Stamp(body.Upgrade.At))
 	}
 	return b.String()
+}
+
+func Shown(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, s)
 }

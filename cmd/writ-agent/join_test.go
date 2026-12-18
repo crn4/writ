@@ -46,7 +46,7 @@ func joinKey(t *testing.T) op.PubKey {
 
 func joinOffer(t *testing.T, anchor op.PubKey, relay string) *invite.Offer {
 	t.Helper()
-	g := genesis.Genesis{ChainID: "writ-test", Time: 1_800_000_000, Params: params.Default(), Threshold: 1,
+	g := genesis.Genesis{ChainID: "writ-test", Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(joinKey(t))},
 		Anchors:  []genesis.Anchor{{Validator: hex.EncodeToString(joinKey(t).Bytes), Freshness: genesis.KeyOf(anchor)}}}
 	g.Params.NetworkPrefix = params.ULA{0xfd, 1, 2, 3, 4, 5}
