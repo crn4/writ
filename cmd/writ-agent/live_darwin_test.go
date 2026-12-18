@@ -21,14 +21,48 @@ const (
 )
 
 func cleanDescriptors() error {
-	var open []int
-	for fd := range 256 {
-		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err == nil && !kqueue(fd) {
-			open = append(open, fd)
-		}
+	var null unix.Stat_t
+	if err := unix.Stat(os.DevNull, &null); err != nil {
+		return err
 	}
-	if len(open) != 6 || open[5] != 5 {
-		return fmt.Errorf("open descriptors %v", open)
+	open := map[int]unix.Stat_t{}
+	var found []string
+	for fd := range 256 {
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0); err != nil || kqueue(fd) {
+			continue
+		}
+		var st unix.Stat_t
+		if err := unix.Fstat(fd, &st); err != nil {
+			return fmt.Errorf("descriptor %d is open but of no known type: %v", fd, err)
+		}
+		open[fd] = st
+		found = append(found, fmt.Sprintf("%d=%#o", fd, st.Mode&unix.S_IFMT))
+	}
+	kind := func(want uint16) func(unix.Stat_t) bool {
+		return func(st unix.Stat_t) bool { return st.Mode&unix.S_IFMT == want }
+	}
+	anything := func(unix.Stat_t) bool { return true }
+	devNull := func(st unix.Stat_t) bool { return st.Mode&unix.S_IFMT == unix.S_IFCHR && st.Rdev == null.Rdev }
+	want := []struct {
+		fd   int
+		role string
+		ok   func(unix.Stat_t) bool
+	}{
+		{0, "stdin", anything},
+		{1, "stdout", anything},
+		{2, "stderr", anything},
+		{tunFD, "the utun socket", kind(unix.S_IFSOCK)},
+		{privsepFD, "the privsep socket", kind(unix.S_IFSOCK)},
+		{routesFD, "the routes pipe", kind(unix.S_IFIFO)},
+		{statusFD, "the status socket or " + os.DevNull, func(st unix.Stat_t) bool { return kind(unix.S_IFSOCK)(st) || devNull(st) }},
+	}
+	if len(open) != len(want) {
+		return fmt.Errorf("open descriptors %v, want only %d", found, len(want))
+	}
+	for _, w := range want {
+		if st, ok := open[w.fd]; !ok || !w.ok(st) {
+			return fmt.Errorf("descriptor %d is not %s: open %v", w.fd, w.role, found)
+		}
 	}
 	return nil
 }

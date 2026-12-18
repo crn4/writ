@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 mode=${1:-fast}
 case $mode in
 fast | full) ;;
-*) echo "usage: ./check.sh [fast|full]" >&2; exit 2 ;;
+stands) exec ./check-stands.sh ;;
+*) echo "usage: ./check.sh [fast|full|stands]" >&2; exit 2 ;;
 esac
 export GOFLAGS=-p=4 GOMAXPROCS=2
 tagsets="none live live,stand,nat stand,macstand snapstand,scale retainshort testrules2"
@@ -51,4 +52,14 @@ short=-short
 [ "$mode" = full ] && short=
 go test $short -p 4 -count=1 -timeout 1800s ./... || { echo "tests failed"; exit 1; }
 ran=$((ran + 1))
+if [ "$mode" = full ]; then
+	echo "== Linux tests and stands in Docker"
+	code=0
+	env -u WRIT_STANDS_PARTS -u WRIT_STANDS_RUN -u WRIT_STANDS_LIMIT -u WRIT_STANDS_IMAGE ./check-stands.sh || code=$?
+	case $code in
+	0) ran=$((ran + 1)) ;;
+	3) skipped="$skipped stands(no-Docker)" ;;
+	*) echo "stands failed"; exit 1 ;;
+	esac
+fi
 echo "== ok ($mode): $ran checks passed${skipped:+; skipped:$skipped}"

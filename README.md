@@ -45,11 +45,14 @@ npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, truste
 
 ```sh
 ./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent packages and the phone libraries, android for the phone core when the NDK is installed), mutant patterns, go test -short
-./check.sh full       # the same without -short (CometBFT networks included)
+./check.sh full       # the same without -short (CometBFT networks included), then ./check.sh stands when Docker is available
+./check.sh stands     # Linux tests in Docker, below
 bench/bench.sh codec          # compare against bench/baseline/codec.txt
 bench/bench.sh codec save     # accept a new baseline
 WRIT_BENCH_LIMIT=600 bench/bench.sh codec   # stop the run after 600 s (whole seconds, default 1200)
 ```
+
+`./check.sh stands` (`check-stands.sh`) runs, in one privileged Linux container with 4 CPUs, what a Mac cannot: `unit` — `go test -short ./...` built and run on Linux as an unprivileged user; `live`, `stand`, `nat`, `snapstand` — the Linux tests of the files with that build tag (nftables, routes, TUN, anchors, agents and the CLI in network namespaces, NATs, snapshots), each package after the network and processes left by the one before are cleared. A tagged part passes only when every one of its tests passed and its test binaries exited 0: a skip, a skipped subtest, a failure or a test that did not run fails it. Every Test function in a file with a test tag (`live`, `stand`, `nat`, `snapstand`, `macstand`, `scale`) is either in a part or printed under "not run here" with the reason (macOS builds, `macstand`, `scale` measurements, a few manual tests); a build tag no part knows fails the run. The summary gives each part's counts; the run is "clean" only when every part ran and passed, and a run narrowed by the settings below ends "partial" with exit code 4 (`./check.sh full` ignores them). On Docker Desktop, whose VM reports the kernel clock unsynchronized (an anchor then refuses to answer for freshness), the container clears that flag of the VM kernel in a loop; on any other engine it does not. Settings: `WRIT_STANDS_PARTS` (a subset of `unit live stand nat snapstand`), `WRIT_STANDS_RUN` (only the tagged tests matching this extended regexp), `WRIT_STANDS_LIMIT` (seconds for the whole run; default the parts' limits + 900), `WRIT_STANDS_LOGS` (keep the logs there; by default a temporary directory, removed after a clean run), `WRIT_STANDS_CPUS`, `WRIT_STANDS_MEMORY`, `WRIT_STANDS_IMAGE`.
 
 ## CLI
 

@@ -23,7 +23,7 @@ func cleanDescriptors() error {
 	if err != nil {
 		return err
 	}
-	var fds []int
+	open := map[int]string{}
 	var targets []string
 	for _, e := range entries {
 		n, _ := strconv.Atoi(e.Name())
@@ -31,12 +31,31 @@ func cleanDescriptors() error {
 		if err != nil || strings.HasPrefix(target, "/proc/") || strings.HasPrefix(target, "anon_inode:") || strings.HasPrefix(target, "/sys/fs/cgroup/") {
 			continue
 		}
-		fds = append(fds, n)
+		open[n] = target
 		targets = append(targets, e.Name()+"="+target)
 	}
-	slices.Sort(fds)
-	if !slices.Equal(fds, []int{0, 1, 2, 3, 4, 5}) {
-		return fmt.Errorf("inherited descriptors %v", targets)
+	slices.Sort(targets)
+	socket := func(s string) bool { return strings.HasPrefix(s, "socket:") }
+	want := []struct {
+		fd   int
+		role string
+		ok   func(string) bool
+	}{
+		{0, "stdin", func(string) bool { return true }},
+		{1, "stdout", func(string) bool { return true }},
+		{2, "stderr", func(string) bool { return true }},
+		{tunFD, "the TUN device", func(s string) bool { return s == "/dev/net/tun" }},
+		{privsepFD, "the privsep socket", socket},
+		{routesFD, "the routes pipe", func(s string) bool { return strings.HasPrefix(s, "pipe:") }},
+		{statusFD, "the status socket or " + os.DevNull, func(s string) bool { return socket(s) || s == os.DevNull }},
+	}
+	if len(open) != len(want) {
+		return fmt.Errorf("inherited descriptors %v, want only %d", targets, len(want))
+	}
+	for _, w := range want {
+		if t, ok := open[w.fd]; !ok || !w.ok(t) {
+			return fmt.Errorf("descriptor %d is not %s: inherited %v", w.fd, w.role, targets)
+		}
 	}
 	return nil
 }
