@@ -287,7 +287,7 @@ func TestBesideFailedVerdict(t *testing.T) {
 		{"a stop", true, errors.Join(follow.ErrBusy, context.Canceled), Beside{}, false},
 		{"a refusal within its term", false, follow.ErrRefused, Beside{Stranding: true, Fails: 3}, false},
 		{"a refusal within its term after a crash", false, errors.Join(follow.ErrRefused, follow.ErrTried), Beside{Stranding: true, Fails: 3}, false},
-		{"unknown rules", false, settled(follow.ErrUpgrade), Beside{Fails: 3}, false},
+		{"unknown rules", false, settled(follow.ErrUpgrade), Beside{Stranding: true, Fails: 3}, false},
 		{"older than the trusting period", false, follow.ErrExpired, Beside{Stranding: true, Fails: 3}, false},
 		{"another block from every anchor", false, follow.ErrRoot, Beside{Stranding: true, Fails: 3}, false},
 		{"a skip after a crash", false, follow.ErrTried, Beside{Stranding: true, Fails: 3}, false},

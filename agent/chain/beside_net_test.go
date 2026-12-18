@@ -74,8 +74,8 @@ func TestAStartWhoseSwapCannotPutTheLedgerBackFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "a replacement of the ledger was cut short") || !strings.Contains(buf.String(), "started from a snapshot beside") || ch.Ledger.Height() != uint64(top) {
-		t.Fatalf("the start after a failed swap: ledger %d\n%s", ch.Ledger.Height(), buf.String())
+	if !strings.Contains(buf.String(), "a replacement of the ledger was cut short") || !strings.Contains(buf.String(), "started from a snapshot beside") || ch.Ledger.Height() != uint64(top) || ch.strandable {
+		t.Fatalf("the start after a failed swap: ledger %d, strandable %v\n%s", ch.Ledger.Height(), ch.strandable, buf.String())
 	}
 }
 
@@ -176,7 +176,7 @@ func TestAStartBesideWithTheClockBehindIsStrandable(t *testing.T) {
 	}
 }
 
-func TestAStartBesideOnUnknownRulesIsNotStrandable(t *testing.T) {
+func TestAStartBesideOnUnknownRulesIsStrandable(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
@@ -209,7 +209,7 @@ func TestAStartBesideOnUnknownRulesIsNotStrandable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ch.strandable || ch.Ledger.Height() == uint64(top) || !strings.Contains(buf.String(), "no ledger taken from a snapshot: it runs rules this release does not implement") {
+	if !ch.strandable || ch.fails != 1 || ch.Ledger.Height() == uint64(top) || !strings.Contains(buf.String(), "no ledger taken from a snapshot: it runs rules this release does not implement") {
 		t.Fatalf("a start beside the ledger on unknown rules: strandable %v, ledger %d\n%s", ch.strandable, ch.Ledger.Height(), buf.String())
 	}
 }
@@ -256,8 +256,8 @@ func TestRestartsBesideOnUnknownRulesTakeOneSnapshotPerTerm(t *testing.T) {
 		if err != nil {
 			t.Fatalf("start %d: %v\n%s", i, err, buf.String())
 		}
-		if ch.Ledger.Height() == uint64(top) {
-			t.Fatalf("start %d took a ledger under unknown rules", i)
+		if ch.Ledger.Height() == uint64(top) || !ch.strandable {
+			t.Fatalf("start %d took a ledger under unknown rules or cannot stop for its supervisor: strandable %v", i, ch.strandable)
 		}
 		return fmt.Sprintf("%d dials\n%s", dials.Load(), buf.String())
 	}

@@ -71,3 +71,56 @@ func TestUpgradeHoldsTheAgentOnUnknownRules(t *testing.T) {
 	}
 	n.stop()
 }
+
+func TestUpgradeHoldsAPoolMemberOnUnknownRules(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchortest.BuildTemp(t, "testrules2"), 1)
+	c.WaitHeight(0, 3)
+	pool := anchortest.Key(t, "ci")
+	m := newPoolMember(t, c, writeGenesis(t, &c.G), &pool, 100*time.Second)
+	m.cfg.Anchors = m.cfg.Anchors[:1]
+	m.start()
+	defer m.cancel()
+	within(t, 60*time.Second, "the member fresh", func() bool { return m.member.d.Status().Fresh })
+	for v := uint64(1); v <= fold.Rules; v++ {
+		h := uint64(c.WaitTime(0, c.Upgrade(0, v, v)))
+		within(t, 60*time.Second, fmt.Sprintf("the member past its switch to rules %d", v), func() bool {
+			st := m.member.d.Status()
+			if st.Code == "update" {
+				t.Fatalf("the member stopped at rules %d it implements: %s", v, st.Err)
+			}
+			return st.Height >= h && st.Fresh
+		})
+	}
+	c.Upgrade(0, fold.Rules+1, fold.Rules+1)
+	deadline := time.Now().Add(90 * time.Second)
+	for m.member.d.Status().Code != "update" && time.Now().Before(deadline) {
+		select {
+		case err := <-m.done:
+			t.Fatalf("the member stopped: %v", err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if m.member.d.Status().Code != "update" {
+		t.Fatal("no update code")
+	}
+	notAfter := time.Unix(int64(m.d.NotAfter), 0)
+	if time.Until(notAfter) < 5*time.Second {
+		t.Fatalf("the delegation ends %v after the update code; too close to tell a hold from an exit", time.Until(notAfter))
+	}
+	select {
+	case err := <-m.done:
+		t.Fatalf("the member stopped on unknown rules before its NotAfter: %v", err)
+	case <-time.After(time.Until(notAfter) - 2*time.Second):
+	}
+	select {
+	case err := <-m.done:
+		if err != nil || time.Now().Before(notAfter) {
+			t.Fatalf("the member stopped at %v with %v, NotAfter %v", time.Now(), err, notAfter)
+		}
+	case <-time.After(time.Until(notAfter) + 10*time.Second):
+		t.Fatal("the member holds on unknown rules past its NotAfter")
+	}
+}

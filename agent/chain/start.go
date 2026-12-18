@@ -135,8 +135,8 @@ func (s *Snapshot) besideFailed(stopped bool, err error, fails int, below uint64
 		s.Log.Warn("an earlier start refused this trusted block from a snapshot (the anchors signed another block at its height, it was older than the trusting period by this device's clock, or the snapshot ran rules this release does not implement and a new release is needed); no snapshot is taken before that refusal's term ends, the ledger stays below the trusted block, "+after, "ledger", below, "trusted", root.Height, "err", err, "failed", fails)
 		return Beside{Stranding: true, Fails: fails}, nil
 	case errors.Is(err, follow.ErrSettled):
-		s.Log.Warn("no ledger taken from a snapshot: it runs rules this release does not implement; the ledger stays below the trusted block and a new release is needed", "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
-		return Beside{Fails: fails}, nil
+		s.Log.Warn("no ledger taken from a snapshot: it runs rules this release does not implement; a new release is needed, the ledger stays below the trusted block, no snapshot is taken before the term of this refusal ends, "+after, "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
+		return Beside{Stranding: true, Fails: fails}, nil
 	case errors.Is(err, follow.ErrTried):
 		s.Log.Warn("the last attempt to take a ledger from a snapshot did not finish; this start keeps the ledger below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails)
 		return Beside{Stranding: true, Fails: fails}, nil

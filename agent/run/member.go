@@ -22,6 +22,7 @@ import (
 	"github.com/crn4/writ/agent/tunnel"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/roster"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/tun"
@@ -34,15 +35,16 @@ var (
 
 type Member struct {
 	plane
-	chain  *chain.Chain
-	fresh  func() bool
-	tun    *tunnel.Tunnel
-	bind   *reflex.Bind
-	d      *daemon.Daemon[nodeplan.Plan]
-	src    *member.Source
-	worker *member.Worker
-	mstats []tunnel.Stat
-	addr   netip.Addr
+	chain    *chain.Chain
+	fresh    func() bool
+	tun      *tunnel.Tunnel
+	bind     *reflex.Bind
+	d        *daemon.Daemon[nodeplan.Plan]
+	src      *member.Source
+	worker   *member.Worker
+	mstats   []tunnel.Stat
+	addr     netip.Addr
+	notAfter time.Time
 }
 
 func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Member, error) {
@@ -66,7 +68,7 @@ func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegat
 	if !bytes.Equal(ch.ChainID, d.ChainID) {
 		return nil, member.ErrChain
 	}
-	m := &Member{plane: plane{log: log, parent: parent}, chain: ch, fresh: ch.Gate.Fresh,
+	m := &Member{plane: plane{log: log, parent: parent}, chain: ch, fresh: ch.Gate.Fresh, notAfter: time.Unix(int64(min(d.NotAfter, 1<<62)), 0),
 		addr: netip.AddrFrom16(dataplane.MemberAddress(ch.Genesis.Params.NetworkPrefix, d.Pool.Bytes, d.Member.Bytes))}
 	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
@@ -195,6 +197,22 @@ func (m *Member) Run(ctx context.Context) error {
 	case err := <-done:
 		cancel()
 		<-left
+		if errors.Is(err, follow.ErrUpgrade) {
+			m.log.Error("the network runs rules this release does not implement; install a newer writ-agent", "err", err)
+			return m.hold(ctx)
+		}
 		return err
+	}
+}
+
+func (m *Member) hold(ctx context.Context) error {
+	t := time.NewTimer(time.Until(m.notAfter))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		m.log.Info("the delegation expired")
+		return nil
 	}
 }
