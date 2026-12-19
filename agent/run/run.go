@@ -473,6 +473,9 @@ func (a *Agent) endpoints(ctx context.Context) {
 			if err != nil {
 				a.log.Warn("endpoints", "err", err)
 			}
+			if learned := a.reach.Learned(&snap); len(learned) > 0 {
+				a.retryDirect(ctx, &snap, learned)
+			}
 			if errors.Is(err, reach.ErrNoAnswer) {
 				soon.Reset(retry.next())
 			} else {
@@ -502,7 +505,9 @@ func (a *Agent) endpoints(ctx context.Context) {
 				}
 			case <-direct.C:
 				if have {
-					a.retryDirect(ctx, &snap)
+					retries := a.reach.Relayed(&snap)
+					a.relayed.Store(int32(len(retries)))
+					a.retryDirect(ctx, &snap, retries)
 				}
 			case <-changes:
 				if !settling {
@@ -592,9 +597,7 @@ func (a *Agent) pingPeers(snap *reach.Snapshot) *reflex.Peers {
 	return p
 }
 
-func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot) {
-	retries := a.reach.Relayed(snap)
-	a.relayed.Store(int32(len(retries)))
+func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot, retries []reach.Retry) {
 	if len(retries) == 0 {
 		return
 	}

@@ -76,15 +76,22 @@ func childAgent(path string) {
 	self := &node{net: tnet, addr: addr}
 	self.serve(22)
 	if to := os.Getenv(dialEnv); to != "" {
-		go self.report(&node{addr: netip.MustParseAddr(to)})
+		go self.report(a, netip.MustParseAddr(to))
 	}
 	panic(a.Run(context.Background()))
 }
 
-func (n *node) report(to *node) {
+func (n *node) report(a *Agent, to netip.Addr) {
+	peer := &node{addr: to}
 	for {
-		if n.reaches(to, 22) {
-			fmt.Println("ok", time.Now().UnixNano())
+		if n.reaches(peer, 22) {
+			relayed := 0
+			for _, p := range a.Public().Peers {
+				if ip, err := netip.ParseAddr(p.IPv6); err == nil && ip == to && p.Relayed {
+					relayed = 1
+				}
+			}
+			fmt.Println("ok", time.Now().UnixNano(), relayed)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -805,8 +812,9 @@ func TestAgentsThroughRelay(t *testing.T) {
 		n.cfg.Anchors[0].Relay = via.String()
 		n.cfg.Endpoints.Advertise, n.cfg.Endpoints.Discover = nil, false
 	}
+	cli.cfg.Endpoints.Direct = config.Duration(time.Hour)
 	srv.start()
-	defer srv.stop()
+	defer func() { srv.stop() }()
 	cli.start()
 	defer cli.stop()
 	within(t, 60*time.Second, "fresh", func() bool { return srv.status().Fresh && cli.status().Fresh })
@@ -829,4 +837,23 @@ func TestAgentsThroughRelay(t *testing.T) {
 	submit(c, allow.Append(nil))
 	srv.serve(22)
 	within(t, 60*time.Second, "flow through the relay", func() bool { return cli.reaches(srv, 22) })
+	relayed := func() bool {
+		for _, p := range cli.agent.Public().Peers {
+			if p.IPv6 == srv.addr.String() {
+				return p.Relayed
+			}
+		}
+		t.Fatal("the server is not among the client's peers")
+		return false
+	}
+	if !relayed() {
+		t.Fatal("the client reached the server without its address")
+	}
+	srv.stop()
+	srv.cfg.Endpoints.Advertise = []string{netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), srv.cfg.Tunnel.ListenPort).String()}
+	srv.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
+	srv.start()
+	srv.serve(22)
+	within(t, 40*time.Second, "a direct path as soon as the server's address is learned", func() bool { return !relayed() })
+	within(t, 30*time.Second, "flow on the direct path", func() bool { return cli.reaches(srv, 22) && !relayed() })
 }

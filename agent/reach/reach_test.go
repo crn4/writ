@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -180,6 +181,7 @@ type fakeAnchor struct {
 	raw       []byte
 	err       error
 	block     bool
+	onQuery   func()
 }
 
 func (f *fakeAnchor) Publish(ctx context.Context, b []byte) error {
@@ -196,6 +198,9 @@ func (f *fakeAnchor) Publish(ctx context.Context, b []byte) error {
 func (f *fakeAnchor) Query(ctx context.Context, b []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	if f.onQuery != nil {
+		f.onQuery()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -557,7 +562,157 @@ func TestRotateThroughRelays(t *testing.T) {
 	if err := w.Round(context.Background(), snap, &Local{}); err != nil {
 		t.Fatal(err)
 	}
+	is(silent, relay.Target(r1, &sp.ID))
+	w.Direct(snap, sp.ID, ap("203.0.113.50:1"))
 	is(silent, "203.0.113.50:1")
+}
+
+type relayPair struct {
+	t      *testing.T
+	w      *Worker
+	an     *fakeAnchor
+	book   *Book
+	snap   *Snapshot
+	peer   *node
+	id     op.KeyID
+	at     time.Time
+	tx     uint64
+	last   time.Time
+	relay  string
+	direct []netip.AddrPort
+}
+
+func newRelayPair(t *testing.T) *relayPair {
+	self, peer := newNode(t, 1), newNode(t, 2)
+	seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1 := ap("192.0.2.1:26662")
+	p := &relayPair{t: t, an: &fakeAnchor{}, book: &Book{}, peer: peer, at: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		direct: []netip.AddrPort{ap("10.8.0.2:51820"), ap("203.0.113.1:51820")}}
+	s := &sets{got: map[[32]byte][]string{}}
+	p.w = New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 10 * time.Second, Session: 200 * time.Second,
+		Now: func() time.Time { return p.at }, Anchors: []Anchor{p.an}, Relays: []netip.AddrPort{r1}, Seq: seq, Book: p.book, Set: s.set,
+		Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+	pp := peer.peer(t)
+	p.id = pp.ID
+	p.relay = relay.Target(r1, &pp.ID)
+	p.snap = &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
+	p.round()
+	p.is(p.relay)
+	if rs := p.w.Learned(p.snap); len(rs) != 0 {
+		t.Fatalf("a round without a record asks for a direct retry: %+v", rs)
+	}
+	return p
+}
+
+func (p *relayPair) round() {
+	p.t.Helper()
+	if err := p.w.Round(context.Background(), p.snap, &Local{}); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *relayPair) record(seq uint64) {
+	p.t.Helper()
+	p.an.answer = []*endpoint.Record{p.peer.record(p.t, seq, chain, p.direct[0].String(), p.direct[1].String())}
+	p.round()
+}
+
+func (p *relayPair) is(want string) {
+	p.t.Helper()
+	if got, _ := p.book.Endpoint(&p.peer.wg); got != want {
+		p.t.Fatalf("endpoint %q, want %q", got, want)
+	}
+}
+
+func (p *relayPair) tick(after time.Duration) {
+	p.t.Helper()
+	p.at = p.at.Add(after)
+	p.tx += 148
+	e, _ := p.book.Endpoint(&p.peer.wg)
+	p.w.Rotate(p.snap, []Stat{{WireGuard: p.peer.wg, Last: p.last, Tx: p.tx, Relayed: strings.HasPrefix(e, relay.TargetPrefix)}})
+}
+
+func (p *relayPair) handshake(after time.Duration) {
+	p.at = p.at.Add(after)
+	p.last = p.at
+}
+
+func TestRelayPlaceholderStaysUntilAPong(t *testing.T) {
+	p := newRelayPair(t)
+	p.handshake(100 * time.Millisecond)
+	p.at = p.at.Add(1400 * time.Millisecond)
+	p.record(1)
+	p.is(p.relay)
+	if rs := p.w.Learned(p.snap); len(rs) != 1 || rs[0].ID != p.id || !slices.Equal(rs[0].Addrs, p.direct) {
+		t.Fatalf("a record for a relayed pair asks for %+v", rs)
+	}
+	if rs := p.w.Learned(p.snap); len(rs) != 0 {
+		t.Fatalf("the direct retry is asked for twice: %+v", rs)
+	}
+	if rs := p.w.Relayed(p.snap); len(rs) != 1 || rs[0].ID != p.id || !slices.Equal(rs[0].Addrs, p.direct) {
+		t.Fatalf("relayed %+v", rs)
+	}
+	for range 15 {
+		p.tick(10 * time.Second)
+	}
+	p.is(p.relay)
+	p.record(2)
+	if rs := p.w.Learned(p.snap); len(rs) != 0 {
+		t.Fatalf("a record with the same addresses asks for a direct retry: %+v", rs)
+	}
+	p.direct[0] = ap("10.8.0.3:51820")
+	p.record(3)
+	p.is(p.relay)
+	if rs := p.w.Learned(p.snap); len(rs) != 1 || !slices.Equal(rs[0].Addrs, p.direct) {
+		t.Fatalf("new addresses of a relayed pair ask for %+v", rs)
+	}
+	p.w.Direct(p.snap, p.id, p.direct[1])
+	p.is(p.direct[1].String())
+	p.record(4)
+	if rs := p.w.Learned(p.snap); len(rs) != 0 {
+		t.Fatalf("a record for a direct pair asks for a direct retry: %+v", rs)
+	}
+}
+
+func TestHandshakeBeforeANewTargetIsNotItsSession(t *testing.T) {
+	p := newRelayPair(t)
+	p.handshake(100 * time.Millisecond)
+	p.at = p.at.Add(1400 * time.Millisecond)
+	p.record(1)
+	p.w.Direct(p.snap, p.id, p.direct[0])
+	p.is(p.direct[0].String())
+	p.tick(time.Second)
+	p.is(p.direct[0].String())
+	p.tick(10 * time.Second)
+	p.is(p.direct[1].String())
+}
+
+func TestHandshakeAfterANewTargetIsItsSession(t *testing.T) {
+	p := newRelayPair(t)
+	p.handshake(100 * time.Millisecond)
+	p.at = p.at.Add(1400 * time.Millisecond)
+	p.record(1)
+	p.w.Direct(p.snap, p.id, p.direct[0])
+	p.handshake(time.Millisecond)
+	for range 15 {
+		p.tick(10 * time.Second)
+	}
+	p.is(p.direct[0].String())
+}
+
+func TestLaterHandshakeCountsWhateverTheWallClock(t *testing.T) {
+	p := newRelayPair(t)
+	p.record(1)
+	p.w.Direct(p.snap, p.id, p.direct[0])
+	p.tick(time.Second)
+	p.last = p.at.Add(-time.Hour)
+	for range 15 {
+		p.tick(10 * time.Second)
+	}
+	p.is(p.direct[0].String())
 }
 
 func TestRotateSkipsUnroutable(t *testing.T) {
@@ -821,4 +976,133 @@ func TestRotateStopsAfterAFullCircle(t *testing.T) {
 	is(known)
 	tick(5 * time.Second)
 	is(b)
+}
+
+func TestNewerRecordKeepsTheSessionClock(t *testing.T) {
+	p := newRelayPair(t)
+	p.record(1)
+	p.w.Direct(p.snap, p.id, p.direct[0])
+	p.handshake(time.Millisecond)
+	for range 15 {
+		p.tick(10 * time.Second)
+	}
+	p.record(2)
+	p.is(p.direct[0].String())
+	for range 8 {
+		p.tick(10 * time.Second)
+	}
+	p.is(p.direct[1].String())
+}
+
+func TestLearnedListsOnlyPairsWithNewAddresses(t *testing.T) {
+	p := newRelayPair(t)
+	other := newNode(t, 3)
+	op := other.peer(t)
+	p.snap.Peers = append(p.snap.Peers, op)
+	p.round()
+	p.an.answer = []*endpoint.Record{p.peer.record(t, 1, chain, p.direct[0].String()), other.record(t, 1, chain, "203.0.113.77:1")}
+	p.round()
+	if rs := p.w.Learned(p.snap); len(rs) != 2 {
+		t.Fatalf("learned %+v", rs)
+	}
+	p.an.answer = []*endpoint.Record{other.record(t, 2, chain, "203.0.113.78:1")}
+	p.round()
+	if rs := p.w.Learned(p.snap); len(rs) != 1 || rs[0].ID != op.ID || !slices.Equal(rs[0].Addrs, []netip.AddrPort{ap("203.0.113.78:1")}) {
+		t.Fatalf("learned %+v, want only the pair with new addresses", rs)
+	}
+	if rs := p.w.Relayed(p.snap); len(rs) != 2 {
+		t.Fatalf("relayed %+v", rs)
+	}
+}
+
+func TestDeadRelayLeftOnTheFirstTickAfterARecord(t *testing.T) {
+	p := newRelayPair(t)
+	for range 3 {
+		p.tick(10 * time.Second)
+	}
+	p.record(1)
+	p.is(p.relay)
+	p.tick(10 * time.Second)
+	p.is(p.direct[0].String())
+}
+
+func TestRemovedRelayIsLeftOnTheDeviceAtOnce(t *testing.T) {
+	p := newRelayPair(t)
+	p.tick(10 * time.Second)
+	r2, r3, r4, r5 := ap("192.0.2.2:26662"), ap("192.0.2.3:26662"), ap("192.0.2.4:26662"), ap("192.0.2.5:26662")
+	p.w.SetRelays([]netip.AddrPort{r2})
+	p.tick(time.Second)
+	p.is(relay.Target(r2, &p.id))
+	p.w.SetRelays([]netip.AddrPort{r3})
+	p.w.Relayed(p.snap)
+	p.is(relay.Target(r3, &p.id))
+	p.w.SetRelays([]netip.AddrPort{r4})
+	p.w.Direct(p.snap, p.id, p.direct[0])
+	p.is(relay.Target(r4, &p.id))
+	p.w.SetRelays([]netip.AddrPort{r5})
+	var during string
+	p.an.onQuery = func() { during, _ = p.book.Endpoint(&p.peer.wg) }
+	p.round()
+	if want := relay.Target(r5, &p.id); during != want {
+		t.Fatalf("endpoint during the round's query %q, want %q", during, want)
+	}
+}
+
+func TestPhoneStartKeepsTheWorkingKnownAddress(t *testing.T) {
+	for _, answered := range []bool{true, false} {
+		self, peer := newNode(t, 1), newNode(t, 2)
+		seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+		an, book := &fakeAnchor{}, &Book{}
+		known, other := ap("198.51.100.7:51820"), ap("198.51.100.8:51820")
+		s := &sets{got: map[[32]byte][]string{}}
+		w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 1, Switch: 10 * time.Second, Session: 200 * time.Second, Hold: 10 * time.Minute,
+			Now: func() time.Time { return at }, Anchors: []Anchor{an}, Seq: seq, Book: book, Set: s.set,
+			Log: slog.New(slog.DiscardHandler), Policy: Policy{Public: true, Network: network}})
+		pp := peer.peer(t)
+		pp.Known = known
+		snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Peers: []Peer{pp}}
+		handshake := at
+		at = at.Add(1500 * time.Millisecond)
+		rec := []*endpoint.Record{peer.record(t, 1, chain, known.String(), other.String())}
+		if answered {
+			an.answer = rec
+		}
+		if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+			t.Fatal(err)
+		}
+		an.answer = rec
+		var tx uint64
+		for i := range 12 {
+			if i == 3 {
+				if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tx += 148
+			w.Rotate(snap, []Stat{{WireGuard: peer.wg, Last: handshake, Tx: tx}})
+			if got, _ := book.Endpoint(&peer.wg); got != known.String() {
+				t.Fatalf("answered %v, tick %d (%v after the handshake): endpoint %q, the working %q was left", answered, i, at.Sub(handshake), got, known)
+			}
+			at = at.Add(2 * time.Second)
+		}
+	}
+}
+
+func TestHandshakeBeforeARelayChangeIsNotTheNewRelays(t *testing.T) {
+	p := newRelayPair(t)
+	p.record(1)
+	p.w.Learned(p.snap)
+	p.tick(10 * time.Second)
+	r2 := ap("192.0.2.2:26662")
+	p.w.SetRelays([]netip.AddrPort{r2})
+	p.tick(time.Second)
+	p.is(relay.Target(r2, &p.id))
+	p.last = p.at.Add(-500 * time.Millisecond)
+	p.tick(time.Second)
+	p.tick(10 * time.Second)
+	p.is(p.direct[0].String())
 }

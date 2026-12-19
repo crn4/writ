@@ -326,9 +326,9 @@ MUTANTS = {
     "reachNoRotate": [("agent/reach/reach.go", "b.cur, b.trying, b.set = i, time.Time{}, now", "b.trying, b.set = time.Time{}, now")],
     "reachRotatesFresh": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case false:")],
     "reachInheritsSession": [("agent/reach/reach.go", "case !b.seen.Before(b.set) && now.Sub(b.seen) < w.cfg.Session:", "case !b.seen.IsZero() && now.Sub(b.seen) < w.cfg.Session:")],
-    "reachForgetsLast": [("agent/reach/reach.go", ", last: b.last, seen: b.seen}", "}")],
+    "reachForgetsLast": [("agent/reach/reach.go", ", last: b.last, seen: b.seen, tick: b.tick}", "}")],
     "reachZeroIsHandshake": [("agent/reach/reach.go", "\t\t\tif st.Last.IsZero() {\n\t\t\t\tb.seen = time.Time{}\n\t\t\t}\n", "")],
-    "reachWallClock": [("agent/reach/reach.go", "\t\t\tb.last, b.seen = st.Last, now\n", "\t\t\tb.last, b.seen = st.Last, st.Last\n")],
+    "reachWallClock": [("agent/reach/reach.go", "\t\t\t\tb.seen = now\n", "\t\t\t\tb.seen = st.Last\n")],
     "reachRotatesIdle": [("agent/reach/reach.go", "\t\tcase !sent:\n", "\t\tcase !sent && false:\n")],
     "reachRotatesEarly": [("agent/reach/reach.go", "now.Sub(b.trying) >= w.cfg.Switch", "true")],
     "reachResetsCursor": [("agent/reach/reach.go", "if ok && b.cur < b.n && a == b.addr() {", "if false && a == b.addr() {")],
@@ -385,7 +385,7 @@ MUTANTS = {
     "pingNoRate": [("agent/reflex/ping.go", "if !ok || !b.pong.take(time.Now()) {", "if !ok {")],
     "reachDirectAnyAddr": [("agent/reach/reach.go", "\t\tif b.addrs[i] != a {\n\t\t\tcontinue", "\t\tif false {\n\t\t\tcontinue")],
     "reachNoRelayForSilent": [("agent/reach/reach.go", "if !ok && (p.Known.IsValid() || len(w.relays) > 0) {", "if !ok && p.Known.IsValid() {")],
-    "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if false && ok && b.cur >= b.n && b.n > 0 {")],
+    "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n {", "if false && ok && b.cur >= b.n {")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
     "runNoRegister": [("agent/run/run.go", "\t\t\ta.register(ctx)\n", "")],
     "netwatchNoCoalesce": [("agent/netwatch/netwatch.go", "\t\tselect {\n\t\tcase ch <- struct{}{}:\n\t\tdefault:\n\t\t}\n", "\t\tch <- struct{}{}\n")],
@@ -400,7 +400,24 @@ MUTANTS = {
     "pingNoTime": [("agent/reflex/ping.go", "d > peers.Window || d < -peers.Window {", "false && d > peers.Window {")],
     "reachIgnoresRoaming": [("agent/reach/reach.go", "b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n", "b.tx, b.roamed = st.Tx, false && st.Relayed")],
     "reachDirectNoForce": [("agent/reach/reach.go", "\t\tif same {\n", "\t\tif false && same {\n")],
-    "reachKeepsRelayWithoutRecord": [("agent/reach/reach.go", "if ok && b.cur >= b.n && b.n > 0 {", "if ok && b.cur >= b.n {")],
+    "reachLeavesRelayPlaceholder": [("agent/reach/reach.go", "if ok && b.cur >= b.n {", "if ok && b.cur >= b.n && b.n > 0 {")],
+    "reachNoRetryAfterRecord": [("agent/reach/reach.go", "\t\ts.probe = b.probe || !kept && s.cur >= s.n && s.n > 0\n", "\t\ts.probe = b.probe\n")],
+    "reachRetryEveryRecord": [("agent/reach/reach.go", "s.probe = b.probe || !kept && s.cur", "s.probe = b.probe || s.cur")],
+    "reachProbesEveryRelayed": [("agent/reach/reach.go", "if !ok || !b.probe {", "if !ok {")],
+    "reachLearnedKeepsProbe": [("agent/reach/reach.go", "\t\tb.probe = false\n", "")],
+    "reachKnownBornSwitched": [("agent/reach/reach.go", "\t\tif !ok && p.Known.IsValid() {\n\t\t\ts.set = time.Time{}\n\t\t}\n", "")],
+    "reachKnownStubSwitched": [("agent/reach/reach.go", "b.addrs[0], b.n, b.set = p.Known, 1, time.Time{}", "b.addrs[0], b.n = p.Known, 1")],
+    "reachSyncOwnClock": [("agent/reach/reach.go", "\tnow := w.cfg.Now()\n\tchanged := w.sync(now)\n", "\tchanged := w.sync(w.cfg.Now().Add(-time.Second))\n\tnow := w.cfg.Now()\n")],
+    "reachRelayDropsTrying": [("agent/reach/reach.go", "s.cur, s.trying, s.set = s.n+b.cur-b.n, b.trying, b.set", "s.cur, s.set = s.n+b.cur-b.n, b.set")],
+    "reachSyncNotAppliedRotate": [("agent/reach/reach.go", "\tchanged := w.sync(now)\n", "\tchanged := w.sync(now) && false\n")],
+    "reachSyncNotAppliedRound": [("agent/reach/reach.go", "\tif w.sync(w.cfg.Now()) {\n\t\tw.apply(snap)\n\t}\n\tclear(w.routes)", "\tw.sync(w.cfg.Now())\n\tclear(w.routes)")],
+    "reachSyncNotAppliedRelayed": [("agent/reach/reach.go", "\tif w.sync(w.cfg.Now()) {\n\t\tw.apply(snap)\n\t}\n\tvar out []Retry", "\tw.sync(w.cfg.Now())\n\tvar out []Retry")],
+    "reachSyncNotAppliedDirect": [("agent/reach/reach.go", "\tif w.sync(w.cfg.Now()) {\n\t\tw.apply(snap)\n\t}\n\tb, ok := w.best[id]", "\tw.sync(w.cfg.Now())\n\tb, ok := w.best[id]")],
+    "runNoProbeAfterRound": [("agent/run/run.go", "\t\t\tif learned := a.reach.Learned(&snap); len(learned) > 0 {\n\t\t\t\ta.retryDirect(ctx, &snap, learned)\n\t\t\t}\n", "\t\t\ta.reach.Learned(&snap)\n")],
+    "reachCountsEarlyHandshake": [("agent/reach/reach.go", "if b.tick.After(b.set) || !st.Last.Before(b.set) {", "if true {")],
+    "reachFirstTickBlind": [("agent/reach/reach.go", "if b.tick.After(b.set) || !st.Last.Before(b.set) {", "if b.tick.After(b.set) {")],
+    "reachWallClockEveryTick": [("agent/reach/reach.go", "if b.tick.After(b.set) || !st.Last.Before(b.set) {", "if !st.Last.Before(b.set) {")],
+    "reachNoTick": [("agent/reach/reach.go", "\t\tb.tick = now\n", "")],
     "reflexRelayAnyVia": [("agent/reflex/relay.go", "\te, ok := (*m)[relayKey{unmap(source(*ep)), *id}]\n", "\tvar e *relayEndpoint\n\tok = false\n\tfor k, x := range *m {\n\t\tif k.peer == *id {\n\t\t\te, ok = x, true\n\t\t}\n\t}\n")],
     "reachReflexiveIgnored": [("agent/reach/reach.go", "\tif l.Reflexive.IsValid() {\n\t\tadd(l.Reflexive)", "\tif false {\n\t\tadd(l.Reflexive)")],
     "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
@@ -707,8 +724,8 @@ PACKAGES.update({name: "agent/relayd:Test(Forwards|Refuses|Challenge|Session|Rev
 PACKAGES.update({name: "./relay/" for name in ("relayAnySize", "relayAnyType", "relayNoMax", "relayNoMin", "relayNoDomain", "relayNoNonce", "relayHelloPadding")})
 PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "reflexRelayOwnMax", "pingNoTime", "reflexRelayAnyVia", "reflexRelayAnySender", "reflexRelayNoHeader", "reflexRelayKeepsHeader", "reflexPassesJunk", "reflexRegisterAnyAck", "pingAnyTarget", "pingNoVerify", "pingNoRate")})
-PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachKeepsRelayWithoutRecord", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
-PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay"})
+PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachLeavesRelayPlaceholder", "reachNoRetryAfterRecord", "reachRetryEveryRecord", "reachProbesEveryRelayed", "reachLearnedKeepsProbe", "reachRelayDropsTrying", "reachKnownBornSwitched", "reachKnownStubSwitched", "reachSyncOwnClock", "reachSyncNotAppliedRotate", "reachSyncNotAppliedRound", "reachSyncNotAppliedRelayed", "reachSyncNotAppliedDirect", "reachCountsEarlyHandshake", "reachFirstTickBlind", "reachWallClockEveryTick", "reachNoTick", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor")})
+PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay", "runNoProbeAfterRound": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
 PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
 PACKAGES.update({"reflectorNameAllowed": "agent/config:Test.*", "tunnelNoKick": "agent/tunnel:TestSetEndpoint.*", "tunnelNoKeepalive": "agent/tunnel:TestSetEndpoint.*", "tunnelNoSecondKick": "agent/tunnel:TestSetEndpoint.*", "reachForgetsLast": "agent/reach:Test.*", "reachZeroIsHandshake": "agent/reach:Test.*", "tunnelKeepaliveWithoutEndpoint": "agent/tunnel:Test.*"})
@@ -2797,14 +2814,14 @@ BAR_MUTANTS = {
     "runUnroutableAnyErrno": [("agent/reach/route.go", "errors.Is(err, syscall.ENETUNREACH) || ", "err != nil || ")],
     "reachPrivateForPublic": [("agent/reach/reach.go", " || p.Public && ip.IsPrivate()", "")],
     "reachKnownNotFirst": [("agent/reach/reach.go", "\t\tif p.Known.IsValid() {\n\t\t\tadd(p.Known)\n\t\t}\n", "")],
-    "reachKnownNotSeeded": [("agent/reach/reach.go", "\t\t\tif p.Known.IsValid() {\n\t\t\t\tb.addrs[0], b.n = p.Known, 1\n\t\t\t}\n", "")],
+    "reachKnownNotSeeded": [("agent/reach/reach.go", "\t\t\tif p.Known.IsValid() {\n\t\t\t\tb.addrs[0], b.n, b.set = p.Known, 1, time.Time{}\n\t\t\t}\n", "")],
     "phoneAgainWaits": [("agent/mobile/server.go", "\tif again {\n\t\tl.next, l.wait = time.Time{}, 0\n\t}\n", "")],
     "phoneIdleIsSilent": [("agent/mobile/server.go", "\treturn st.Tx > tx && (", "\treturn (")],
     "phoneFailedNotRetried": [("agent/mobile/server.go", " || again || l.failed) &&", " || again) &&")],
     "phoneSilenceNoBackoff": [("agent/mobile/server.go", "\tif ok && !silent {", "\tif ok {")],
     "reachCircleNeverParks": [("agent/reach/reach.go", "if b.moves++; w.cfg.Hold > 0 && b.moves >= t {", "if b.moves++; false {")],
     "reachParkedMoves": [("agent/reach/reach.go", "\tif !b.parked.IsZero() {\n\t\treturn false\n\t}\n", "")],
-    "reachParkKeptOnNewList": [("agent/reach/reach.go", "if ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n]) {", "if ok && slices.Equal(s.addrs[:0], b.addrs[:0]) {")],
+    "reachParkKeptOnNewList": [("agent/reach/reach.go", "kept := ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n])", "kept := ok && slices.Equal(s.addrs[:0], b.addrs[:0])")],
     "reachParkForever": [("agent/reach/reach.go", "\t\tif !b.parked.IsZero() && now.Sub(b.parked) >= w.cfg.Hold {\n\t\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\t}\n", "")],
     "reachHandshakeKeepsPark": [("agent/reach/reach.go", "b.trying, b.moves, b.parked = time.Time{}, 0, time.Time{}", "b.trying = time.Time{}")],
     "reachUnparkNothing": [("agent/reach/reach.go", "\t\tb.moves, b.parked, b.trying = 0, time.Time{}, time.Time{}\n\t\tw.best[id] = b\n", "\t\t_, _ = id, b\n")],
@@ -3496,7 +3513,7 @@ MUTANTS["trustPeriodUnbounded"] = [("agent/config/config.go", " !TrustWithinTenu
 PACKAGES["trustPeriodUnbounded"] = "agent/config:Test.*"
 
 MUTANTS["relayIndexNotReset"] = [("agent/reach/reach.go", "\tfor id, b := range w.best {\n\t\tif b.cur < b.n {\n\t\t\tcontinue\n\t\t}\n\t\tif j := slices.Index(", "\tfor id, b := range w.best {\n\t\tif true {\n\t\t\tcontinue\n\t\t}\n\t\tif j := slices.Index(")]
-MUTANTS["relaysNotSwapped"] = [("agent/reach/reach.go", "\tif p == w.taken {\n\t\treturn\n\t}", "\tif p == w.taken || w.taken != nil {\n\t\treturn\n\t}")]
+MUTANTS["relaysNotSwapped"] = [("agent/reach/reach.go", "\tif p == w.taken {\n\t\treturn false\n\t}", "\tif p == w.taken || w.taken != nil {\n\t\treturn false\n\t}")]
 MUTANTS["reachAnchorsStatic"] = [("agent/reach/reach.go", "\ta := slices.Clone(anchors)\n\tw.anchors.Store(&a)", "\ta := slices.Clone(anchors)\n\tw.anchors.CompareAndSwap(nil, &a)")]
 PACKAGES.update({name: "agent/reach:TestAnchorsAndRelaysSwap" for name in ("relayIndexNotReset", "relaysNotSwapped", "reachAnchorsStatic")})
 MUTANTS["agentRelaysStatic"] = [("agent/run/run.go", "\ta.relays.Store(&relays)\n", "\ta.relays.CompareAndSwap(nil, &relays)\n")]

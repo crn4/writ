@@ -252,7 +252,9 @@ type seen struct {
 	set    time.Time
 	last   time.Time
 	seen   time.Time
+	tick   time.Time
 	roamed bool
+	probe  bool
 }
 
 func (s *seen) addr() netip.AddrPort {
@@ -315,7 +317,7 @@ func New(cfg Config) *Worker {
 	w := &Worker{cfg: cfg, best: map[op.KeyID]seen{}, routes: map[netip.AddrPort]bool{}}
 	w.SetAnchors(cfg.Anchors)
 	w.SetRelays(cfg.Relays)
-	w.sync()
+	w.sync(cfg.Now())
 	return w
 }
 
@@ -329,14 +331,14 @@ func (w *Worker) SetRelays(relays []netip.AddrPort) {
 	w.next.Store(&r)
 }
 
-func (w *Worker) sync() {
+func (w *Worker) sync(now time.Time) bool {
 	p := w.next.Load()
 	if p == w.taken {
-		return
+		return false
 	}
+	moved := false
 	old := w.relays
 	w.taken, w.relays = p, *p
-	now := w.cfg.Now()
 	for id, b := range w.best {
 		if b.cur < b.n {
 			continue
@@ -353,18 +355,23 @@ func (w *Worker) sync() {
 			b.cur = 0
 		default:
 			delete(w.best, id)
+			moved = true
 			continue
 		}
 		b.trying, b.set, b.moves, b.parked = time.Time{}, now, 0, time.Time{}
 		w.best[id] = b
+		moved = true
 	}
+	return moved
 }
 
 func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
 	if snap.Height == 0 {
 		return ErrNoHead
 	}
-	w.sync()
+	if w.sync(w.cfg.Now()) {
+		w.apply(snap)
+	}
 	clear(w.routes)
 	var errs []error
 	if cands := w.cfg.Policy.Candidates(snap.Port, l); len(cands) > 0 {
@@ -461,7 +468,7 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 		if ok && r.Seq <= b.seq || !r.Verify(&p.Key, w.cfg.ChainID, nil) {
 			return
 		}
-		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, sent: b.sent, last: b.last, seen: b.seen}
+		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, sent: b.sent, last: b.last, seen: b.seen, tick: b.tick}
 		add := func(a netip.AddrPort) {
 			if ok && b.cur < b.n && a == b.addr() {
 				s.cur, s.trying, s.set = s.n, b.trying, b.set
@@ -477,15 +484,20 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 				add(a)
 			}
 		}
-		if ok && b.cur >= b.n && b.n > 0 {
+		if ok && b.cur >= b.n {
 			s.cur, s.trying, s.set = s.n+b.cur-b.n, b.trying, b.set
 		}
+		if !ok && p.Known.IsValid() {
+			s.set = time.Time{}
+		}
 		s.roamed = b.roamed
-		if ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n]) {
+		kept := ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n])
+		if kept {
 			s.moves, s.parked = b.moves, b.parked
 		} else if ok && !b.parked.IsZero() {
 			s.trying = time.Time{}
 		}
+		s.probe = b.probe || !kept && s.cur >= s.n && s.n > 0
 		if w.targets(&s) == 0 {
 			return
 		}
@@ -503,7 +515,7 @@ func (w *Worker) apply(snap *Snapshot) {
 		if !ok && (p.Known.IsValid() || len(w.relays) > 0) {
 			b, ok = seen{set: w.cfg.Now()}, true
 			if p.Known.IsValid() {
-				b.addrs[0], b.n = p.Known, 1
+				b.addrs[0], b.n, b.set = p.Known, 1, time.Time{}
 			}
 		}
 		if ok {
@@ -525,9 +537,8 @@ func (w *Worker) apply(snap *Snapshot) {
 func (w *Worker) Relevant(ifcs []Interface) []Interface { return w.cfg.Policy.Relevant(ifcs) }
 
 func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
-	w.sync()
 	now := w.cfg.Now()
-	changed := false
+	changed := w.sync(now)
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
 		b, ok := w.best[p.ID]
@@ -538,7 +549,10 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		sent := st.Tx > b.tx
 		b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n
 		if st.Last != b.last {
-			b.last, b.seen = st.Last, now
+			if b.tick.After(b.set) || !st.Last.Before(b.set) {
+				b.seen = now
+			}
+			b.last = st.Last
 			if st.Last.IsZero() {
 				b.seen = time.Time{}
 			}
@@ -560,6 +574,7 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		if sent {
 			b.sent = now
 		}
+		b.tick = now
 		w.best[p.ID] = b
 	}
 	if changed {
@@ -623,8 +638,27 @@ type Retry struct {
 	Addrs []netip.AddrPort
 }
 
+func (w *Worker) Learned(snap *Snapshot) []Retry {
+	var out []Retry
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		b, ok := w.best[p.ID]
+		if !ok || !b.probe {
+			continue
+		}
+		b.probe = false
+		w.best[p.ID] = b
+		if b.cur >= b.n && b.n > 0 {
+			out = append(out, Retry{ID: p.ID, Addrs: b.addrs[:b.n:b.n]})
+		}
+	}
+	return out
+}
+
 func (w *Worker) Relayed(snap *Snapshot) []Retry {
-	w.sync()
+	if w.sync(w.cfg.Now()) {
+		w.apply(snap)
+	}
 	var out []Retry
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
@@ -636,7 +670,9 @@ func (w *Worker) Relayed(snap *Snapshot) []Retry {
 }
 
 func (w *Worker) Direct(snap *Snapshot, id op.KeyID, a netip.AddrPort) {
-	w.sync()
+	if w.sync(w.cfg.Now()) {
+		w.apply(snap)
+	}
 	b, ok := w.best[id]
 	if !ok || b.cur < b.n && !b.roamed {
 		return

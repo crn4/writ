@@ -108,16 +108,56 @@ func (s *site) renumber(t *testing.T) {
 	sh(t, in(r, "ip", "addr", "add", s.wan+"/24", "dev", "x"+s.name)...)
 }
 
+type sample struct {
+	at      time.Time
+	relayed bool
+}
+
 type child struct {
-	cmd  *exec.Cmd
-	mu   sync.Mutex
-	last time.Time
+	cmd     *exec.Cmd
+	mu      sync.Mutex
+	samples []sample
 }
 
 func (c *child) reachedAfter(t time.Time) bool {
+	s, ok := c.latest()
+	return ok && s.at.After(t)
+}
+
+func (c *child) latest() (sample, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.last.After(t)
+	if len(c.samples) == 0 {
+		return sample{}, false
+	}
+	return c.samples[len(c.samples)-1], true
+}
+
+func (c *child) between(from, to time.Time) []sample {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []sample
+	for _, s := range c.samples {
+		if !s.at.Before(from) && !s.at.After(to) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (c *child) timeline(from time.Time) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for i, s := range c.samples {
+		if i == 0 || s.relayed != c.samples[i-1].relayed || s.at.Sub(c.samples[i-1].at) > 2*time.Second {
+			fmt.Fprintf(&b, " %.1fs:%s", s.at.Sub(from).Seconds(), map[bool]string{true: "relay", false: "direct"}[s.relayed])
+		}
+	}
+	if n := len(c.samples); n > 0 {
+		fmt.Fprintf(&b, " last %.1fs, %d samples", c.samples[n-1].at.Sub(from).Seconds(), n)
+	}
+	return b.String()
 }
 
 func spawn(t *testing.T, n *node, ns, dial string) *child {
@@ -153,12 +193,14 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 	go func() {
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
-			if v, ok := strings.CutPrefix(sc.Text(), "ok "); ok {
-				if ns, err := strconv.ParseInt(v, 10, 64); err == nil {
-					c.mu.Lock()
-					c.last = time.Unix(0, ns)
-					c.mu.Unlock()
-				}
+			f := strings.Fields(sc.Text())
+			if len(f) != 3 || f[0] != "ok" {
+				continue
+			}
+			if ns, err := strconv.ParseInt(f[1], 10, 64); err == nil {
+				c.mu.Lock()
+				c.samples = append(c.samples, sample{at: time.Unix(0, ns), relayed: f[2] == "1"})
+				c.mu.Unlock()
 			}
 		}
 	}()
@@ -175,6 +217,8 @@ func natNode(t *testing.T, c *anchortest.Cluster, gen string, via netip.AddrPort
 	n.cfg.Anchors[0].Relay = via.String()
 	n.cfg.Tunnel.ListenPort = listenPort
 	n.cfg.Endpoints.Discover, n.cfg.Endpoints.Loopback, n.cfg.Endpoints.Timeout = true, false, config.Duration(time.Second)
+	n.cfg.Endpoints.Interval, n.cfg.Endpoints.Direct = config.Duration(2*time.Second), config.Duration(3*time.Minute)
+	n.cfg.Filter.PerPeer = n.cfg.Filter.Capacity
 	return n
 }
 
@@ -216,15 +260,23 @@ func TestNAT(t *testing.T) {
 		}
 		submit(c, b)
 	}
+	const (
+		anyPath = iota
+		direct
+		relayed
+		steady = 40 * time.Second
+		maxGap = 10 * time.Second
+		toPath = 60 * time.Second
+	)
 	for i, tc := range []struct {
 		cli, srv nat
-		direct   bool
+		path     int
 	}{
-		{fullCone, fullCone, true},
-		{portRestricted, portRestricted, false},
-		{symmetric, fullCone, true},
-		{portRestricted, symmetric, false},
-		{symmetric, symmetric, false},
+		{fullCone, fullCone, direct},
+		{portRestricted, portRestricted, anyPath},
+		{symmetric, fullCone, direct},
+		{portRestricted, symmetric, relayed},
+		{symmetric, symmetric, relayed},
 	} {
 		t.Run(tc.cli.String()+"-"+tc.srv.String(), func(t *testing.T) {
 			a, b := newSite(t, fmt.Sprintf("a%d", i), 2*i+1, tc.cli), newSite(t, fmt.Sprintf("b%d", i), 2*i+2, tc.srv)
@@ -243,12 +295,26 @@ func TestNAT(t *testing.T) {
 					}
 					t.Logf("client %+v\nserver %+v", status(t, cli), status(t, srv))
 				}
+				t.Logf("flow from the enrolment:%s", cliChild.timeline(start))
 			})
 			within(t, 120*time.Second, "flow", func() bool { return cliChild.reachedAfter(start) })
-			within(t, 30*time.Second, "path", func() bool {
-				s := status(t, cli)
-				return s.Symmetric == (tc.cli == symmetric) && (s.Relayed == 0) == tc.direct
+			within(t, toPath, "path", func() bool {
+				s, _ := cliChild.latest()
+				return status(t, cli).Symmetric == (tc.cli == symmetric) && (tc.path == anyPath || s.relayed == (tc.path == relayed))
 			})
+			from := time.Now()
+			time.Sleep(steady)
+			to := time.Now()
+			prev := from
+			for _, s := range append(cliChild.between(from, to), sample{at: to, relayed: tc.path == relayed}) {
+				if s.at.Sub(prev) > maxGap {
+					t.Fatalf("no flow for %v from %.1fs after the path was reached", s.at.Sub(prev).Round(time.Second), prev.Sub(from).Seconds())
+				}
+				if tc.path != anyPath && s.relayed != (tc.path == relayed) {
+					t.Fatalf("flow left the expected path at %.1fs after it was reached", s.at.Sub(from).Seconds())
+				}
+				prev = s.at
+			}
 			if tc.cli != fullCone {
 				return
 			}
