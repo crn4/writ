@@ -3,7 +3,6 @@ package relayd
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"log/slog"
 	"net"
 	"time"
@@ -92,7 +91,7 @@ func (r *Relay) Run(ctx context.Context) error {
 	err := r.d.Run(ctx)
 	r.conn.Close()
 	<-done
-	if errors.Is(err, follow.ErrUpgrade) {
+	if follow.Holds(err) {
 		r.log.Error("the network runs rules this release does not implement; install a newer writ-relay", "err", err)
 		<-ctx.Done()
 		return ctx.Err()

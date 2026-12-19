@@ -840,7 +840,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		<-done
 	}()
 	err := a.d.Run(ctx)
-	if errors.Is(err, follow.ErrUpgrade) {
+	if follow.Holds(err) {
 		a.log.Error("the network runs rules this release does not implement; install a newer writ-agent", "err", err)
 		<-ctx.Done()
 		return ctx.Err()

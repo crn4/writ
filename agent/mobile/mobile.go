@@ -784,6 +784,7 @@ func (c *Core) Status() Status {
 	if refusal != nil {
 		st.Refusal, st.Code = refusal.Error(), refusedCode(refusal)
 	}
+	st.Code, st.Error = follow.WithUpgrade(st.Code, st.Error, c.NeedsUpdate())
 	if h := c.head.Load(); h != nil {
 		st.Trusted, st.TrustedHash = h.Height, hex.EncodeToString(h.Hash[:])
 	}

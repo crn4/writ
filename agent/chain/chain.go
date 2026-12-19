@@ -217,7 +217,7 @@ func (c *Chain) checkStranded() error {
 }
 
 func (c *Chain) evidence() bool {
-	return c.below.Load() || c.Gate.Unknown()
+	return c.below.Load() || c.upgrade.Load() || c.Gate.Unknown()
 }
 
 func (c *Chain) Stranding() (fails int, stopsAt int64) {

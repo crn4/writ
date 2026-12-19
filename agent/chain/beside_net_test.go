@@ -214,6 +214,72 @@ func TestAStartBesideOnUnknownRulesIsStrandable(t *testing.T) {
 	}
 }
 
+func TestANodeBelowUnknownRulesWhoseAnchorsKeepTheBlocksShowsItAndStops(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs a CometBFT anchor")
+	}
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c.WaitHeight(0, 3)
+	gb, err := genesis.Marshal(&c.G)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 2, hex.EncodeToString(c.BlockHash(0, 2)), false
+	d.Light.RetryPause, d.Light.RetryMax = config.Duration(10*time.Millisecond), config.Duration(20*time.Millisecond)
+	d.Light.StrandedPause, d.Light.StrandedPauseMax = config.Duration(time.Second), config.Duration(2*time.Second)
+	p := Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: c.URL(0)}}, Light: d.Light, Freshness: d.Freshness}
+	if _, err := Open(context.Background(), p, slog.New(slog.DiscardHandler)); err != nil {
+		t.Fatal(err)
+	}
+	for v := uint64(1); v <= fold.Rules+1; v++ {
+		c.WaitTime(0, c.Upgrade(0, v, v))
+	}
+	c.WaitHeight(0, c.Height(0)+3)
+	top := c.Height(0) - 1
+	p.Light.Snapshot, p.Light.TrustHeight, p.Light.TrustHash = true, top, hex.EncodeToString(c.BlockHash(0, top))
+	var buf bytes.Buffer
+	ch, err := Open(context.Background(), p, slog.New(slog.NewTextHandler(&buf, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ch.strandable || ch.NeedsUpdate() || ch.Ledger.Height() >= uint64(top) {
+		t.Fatalf("the start: strandable %v, needs an update %v, ledger %d\n%s", ch.strandable, ch.NeedsUpdate(), ch.Ledger.Height(), buf.String())
+	}
+	anchors, err := gate.Anchors(ch.Ledger.State())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stopsAt int64
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		ch.Round(context.Background(), anchors, ch.Ledger.Height)
+		_, err := ch.Step(context.Background())
+		if _, at := ch.Stranding(); at != 0 {
+			stopsAt = at
+		}
+		if errors.Is(err, follow.ErrUpgrade) {
+			t.Fatalf("a step gave the unknown rules as its error: %v", err)
+		}
+		if errors.Is(err, follow.ErrStranded) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no stop: step %v, needs an update %v, stop at %d\n%s", err, ch.NeedsUpdate(), stopsAt, buf.String())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if st, _ := ch.Pinned.Standing(); st != follow.Pending || !ch.NeedsUpdate() || stopsAt == 0 || ch.Ledger.Height() >= uint64(top) ||
+		!strings.Contains(buf.String(), "run rules this release does not implement; install a newer writ") {
+		t.Fatalf("the stop: standing %v, needs an update %v, stop at %d, ledger %d\n%s", st, ch.NeedsUpdate(), stopsAt, ch.Ledger.Height(), buf.String())
+	}
+}
+
 func TestRestartsBesideOnUnknownRulesTakeOneSnapshotPerTerm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")

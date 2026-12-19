@@ -634,10 +634,24 @@ MUTANTS.update({
     "cliUpgradeOpAt": [("cli/ops.go", "op.Upgrade{Version: *version, At: t}", "op.Upgrade{Version: *version, At: t + 1}")],
     "cliSubmitNoRegate": [("cli/chain.go", "\t\t\t\terr = e.anchorsImplement(l, p.d.Op.Body.Upgrade.Version)", "\t\t\t\terr = nil")],
     "cliSubmitNoLead": [("cli/chain.go", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now()+upgradeMinLead {", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now() {")],
-    "agentNoHoldOnRules": [("agent/run/run.go", "\tif errors.Is(err, follow.ErrUpgrade) {\n\t\ta.log.Error(", "\tif errors.Is(err, follow.ErrUpgrade) && false {\n\t\ta.log.Error(")],
-    "relayNoHoldOnRules": [("agent/relayd/run.go", "\tif errors.Is(err, follow.ErrUpgrade) {\n\t\tr.log.Error(", "\tif errors.Is(err, follow.ErrUpgrade) && false {\n\t\tr.log.Error(")],
-    "memberHoldPastNotAfter": [("agent/run/member.go", "\tt := time.NewTimer(time.Until(m.notAfter))\n", "\tt := time.NewTimer(time.Until(m.notAfter) + time.Hour)\n")],
-    "memberNoHoldOnRules": [("agent/run/member.go", "\t\tif errors.Is(err, follow.ErrUpgrade) {\n\t\t\tm.log.Error(", "\t\tif errors.Is(err, follow.ErrUpgrade) && false {\n\t\t\tm.log.Error(")],
+    "agentNoHoldOnRules": [("agent/run/run.go", "\tif follow.Holds(err) {\n\t\ta.log.Error(", "\tif follow.Holds(err) && false {\n\t\ta.log.Error(")],
+    "relayNoHoldOnRules": [("agent/relayd/run.go", "\tif follow.Holds(err) {\n\t\tr.log.Error(", "\tif follow.Holds(err) && false {\n\t\tr.log.Error(")],
+    "memberHoldPastNotAfter": [("agent/run/member.go", "\tfor m.wall().Before(m.notAfter) {\n", "\tfor m.wall().Before(m.notAfter.Add(time.Hour)) {\n")],
+    "memberHoldReadsTheClockOnce": [("agent/run/member.go", "\tfor m.wall().Before(m.notAfter) {\n", "\tfor at := m.wall(); at.Before(m.notAfter); {\n")],
+    "memberNoHoldOnRules": [("agent/run/member.go", "\t\tif follow.Holds(err) {\n\t\t\tm.log.Error(", "\t\tif follow.Holds(err) && false {\n\t\t\tm.log.Error(")],
+    "holdsOnAnyFatal": [("follow/follow.go", "\tcase errors.Is(err, ErrStranded), errors.Is(err, ErrExpired), errors.Is(err, ErrRoot):\n\t\treturn false\n\t}\n\treturn errors.Is(err, ErrUpgrade)\n", "\t}\n\treturn Fatal(err)\n")],
+    "holdsWhenStranded": [("follow/follow.go", "\tcase errors.Is(err, ErrStranded), errors.Is(err, ErrExpired), errors.Is(err, ErrRoot):\n", "\tcase errors.Is(err, ErrExpired), errors.Is(err, ErrRoot):\n")],
+    "upgradeNotEvidence": [("agent/chain/chain.go", "\treturn c.below.Load() || c.upgrade.Load() || c.Gate.Unknown()\n", "\treturn c.below.Load() || c.Gate.Unknown()\n")],
+    "upgradeNotNoted": [("agent/chain/live.go", "\tif errors.Is(err, follow.ErrPending) && errors.Is(err, follow.ErrUpgrade) && !l.upgrade.Swap(true) && l.Settings.Log != nil {\n", "\tif errors.Is(err, follow.ErrPending) && errors.Is(err, follow.ErrUpgrade) && false && !l.upgrade.Swap(true) && l.Settings.Log != nil {\n")],
+    "upgradeNotChecked": [("agent/chain/live.go", "\th, err := l.Pinned.Head(ctx, height, hash)\n\tl.noteUpgrade(err)\n", "\th, err := l.Pinned.Head(ctx, height, hash)\n")],
+    "upgradeNotShown": [("follow/code.go", "\tcase !upgrade:\n\t\treturn code, msg\n", "\tcase true:\n\t\treturn code, msg\n")],
+    "upgradeHidesFatal": [("follow/code.go", "\tcase code != \"\" && code != \"failed\" && code != \"busy\":\n", "\tcase false:\n")],
+    "upgradeNotedAboveT": [("agent/chain/live.go", "\tif errors.Is(err, follow.ErrPending) && errors.Is(err, follow.ErrUpgrade) && !l.upgrade.Swap(true)", "\tif errors.Is(err, follow.ErrUpgrade) && !l.upgrade.Swap(true)")],
+    "updateShownWhenTrusted": [("agent/chain/live.go", "\treturn st == follow.Pending && l.upgrade.Load()\n", "\t_ = st\n\treturn l.upgrade.Load()\n")],
+    "agentHoldsWhenStranded": [("agent/run/run.go", "\tif follow.Holds(err) {\n\t\ta.log.Error(", "\tif follow.Fatal(err) {\n\t\ta.log.Error(")],
+    "memberHoldsWhenStranded": [("agent/run/member.go", "\t\tif follow.Holds(err) {\n\t\t\tm.log.Error(", "\t\tif follow.Fatal(err) {\n\t\t\tm.log.Error(")],
+    "agentStatusNoUpdate": [("agent/run/public.go", "a.chain.NeedsUpdate())", "false)")],
+    "phoneStatusNoUpdate": [("agent/mobile/mobile.go", "\tst.Code, st.Error = follow.WithUpgrade(st.Code, st.Error, c.NeedsUpdate())\n", "")],
     "cliUpgradeWhilePending": [("cli/ops.go", "\t\tif c.Pending(b.now()) {", "\t\tif false {")],
 })
 PACKAGES.update({name: "./ledger/" for name in ("ledgerFollowBreaksOnRules", "ledgerApplyAtBreaksOnRules", "ledgerTickBreaksOnRules")})
@@ -646,7 +660,18 @@ PACKAGES.update({name: "./cli/" for name in ("cliGateNoVerify", "cliGateAnyBound
 PACKAGES["agentNoHoldOnRules"] = "agent/run:TestUpgradeHolds.*"
 PACKAGES["relayNoHoldOnRules"] = "agent/relayd:TestUpgradeHolds.*"
 PACKAGES["memberNoHoldOnRules"] = "agent/run:TestUpgradeHoldsAPoolMember.*"
-PACKAGES["memberHoldPastNotAfter"] = "agent/run:TestUpgradeHoldsAPoolMember.*"
+PACKAGES.update({name: "agent/run:TestAMemberHoldEndsByTheWallClock$" for name in ("memberHoldPastNotAfter", "memberHoldReadsTheClockOnce")})
+PACKAGES.update({name: "follow:TestHolds$" for name in ("holdsOnAnyFatal", "holdsWhenStranded")})
+PACKAGES["upgradeNotEvidence"] = "agent/chain:Test(UnknownRulesBelowTheTrustedBlock|ANodeBelowUnknownRulesWhoseAnchorsKeepTheBlocksShowsItAndStops)$"
+PACKAGES["upgradeNotNoted"] = "agent/chain:TestNoteUpgrade$"
+PACKAGES.update({name: "follow:TestWithUpgrade$" for name in ("upgradeNotShown", "upgradeHidesFatal")})
+PACKAGES["upgradeNotChecked"] = "agent/chain:TestANodeBelowUnknownRulesWhoseAnchorsKeepTheBlocksShowsItAndStops$"
+PACKAGES["upgradeNotedAboveT"] = "agent/chain:TestNoteUpgrade$"
+PACKAGES["updateShownWhenTrusted"] = "agent/chain:TestAnUpdateShowsOnlyWhilePending$"
+PACKAGES["agentHoldsWhenStranded"] = "agent/run:TestAnAgentBelowUnknownRulesStopsForItsSupervisor$"
+PACKAGES["memberHoldsWhenStranded"] = "agent/run:TestAPoolMemberBelowUnknownRulesStopsForItsSupervisor$"
+PACKAGES["agentStatusNoUpdate"] = "agent/run:TestAnAgentBelowUnknownRulesShowsUpdate$"
+PACKAGES["phoneStatusNoUpdate"] = "agent/mobile:TestAPhoneBelowUnknownRulesShowsUpdate$"
 MUTANTS.update({
     "ledgerVersionFolded": [("ledger/ledger.go", "{ return l.s.Version(l.time) }", "{ return l.s.Control().AppVersion }")],
     "daemonGenerationIgnoresRules": [("agent/nodeplan/nodeplan.go", " || rules != s.rules {", " || false && rules != s.rules {")],
@@ -4097,7 +4122,7 @@ BESIDE_MUTANTS = {
     'besideFinalNoUpgrade': [('follow/boot.go', '\tcase errors.Is(err, ErrUpgrade):\n\t\tif beside {', '\tcase false && errors.Is(err, ErrUpgrade):\n\t\tif beside {')],
     "besideTriedOtherT": [("follow/boot.go", " || f[0]+\":\"+f[1]+\"\\n\" != string(trustRecord(b.Root))", "")],
     "besideLocalAsksOthers": [("follow/boot.go", "\tcase Fatal(err), errors.Is(err, ErrAhead):", "\tcase Fatal(err):")],
-    "strandedNoEvidence": [("agent/chain/chain.go", "\treturn c.below.Load() || c.Gate.Unknown()\n", "\treturn true\n")],
+    "strandedNoEvidence": [("agent/chain/chain.go", "\treturn c.below.Load() || c.upgrade.Load() || c.Gate.Unknown()\n", "\treturn true\n")],
     "besideNoConfiguredURLs": [("agent/chain/start.go", "\tout := slices.Clone(configured)\n", "\tout := slices.Clone(configured[:0])\n")],
     'refusedOnFirstStart': [('follow/boot.go', '\tif !b.Beside || !refused {', '\tif !refused {')],
     "phoneRootOnFailure": [("agent/mobile/mobile.go", "\tif got.Replaced {\n\t\t*r = next\n\t}\n", "\t*r = next\n\t_ = got\n")],

@@ -61,6 +61,14 @@ func Fatal(err error) bool {
 		errors.Is(err, ErrRoot) || errors.Is(err, ErrOld) || errors.Is(err, ErrStranded)
 }
 
+func Holds(err error) bool {
+	switch {
+	case errors.Is(err, ErrStranded), errors.Is(err, ErrExpired), errors.Is(err, ErrRoot):
+		return false
+	}
+	return errors.Is(err, ErrUpgrade)
+}
+
 func (f *replay) ahead(t block.Time) error {
 	if f.since == 0 {
 		if t.After(timeOf(f.now().Add(f.drift))) {

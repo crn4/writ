@@ -145,3 +145,28 @@ func TestNoteBelow(t *testing.T) {
 		}
 	}
 }
+
+func TestNoteUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		err     error
+		upgrade bool
+	}{
+		{nil, false},
+		{errors.New("down"), false},
+		{follow.ErrPending, false},
+		{follow.ErrBelowBase, false},
+		{errors.New(follow.ErrUpgrade.Error()), false},
+		{fmt.Errorf("%w: %v", follow.ErrPending, follow.ErrUpgrade), false},
+		{follow.ErrUpgrade, false},
+		{fmt.Errorf("climb: %w", follow.ErrUpgrade), false},
+		{fmt.Errorf("%w: %w", follow.ErrPending, follow.ErrUpgrade), true},
+	} {
+		var buf bytes.Buffer
+		c := Chain{Live: &Live{Settings: LiveConfig{Log: slog.New(slog.NewTextHandler(&buf, nil))}}}
+		c.noteUpgrade(tc.err)
+		c.noteUpgrade(tc.err)
+		if c.upgrade.Load() != tc.upgrade || c.below.Load() || strings.Count(buf.String(), "install a newer writ") != map[bool]int{true: 1}[tc.upgrade] {
+			t.Errorf("%v: upgrade %v, below %v\n%s", tc.err, c.upgrade.Load(), c.below.Load(), buf.String())
+		}
+	}
+}

@@ -1,13 +1,18 @@
 package run
 
 import (
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
+	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 )
@@ -122,5 +127,87 @@ func TestUpgradeHoldsAPoolMemberOnUnknownRules(t *testing.T) {
 		}
 	case <-time.After(time.Until(notAfter) + 10*time.Second):
 		t.Fatal("the member holds on unknown rules past its NotAfter")
+	}
+}
+
+func TestAnAgentBelowUnknownRulesShowsUpdate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c := anchortest.New(t, anchortest.BuildTemp(t, "testrules2"), 1)
+	c.WaitHeight(0, 2)
+	for v := uint64(1); v <= fold.Rules+1; v++ {
+		c.WaitTime(0, c.Upgrade(0, v, v))
+	}
+	c.WaitHeight(0, c.Height(0)+3)
+	top := c.Height(0) - 1
+	n := newNode(t, c, writeGenesis(t, &c.G))
+	n.cfg.Light.TrustHeight, n.cfg.Light.TrustHash, n.cfg.Light.Snapshot = top, hex.EncodeToString(c.BlockHash(0, top)), false
+	n.start()
+	deadline := time.Now().Add(90 * time.Second)
+	for n.agent.Public().Code != "update" && time.Now().Before(deadline) {
+		select {
+		case err := <-n.done:
+			t.Fatalf("the agent stopped: %v", err)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	st := n.agent.Public()
+	if st.Code != "update" || st.Error == "" || st.StopsAt != 0 || st.Up || st.Height >= uint64(top) {
+		t.Fatalf("the status below unknown rules: %+v", st)
+	}
+	if ds := n.agent.d.Status(); ds.Code == "update" {
+		t.Fatalf("the follower gave the unknown rules as its error: %s %s", ds.Code, ds.Err)
+	}
+	n.stop()
+}
+
+func belowUnknownRules(t *testing.T) (*anchortest.Cluster, int64) {
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c.WaitHeight(0, 3)
+	for v := uint64(1); v <= fold.Rules+1; v++ {
+		c.WaitTime(0, c.Upgrade(0, v, v))
+	}
+	c.WaitHeight(0, c.Height(0)+3)
+	return c, c.Height(0) - 1
+}
+
+func TestAnAgentBelowUnknownRulesStopsForItsSupervisor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c, top := belowUnknownRules(t)
+	n := newNode(t, c, writeGenesis(t, &c.G))
+	n.cfg.Light.TrustHeight, n.cfg.Light.TrustHash = top, hex.EncodeToString(c.BlockHash(0, top))
+	n.cfg.Light.StrandedPause, n.cfg.Light.StrandedPauseMax = config.Duration(time.Second), config.Duration(2*time.Second)
+	n.start()
+	select {
+	case err := <-n.done:
+		if !errors.Is(err, follow.ErrStranded) || errors.Is(err, follow.ErrUpgrade) {
+			t.Fatalf("the agent below unknown rules stopped with %v", err)
+		}
+	case <-time.After(120 * time.Second):
+		t.Fatalf("the agent below unknown rules keeps running: %+v", n.agent.Public())
+	}
+}
+
+func TestAPoolMemberBelowUnknownRulesStopsForItsSupervisor(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	c, _ := belowUnknownRules(t)
+	pool := anchortest.Key(t, "ci")
+	m := newPoolMember(t, c, writeGenesis(t, &c.G), &pool, 10*time.Minute)
+	m.cfg.Anchors = m.cfg.Anchors[:1]
+	m.cfg.Light.StrandedPause, m.cfg.Light.StrandedPauseMax = config.Duration(time.Second), config.Duration(2*time.Second)
+	m.start()
+	defer m.cancel()
+	select {
+	case err := <-m.done:
+		if !errors.Is(err, follow.ErrStranded) || errors.Is(err, follow.ErrUpgrade) {
+			t.Fatalf("the member below unknown rules stopped with %v", err)
+		}
+	case <-time.After(120 * time.Second):
+		t.Fatal("the member below unknown rules keeps running")
 	}
 }

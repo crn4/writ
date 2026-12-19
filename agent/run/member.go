@@ -45,6 +45,8 @@ type Member struct {
 	mstats   []tunnel.Stat
 	addr     netip.Addr
 	notAfter time.Time
+	wall     func() time.Time
+	tick     time.Duration
 }
 
 func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegation.Delegation, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent) (*Member, error) {
@@ -68,7 +70,7 @@ func OpenMember(ctx context.Context, cfg config.Config, k *keys.Keys, d *delegat
 	if !bytes.Equal(ch.ChainID, d.ChainID) {
 		return nil, member.ErrChain
 	}
-	m := &Member{plane: plane{log: log, parent: parent}, chain: ch, fresh: ch.Gate.Fresh, notAfter: time.Unix(int64(min(d.NotAfter, 1<<62)), 0),
+	m := &Member{plane: plane{log: log, parent: parent}, chain: ch, fresh: ch.Gate.Fresh, notAfter: time.Unix(int64(min(d.NotAfter, 1<<62)), 0), wall: time.Now, tick: time.Duration(cfg.Loop.Tick),
 		addr: netip.AddrFrom16(dataplane.MemberAddress(ch.Genesis.Params.NetworkPrefix, d.Pool.Bytes, d.Member.Bytes))}
 	flt, err := newFilter(&cfg.Filter)
 	if err != nil {
@@ -197,7 +199,7 @@ func (m *Member) Run(ctx context.Context) error {
 	case err := <-done:
 		cancel()
 		<-left
-		if errors.Is(err, follow.ErrUpgrade) {
+		if follow.Holds(err) {
 			m.log.Error("the network runs rules this release does not implement; install a newer writ-agent", "err", err)
 			return m.hold(ctx)
 		}
@@ -206,13 +208,15 @@ func (m *Member) Run(ctx context.Context) error {
 }
 
 func (m *Member) hold(ctx context.Context) error {
-	t := time.NewTimer(time.Until(m.notAfter))
+	t := time.NewTicker(m.tick)
 	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-t.C:
-		m.log.Info("the delegation expired")
-		return nil
+	for m.wall().Before(m.notAfter) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
 	}
+	m.log.Info("the delegation expired")
+	return nil
 }

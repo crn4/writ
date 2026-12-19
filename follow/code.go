@@ -25,3 +25,15 @@ func Code(err error) string {
 	}
 	return "failed"
 }
+
+func WithUpgrade(code, msg string, upgrade bool) (string, string) {
+	switch {
+	case !upgrade:
+		return code, msg
+	case code != "" && code != "failed" && code != "busy":
+		return code, msg
+	case msg == "":
+		msg = ErrUpgrade.Error()
+	}
+	return Code(ErrUpgrade), msg
+}

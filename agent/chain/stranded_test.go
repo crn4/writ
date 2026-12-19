@@ -15,9 +15,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/agent/clock"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
+	"github.com/crn4/writ/fresh"
+	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/ledger"
 )
@@ -435,5 +438,69 @@ func TestBesideAfterARefusalTermTriesWithTheStrandedPause(t *testing.T) {
 	}
 	if info, err := os.Stat(dir + ".refused"); err != nil || info.ModTime().Before(before.Add(-time.Second)) {
 		t.Fatalf("the refusal was not written again at the start: %v", err)
+	}
+}
+
+func TestUnknownRulesBelowTheTrustedBlock(t *testing.T) {
+	for _, strandable := range []bool{true, false} {
+		t.Run(fmt.Sprintf("strandable %v", strandable), func(t *testing.T) {
+			l := testLedger(t)
+			p, err := follow.NewPinned(l, follow.Trust{Height: 2}, []follow.Through{noBlocks{}}, time.Now, time.Hour, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d := config.Default()
+			g, err := gate.New(gate.Config{ChainID: []byte(testGenesis().ChainID), Rule: d.Freshness.Rule(d.Light.TrustPeriod), Timeout: time.Second, Drift: time.Minute,
+				SavePath: filepath.Join(t.TempDir(), freshFile)}, []gate.Entry{{Name: "a"}}, nil, func(uint64) ([]fresh.Signer, bool) { return nil, false }, clock.System{}, time.Now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			now := start
+			c := &Chain{Live: &Live{Pinned: p, Gate: g}, strandable: strandable, strandedPause: 2 * time.Second, log: slog.New(slog.DiscardHandler), wall: func() time.Time { return now }}
+			if err := c.checkStranded(); err != nil || !c.stopAt.IsZero() || c.NeedsUpdate() {
+				t.Fatalf("a step before any evidence: %v, stop %v", err, c.stopAt)
+			}
+			c.noteUpgrade(fmt.Errorf("%w: %w", follow.ErrPending, follow.ErrUpgrade))
+			err = c.checkStranded()
+			if _, at := c.Stranding(); err != nil || !c.NeedsUpdate() || (at != 0) != strandable {
+				t.Fatalf("a step after a pulse check met unknown rules: %v, needs an update %v, stop at %d", err, c.NeedsUpdate(), at)
+			}
+			now = start.Add(3 * time.Second)
+			err = c.checkStranded()
+			if strandable != errors.Is(err, follow.ErrStranded) || errors.Is(err, follow.ErrUpgrade) {
+				t.Fatalf("a step after the pause: %v", err)
+			}
+		})
+	}
+}
+
+func TestAnUpdateShowsOnlyWhilePending(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		ledger uint64
+		root   int64
+		shown  bool
+	}{
+		{"pending below the trusted block", 0, 2, true},
+		{"trusted at the trusted block", 1, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := testLedger(t)
+			for h := uint64(1); h <= tc.ledger; h++ {
+				if err := l.Tick(h, testGenesis().Time+h); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := follow.NewPinned(l, follow.Trust{Height: tc.root}, []follow.Through{noBlocks{}}, time.Now, time.Hour, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lv := &Live{Pinned: p}
+			lv.noteUpgrade(fmt.Errorf("%w: %w", follow.ErrPending, follow.ErrUpgrade))
+			if st, _ := p.Standing(); lv.NeedsUpdate() != tc.shown {
+				t.Fatalf("standing %v: needs an update %v", st, lv.NeedsUpdate())
+			}
+		})
 	}
 }

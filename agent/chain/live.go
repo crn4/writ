@@ -2,6 +2,7 @@ package chain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -46,6 +47,7 @@ type Live struct {
 	rostered uint64
 	unpinned bool
 	timed    bool
+	upgrade  atomic.Bool
 }
 
 func NewLive(cfg LiveConfig) (*Live, []follow.Through, []follow.Tip, []gate.Entry, error) {
@@ -184,5 +186,18 @@ func (l *Live) Sets(height uint64) ([]fresh.Signer, bool) {
 func (l *Live) Check(height uint64, hash [32]byte) (fresh.Head, error) {
 	ctx, cancel := context.WithTimeout(l.Settings.Ctx, l.Settings.Check)
 	defer cancel()
-	return l.Pinned.Head(ctx, height, hash)
+	h, err := l.Pinned.Head(ctx, height, hash)
+	l.noteUpgrade(err)
+	return h, err
+}
+
+func (l *Live) noteUpgrade(err error) {
+	if errors.Is(err, follow.ErrPending) && errors.Is(err, follow.ErrUpgrade) && !l.upgrade.Swap(true) && l.Settings.Log != nil {
+		l.Settings.Log.Error("the blocks below the trusted block run rules this release does not implement; install a newer writ", "err", err)
+	}
+}
+
+func (l *Live) NeedsUpdate() bool {
+	st, _ := l.Pinned.Standing()
+	return st == follow.Pending && l.upgrade.Load()
 }

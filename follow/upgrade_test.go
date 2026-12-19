@@ -85,3 +85,43 @@ func TestBootStopsAtUnknownRules(t *testing.T) {
 	}
 	absent(t, b.staging(), b.marker())
 }
+
+func TestPendingBelowUnknownRulesTellsOnlyOnSignedBlocks(t *testing.T) {
+	c := newTestChain(t, 4)
+	c.ref.Implements(fold.Rules + 1)
+	c.next(c.grant())
+	c.toRules(fold.Rules)
+	T := int64(c.ref.Time()) + 3*gap
+	up := op.Op{Kind: op.KindUpgrade}
+	up.Body.Upgrade = op.Upgrade{Version: fold.Rules + 1, At: uint64(T)}
+	c.next(c.rootOp(&up))
+	before := c.top
+	c.nextAt(T)
+	c.next(c.grant())
+	c.quiet(2)
+	root := c.trust(c.top)
+	for _, tc := range []struct {
+		name    string
+		src     Through
+		upgrade bool
+	}{
+		{"signed blocks", &source{c: c}, true},
+		{"blocks past the switch without the set's signatures", &source{c: c, edit: func(p *cmtPage) {
+			for i := range p.Blocks {
+				if p.Blocks[i].Header.Height > before {
+					p.Blocks[i].Commit = c.commits[1]
+				}
+			}
+		}}, false},
+		{"an answer that says so in words", &source{c: c, err: errors.New(ErrUpgrade.Error())}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := c.pinned(t, c.ledger(), root, c.now, tc.src)
+			_, err := c.fresh(t, p, c.top)
+			if err == nil || errors.Is(err, ErrUpgrade) != tc.upgrade || !errors.Is(err, ErrPending) && tc.upgrade {
+				t.Fatalf("a pulse check below a switch to unknown rules: %v", err)
+			}
+			standing(t, p, Pending, nil)
+		})
+	}
+}

@@ -36,3 +36,53 @@ func TestUpgradeIsFatal(t *testing.T) {
 		t.Fatal("unknown rules do not stop the follower")
 	}
 }
+
+func TestHolds(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		hold bool
+	}{
+		{nil, false},
+		{ErrUpgrade, true},
+		{fmt.Errorf("apply: %w", ErrUpgrade), true},
+		{fmt.Errorf("%w: %w", ErrPending, ErrUpgrade), true},
+		{ErrStranded, false},
+		{errors.Join(ErrStranded, ErrUpgrade), false},
+		{errors.Join(ErrUpgrade, ErrStranded), false},
+		{ErrExpired, false},
+		{errors.Join(ErrUpgrade, ErrExpired), false},
+		{ErrRoot, false},
+		{errors.Join(ErrUpgrade, ErrRoot), false},
+		{ErrDiverged, false},
+		{ErrConflict, false},
+		{errors.New(ErrUpgrade.Error()), false},
+	} {
+		if got := Holds(c.err); got != c.hold {
+			t.Errorf("%v: holds %v, want %v", c.err, got, c.hold)
+		}
+	}
+}
+
+func TestWithUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		code, msg     string
+		upgrade       bool
+		wantCode, err string
+	}{
+		{"no update", "", "", false, "", ""},
+		{"no update beside a failure", "failed", "down", false, "failed", "down"},
+		{"no error", "", "", true, "update", ErrUpgrade.Error()},
+		{"a failed round", "failed", "round", true, "update", "round"},
+		{"a busy anchor", "busy", "429", true, "update", "429"},
+		{"expired", "expired", "old", true, "expired", "old"},
+		{"root", "root", "other", true, "root", "other"},
+		{"conflict", "conflict", "two", true, "conflict", "two"},
+		{"diverged", "diverged", "state", true, "diverged", "state"},
+	} {
+		code, msg := WithUpgrade(tc.code, tc.msg, tc.upgrade)
+		if code != tc.wantCode || msg != tc.err {
+			t.Errorf("%s: code %q, error %q", tc.name, code, msg)
+		}
+	}
+}

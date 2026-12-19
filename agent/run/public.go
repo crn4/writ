@@ -11,6 +11,7 @@ import (
 	"github.com/crn4/writ/agent/statusd"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/dns"
+	"github.com/crn4/writ/follow"
 )
 
 func (a *Agent) setView(c *dataplane.Config, names *dns.Table, protocol uint64) {
@@ -26,6 +27,7 @@ func (a *Agent) Public() statusd.Status {
 	}
 	out.Anchors = statusd.Anchors(a.gate.Tries(nil))
 	out.Snapshot, out.StopsAt = a.chain.Stranding()
+	out.Code, out.Error = follow.WithUpgrade(out.Code, out.Error, a.chain.NeedsUpdate())
 	v := a.view.Load()
 	if v == nil {
 		return out
