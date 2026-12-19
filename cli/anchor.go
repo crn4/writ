@@ -218,7 +218,7 @@ func (e *Env) addProblem(s *state.State, t uint64, sp *anchorSpec) error {
 		return fmt.Errorf("the spec is for chain %q, this home follows %q: %w", sp.chain, s.ChainID(), ErrValue)
 	}
 	if v := s.Version(t); v < 1 {
-		return fmt.Errorf("the chain runs rules %d; an anchor with an address needs rules 1: %w", v, ErrValue)
+		return fmt.Errorf("the chain runs rules %d; an anchor with an address needs rules 1 or later: %w", v, ErrValue)
 	}
 	cur := s.Control().Anchors
 	for i := range cur {

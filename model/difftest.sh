@@ -1,4 +1,6 @@
 #!/bin/bash
+# usage: difftest.sh [MAIN]; WRIT_DIFF_RULES=0|1|2: the rules of the generated chains' genesis (default 0, rules 1 and later
+# with every anchor's endpoint); WRIT_DIFF_GEN=0: keep diff_gen.qnt instead of generating it again.
 set -euo pipefail
 cd "$(dirname "$0")"
 out="$(pwd)/diff_gen.qnt"

@@ -607,7 +607,7 @@ MUTANTS.update({
     "upgradeAtPast": [("authz/bounds.go", "&& at > t &&", "&& at >= t &&")],
     "upgradeFarT": [("authz/bounds.go", " && at-t <= UpgradeLead", "")],
     "upgradeNoHalt": [("fold/block.go", "\tif f.s.Version(t) > f.known {\n\t\treturn ErrUpgrade", "\tif false {\n\t\treturn ErrUpgrade")],
-    "upgradeOpNoHalt": [("fold/fold.go", "\tif f.s.Version(t) > f.known {\n\t\treturn ErrUpgrade", "\tif false {\n\t\treturn ErrUpgrade")],
+    "upgradeOpNoHalt": [("fold/fold.go", "\tif v > f.known {\n\t\treturn ErrUpgrade", "\tif false {\n\t\treturn ErrUpgrade")],
     "upgradePendingUnhashed": [("state/hash.go", "\tif c.At == 0 {\n\t\tdst = codec.AppendUint(dst, c.AppVersion)", "\tif true {\n\t\tdst = codec.AppendUint(dst, c.AppVersion)")],
     "upgradeRestoreAnyNext": [("state/restore.go", "c.Next == 0 || c.Next != c.AppVersion+1 {", "c.Next == 0 {")],
     "upgradeRestoreWrap": [("state/restore.go", "c.At == 0 || c.Next == 0 || c.Next", "c.At == 0 || c.Next")],
@@ -1780,7 +1780,7 @@ MUTANTS["mempoolTxDefault"] = [("anchor/node.go", "\tcfg.Mempool.MaxTxBytes = ma
 MUTANTS["proposalNotWired"] = [("anchor/node.go", "\tapp.proposal = c.proposalBytes()\n", "")]
 PACKAGES["mempoolTxDefault"] = "anchor:TestProposalBelowLightBytes$"
 PACKAGES["proposalNotWired"] = "anchor:TestProposalBelowLightBytes$"
-MUTANTS["mempoolBelowLargest"] = [("anchor/node.go", "\tmaxTxBytes    = 160 << 10\n", "\tmaxTxBytes    = 128 << 10\n")]
+MUTANTS["mempoolBelowLargest"] = [("anchor/node.go", "\tmaxTxBytes    = params.MaxOpBytes\n", "\tmaxTxBytes    = params.MaxOpBytes - 32<<10\n")]
 MUTANTS["listOverMempool"] = [("params/params.go", "op.Limits{MaxList: 256, MaxPathDepth: 8}", "op.Limits{MaxList: 320, MaxPathDepth: 8}")]
 PACKAGES["mempoolBelowLargest"] = "anchor:TestLargestOperationsFitTheMempool$"
 PACKAGES["listOverMempool"] = "anchor:TestLargestOperationsFitTheMempool$"
@@ -2270,8 +2270,8 @@ MUTANTS.update(SIG_MUTANTS)
 PACKAGES.update({name: "./snapshot/" for name in SIG_MUTANTS})
 
 V1_MUTANTS = {
-    'dailyOffByOne': [('fold/fold.go', 'f.s.DayCount(x.author, t) >= p.DailyOps {', 'f.s.DayCount(x.author, t) > p.DailyOps {')],
-    'dailyUnchecked': [('fold/fold.go', 'if x.author != state.NoKey && f.s.DayCount(x.author, t) >= p.DailyOps {', 'if false {')],
+    'dailyOffByOne': [('fold/fold.go', 'uint64(f.s.DayCount(x.author, t)) >= f.budget(', 'uint64(f.s.DayCount(x.author, t)) > f.budget(')],
+    'dailyUnchecked': [('fold/fold.go', 'if x.author != state.NoKey && uint64(f.s.DayCount(x.author, t)) >= f.budget(v, p.DailyOps, x.era) {', 'if false {')],
     'dailyRevokeCounted': [('fold/fold.go', '\trevoke := o.Kind.IsRevoke()\n', '\trevoke := false\n')],
     'dailyNoReset': [('state/ops.go', '\tif uint64(k.Day) != t/86400 {\n\t\treturn 0\n\t}\n', '')],
     'dailyNotKept': [('state/ops.go', '\t\tk.Day, k.DayCount = uint32(t/86400), n\n', '\t\tk.Day, k.DayCount = uint32(t/86400), n-1\n')],
@@ -4489,6 +4489,50 @@ PACKAGES["strandedStopNotCleared"] = "agent/chain:TestStrandedStopsAfterAPause"
 PACKAGES["statusNoStranding"] = "agent/run:TestPublicShowsTheSnapshotAttempts"
 PACKAGES["markWithoutByte"] = "follow:TestBesideAnswerWithoutAByteIsNoMark"
 PACKAGES["refusedKeepsStop"] = "agent/chain:TestStrandedClearsItsStopWhenRefused"
+
+RULES2_MUTANTS = {
+    "opSizeAnyVersion": [("fold/fold.go", "\tif v >= 2 && (e.Size() == 0 || e.Size() > params.MaxOpBytes) {", "\tif e.Size() == 0 || e.Size() > params.MaxOpBytes {")],
+    "opSizeUnchecked": [("fold/fold.go", "\tif v >= 2 && (e.Size() == 0 || e.Size() > params.MaxOpBytes) {", "\tif v >= 2 && e.Size() == 0 {")],
+    "opSizeOffByOne": [("fold/fold.go", "e.Size() > params.MaxOpBytes) {", "e.Size() >= params.MaxOpBytes) {")],
+    "opSizeUnknownAccepted": [("fold/fold.go", "\tif v >= 2 && (e.Size() == 0 || e.Size() > params.MaxOpBytes) {", "\tif v >= 2 && e.Size() > params.MaxOpBytes {")],
+    "sizeNotRecorded": [("op/envelope.go", "\te.size = len(b)\n", "")],
+    "sizeBeforeDone": [("op/envelope.go", "\tif err := d.Done(); err != nil {\n\t\treturn err\n\t}\n\te.size = len(b)\n\treturn nil", "\te.size = len(b) - 1\n\treturn d.Done()")],
+    "budgetAnyVersion": [("fold/fold.go", "\tif v < 2 {\n\t\treturn uint64(daily)\n\t}", "\tif false {\n\t\treturn uint64(daily)\n\t}")],
+    "budgetNoCap": [("fold/fold.go", "min(uint64(nodeLimit), params.MaxDailyBonus)", "uint64(nodeLimit)")],
+    "budgetNoEraBonus": [("fold/fold.go", "\t\treturn DailyBudget(v, daily, 0)\n", "\t\treturn DailyBudget(v, daily, params.MaxDailyBonus)\n")],
+    "budgetIssuerLimit": [("fold/fold.go", "\treturn DailyBudget(v, daily, f.s.Era(e).NodeLimit)\n", "\tif i := f.s.Era(e).Issuer; i != state.NoEra {\n\t\treturn DailyBudget(v, daily, f.s.Era(i).NodeLimit)\n\t}\n\treturn DailyBudget(v, daily, f.s.Era(e).NodeLimit)\n")],
+    "budgetOffByOne": [("fold/fold.go", "\treturn min(uint64(daily)+min(", "\treturn min(uint64(daily)+1+min(")],
+    "budgetCapByDaily": [("fold/fold.go", "min(uint64(nodeLimit), params.MaxDailyBonus)", "min(uint64(nodeLimit), uint64(daily))")],
+    "budgetUnsaturated": [("fold/fold.go", "params.MaxDailyBonus), math.MaxUint32)", "params.MaxDailyBonus), math.MaxUint64)")],
+    "sizeKeptOnError": [("op/envelope.go", "\te.signed, e.nRoot, e.nSigs, e.size = nil, 0, 0, 0\n", "\te.signed, e.nRoot, e.nSigs = nil, 0, 0\n")],
+    "sizeSetBeforeDone": [("op/envelope.go", "\tif err := d.Done(); err != nil {\n\t\treturn err\n\t}\n\te.size = len(b)\n\treturn nil", "\te.size = len(b)\n\treturn d.Done()")],
+    "queueSizeUnchecked": [("cli/ops.go", "oversized(d.EnvelopeSize(len(keys), int(threshold)), d.Op.Kind)", "oversized(min(d.EnvelopeSize(len(keys), int(threshold)), 0), d.Op.Kind)")],
+    "submitSizeUnchecked": [("cli/chain.go", "oversized(len(tx), p.d.Op.Kind)", "oversized(min(len(tx), 0), p.d.Op.Kind)")],
+    "draftSizeUnchecked": [("cli/chain.go", "\tif n <= params.MaxOpBytes {\n\t\treturn nil", "\tif true {\n\t\treturn nil")],
+    "draftSizeOffByOne": [("cli/chain.go", "\tif n <= params.MaxOpBytes {\n\t\treturn nil", "\tif n <= params.MaxOpBytes+1 {\n\t\treturn nil")],
+    "draftSizeNoSigs": [("draft/draft.go", "\tsigs := make([]*sig.Signature, len(d.slots))\n\tfor i := range sigs {\n\t\tsigs[i] = &blank", "\tsigs := make([]*sig.Signature, 0)\n\tfor i := range sigs {\n\t\tsigs[i] = &blank")],
+    "draftSizeNoRootSigs": [("draft/draft.go", "i >= 0 && len(root) < threshold; i--", "i >= 0 && len(root) < 0; i--")],
+    "draftSizeLowRootIndices": [("draft/draft.go", "for i := min(rootKeys, op.MaxSignatures) - 1; i >= 0 && len(root) < threshold; i-- {", "for i := 0; i < min(rootKeys, op.MaxSignatures) && len(root) < threshold; i++ {")],
+    "draftSizeIgnoresSigned": [("draft/draft.go", "\t\troot = slices.Clone(d.root)\n", "\t\troot = nil\n"), ("draft/draft.go", "if !slices.ContainsFunc(d.root, func(r op.RootSig) bool { return int(r.Index) == i }) {", "if true {")],
+    "dailyHintAnyVersion": [("cli/chain.go", "\tif v < 2 || !o.HasEra {\n\t\treturn\n\t}", "\tif !o.HasEra {\n\t\treturn\n\t}")],
+    "anchorsEmptyLoads": [("state/anchors.go", "\tif len(anchors) == 0 {\n\t\treturn false", "\tif false {\n\t\treturn false")],
+    "anchorsDupValidator": [("state/anchors.go", "b.Validator == a.Validator || ", "")],
+    "anchorsDupFreshness": [("state/anchors.go", "b.Freshness == a.Freshness || ", "")],
+    "anchorsAddressAnyVersion": [("state/anchors.go", " || addressed && version < 1 {", " {")],
+    "anchorsAddressUsesAppVersionOnly": [("state/restore.go", "max(s.control.AppVersion, s.control.Next)", "s.control.AppVersion")],
+    "anchorsClashIgnored": [("state/anchors.go", " && a.Endpoint.Clashes(&b.Endpoint)", " && false")],
+    "anchorsClashWithBare": [("state/anchors.go", "addressed && b.Endpoint.Port != 0 && a.Endpoint.Clashes", "a.Endpoint.Clashes")],
+    "anchorsLoaderUnchecked": [("state/restore.go", "\tif !l.refsResolve() || !AnchorsSound(s.control.Anchors, s.freshnessKey, max(s.control.AppVersion, s.control.Next)) {", "\tif !l.refsResolve() {")],
+}
+MUTANTS.update(RULES2_MUTANTS)
+PACKAGES.update({n: "./state/" for n in RULES2_MUTANTS if n.startswith("anchors")})
+PACKAGES.update({n: "cli:Test(Oversized|DailyBudgetHint)$" for n in ("draftSizeUnchecked", "draftSizeOffByOne", "dailyHintAnyVersion")})
+PACKAGES.update({n: "draft:TestEnvelopeSize$" for n in ("draftSizeNoSigs", "draftSizeNoRootSigs")})
+PACKAGES.update({n: "draft:TestEnvelopeSizeHighRootIndices$" for n in ("draftSizeLowRootIndices", "draftSizeIgnoresSigned")})
+PACKAGES.update({n: "cli:Test(QueueRefuses|SubmitHolds)AnOversizedDraft$" for n in ("queueSizeUnchecked", "submitSizeUnchecked")})
+PACKAGES.update({n: "op:TestSizeAfterAFailedDecode$" for n in ("sizeKeptOnError", "sizeSetBeforeDone")})
+PACKAGES["budgetCapByDaily"] = "fold:TestBudgetTraces$"
+PACKAGES["budgetUnsaturated"] = "fold:TestDailyBudgetFitsTheDayCount$"
 
 GOOSES = ("linux", "darwin", "windows", "android", "ios")
 CGO_ONLY = ("android", "ios")

@@ -72,7 +72,7 @@ const allTags = "live,stand,nat,macstand,snapstand,retainshort"
 
 var listRuns = []struct{ goos, tags string }{
 	{"darwin", allTags}, {"linux", allTags}, {"android", allTags}, {"ios", allTags}, {"windows", allTags},
-	{"darwin", "testrules2"}, {"linux", "testrules2"},
+	{"darwin", "testrulesnext"}, {"linux", "testrulesnext"},
 }
 
 type pkg struct {

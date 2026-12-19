@@ -21,6 +21,7 @@ Version = appVersion / [appVersion, next, T]
 Params  = [maxList, maxPathDepth, notAfterWindow, orphanWindow, quarantine, dailyOps, networkPrefix(6), networkName(label)]
 Anchor  = [validator bytes(32), freshness kid] / [validator bytes(32), freshness kid, Endpoint, since]
           the long form exactly when the anchor has an address (Endpoint of operations.md: `[ip, port, p2pPort, nodeID]`); since is 0 for anchors of a Regenesis record and of a genesis at rules 1
+          loading a state (a snapshot, a node's base) refuses a control record whose anchor set is empty, repeats a validator or a freshness key, has a freshness kid that is not a freshness key, has an address while neither appVersion nor next is 1 or above, or has two anchors with an address on one IP or with one node ID (anchors without an address are not compared); a genesis is checked the same way besides its own checks
 Key     = [alg, bytes, role, owner, counter, day, dayCount, dead, label?, revokedAt?]
 Era     = [refAuthor kid?, refCounter, subject kid, issuer eid?, author kid?, caps [Cap], nodeLimit, deviceLimit, factLimit, term, closedAt?]
 Fact    = [kind, refAuthor kid, refCounter, refIndex, basis eid, author kid, goneAt?, body]
@@ -97,7 +98,7 @@ A limit check for era `x` adds `x`'s own counts and the counts of its children a
 
 1. The decoded envelope borrows the transaction bytes, which stay unchanged until the fold is done.
 2. Check ChainID and `0 < t ≤ notAfter ≤ t + window`.
-3. Resolve the author: root, or a usable key; check Counter and the daily counter.
+3. Under rules 2, refuse a transaction longer than 163 840 bytes (an envelope not decoded from bytes has no length and is refused). Resolve the author: root, or a usable key; check Counter and the daily counter (`daily_ops`, plus under rules 2 the operation's era node limit up to 10 000; `architecture.md`, Limits).
 4. Check the kind's right against the state before the operation (`architecture.md`, Rights) and apply the writes above through the mutators.
 5. Verify every signature against the key of its role, the keys the operation introduces included; root signatures against the root keys before the operation. A failure rolls the writes back, so the state is as if the operation had never been applied.
 

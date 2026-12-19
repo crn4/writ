@@ -352,3 +352,94 @@ func TestAddChecksTheSignature(t *testing.T) {
 		t.Fatalf("the fold rejects a draft with an added signature: %v", err)
 	}
 }
+
+func TestEnvelopeSize(t *testing.T) {
+	w := newWorld(t, 3, 2)
+	admin := key(t)
+	o := grantOp(t, op.KeyID{}, 1, pub(t, &admin), "admin")
+	d, err := New(&o, op.KeyID{}, &w.lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := d.EnvelopeSize(3, 2)
+	for i, r := range []int{2, 0} {
+		if err := d.SignRoot(&w.roots[r], uint8(r), 2, rand.Reader); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if _, err := d.Sign(&admin, rand.Reader); err != nil {
+		t.Fatal(err)
+	}
+	env, err := d.AppendEnvelope(nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env) != want || d.EnvelopeSize(3, 3) != want+2+sig.SignatureSize+2 {
+		t.Fatalf("a root operation: %d bytes before signing, %d signed; %d with a third root signature", want, len(env), d.EnvelopeSize(3, 3))
+	}
+	user := key(t)
+	o = grantOp(t, pub(t, &admin).ID(), 1, pub(t, &user), "user")
+	d, err = New(&o, op.KeyID{}, &w.lim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = d.EnvelopeSize(3, 2)
+	for _, k := range []*sig.PrivateKey{&admin, &user} {
+		if _, err := d.Sign(k, rand.Reader); err != nil {
+			t.Fatal(err)
+		}
+	}
+	env, err = d.AppendEnvelope(nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env) != want || d.EnvelopeSize(32, 5) != want {
+		t.Fatalf("an operation by a key: %d bytes before signing, %d signed, %d at another root threshold", want, len(env), d.EnvelopeSize(32, 5))
+	}
+}
+
+func TestEnvelopeSizeHighRootIndices(t *testing.T) {
+	const roots, threshold = op.MaxSignatures, 17
+	w := newWorld(t, roots, threshold)
+	admin := key(t)
+	for _, c := range []struct {
+		name    string
+		signers []int
+		under   int
+	}{
+		{"the highest indices", []int{15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31}, 0},
+		{"the lowest indices", []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, 8},
+		{"mixed", []int{31, 0, 24, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}, 6},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			o := grantOp(t, op.KeyID{}, 1, pub(t, &admin), "admin")
+			d, err := New(&o, op.KeyID{}, &w.lim)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := d.EnvelopeSize(roots, threshold)
+			for i, r := range c.signers {
+				if err := d.SignRoot(&w.roots[r], uint8(r), threshold, rand.Reader); err != nil {
+					t.Fatal(r, err)
+				}
+				if got := d.EnvelopeSize(roots, threshold); got > before || got < before-c.under {
+					t.Fatalf("with %v signed: %d, unsigned %d", c.signers[:i+1], got, before)
+				}
+			}
+			if _, err := d.Sign(&admin, rand.Reader); err != nil {
+				t.Fatal(err)
+			}
+			env, err := d.AppendEnvelope(nil, threshold)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(env) != before-c.under || d.EnvelopeSize(roots, threshold) != len(env) {
+				t.Fatalf("signed by %v: %d bytes, %d before signing, %d after", c.signers, len(env), before, d.EnvelopeSize(roots, threshold))
+			}
+			var e op.Envelope
+			if err := e.Decode(env, &w.lim); err != nil || e.Size() != len(env) || len(e.RootSigs()) != threshold {
+				t.Fatalf("the signed envelope: %v, size %d of %d", err, e.Size(), len(env))
+			}
+		})
+	}
+}

@@ -33,6 +33,7 @@ import (
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/internal/osfile"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/regenfile"
 )
 
@@ -81,7 +82,7 @@ type NodeConfig struct {
 }
 
 const (
-	maxTxBytes    = 160 << 10
+	maxTxBytes    = params.MaxOpBytes
 	proposalSlack = 16 << 10
 	txFrame       = 8
 	rpcEnvelope   = 1 << 10

@@ -1,5 +1,3 @@
-//go:build !testrules2
-
 package fold
 
-const Rules uint64 = 1
+const rulesCurrent uint64 = 2

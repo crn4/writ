@@ -44,7 +44,7 @@ func TestUpgradeStopsAnOldAnchorAndItCatchesUpAfterUpdate(t *testing.T) {
 		}
 		c.sameHashes(h, 0, 1, 2, 3)
 	}
-	c.bin = buildRules(t, "testrules2")
+	c.bin = buildRules(t, "testrulesnext")
 	for i := range 3 {
 		c.kill(i)
 		c.start(i)

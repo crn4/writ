@@ -81,6 +81,9 @@ func runVectors(t *testing.T, vs []opgen.Vector) {
 			if !ok {
 				t.Fatalf("no snapshot error for verdict %d", v.Snap)
 			}
+			if c := st.Control(); v.Snap == opgen.SnapTimeline && !state.AnchorsSound(c.Anchors, func(k state.KID) bool { return st.Key(k).Role == state.RoleFreshness }, max(c.AppVersion, c.Next)) {
+				want = state.ErrRecord
+			}
 			if !errors.Is(err, want) {
 				t.Fatalf("snapshot: %v, want %v", err, want)
 			}

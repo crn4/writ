@@ -60,14 +60,27 @@ func newNetAnchors(t testing.TB, count int) *net {
 
 func newNetWith(t testing.TB, count int, set func(*params.Params)) *net {
 	t.Helper()
+	return newNetOn(t, 0, count, set)
+}
+
+func newNetOn(t testing.TB, rules uint64, count int, set func(*params.Params)) *net {
+	t.Helper()
 	n := &net{t: t, now: start, privs: map[string]ed25519.PrivateKey{}, counters: map[string]uint64{},
 		eras: map[string]op.EraRef{}, facts: map[string]op.FactRef{}}
 	p := params.Default()
 	p.OrphanWindow, p.Quarantine = 2*day, 2*day
-	set(&p)
+	if set != nil {
+		set(&p)
+	}
+	anchors := n.anchors(count)
+	if rules >= 1 {
+		for i := range anchors {
+			anchors[i].HasEndpoint, anchors[i].Endpoint = true, endpoint(203, 0, 113, byte(i+1), 26656)
+		}
+	}
 	s, err := state.New(&state.Genesis{
-		ChainID: testChain, Params: p, RootKeys: []op.PubKey{n.pub("root")}, Threshold: 1,
-		Anchors: n.anchors(count),
+		ChainID: testChain, AppVersion: rules, Params: p, RootKeys: []op.PubKey{n.pub("root")}, Threshold: 1,
+		Anchors: anchors,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +138,7 @@ type call struct {
 	sign   []string
 }
 
-func (n *net) send(c call) error {
-	n.t.Helper()
+func (n *net) encode(c call) (op.Op, []byte, []string) {
 	o := op.Op{ChainID: testChain, NotAfter: n.now + day, Kind: c.kind}
 	if c.author != "root" {
 		o.Author = n.id(c.author)
@@ -150,11 +162,16 @@ func (n *net) send(c call) error {
 	for i, name := range signers {
 		sigs[i] = n.signature(name, msg)
 	}
-	enc := op.AppendEnvelope(nil, &o, root, sigs)
+	return o, op.AppendEnvelope(nil, &o, root, sigs), signers
+}
+
+func (n *net) send(c call) error {
+	n.t.Helper()
+	o, enc, signers := n.encode(c)
 	var e op.Envelope
 	lim := n.s.Control().Params.Limits
 	if err := e.Decode(enc, &lim); err != nil {
-		n.t.Fatalf("encoding kind %d, %d root sigs, %d sigs: %v", c.kind, len(root), len(sigs), err)
+		n.t.Fatalf("encoding kind %d, %d signers: %v", c.kind, len(signers), err)
 	}
 	if n.record {
 		n.sent = append(n.sent, sentOp{enc, n.now})

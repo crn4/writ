@@ -12,7 +12,7 @@ func TestAnchorSet1RegenesisAnchorAddressIsLong(t *testing.T) {
 	s := w.s
 	ep := testEndpoint
 	c := s.Control()
-	s.Regenesis([]byte("writ-next"), c.AppVersion, []op.Anchor{{Validator: op.ValidatorKey{1}, Freshness: pub("anchor")},
+	s.Regenesis([]byte("writ-next"), max(c.AppVersion, 1), []op.Anchor{{Validator: op.ValidatorKey{1}, Freshness: pub("anchor")},
 		{Validator: op.ValidatorKey{0xee}, Freshness: pub("regen anchor"), HasEndpoint: true, Endpoint: ep}})
 	got := s.Control().Anchors
 	if len(got) != 2 || got[1].Endpoint != ep || got[1].Since != 0 {

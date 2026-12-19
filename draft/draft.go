@@ -119,6 +119,24 @@ func (d *Draft) AppendEnvelope(dst []byte, threshold int) ([]byte, error) {
 	return op.AppendEnvelope(dst, &d.Op, d.root, d.sigs), nil
 }
 
+func (d *Draft) EnvelopeSize(rootKeys, threshold int) int {
+	var blank sig.Signature
+	sigs := make([]*sig.Signature, len(d.slots))
+	for i := range sigs {
+		sigs[i] = &blank
+	}
+	var root []op.RootSig
+	if d.Op.Author.IsRoot() {
+		root = slices.Clone(d.root)
+		for i := min(rootKeys, op.MaxSignatures) - 1; i >= 0 && len(root) < threshold; i-- {
+			if !slices.ContainsFunc(d.root, func(r op.RootSig) bool { return int(r.Index) == i }) {
+				root = append(root, op.RootSig{Index: uint8(i), Sig: &blank})
+			}
+		}
+	}
+	return len(op.AppendEnvelope(nil, &d.Op, root, sigs))
+}
+
 func (d *Draft) Append(dst []byte) []byte {
 	dst = codec.AppendArray(dst, 5)
 	dst = codec.AppendUint(dst, version)

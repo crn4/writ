@@ -9,7 +9,9 @@ import (
 )
 
 const (
-	Day = 86400
+	Day           = 86400
+	MaxOpBytes    = 163840
+	MaxDailyBonus = 10000
 )
 
 var ErrInvalid = errors.New("params: invalid network parameters")

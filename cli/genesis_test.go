@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
 	"github.com/crn4/writ/state"
 )
@@ -48,7 +49,7 @@ func TestChainGenesis(t *testing.T) {
 		{name: "an anchor without an endpoint under rules 1", rules: "1", anchors: strings.Join(append(addressed[:3:3], specs[3]), ","), err: ErrValue},
 		{name: "two anchors at one IP", rules: "1", anchors: addressed[0] + "," + specs[1] + "@203.0.113.1:26668/26666/" + fmt.Sprintf("%02x%038x", 9, 9), err: state.ErrGenesis},
 		{name: "an endpoint on loopback", rules: "1", anchors: specs[0] + "@127.0.0.1:26668/26666/" + fmt.Sprintf("%02x%038x", 1, 1), err: state.ErrGenesis},
-		{name: "rules this release does not know", rules: "2", anchors: allAt, err: ErrValue},
+		{name: "rules this release does not know", rules: fmt.Sprint(fold.Rules + 1), anchors: allAt, err: ErrValue},
 		{name: "rules 1 without anchors", rules: "1", err: ErrValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -21,7 +21,7 @@ func TestUpgradeHoldsTheRelayOnUnknownRules(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	bin := anchortest.BuildTemp(t, "testrules2")
+	bin := anchortest.BuildTemp(t, "testrulesnext")
 	c := anchortest.New(t, bin, 1)
 	c.WaitHeight(0, 1)
 	gb, err := genesis.Marshal(&c.G)

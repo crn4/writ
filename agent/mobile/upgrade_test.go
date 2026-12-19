@@ -31,7 +31,7 @@ func TestAPhoneBelowUnknownRulesShowsUpdate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	n := newNetworkOn(t, anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 }))
+	n := newNetworkOn(t, anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrulesnext"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 }))
 	for v := uint64(1); v <= fold.Rules+1; v++ {
 		n.c.WaitTime(0, n.c.Upgrade(0, v, v+1))
 	}

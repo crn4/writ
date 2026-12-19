@@ -125,7 +125,7 @@ func TestInit(t *testing.T) {
 		}},
 		{name: "a genesis at rules this release does not implement", err: ErrRules, setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {
 			g := addressed(t, own, "192.0.2.10:26660/26656/"+id)
-			g.AppVersion = 2
+			g.AppVersion = fold.Rules + 1
 			return g, Setup{}
 		}},
 		{name: "a single anchor with an endpoint open to the network", public: "192.0.2.10:26660", setup: func(t *testing.T, _ string, own genesis.Anchor, id string) (genesis.Genesis, Setup) {

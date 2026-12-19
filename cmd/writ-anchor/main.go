@@ -263,8 +263,8 @@ func initHome(args []string) error {
 	}
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	file := fs.String("genesis", "", "writ genesis with every anchor (writ chain genesis -anchors)")
-	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1, whose anchors have their endpoints in the genesis); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
-	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
+	peers := fs.String("peers", "", "the other anchors' p2p addresses ID@IP:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1 and later, whose anchors have their endpoints in the genesis); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
+	pulse := fs.String("pulse-peers", "", "the other anchors' TLS services https://HOST:PORT, comma separated; without -join, for a genesis at rules 0 (refused at rules 1 and later); with -join, the current anchors: every one while an anchor of the set has no address, at least one when all have one")
 	join := fs.Bool("join", false, "an anchor added to a running chain by writ anchor add; it starts from a snapshot of the current anchors")
 	trust := fs.String("trust", "", "with -join: HEIGHT:HASH of a block of the chain, as writ chain sync prints it; the snapshot is taken below it and the chain is checked at it")
 	snapMax := fs.Uint64("snapshot-max", 1<<30, "with -join: the largest snapshot to download, in bytes")

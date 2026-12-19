@@ -88,7 +88,7 @@ func (l *Loader) Finish() (*State, error) {
 		return nil, ErrRecord
 	}
 	l.done = true
-	if !l.refsResolve() {
+	if !l.refsResolve() || !AnchorsSound(s.control.Anchors, s.freshnessKey, max(s.control.AppVersion, s.control.Next)) {
 		return nil, ErrRecord
 	}
 	s.derive()

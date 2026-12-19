@@ -7,7 +7,7 @@ A WireGuard network where authority is held by signatures, not by a server. A fe
 Status: architecture 2.85; the fold is checked against a Quint + TLC model, freshness, Regenesis, the data plane, pools and snapshot checking against their own Quint models; the Go core (fold, state, snapshot, access table, block fold, CLI with a local chain) is done; the anchor network (ABCI application on CometBFT v0.38, freshness, Regenesis) is done; the agent (follower, filter, wireguard-go tunnel with privilege separation, endpoints, NAT traversal, UDP relay, gateways, DNS) runs on Linux and macOS, and the iPhone app (`ios/`) and the Android app (`android/`) are clients; a device joins through an invitation and two codes, one typed into the inviting computer and one confirmed on the device (`docs/invite.md`). v1 runs with a single anchor or with several on separate hosts (`docs/running-anchors.md`; tested with one and with four); an anchor writes client snapshots, checks each as a client would and serves the checked ones, and a new agent, relay, pool member job or phone starts from one below its trusted block when an anchor serves one, and so does the CLI given a trusted block (`writ chain init -trust`), while without one it replays the chain from the genesis (`docs/architecture.md`, Stages).
 
 - `docs/quickstart.md` — from nothing to one anchor, a Linux server and a Mac, with systemd and launchd units; `docs/architecture.md` — current architecture; `docs/operations.md` — operation format; `docs/state.md` — state, fold and AppHash; `docs/cli.md` — CLI and its files; `docs/running-anchors.md` — keeping a network of anchors on separate hosts healthy; `docs/anchor.md` — the anchor and its files. `docs/freshness.md` — freshness messages; `docs/regenesis.md` — the Regenesis record and procedure. `docs/agent.md` — the agent; `docs/relay.md` — the relay; `docs/invite.md` — inviting a device.
-- `model/` — the fold, freshness, Regenesis, data plane, sparse replay, pool and snapshot models and their checks.
+- `model/` — the fold, freshness, Regenesis, data plane, sparse replay, pool, snapshot and daily budget models and their checks.
 - `codec/` — deterministic CBOR subset used for operations and state.
 - `sig/` — signatures: Ed25519 (ZIP215) and P-256 (low-s).
 - `op/`, `params/`, `state/`, `fold/`, `access/`, `snapshot/`, `merkle/` — operations, network parameters, state, fold, access table, snapshots, Merkle trees.
@@ -35,16 +35,21 @@ python3 mkfoldv.py                           # foldv.qnt is generated from fold.
 npx quint test freshness.qnt --main=cleanf   # freshness rule: block time advance, reboots, halts
 npx quint run freshness.qnt --main=cleanf --invariant=inv --max-steps=120 --n-threads=4 --backend=rust
 npx quint test regenesis.qnt --main=cleanr   # Regenesis: switching at H, trusted headers
+npx quint test budget.qnt --main=cleanb      # rules 2: daily budget of an era, size ceiling
+./tlcsimb.sh budget.qnt cleanb 14 300 4      # TLC random search of a small model: file, module, depth, seconds, workers
+./tlcsimb.sh budget.qnt mNoCap 14 120 4      # a mutant module (m*) passes only when inv is violated
+python3 budgettraces.py                      # quint traces of budget.qnt for fold's TestBudgetTraces; --check: not stale
+WRIT_DIFF_RULES=2 ./difftest.sh               # Go traces checked by fold.qnt, genesis at rules 0 (default), 1 or 2
 ```
 
-`fold.qnt` is the model for the simulator and tests; `foldv.qnt` is its copy for TLC (`era`/`fact` defined everywhere, per-action `nondet`, three subjects, coarse time, `initS` start networks). `cleanv.qnt` and `v_*.qnt` are the clean model and the mutants of past findings, one module per file. In `freshness.qnt` and `regenesis.qnt` the mutants are modules `m*` next to the clean ones.
+`fold.qnt` is the model for the simulator and tests; `foldv.qnt` is its copy for TLC (`era`/`fact` defined everywhere, per-action `nondet`, three subjects, coarse time, `initS` start networks). `cleanv.qnt` and `v_*.qnt` are the clean model and the mutants of past findings, one module per file. In `freshness.qnt`, `regenesis.qnt` and `budget.qnt` the mutants are modules `m*` next to the clean ones.
 
 ## Code
 
 `docs/packages.md` maps every package to its layer; `internal/layers` enforces it.
 
 ```sh
-./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent packages and the phone libraries, android for the phone core when the NDK is installed), mutant patterns, go test -short
+./check.sh            # gofmt, go vet on darwin and linux with every build tag set (windows without the agent packages and the phone libraries, android for the phone core when the NDK is installed), mutant patterns, the budget traces against budget.qnt, go test -short
 ./check.sh full       # the same without -short (CometBFT networks included), then ./check.sh stands when Docker is available
 ./check.sh stands     # Linux tests in Docker, below
 bench/bench.sh codec          # compare against bench/baseline/codec.txt

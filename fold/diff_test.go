@@ -71,7 +71,13 @@ type reject struct {
 }
 
 func newDiff(t testing.TB, seed uint64) *diff {
-	return &diff{n: newNet(t), rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))}
+	var rules uint64
+	if v := os.Getenv("WRIT_DIFF_RULES"); v != "" {
+		if _, err := fmt.Sscan(v, &rules); err != nil || rules > Rules {
+			t.Fatalf("WRIT_DIFF_RULES=%s: rules 0 to %d", v, Rules)
+		}
+	}
+	return &diff{n: newNetOn(t, rules, 1, nil), rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))}
 }
 
 func (d *diff) pick(n int) int { return d.rng.IntN(n) }

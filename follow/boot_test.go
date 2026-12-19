@@ -40,7 +40,7 @@ func (e entrySource) Ops(yield func(snapshot.Entry) bool) error {
 func (c *testChain) snapshotAt(h int64, at uint64) []byte {
 	c.t.Helper()
 	l := c.ledger()
-	l.Implements(2)
+	l.Implements(fold.Rules + 1)
 	var src entrySource
 	for i := int64(1); i <= h; i++ {
 		t := uint64(c.headers[i].Time.Unix())

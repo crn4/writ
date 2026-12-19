@@ -73,6 +73,9 @@ func New(g *Genesis) (*State, error) {
 		}
 		c.Anchors = append(c.Anchors, anchor)
 	}
+	if !AnchorsSound(c.Anchors, s.freshnessKey, g.AppVersion) {
+		return nil, ErrGenesis
+	}
 	s.dirty.control = true
 	s.Release()
 	return s, nil

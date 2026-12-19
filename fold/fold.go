@@ -3,9 +3,11 @@ package fold
 import (
 	"bytes"
 	"errors"
+	"math"
 
 	"github.com/crn4/writ/authz"
 	"github.com/crn4/writ/op"
+	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
 	"github.com/crn4/writ/state"
 )
@@ -26,6 +28,7 @@ var (
 	ErrDNS       = errors.New("fold: a Route's DNS server outside its prefixes or in reserved addresses")
 	ErrUpgrade   = errors.New("fold: the chain runs rules this release does not implement; update")
 	ErrNewRules  = errors.New("fold: an Upgrade to rules this release does not implement")
+	ErrOpSize    = errors.New("fold: operation larger than the rules allow")
 )
 
 type Verifier interface {
@@ -107,8 +110,12 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 	if o.NotAfter < t || o.NotAfter-t > p.NotAfterWindow {
 		return ErrExpired
 	}
-	if f.s.Version(t) > f.known {
+	v := f.s.Version(t)
+	if v > f.known {
 		return ErrUpgrade
+	}
+	if v >= 2 && (e.Size() == 0 || e.Size() > params.MaxOpBytes) {
+		return ErrOpSize
 	}
 	x := &f.x
 	x.e, x.t, x.author, x.subject, x.era, x.n = e, t, state.NoKey, state.NoKey, state.NoEra, 0
@@ -121,7 +128,7 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 		if o.Counter != f.s.LastCounter(x.author)+1 {
 			return ErrCounter
 		}
-		if x.author != state.NoKey && f.s.DayCount(x.author, t) >= p.DailyOps {
+		if x.author != state.NoKey && uint64(f.s.DayCount(x.author, t)) >= f.budget(v, p.DailyOps, x.era) {
 			return ErrDaily
 		}
 	}
@@ -135,6 +142,20 @@ func (f *Fold) apply(e *op.Envelope, t uint64) error {
 		f.s.Touch(x.author, o.Counter, t, x.author != state.NoKey)
 	}
 	return nil
+}
+
+func DailyBudget(v uint64, daily, nodeLimit uint32) uint64 {
+	if v < 2 {
+		return uint64(daily)
+	}
+	return min(uint64(daily)+min(uint64(nodeLimit), params.MaxDailyBonus), math.MaxUint32)
+}
+
+func (f *Fold) budget(v uint64, daily uint32, e state.EID) uint64 {
+	if e == state.NoEra {
+		return DailyBudget(v, daily, 0)
+	}
+	return DailyBudget(v, daily, f.s.Era(e).NodeLimit)
 }
 
 func (f *Fold) resolveAuthor(x *ctx) error {

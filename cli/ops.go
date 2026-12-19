@@ -153,6 +153,10 @@ func (b *builder) queue() error {
 	if err != nil {
 		return err
 	}
+	keys, threshold := b.l.State().Root()
+	if err := oversized(d.EnvelopeSize(len(keys), int(threshold)), d.Op.Kind); err != nil {
+		return err
+	}
 	name, err := q.Put(d, last)
 	if err != nil {
 		return err
@@ -622,7 +626,7 @@ func (b *builder) anchorSet() (func() error, error) {
 			as = append(as, op.Anchor{Validator: key, Freshness: p})
 		}
 		if len(as) > 0 && b.l.State().Version(b.now()) >= 1 {
-			return fmt.Errorf("anchor-set: under rules 1 an added anchor carries its address and co-signs; use writ anchor add: %w", ErrValue)
+			return fmt.Errorf("anchor-set: under rules 1 and later an added anchor carries its address and co-signs; use writ anchor add: %w", ErrValue)
 		}
 		var vs []op.ValidatorKey
 		for _, item := range split(*remove) {

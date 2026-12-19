@@ -22,6 +22,7 @@ func TestAnchorRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.SetUpgrade(now, 1, now+100)
 	s.SetAnchors(&remove, &add, now)
 	c := s.Control()
 	var with, without state.Anchor

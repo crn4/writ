@@ -390,8 +390,8 @@ func (e *Env) chainGenesis(args []string) error {
 	at := fs.Uint64("time", 0, "genesis time, unix (default now)")
 	out := fs.String("out", "", "file to write")
 	name := fs.String("name", "", "the network's DNS label")
-	anchors := fs.String("anchors", "", "the anchors VALIDATOR:FRESHNESS@IP:PORT/P2P-PORT/NODE-ID,... from writ-anchor keys, with their endpoints under -rules 1 and without under -rules 0 (default none, for writ-anchor testnet)")
-	rules := fs.Uint64("rules", 0, "the rules version the chain starts with: under 1 every anchor carries its endpoint")
+	anchors := fs.String("anchors", "", "the anchors VALIDATOR:FRESHNESS@IP:PORT/P2P-PORT/NODE-ID,... from writ-anchor keys, with their endpoints under -rules 1 or later and without under -rules 0 (default none, for writ-anchor testnet)")
+	rules := fs.Uint64("rules", 0, "the rules version the chain starts with: under 1 and later every anchor carries its endpoint")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -436,7 +436,7 @@ func (e *Env) chainGenesis(args []string) error {
 		}
 		for _, a := range as {
 			if a.HasEndpoint != (*rules >= 1) {
-				return fmt.Errorf("chain genesis: under -rules 1 every anchor carries its endpoint (@IP:PORT/P2P-PORT/NODE-ID), under -rules 0 none: %w", ErrValue)
+				return fmt.Errorf("chain genesis: under -rules 1 or later every anchor carries its endpoint (@IP:PORT/P2P-PORT/NODE-ID), under -rules 0 none: %w", ErrValue)
 			}
 			g.Anchors = append(g.Anchors, genesis.AnchorOf(a))
 		}
@@ -459,7 +459,7 @@ func (e *Env) chainGenesis(args []string) error {
 func (e *Env) chainInit(args []string) error {
 	fs := newFlags("chain init")
 	file := fs.String("genesis", "", "genesis.json of an anchor")
-	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors: those without an address in the state (the anchors of a genesis at rules 0), more than a third of the set at least; any of them, as the first contact, when every anchor has one (a genesis at rules 1); the current anchors when setting up an aged home")
+	rpcs := fs.String("rpc", "", "addresses of the TLS services of the anchors: those without an address in the state (the anchors of a genesis at rules 0), more than a third of the set at least; any of them, as the first contact, when every anchor has one (a genesis at rules 1 or later); the current anchors when setting up an aged home")
 	trusted := fs.String("trust", "", "trusted block HEIGHT:HASH, as writ chain sync of another home prints it; above 1 the home starts from a snapshot below it (default: the next block, checked against the genesis)")
 	snapMax := fs.Uint64("snapshot-max", 64<<20, "with -trust: the largest snapshot to download, in bytes")
 	snapFor := fs.Duration("snapshot-timeout", 10*time.Minute, "with -trust: the limit for taking the snapshot and the blocks up to the trusted block")
@@ -706,6 +706,11 @@ func (e *Env) submit() error {
 		if err != nil {
 			return err
 		}
+		if err := oversized(len(tx), p.d.Op.Kind); err != nil {
+			fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "not sent"), printable(err.Error()))
+			failed[author] = ref
+			continue
+		}
 		res, err := commit(clients, tx)
 		if errors.Is(err, chain.ErrRPC) {
 			fmt.Fprintf(e.Out, "  %s: an anchor answered with an error (%s); checking the chain\n", ref, printable(answered(err)))
@@ -727,6 +732,7 @@ func (e *Env) submit() error {
 			}
 			fmt.Fprintf(e.Out, "  %s %s: %s\n", ref, e.Paint.Paint(tint.Bad, "rejected"), printable(reason))
 			if strings.Contains(reason, fold.ErrDaily.Error()) {
+				e.dailyBudget(l, &p.d.Op)
 				fmt.Fprintln(e.Out, dailyHint)
 			}
 			if !p.d.Op.Kind.IsRevoke() {
@@ -919,4 +925,30 @@ func (e *Env) anchorsImplement(l *ledger.Ledger, version uint64) error {
 		}
 	}
 	return nil
+}
+
+func oversized(n int, kind op.Kind) error {
+	if n <= params.MaxOpBytes {
+		return nil
+	}
+	split := ""
+	if kind == op.KindGrant {
+		split = "; split the caps into several Grants"
+	}
+	return fmt.Errorf("the operation would be %d bytes, over the %d the anchors take%s: %w", n, params.MaxOpBytes, split, ErrValue)
+}
+
+func (e *Env) dailyBudget(l *ledger.Ledger, o *op.Op) {
+	s := l.State()
+	v := s.Version(e.chainTime(l))
+	if v < 2 || !o.HasEra {
+		return
+	}
+	era, ok := s.EraByRef(o.Era)
+	if !ok {
+		return
+	}
+	daily, limit := s.Params().DailyOps, s.Era(era).NodeLimit
+	fmt.Fprintf(e.Out, "  by era %s this key makes at most %d operations a day: %d, and %d for the era's node limit of %d\n",
+		e.refString(o.Era.Author, o.Era.Counter), fold.DailyBudget(v, daily, limit), daily, fold.DailyBudget(v, daily, limit)-uint64(daily), limit)
 }

@@ -21,7 +21,7 @@ func TestUpgradeHoldsTheAgentOnUnknownRules(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	bin := anchortest.BuildTemp(t, "testrules2")
+	bin := anchortest.BuildTemp(t, "testrulesnext")
 	c := anchortest.New(t, bin, 1)
 	c.WaitHeight(0, 2)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
@@ -81,7 +81,7 @@ func TestUpgradeHoldsAPoolMemberOnUnknownRules(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	c := anchortest.New(t, anchortest.BuildTemp(t, "testrules2"), 1)
+	c := anchortest.New(t, anchortest.BuildTemp(t, "testrulesnext"), 1)
 	c.WaitHeight(0, 3)
 	pool := anchortest.Key(t, "ci")
 	m := newPoolMember(t, c, writeGenesis(t, &c.G), &pool, 100*time.Second)
@@ -134,7 +134,7 @@ func TestAnAgentBelowUnknownRulesShowsUpdate(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs CometBFT nodes")
 	}
-	c := anchortest.New(t, anchortest.BuildTemp(t, "testrules2"), 1)
+	c := anchortest.New(t, anchortest.BuildTemp(t, "testrulesnext"), 1)
 	c.WaitHeight(0, 2)
 	for v := uint64(1); v <= fold.Rules+1; v++ {
 		c.WaitTime(0, c.Upgrade(0, v, v))
@@ -163,7 +163,7 @@ func TestAnAgentBelowUnknownRulesShowsUpdate(t *testing.T) {
 }
 
 func belowUnknownRules(t *testing.T) (*anchortest.Cluster, int64) {
-	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrulesnext"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
 	c.WaitHeight(0, 3)
 	for v := uint64(1); v <= fold.Rules+1; v++ {
 		c.WaitTime(0, c.Upgrade(0, v, v))

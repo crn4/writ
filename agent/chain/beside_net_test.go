@@ -180,7 +180,7 @@ func TestAStartBesideOnUnknownRulesIsStrandable(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrulesnext"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
 	c.WaitHeight(0, 3)
 	gb, err := genesis.Marshal(&c.G)
 	if err != nil {
@@ -218,7 +218,7 @@ func TestANodeBelowUnknownRulesWhoseAnchorsKeepTheBlocksShowsItAndStops(t *testi
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrulesnext"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
 	c.WaitHeight(0, 3)
 	gb, err := genesis.Marshal(&c.G)
 	if err != nil {
@@ -284,7 +284,7 @@ func TestRestartsBesideOnUnknownRulesTakeOneSnapshotPerTerm(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a CometBFT anchor")
 	}
-	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrules2"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
+	c := anchortest.NewTuned(t, anchortest.BuildTemp(t, "testrulesnext"), 1, func(tn *anchor.Testnet) { tn.Snapshots, tn.Keep = 1, 64 })
 	c.WaitHeight(0, 3)
 	gb, err := genesis.Marshal(&c.G)
 	if err != nil {

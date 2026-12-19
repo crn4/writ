@@ -37,6 +37,7 @@ type Envelope struct {
 	nRoot    int
 	sigs     [MaxSignatures]*sig.Signature
 	nSigs    int
+	size     int
 }
 
 func (e *Envelope) RootSigs() []RootSig {
@@ -56,8 +57,12 @@ func (e *Envelope) ID(scratch []byte) ([sha256.Size]byte, []byte) {
 	return sha256.Sum256(scratch), scratch
 }
 
+func (e *Envelope) Size() int {
+	return e.size
+}
+
 func (e *Envelope) Decode(b []byte, lim *Limits) error {
-	e.signed, e.nRoot, e.nSigs = nil, 0, 0
+	e.signed, e.nRoot, e.nSigs, e.size = nil, 0, 0, 0
 	d := codec.NewDecoder(b)
 	if err := d.ArrayOf(3); err != nil {
 		return err
@@ -73,7 +78,11 @@ func (e *Envelope) Decode(b []byte, lim *Limits) error {
 	if err := e.decodeSigs(&d); err != nil {
 		return err
 	}
-	return d.Done()
+	if err := d.Done(); err != nil {
+		return err
+	}
+	e.size = len(b)
+	return nil
 }
 
 func (o *Op) decode(d *codec.Decoder, lim *Limits) error {
