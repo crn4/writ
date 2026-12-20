@@ -1,6 +1,7 @@
 package follow
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strconv"
@@ -427,5 +428,134 @@ func TestBesideRefusalOfAReleaseOnOtherRulesIsWrittenAgainAndTriedAtOnce(t *test
 				t.Fatalf("the refusal after the attempt was set at %v", set.Sub(now))
 			}
 		})
+	}
+}
+
+type stallAfterByte struct{ *snapSource }
+
+func (s stallAfterByte) Piece(ctx context.Context, below, height, off uint64) (Piece, error) {
+	if off == 0 {
+		return s.snapSource.Piece(ctx, below, height, off)
+	}
+	s.pieces++
+	<-ctx.Done()
+	return Piece{}, ctx.Err()
+}
+
+type noBlocksAbove struct{ *snapSource }
+
+func (s noBlocksAbove) Through(ctx context.Context, from, to int64) (Page, error) {
+	if to > int64(s.height)+1 {
+		return Page{}, ErrBelowBase
+	}
+	return s.snapSource.Through(ctx, from, to)
+}
+
+func TestBesideFailureWithoutASignedVerdictRecordsNoRefusal(t *testing.T) {
+	c := busyChain(t)
+	at := c.top - 4
+	honest := c.snapshotAt(at, 0)
+	c.quiet(2)
+	root := c.trust(c.top)
+	good := func() *snapSource {
+		return &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20}
+	}
+	unchecked := func() *snapSource {
+		return &snapSource{source: &source{c: c}, file: honest, height: uint64(at - 1), piece: 1 << 20}
+	}
+	failing := func(err error) *snapSource {
+		return &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1 << 20, err: err}
+	}
+	dead := func() *snapSource { return &snapSource{source: &source{c: c, err: errDown}, err: errDown} }
+	cut := func() *snapSource {
+		s := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 64}
+		s.change = func(n int, _ *Piece) error {
+			if n > 1 {
+				return errDown
+			}
+			return nil
+		}
+		return s
+	}
+	for _, tc := range []struct {
+		name    string
+		sources func() ([]SnapshotSource, []*snapSource)
+		phone   bool
+		install bool
+		max     uint64
+		want    error
+	}{
+		{"every anchor silent", plain(failing(errDown), failing(errDown)), false, false, 0, ErrBusy},
+		{"every anchor busy", plain(failing(errors.New("snapstart: snapshot: 503 Service Unavailable"))), false, false, 0, ErrBusy},
+		{"no snapshot", plain(&snapSource{source: &source{c: c}}), false, false, 0, ErrNoSnapshot},
+		{"a byte, then the connection cut", plain(cut()), false, false, 0, ErrBusy},
+		{"a phone: the first anchor slow after a byte, the second healthy", func() ([]SnapshotSource, []*snapSource) {
+			slow := &snapSource{source: &source{c: c}, file: honest, height: uint64(at), piece: 1}
+			ok := good()
+			return []SnapshotSource{stallAfterByte{slow}, ok}, []*snapSource{slow, ok}
+		}, true, false, 0, ErrBusy},
+		{"a snapshot that does not check from one anchor, one silent", plain(unchecked(), dead()), false, false, 0, ErrBusy},
+		{"a snapshot that does not check from every anchor", plain(unchecked(), unchecked()), false, false, 0, errCheck},
+		{"a ledger that cannot be written", plain(good()), false, true, 0, ErrInstall},
+		{"a snapshot larger than this client takes", plain(good()), false, false, uint64(len(honest) - 1), ErrLarge},
+		{"a whole snapshot, no blocks up to the trusted block", func() ([]SnapshotSource, []*snapSource) {
+			s := good()
+			return []SnapshotSource{noBlocksAbove{s}}, []*snapSource{s}
+		}, false, false, 0, ErrPending},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for attempt := 0; ; attempt++ {
+				sources, raw := tc.sources()
+				b, dir := c.boot(t, root, sources...)
+				b.Beside, b.Rounds, b.Round, b.Pause, b.Longest = true, 2, time.Second, time.Millisecond, 2*time.Millisecond
+				if tc.phone {
+					b.Rounds, b.Round, b.Pause = 0, 300*time.Millisecond, 0
+				}
+				b.Term = func(fails int) time.Duration { return time.Duration(fails) * time.Hour }
+				for _, s := range raw {
+					s.marker = b.marker()
+				}
+				c.below(t, dir, 3)
+				if tc.install {
+					b.Before = func() error { return errors.New("the head stays") }
+				}
+				if tc.max > 0 {
+					b.Max = tc.max
+				}
+				asked := func() int {
+					n := 0
+					for _, s := range raw {
+						n += s.pieces
+					}
+					return n
+				}
+				_, err := b.Run(ctx)
+				absent(t, b.refusal())
+				if tc.phone && err == nil {
+					if attempt > 16 {
+						t.Fatal("the slow anchor was never asked first")
+					}
+					continue
+				}
+				if !errors.Is(err, tc.want) || errors.Is(err, ErrRefused) || asked() == 0 || b.Fails() != 1 {
+					t.Fatalf("the attempt: %v after %d pieces, %d failed attempts", err, asked(), b.Fails())
+				}
+				before := asked()
+				if _, err := b.Run(ctx); errors.Is(err, ErrRefused) || asked() == before {
+					t.Fatalf("the next start: %v after %d pieces", err, asked()-before)
+				}
+				return
+			}
+		})
+	}
+}
+
+func plain(s ...*snapSource) func() ([]SnapshotSource, []*snapSource) {
+	return func() ([]SnapshotSource, []*snapSource) {
+		out := make([]SnapshotSource, len(s))
+		for i := range s {
+			out[i] = s[i]
+		}
+		return out, s
 	}
 }

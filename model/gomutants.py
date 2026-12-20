@@ -4462,6 +4462,12 @@ PACKAGES["besideExpiredNotRecorded"] = "follow:TestBootBesideRefusesATrustedBloc
 PACKAGES["refusalIgnoresRules"] = "follow:TestBesideRefusal.*"
 PACKAGES["refusalWithoutRules"] = "follow:TestBesideRefusal.*"
 PACKAGES["besideUpgradeNotRecorded"] = "follow:TestBesideStartsOnUnknownRulesDownloadOncePerTerm$"
+MUTANTS["besideDataRecorded"] = [("follow/boot.go", "\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) || errors.Is(err, ErrUpgrade) {", "\t\tif b.marked {")]
+PACKAGES["besideDataRecorded"] = "follow:TestBesideFailureWithoutASignedVerdictRecordsNoRefusal$"
+MUTANTS["besideFailureRecorded"] = [("follow/boot.go", "\t\tif errors.Is(err, ErrRoot) || errors.Is(err, ErrExpired) || errors.Is(err, ErrUpgrade) {", "\t\tif true {")]
+PACKAGES["besideFailureRecorded"] = "follow:TestBesideFailureWithoutASignedVerdictRecordsNoRefusal$"
+MUTANTS["heldLogIgnored"] = [("agent/chain/start.go", "\tif errors.Is(err, follow.ErrRoot) || errors.Is(err, follow.ErrExpired) {", "\tif false {")]
+PACKAGES["heldLogIgnored"] = "agent/chain:TestBesideFailedTellsWhenTheNextStartAsks$"
 PACKAGES.update({n: "agent/chain:Test(Stranded.*|BesideWithoutASnapshot)$" for n in ("strandedResetOnEvidence", "strandedPauseFlat", "strandedPauseUncapped", "strandedNoStatus")})
 PACKAGES["firstStartNotStrandable"] = "agent/chain:TestAFirstStartWithoutASnapshotIsStrandable$"
 PACKAGES.update({n: "agent/chain:TestSnapshotTransportUsesTheWallClock$" for n in ("snapshotTLSRealClock", "snapshotClockNoHint")})

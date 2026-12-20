@@ -310,6 +310,34 @@ func TestBesideFailedVerdict(t *testing.T) {
 	}
 }
 
+func TestBesideFailedTellsWhenTheNextStartAsks(t *testing.T) {
+	const held = "no snapshot is taken before the term of this refusal ends, "
+	for _, tc := range []struct {
+		name string
+		once bool
+		err  error
+		want string
+		not  string
+	}{
+		{"a phone, busy anchors", true, follow.ErrBusy, "below the trusted block, and the next start asks again", held},
+		{"a phone, a ledger that cannot be written", true, follow.ErrInstall, "below the trusted block, and the next start asks again", held},
+		{"a phone, blocks ahead of the clock", true, follow.ErrAhead, "below the trusted block, and the next start asks again", held},
+		{"a phone, another block from every anchor", true, follow.ErrRoot, held + "and the first start after the term asks again", "the next start asks again"},
+		{"a phone, older than the trusting period", true, follow.ErrExpired, held + "and the first start after the term asks again", "the next start asks again"},
+		{"a node, another block from every anchor", false, follow.ErrRoot, held + "and the node stops", ""},
+		{"a node, busy anchors", false, follow.ErrBusy, "below the trusted block, and the node stops", held},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			s := &Snapshot{Once: tc.once, Log: slog.New(slog.NewTextHandler(&buf, nil))}
+			got, err := s.besideFailed(false, tc.err, 1, 1, follow.Trust{Height: 5})
+			if err != nil || got != (Beside{Stranding: true, Fails: 1}) || !strings.Contains(buf.String(), tc.want) || tc.not != "" && strings.Contains(buf.String(), tc.not) {
+				t.Fatalf("%+v %v\n%s", got, err, buf.String())
+			}
+		})
+	}
+}
+
 func TestBesideRefusedOpenIsStrandable(t *testing.T) {
 	g := testGenesis()
 	srv, _ := anchorOfTheGenesis(t, g.ChainID, http.StatusNotFound)

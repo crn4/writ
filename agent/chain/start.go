@@ -141,6 +141,9 @@ func (s *Snapshot) besideFailed(stopped bool, err error, fails int, below uint64
 		s.Log.Warn("the last attempt to take a ledger from a snapshot did not finish; this start keeps the ledger below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails)
 		return Beside{Stranding: true, Fails: fails}, nil
 	}
+	if errors.Is(err, follow.ErrRoot) || errors.Is(err, follow.ErrExpired) {
+		next = "no snapshot is taken before the term of this refusal ends, " + after
+	}
 	s.Log.Warn("no ledger taken from a snapshot; the ledger stays below the trusted block, "+next, "ledger", below, "trusted", root.Height, "failed", fails, "err", err)
 	return Beside{Stranding: true, Fails: fails}, nil
 }
