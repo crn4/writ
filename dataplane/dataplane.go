@@ -218,17 +218,9 @@ func (c *Config) sort() {
 
 func (c *Config) index() {
 	c.via = prefix.New()
-	routed := false
 	for j := range c.Peers {
 		for _, p := range c.Peers[j].Routes {
 			c.via.Insert(p, int32(j))
-			routed = true
-		}
-	}
-	if routed {
-		net := network(c.Network)
-		for _, p := range excluded(&net) {
-			c.via.Insert(p, sentinel)
 		}
 	}
 	c.addresses()

@@ -60,8 +60,6 @@ func blocked(net, p *op.Prefix) bool {
 	return false
 }
 
-const sentinel = int32(1<<31 - 1)
-
 func excluded(net *op.Prefix) []op.Prefix {
 	r, u := op.Reserved(), op.Unroutable()
 	return slices.Concat([]op.Prefix{*net}, r[:], u[:])
@@ -201,7 +199,7 @@ func (c *Config) Via(addr *[16]byte) (state.FID, int, bool) {
 		return 0, 0, false
 	}
 	j, ok := c.via.Lookup(addr)
-	if !ok || j == sentinel {
+	if !ok {
 		return 0, 0, false
 	}
 	return c.Peers[j].Node, int(j), true

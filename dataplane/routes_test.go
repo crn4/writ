@@ -223,9 +223,9 @@ func TestRoutable(t *testing.T) {
 	}
 }
 
-func TestViaRefusesExcludedUnderAWholeDefault(t *testing.T) {
+func TestViaRefusesExcludedUnderAnExit(t *testing.T) {
 	ula := params.ULA{0xfd, 1, 2, 3, 4, 5}
-	c := &Config{Self: 1, Network: ula, Peers: []Peer{{Node: 2, Routes: []op.Prefix{pfx("0.0.0.0/0"), pfx("::/0")}}}}
+	c := &Config{Self: 1, Network: ula, Peers: []Peer{{Node: 2, Routes: slices.Concat(Routable(ula, pfx("0.0.0.0/0")), Routable(ula, pfx("::/0")))}}}
 	c.Index()
 	for _, x := range []struct {
 		addr string

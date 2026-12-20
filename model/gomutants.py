@@ -1447,8 +1447,6 @@ PACKAGES.update({"chooseKeepsAllowed": "agent/nodeplan:TestLedgerGenerationFollo
 EXIT_MUTANTS = {
     'exitAnyGateways': [('dataplane/routes.go', 'if len(choice) != 2 || choice[0].Gateway != choice[1].Gateway || !isDefault', 'if len(choice) != 2 || !isDefault')],
     'exitSameFamily': [('dataplane/routes.go', '\treturn choice[0].Prefix.Size != choice[1].Prefix.Size\n', '\treturn true\n')],
-    'sentinelIgnored': [('dataplane/routes.go', '\tif !ok || j == sentinel {', '\tif !ok {')],
-    'noExcluded': [('dataplane/dataplane.go', '\tif routed {\n\t\tnet := network(c.Network)', '\tif routed && false {\n\t\tnet := network(c.Network)')],
     'guardNoLoopbackOut': [('agent/clientroute/ruleset.go', '\town := network(c)\n\trule("output", ifname(nft.MetaOIFName, nft.CmpEq, "lo"), then(nft.Accept))\n', '\town := network(c)\n')],
     'guardNoInput': [('agent/clientroute/ruleset.go', '\tfor _, a := range []netip.Addr{w.V6, w.V4} {', '\tfor _, a := range []netip.Addr{w.V4} {')],
     'guardNoOutput': [('agent/clientroute/ruleset.go', '\tfor _, p := range []netip.Prefix{params.CarrierGrade, own} {\n\t\trule("output", addr(p, false, nft.CmpEq), then(nft.Drop))\n\t}\n', '')],
@@ -1477,7 +1475,7 @@ EXIT_MUTANTS = {
 }
 MUTANTS.update(EXIT_MUTANTS)
 PACKAGES.update({name: "./dataplane/" for name in ("exitAnyGateways", "exitSameFamily")})
-PACKAGES.update({name: "./dataplane/" for name in ("sentinelIgnored", "noExcluded", "exitWhole")})
+PACKAGES["exitWhole"] = "./dataplane/"
 MUTANTS["exitWholeLive"] = MUTANTS["exitWhole"]
 PACKAGES["exitWholeLive"] = "agent/tunnel:TestExitCannot.*"
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_MUTANTS if name.startswith(("guard", "chosen", "exitNo", "exitDHCP", "exitForward", "redirect", "physical", "removal", "fromRules", "blocking"))})
