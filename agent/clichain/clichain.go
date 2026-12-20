@@ -209,7 +209,7 @@ func classify(err error) error {
 	case errors.Is(err, follow.ErrOld), errors.Is(err, follow.ErrExpired):
 		return fmt.Errorf("%w; set a recent trusted block with writ chain trust HEIGHT:HASH", err)
 	case errors.Is(err, follow.ErrBelowBase):
-		return fmt.Errorf("%w: move chain/ aside and run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with a block another home's writ chain sync verified, which starts from the anchors' snapshot", err)
+		return fmt.Errorf("%w: move chain/ aside and run writ chain init -genesis FILE -rpc URLS -trust HEIGHT:HASH with a block another home's writ chain sync verified, which starts from the anchors' snapshot; if an anchor that keeps every block did not answer, run the command again later first", err)
 	case follow.Fatal(err):
 		return err
 	}

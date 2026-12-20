@@ -4754,6 +4754,9 @@ PACKAGES.update({"closedNeverSwept": "filter:FuzzClosedNeverWidens$", "configClo
                  "filterConfigClosedFromOpen": "agent/nodeplan:TestFilterConfig$", "runFilterDefaults": "agent/run:TestNewFilterTakesTheConfig$",
                  "mobileFilterDefaults": "agent/mobile:TestNewFilterTakesTheSettings$"})
 
+MUTANTS["classifyBelowBaseNoRetry"] = [("agent/clichain/clichain.go", "; if an anchor that keeps every block did not answer, run the command again later first\", err)", "\", err)")]
+PACKAGES["classifyBelowBaseNoRetry"] = "agent/clichain:TestClassify$"
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
