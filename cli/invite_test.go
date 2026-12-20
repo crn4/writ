@@ -294,6 +294,8 @@ func TestInviteNamesSkippedAnchors(t *testing.T) {
 			"no mailbox at https://a:1: down\nno mailbox at https://b:1: chain not reachable: refused\n"},
 		{"an anchor's reason is not a terminal command", false, []mailboxAt{{url: "https://a:1\x1b]0;t\x07", err: errors.New("said \x1b[2J\u009b31m\r done")}},
 			"no mailbox at https://a:1?]0;t?: said ?[2J?31m? done\n"},
+		{"an anchor's reason stays on one line", false, []mailboxAt{{url: "https://a:1\n", err: errors.New("said\nwrit: done\tnow")}},
+			"no mailbox at https://a:1?: said?writ: done?now\n"},
 		{"one that answered is not named", false, []mailboxAt{{url: "https://a:1"}}, ""},
 		{"none with -json", true, []mailboxAt{{url: "https://a:1", err: errors.New("down")}}, ""},
 	} {

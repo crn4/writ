@@ -2933,12 +2933,15 @@ MUTANTS.update({
     "phoneDNSLateNotCounted": [("agent/mobile/resolve.go", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n\t\tr.stats.late.Add(1)\n", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n")],
     "phoneDNSLateAtNotKept": [("agent/mobile/resolve.go", "\tcase <-t.C:\n\t\tr.stats.lateAt.Store(time.Now().Unix())\n", "\tcase <-t.C:\n")],
     "phoneWakeKeepsIdleConns": [("agent/mobile/mobile.go", "\tc.d.Lapse()\n\tc.HTTP.CloseIdleConnections()\n", "\tc.d.Lapse()\n")],
-    "inviteSkippedSilent": [("cli/invite.go", "\t\tfmt.Fprintf(r.e.Out, \"no mailbox at %s: %s\\n\", optext.Shown(b.url), optext.Shown(b.err.Error()))\n", "")],
-    "inviteSkippedRaw": [("cli/invite.go", "optext.Shown(b.err.Error()))\n", "b.err.Error())\n")],
+    "inviteSkippedSilent": [("cli/invite.go", "\t\tfmt.Fprintf(r.e.Out, \"no mailbox at %s: %s\\n\", printable(b.url), printable(b.err.Error()))\n", "")],
+    "inviteSkippedRaw": [("cli/invite.go", "printable(b.err.Error()))\n", "b.err.Error())\n")],
+    "inviteSkippedRawURL": [("cli/invite.go", "printable(b.url), printable(b.err.Error()))\n", "b.url, printable(b.err.Error()))\n")],
+    "inviteSkippedNewline": [("cli/invite.go", "printable(b.url), printable(b.err.Error()))\n", "printable(b.url), optext.Shown(b.err.Error()))\n")],
     "inviteBoxLastFirst": [("cli/invite.go", "\tfor i := range boxes {\n\t\tb := &boxes[i]\n", "\tfor j := range boxes {\n\t\ti := len(boxes) - 1 - j\n\t\tb := &boxes[i]\n")],
 })
 PACKAGES.update({name: "agent/clichain:TestInviteWithTheFirstAnchorDown" for name in ("inviteSkippedSilent", "inviteBoxLastFirst")})
 PACKAGES["inviteSkippedRaw"] = "cli:TestInviteNamesSkippedAnchors"
+PACKAGES.update({n: "cli:TestInviteNamesSkippedAnchors$" for n in ("inviteSkippedRawURL", "inviteSkippedNewline")})
 PACKAGES.update({"phoneDNSLateNotCounted": "agent/mobile:TestResolverStates", "phoneDNSLateAtNotKept": "agent/mobile:TestResolverStates",
                  "phoneWakeKeepsIdleConns": "agent/mobile:TestWakeDropsIdleAnchorConnections"})
 PACKAGES.update({name: "agent/clichain:TestInviteOnChain" for name in INVITE_CLI_MUTANTS})

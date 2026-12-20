@@ -609,7 +609,7 @@ func (r *inviter) skipped(boxes []mailboxAt) {
 		if b.err == nil {
 			continue
 		}
-		fmt.Fprintf(r.e.Out, "no mailbox at %s: %s\n", optext.Shown(b.url), optext.Shown(b.err.Error()))
+		fmt.Fprintf(r.e.Out, "no mailbox at %s: %s\n", printable(b.url), printable(b.err.Error()))
 	}
 }
 
@@ -687,7 +687,7 @@ func anchorAt(s *state.State, pinned []genesis.Key, url string, tc *tls.Config, 
 			return p, nil
 		}
 	}
-	return op.PubKey{}, errors.New("invite: the anchor at the package's address holds no key of this network")
+	return op.PubKey{}, errors.New("the anchor at the package's address holds no key of this network")
 }
 
 func (e *Env) inviteBundle(l *ledger.Ledger, head Head, cfg *chainConfig) ([]byte, *bundle.Network, error) {
