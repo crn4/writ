@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -165,6 +166,163 @@ func exitWindow(t *testing.T, added bool) {
 
 func TestExitCannotActAsANewPeerDuringApply(t *testing.T)     { exitWindow(t, true) }
 func TestExitCannotActAsARemovedPeerDuringApply(t *testing.T) { exitWindow(t, false) }
+
+type seen struct {
+	open
+	mu  sync.Mutex
+	dst map[netip.Addr]bool
+}
+
+func (s *seen) Received(b []byte) bool {
+	var a netip.Addr
+	switch {
+	case len(b) >= 20 && b[0]>>4 == 4:
+		a = netip.AddrFrom4([4]byte(b[16:20]))
+	case len(b) >= 40 && b[0]>>4 == 6:
+		a = netip.AddrFrom16([16]byte(b[24:40]))
+	}
+	s.mu.Lock()
+	s.dst[a] = true
+	s.mu.Unlock()
+	return true
+}
+
+func (s *seen) has(a netip.Addr) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dst[a]
+}
+
+func dualExit(self, exit *node) *dataplane.Config {
+	c := exitPlan(self, []*node{exit}, exit)
+	c.HasIPv4, c.IPv4 = true, v4(self.id)
+	for i := range c.Peers {
+		c.Peers[i].HasIPv4, c.Peers[i].IPv4 = true, v4(c.Peers[i].Node)
+	}
+	c.Index()
+	return c
+}
+
+func TestTheExitCarriesEveryInternetAddress(t *testing.T) {
+	e := ends{}
+	me := newNode(t, 1, open{}, e, netip.AddrFrom4(v4(1)))
+	rec := &seen{dst: map[netip.Addr]bool{}}
+	exit := newNode(t, 5, rec, e, netip.AddrFrom4(v4(5)))
+	if err := exit.tun.Apply(plan4(exit, me), policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := me.tun.Apply(dualExit(me, exit), policy{}); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		addr string
+		want bool
+	}{
+		{"198.51.100.7", true},
+		{"1.1.1.1", true},
+		{"223.255.255.254", true},
+		{"10.9.8.7", true},
+		{"192.168.1.1", true},
+		{"100.63.255.255", true},
+		{"100.128.0.1", true},
+		{"169.253.255.255", true},
+		{"2001:db8::7", true},
+		{"64:ff9b::808:808", true},
+		{"fec0::1", true},
+		{"fd01:203:404:ffff::1", true},
+		{"fd01:203:406::1", true},
+		{"100.64.0.77", false},
+		{"100.127.255.255", false},
+		{"169.254.1.1", false},
+		{"fd01:203:405::ffff", false},
+		{"fd01:203:405:ffff::1", false},
+	}
+	port := uint16(4000)
+	dial := func(addr string) func() {
+		to := netip.MustParseAddr(addr)
+		from := ip(1)
+		if to.Is4() {
+			from = netip.AddrFrom4(v4(1))
+		}
+		port++
+		c, err := me.net.DialUDPAddrPort(netip.AddrPortFrom(from, port), netip.AddrPortFrom(to, 53))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return func() { c.Write([]byte(addr)) }
+	}
+	var negatives, positives []func()
+	for _, x := range cases {
+		if x.want {
+			positives = append(positives, dial(x.addr))
+		} else {
+			negatives = append(negatives, dial(x.addr))
+		}
+	}
+	markers := [][2]string{{"198.51.100.201", "2001:db8::201"}, {"198.51.100.202", "2001:db8::202"}, {"198.51.100.203", "2001:db8::203"}}
+	for _, m := range markers {
+		for _, f := range negatives {
+			f()
+		}
+		for _, f := range positives {
+			f()
+		}
+		dial(m[0])()
+		dial(m[1])()
+		a, b := netip.MustParseAddr(m[0]), netip.MustParseAddr(m[1])
+		for end := time.Now().Add(slow * time.Second); time.Now().Before(end) && !(rec.has(a) && rec.has(b)); {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	last := markers[len(markers)-1]
+	if !rec.has(netip.MustParseAddr(last[0])) || !rec.has(netip.MustParseAddr(last[1])) {
+		t.Fatal("the last round's markers did not reach the exit")
+	}
+	var leaked []string
+	for _, x := range cases {
+		got := rec.has(netip.MustParseAddr(x.addr))
+		if got != x.want {
+			t.Errorf("%s reached the exit: %v, want %v", x.addr, got, x.want)
+		}
+		if got && !x.want {
+			leaked = append(leaked, x.addr)
+		}
+	}
+	if len(leaked) > 0 {
+		t.Errorf("leaked to the exit: %v", leaked)
+	}
+}
+
+func TestAnEqualExitPlanKeepsThePeer(t *testing.T) {
+	e := ends{}
+	me := newNode(t, 1, open{}, e)
+	exit := newNode(t, 5, open{}, e)
+	key := device.NoisePublicKey(exit.pub)
+	if err := me.tun.Apply(exitPlan(me, []*node{exit}, exit), policy{}); err != nil {
+		t.Fatal(err)
+	}
+	first := me.tun.dev.LookupPeer(key)
+	if first == nil {
+		t.Fatal("the exit is not installed")
+	}
+	if err := me.tun.Apply(exitPlan(me, []*node{exit}, exit), policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if me.tun.dev.LookupPeer(key) != first {
+		t.Error("an equal plan installed the exit again")
+	}
+	narrow := plan(me, exit)
+	narrow.Peers[0].Routes = dataplane.Routable(network, pfx("0.0.0.0/0"))
+	narrow.Network = network
+	narrow.Index()
+	if err := me.tun.Apply(narrow, policy{}); err != nil {
+		t.Fatal(err)
+	}
+	if p := me.tun.dev.LookupPeer(key); p == nil || p == first {
+		t.Error("a changed list kept the exit's old peer")
+	}
+}
 
 func BenchmarkAllowedIPsUnderExit(b *testing.B) {
 	td, _, err := netstack.CreateNetTUN([]netip.Addr{ip(1)}, nil, 1280)

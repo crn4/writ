@@ -1478,6 +1478,16 @@ PACKAGES.update({name: "./dataplane/" for name in ("exitAnyGateways", "exitSameF
 PACKAGES["exitWhole"] = "./dataplane/"
 MUTANTS["exitWholeLive"] = MUTANTS["exitWhole"]
 PACKAGES["exitWholeLive"] = "agent/tunnel:TestExitCannot.*"
+EXIT_REACH_MUTANTS = {
+    'exitWholeReach': MUTANTS["exitWhole"],
+    'exitDropsLowerHalf': [('dataplane/routes.go', '\t\t\treturn without(hi, ex, without(lo, ex, out))\n', '\t\t\treturn without(hi, ex, out)\n')],
+    'exitCutsAroundNetwork': [('dataplane/routes.go', '\tp := op.Prefix{Size: 16, Bits: 48}\n', '\tp := op.Prefix{Size: 16, Bits: 46}\n')],
+    'tunnelReinstallsEqual': [('agent/tunnel/tunnel.go', '\t\t\tif !same(&old[i], &cur[j]) {\n', '\t\t\tif true {\n')],
+    'tunnelRoutesIgnoredExit': MUTANTS["tunnelRoutesIgnored"],
+}
+MUTANTS.update(EXIT_REACH_MUTANTS)
+PACKAGES.update({name: "agent/tunnel:TestTheExitCarries.*" for name in ("exitWholeReach", "exitDropsLowerHalf", "exitCutsAroundNetwork")})
+PACKAGES.update({name: "agent/tunnel:TestAnEqualExitPlan.*" for name in ("tunnelReinstallsEqual", "tunnelRoutesIgnoredExit")})
 PACKAGES.update({name: "agent/clientroute:Test.*" for name in EXIT_MUTANTS if name.startswith(("guard", "chosen", "exitNo", "exitDHCP", "exitForward", "redirect", "physical", "removal", "fromRules", "blocking"))})
 PACKAGES.update({"rtnlNoRuleSrc": "agent/rtnl:Test.*", "upstreamWithoutExit": "agent/run:TestExitUpstream", "resolverAnyAddress": "agent/config:Test.*",
                  "forwardKeptNames": "./dns/"})
