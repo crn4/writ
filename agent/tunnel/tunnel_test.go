@@ -607,6 +607,11 @@ func TestFirstEndpointOnARoamedSession(t *testing.T) {
 	if !connects(n2, me, 22, 700*time.Millisecond) {
 		t.Fatal("the session stalled after the first endpoint")
 	}
+	for until := time.Now().Add(time.Second); time.Now().Before(until); time.Sleep(20 * time.Millisecond) {
+		if now := handshake(t, me, n2.pub); !now.Last.Equal(h.Last) {
+			t.Fatalf("the first endpoint started a new handshake: %v, then %v", h.Last, now.Last)
+		}
+	}
 }
 
 func TestEndpointOnALiveSessionKeepsIt(t *testing.T) {

@@ -56,6 +56,8 @@ type Tunnel struct {
 	retry     time.Duration
 	retries   []retry
 	rstats    []Stat
+	fstats    []Stat
+	snapshots int
 	timer     *time.Timer
 	next      time.Time
 	closed    bool
@@ -273,32 +275,81 @@ func (t *Tunnel) valid(e string) bool {
 	return err == nil && !strings.ContainsAny(e, "\n=")
 }
 
+type Endpoint struct {
+	WireGuard [32]byte
+	Addr      string
+}
+
 func (t *Tunnel) SetEndpoint(key *[32]byte, a string) error {
+	return t.SetEndpoints([]Endpoint{{WireGuard: *key, Addr: a}}, nil)
+}
+
+func (t *Tunnel) SetEndpoints(es []Endpoint, live []bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.valid(a) {
-		return ErrEndpoint
+	var errs []error
+	took := false
+	for n := range es {
+		e := &es[n]
+		if !t.valid(e.Addr) {
+			errs = append(errs, ErrEndpoint)
+			continue
+		}
+		i := slices.IndexFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == e.WireGuard })
+		if i < 0 {
+			continue
+		}
+		first := !t.known[i]
+		if first && !took {
+			var err error
+			if t.fstats, err = t.Stats(t.fstats[:0]); err != nil {
+				t.fstats = t.fstats[:0]
+			}
+			took = true
+			t.snapshots++
+		}
+		if first {
+			if t.reached(&e.WireGuard, time.Now()) {
+				if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(e.WireGuard[:]) + "\nupdate_only=true\n" + t.keepalive); err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				t.known[i] = true
+				if live != nil {
+					live[n] = true
+				}
+				continue
+			}
+		}
+		p := t.dev.LookupPeer(device.NoisePublicKey(e.WireGuard))
+		if first && p != nil {
+			p.ExpireCurrentKeypairs()
+		}
+		if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(e.WireGuard[:]) + "\nupdate_only=true\nendpoint=" + e.Addr + "\n" + t.keepalive); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		t.known[i] = true
+		t.kick(&e.WireGuard)
+		if first {
+			t.retryAfter(&e.WireGuard)
+		}
+		k := e.WireGuard
+		time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })
 	}
-	i := slices.IndexFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == *key })
-	if i < 0 {
-		return nil
+	return errors.Join(errs...)
+}
+
+func (t *Tunnel) reached(key *[32]byte, now time.Time) bool {
+	for i := range t.fstats {
+		s := &t.fstats[i]
+		if s.WireGuard != *key || s.Endpoint == "" {
+			continue
+		}
+		age := now.Sub(s.Last)
+		return !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime
 	}
-	first := !t.known[i]
-	p := t.dev.LookupPeer(device.NoisePublicKey(*key))
-	if first && p != nil {
-		p.ExpireCurrentKeypairs()
-	}
-	if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(key[:]) + "\nupdate_only=true\nendpoint=" + a + "\n" + t.keepalive); err != nil {
-		return err
-	}
-	t.known[i] = true
-	t.kick(key)
-	if first {
-		t.retryAfter(key)
-	}
-	k := *key
-	time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })
-	return nil
+	return false
 }
 
 func (t *Tunnel) retryAfter(key *[32]byte) {

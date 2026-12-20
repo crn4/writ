@@ -120,6 +120,7 @@ type placement struct {
 	nodes []*node
 	at    time.Time
 	r1    netip.AddrPort
+	sets  *sets
 }
 
 func newPlacement(t *testing.T, peers int) *placement {
@@ -128,10 +129,11 @@ func newPlacement(t *testing.T, peers int) *placement {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &placement{t: t, an: &fakeAnchor{}, book: &Book{}, at: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), r1: ap("192.0.2.1:26662")}
+	p := &placement{t: t, an: &fakeAnchor{}, book: &Book{}, at: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), r1: ap("192.0.2.1:26662"),
+		sets: &sets{got: map[[32]byte][]string{}, held: map[[32]byte]bool{}}}
 	p.w = New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 10 * time.Second, Session: 200 * time.Second,
 		Now: func() time.Time { return p.at }, Anchors: []Anchor{p.an}, Relays: []netip.AddrPort{p.r1}, Seq: seq, Book: p.book,
-		Set: (&sets{got: map[[32]byte][]string{}}).set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+		Set: p.sets.set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
 	p.snap = &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820}
 	for i := range peers {
 		n := newNode(t, byte(2+i))
@@ -279,5 +281,48 @@ func TestDirectPairKeepsItsPathOnAnEqualRecord(t *testing.T) {
 	}
 	if n := p.probes(); n != 0 {
 		t.Fatalf("%d direct probes for a direct pair", n)
+	}
+}
+
+func TestPairThePeerReachedFirstStaysWhileItsSessionLives(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		record bool
+		held   bool
+	}{
+		{name: "a record, left by the tunnel", record: true, held: true},
+		{name: "a relay placeholder, left by the tunnel", held: true},
+		{name: "a record, set by the tunnel", record: true},
+		{name: "a relay placeholder, set by the tunnel"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPlacement(t, 1)
+			p.sets.held[p.nodes[0].wg] = tc.held
+			p.w.SetRelays([]netip.AddrPort{p.r1, ap("192.0.2.2:26662")})
+			last := p.at.Add(-time.Second)
+			if tc.record {
+				p.round(p.nodes[0].record(t, 1, chain, "10.5.0.2:51820", "203.0.113.5:51820"))
+			} else {
+				p.round()
+			}
+			first := p.endpoint(0)
+			calls := len(p.sets.got[p.nodes[0].wg])
+			moved := -1
+			for i := range 25 {
+				p.at = p.at.Add(10 * time.Second)
+				p.w.Rotate(p.snap, []Stat{{WireGuard: p.nodes[0].wg, Last: last, Tx: uint64(148 * (i + 1))}})
+				if moved < 0 && p.endpoint(0) != first {
+					moved = i
+				}
+			}
+			switch {
+			case !tc.held && moved != 1:
+				t.Fatalf("a pair the tunnel set moved at tick %d, want the circle's second tick", moved)
+			case tc.held && moved >= 0 && moved < 19:
+				t.Fatalf("a pair with a live session moved at tick %d (%d sets after the first %d)", moved, len(p.sets.got[p.nodes[0].wg]), calls)
+			case tc.held && moved < 0:
+				t.Fatal("a pair whose session ended never moved")
+			}
+		})
 	}
 }

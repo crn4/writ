@@ -273,6 +273,11 @@ func (w *Worker) target(s *seen, id *op.KeyID) string {
 
 func (w *Worker) targets(s *seen) int { return s.n + len(w.relays) }
 
+type Target struct {
+	WireGuard [32]byte
+	Addr      string
+}
+
 type Stat struct {
 	WireGuard [32]byte
 	Last      time.Time
@@ -294,7 +299,7 @@ type Config struct {
 	Relays     []netip.AddrPort
 	Seq        *Seq
 	Book       *Book
-	Set        func(wireGuard *[32]byte, target string) error
+	Set        func(targets []Target, live []bool) error
 	Routable   func(netip.AddrPort) bool
 	Log        *slog.Logger
 }
@@ -308,6 +313,9 @@ type Worker struct {
 	next    atomic.Pointer[[]netip.AddrPort]
 	taken   *[]netip.AddrPort
 	relays  []netip.AddrPort
+	out     []Target
+	ids     []op.KeyID
+	live    []bool
 }
 
 func New(cfg Config) *Worker {
@@ -531,11 +539,26 @@ func (w *Worker) place(snap *Snapshot, stubs bool) {
 	}
 	w.best = keep
 	old := w.cfg.Book.m.Swap(&m)
-	for k, a := range m {
-		if old == nil || (*old)[k] != a {
-			if err := w.cfg.Set(&k, a); err != nil {
-				w.cfg.Log.Warn("peer endpoint", "err", err)
-			}
+	w.out, w.ids = w.out[:0], w.ids[:0]
+	for i := range snap.Peers {
+		p := &snap.Peers[i]
+		if a, ok := m[p.WireGuard]; ok && (old == nil || (*old)[p.WireGuard] != a) {
+			w.out = append(w.out, Target{WireGuard: p.WireGuard, Addr: a})
+			w.ids = append(w.ids, p.ID)
+		}
+	}
+	if len(w.out) == 0 {
+		return
+	}
+	w.live = append(w.live[:0], make([]bool, len(w.out))...)
+	if err := w.cfg.Set(w.out, w.live); err != nil {
+		w.cfg.Log.Warn("peer endpoint", "err", err)
+	}
+	now := w.cfg.Now()
+	for j, alive := range w.live {
+		if b, ok := w.best[w.ids[j]]; ok && alive {
+			b.seen = now
+			w.best[w.ids[j]] = b
 		}
 	}
 }
@@ -696,7 +719,7 @@ func (w *Worker) Direct(snap *Snapshot, id op.KeyID, a netip.AddrPort) {
 		if same {
 			for j := range snap.Peers {
 				if p := &snap.Peers[j]; p.ID == id {
-					if err := w.cfg.Set(&p.WireGuard, a.String()); err != nil {
+					if err := w.cfg.Set([]Target{{WireGuard: p.WireGuard, Addr: a.String()}}, nil); err != nil {
 						w.cfg.Log.Warn("peer endpoint", "err", err)
 					}
 				}

@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,11 +37,19 @@ func (c *Core) serverConfig(r *roster.Roster) reach.Config {
 	anchors := serverAnchors(r, c.HTTP)
 	return reach.Config{ChainID: c.net.ChainID(), Key: c.signer, Timeout: time.Duration(s.Freshness.Timeout), MaxTargets: 1,
 		Switch: time.Duration(s.ServerSwitch), Session: time.Duration(s.ServerSession), Hold: time.Duration(s.ServerLookup),
-		Anchors: anchors, Book: &reach.Book{}, Set: c.setServer, Routable: routable, Log: c.log,
+		Anchors: anchors, Book: &reach.Book{}, Set: c.setServers, Routable: routable, Log: c.log,
 		Policy: reach.Policy{Loopback: s.EndpointLoopback, Public: true, Network: c.net.Genesis.Params.NetworkPrefix}}
 }
 
 func routable(to netip.AddrPort) bool { return reach.Routable(&net.Dialer{}, to) }
+
+func (c *Core) setServers(ts []reach.Target, _ []bool) error {
+	var errs []error
+	for i := range ts {
+		errs = append(errs, c.setServer(&ts[i].WireGuard, ts[i].Addr))
+	}
+	return errors.Join(errs...)
+}
 
 func (c *Core) setServer(wg *[32]byte, target string) error {
 	c.applied.Lock()

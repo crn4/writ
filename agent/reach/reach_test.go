@@ -212,14 +212,20 @@ func (f *fakeAnchor) Query(ctx context.Context, b []byte) ([]byte, error) {
 }
 
 type sets struct {
-	mu  sync.Mutex
-	got map[[32]byte][]string
+	mu   sync.Mutex
+	got  map[[32]byte][]string
+	held map[[32]byte]bool
 }
 
-func (s *sets) set(k *[32]byte, a string) error {
+func (s *sets) set(ts []Target, live []bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.got[*k] = append(s.got[*k], a)
+	for i := range ts {
+		s.got[ts[i].WireGuard] = append(s.got[ts[i].WireGuard], ts[i].Addr)
+		if live != nil && s.held != nil {
+			live[i] = s.held[ts[i].WireGuard]
+		}
+	}
 	return nil
 }
 

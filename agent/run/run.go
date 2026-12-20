@@ -75,6 +75,7 @@ type Agent struct {
 	ctl     *control.Server
 	src     *nodeplan.Ledger
 	book    reach.Book
+	ends    []tunnel.Endpoint
 	reach   *reach.Worker
 	port    uint16
 	bind    *reflex.Bind
@@ -337,7 +338,7 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 		}
 	}
 	w := reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Seq: seq,
-		Book: &a.book, Set: a.tun.SetEndpoint, Routable: a.routable, Log: a.log, Policy: policy})
+		Book: &a.book, Set: a.setEndpoints, Routable: a.routable, Log: a.log, Policy: policy})
 	a.reach = w
 	a.watchRoster(a.chain)
 	return w, nil
@@ -381,6 +382,14 @@ func (a *Agent) reflectors() []netip.AddrPort {
 		return *p
 	}
 	return nil
+}
+
+func (a *Agent) setEndpoints(ts []reach.Target, live []bool) error {
+	a.ends = a.ends[:0]
+	for i := range ts {
+		a.ends = append(a.ends, tunnel.Endpoint{WireGuard: ts[i].WireGuard, Addr: ts[i].Addr})
+	}
+	return a.tun.SetEndpoints(a.ends, live)
 }
 
 func (a *Agent) routable(to netip.AddrPort) bool {
