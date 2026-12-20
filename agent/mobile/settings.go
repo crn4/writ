@@ -95,7 +95,7 @@ func (s *Settings) Validate() error {
 		return ErrSettings
 	}
 	positive := []config.Duration{s.DNSWait, s.DNSSystemWait, s.Freshness.Timeout, s.Freshness.LogEvery, s.Loop.Tick, s.Loop.Sweep, s.Loop.Step, s.TrustPeriod, s.ClockDrift, s.Blocks, s.Check, s.Retry, s.RoundRetry, s.RelayEvery, s.RelayWait, s.Witness,
-		s.Filter.IdleTCP, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
+		s.Filter.IdleTCP, s.Filter.IdleTCPClosed, s.Filter.IdleUDP, s.Filter.IdleICMP, s.Filter.FragIdle}
 	for _, d := range positive {
 		if d <= 0 {
 			return ErrSettings

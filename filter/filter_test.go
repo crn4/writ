@@ -126,7 +126,7 @@ func newFilter(t testing.TB, capacity int) (*Filter, *int64) {
 func newLimited(t testing.TB, capacity, perPeer int) (*Filter, *int64) {
 	t.Helper()
 	clock := new(int64)
-	f, err := New(Config{Capacity: capacity, PerPeer: perPeer, IdleTCP: time.Hour, IdleUDP: time.Minute, IdleICMP: time.Second,
+	f, err := New(Config{Capacity: capacity, PerPeer: perPeer, IdleTCP: time.Hour, IdleTCPClosed: 2 * time.Minute, IdleUDP: time.Minute, IdleICMP: time.Second,
 		Fragments: 64, FragPeer: 8, FragIdle: 5 * time.Second},
 		func() int64 { return *clock })
 	if err != nil {
@@ -256,11 +256,12 @@ func TestFilterCapacityAndSweep(t *testing.T) {
 
 func TestNewRefuses(t *testing.T) {
 	now := func() int64 { return 0 }
-	good := Config{Capacity: 64, PerPeer: 8, IdleTCP: 1, IdleUDP: 1, IdleICMP: 1, Fragments: 64, FragPeer: 8, FragIdle: 1}
+	good := Config{Capacity: 64, PerPeer: 8, IdleTCP: 2, IdleTCPClosed: 1, IdleUDP: 1, IdleICMP: 1, Fragments: 64, FragPeer: 8, FragIdle: 1}
 	for _, edit := range []func(*Config){
 		func(c *Config) { c.Capacity = 100 },
 		func(c *Config) { c.Capacity = 32 },
 		func(c *Config) { c.IdleTCP = 0 },
+		func(c *Config) { c.IdleTCPClosed = 0 },
 		func(c *Config) { c.PerPeer = 0 },
 		func(c *Config) { c.PerPeer = 65 },
 		func(c *Config) { c.Fragments = 100 },

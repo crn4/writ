@@ -44,14 +44,15 @@ type View struct {
 }
 
 type Config struct {
-	Capacity  int
-	PerPeer   int
-	IdleTCP   time.Duration
-	IdleUDP   time.Duration
-	IdleICMP  time.Duration
-	Fragments int
-	FragPeer  int
-	FragIdle  time.Duration
+	Capacity      int
+	PerPeer       int
+	IdleTCP       time.Duration
+	IdleTCPClosed time.Duration
+	IdleUDP       time.Duration
+	IdleICMP      time.Duration
+	Fragments     int
+	FragPeer      int
+	FragIdle      time.Duration
 }
 
 type key struct {
@@ -70,7 +71,40 @@ type flow struct {
 	fwd    bool
 	routed bool
 	used   bool
+	tcp    uint8
 	last   int64
+}
+
+const (
+	sentFIN uint8 = 1 << iota
+	receivedFIN
+	reset
+)
+
+func marks(flags uint8, sending bool) uint8 {
+	var m uint8
+	if flags&tcpRST != 0 {
+		m |= reset
+	}
+	if flags&tcpFIN != 0 {
+		if sending {
+			m |= sentFIN
+		} else {
+			m |= receivedFIN
+		}
+	}
+	return m
+}
+
+func (fl *flow) track(flags uint8, sending bool) {
+	if flags&tcpSYN != 0 && fl.out == sending {
+		fl.tcp = 0
+	}
+	fl.tcp |= marks(flags, sending)
+}
+
+func (fl *flow) closed() bool {
+	return fl.tcp&reset != 0 || fl.tcp&(sentFIN|receivedFIN) == sentFIN|receivedFIN
 }
 
 type shard struct {
@@ -94,11 +128,12 @@ type Filter struct {
 
 func New(cfg Config, now func() int64) (*Filter, error) {
 	per := cfg.Capacity / shardCount
-	if per < 4 || per&(per-1) != 0 || cfg.PerPeer < 1 || cfg.PerPeer > cfg.Capacity || cfg.IdleTCP <= 0 || cfg.IdleUDP <= 0 ||
+	if per < 4 || per&(per-1) != 0 || cfg.PerPeer < 1 || cfg.PerPeer > cfg.Capacity || cfg.IdleTCP <= 0 || cfg.IdleTCPClosed <= 0 || cfg.IdleUDP <= 0 ||
 		cfg.IdleICMP <= 0 || cfg.Fragments < 4 || cfg.Fragments&(cfg.Fragments-1) != 0 || cfg.FragPeer < 1 || cfg.FragPeer > cfg.Fragments ||
 		cfg.FragIdle <= 0 || now == nil {
 		return nil, ErrConfig
 	}
+	cfg.IdleTCPClosed = min(cfg.IdleTCPClosed, cfg.IdleTCP)
 	var seed [16]byte
 	if _, err := rand.Read(seed[:]); err != nil {
 		return nil, err
@@ -263,6 +298,9 @@ func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64) (int, b
 		if !echoDirection(p, fl.out, false) {
 			return 0, false
 		}
+		if p.flags != 0 {
+			fl.track(p.flags, false)
+		}
 		fl.last = f.now()
 		return int(fl.slot), true
 	}
@@ -274,7 +312,7 @@ func (f *Filter) inbound(v *View, s *shard, p *packet, k *key, h uint64) (int, b
 	if p.reply || routed {
 		return 0, false
 	}
-	fl := flow{key: *k, node: node, slot: int32(slot), used: true, last: f.now()}
+	fl := flow{key: *k, node: node, slot: int32(slot), used: true, tcp: marks(p.flags, false), last: f.now()}
 	if own {
 		if !v.Policy.Permitted(node, v.Self, p.proto, port(p.proto, p.dport)) {
 			return 0, false
@@ -331,6 +369,9 @@ func (f *Filter) outbound(v *View, s *shard, p *packet, k *key, h uint64) (int, 
 		if !echoDirection(p, fl.out, true) {
 			return 0, false
 		}
+		if p.flags != 0 {
+			fl.track(p.flags, true)
+		}
 		fl.last = f.now()
 		return int(fl.slot), true
 	}
@@ -342,7 +383,7 @@ func (f *Filter) outbound(v *View, s *shard, p *packet, k *key, h uint64) (int, 
 	if !own || p.reply || !permitted(v, node, routed, &k.remote, &s.fam, p.proto, port(p.proto, p.dport)) {
 		return 0, false
 	}
-	return slot, f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, routed: routed, used: true, last: f.now()}, h)
+	return slot, f.open(s, flow{key: *k, node: node, slot: int32(slot), out: true, routed: routed, used: true, tcp: marks(p.flags, true), last: f.now()}, h)
 }
 
 func permitted(v *View, node state.FID, routed bool, remote, scratch *[16]byte, proto uint8, port uint16) bool {
@@ -454,9 +495,12 @@ func (f *Filter) Swap(v *View) {
 	}
 }
 
-func (f *Filter) idle(proto uint8) int64 {
-	switch proto {
+func (f *Filter) idle(fl *flow) int64 {
+	switch fl.key.proto {
 	case protoTCP:
+		if fl.closed() {
+			return int64(f.cfg.IdleTCPClosed)
+		}
 		return int64(f.cfg.IdleTCP)
 	case protoUDP:
 		return int64(f.cfg.IdleUDP)
@@ -470,7 +514,7 @@ func (f *Filter) Sweep() {
 		s := &f.sh[i]
 		s.mu.Lock()
 		s.keep(f.seed, func(fl *flow) bool {
-			if now-fl.last < f.idle(fl.key.proto) {
+			if now-fl.last < f.idle(fl) {
 				return true
 			}
 			f.counts[fl.slot].Add(-1)
@@ -480,6 +524,8 @@ func (f *Filter) Sweep() {
 	}
 	f.frags.sweep(f, now)
 }
+
+func (f *Filter) Config() Config { return f.cfg }
 
 func (f *Filter) Len() int {
 	n := 0

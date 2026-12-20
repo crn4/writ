@@ -689,9 +689,7 @@ func memberBind(b conn.Bind, mtu int) *reflex.Bind {
 
 func newFilter(fc *config.Filter) (*filter.Filter, error) {
 	start := time.Now()
-	return filter.New(filter.Config{Capacity: fc.Capacity, PerPeer: fc.PerPeer, IdleTCP: time.Duration(fc.IdleTCP),
-		IdleUDP: time.Duration(fc.IdleUDP), IdleICMP: time.Duration(fc.IdleICMP), Fragments: fc.Frags, FragPeer: fc.FragPeer,
-		FragIdle: time.Duration(fc.FragIdle)}, func() int64 { return int64(time.Since(start)) })
+	return filter.New(nodeplan.FilterConfig(fc), func() int64 { return int64(time.Since(start)) })
 }
 
 func (p *plane) openNames(cfg *config.Config, g *genesis.Genesis, inst *addressed) error {

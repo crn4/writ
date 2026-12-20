@@ -70,7 +70,7 @@ type node struct {
 }
 
 func filterConfig() filter.Config {
-	return filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute, Fragments: 64, FragPeer: 8, FragIdle: time.Second}
+	return filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleTCPClosed: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute, Fragments: 64, FragPeer: 8, FragIdle: time.Second}
 }
 
 func newNode(t *testing.T, id state.FID, flt Swapper, e ends, extra ...netip.Addr) *node {

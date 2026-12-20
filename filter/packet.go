@@ -16,6 +16,11 @@ const (
 	minL4    = 8
 	minTCP   = 20
 	minPorts = 4
+
+	tcpFIN = 0x01
+	tcpSYN = 0x02
+	tcpRST = 0x04
+	tcpACK = 0x10
 )
 
 type offender struct {
@@ -29,6 +34,7 @@ type packet struct {
 	proto    uint8
 	sport    uint16
 	dport    uint16
+	flags    uint8
 	request  bool
 	reply    bool
 	options  bool
@@ -42,7 +48,7 @@ func parse(b []byte, p *packet) bool {
 	if len(b) < 1 {
 		return false
 	}
-	p.sport, p.dport, p.request, p.reply, p.options, p.frag, p.id, p.err = 0, 0, false, false, false, whole, 0, false
+	p.sport, p.dport, p.flags, p.request, p.reply, p.options, p.frag, p.id, p.err = 0, 0, 0, false, false, false, whole, 0, false
 	var l4 []byte
 	v4 := b[0]>>4 == 4
 	switch b[0] >> 4 {
@@ -105,14 +111,13 @@ func parse(b []byte, p *packet) bool {
 func transport(l4 []byte, p *packet, v4 bool) bool {
 	switch p.proto {
 	case protoTCP, protoUDP:
-		need := minPorts
-		if p.frag == first {
-			need = minL4
-			if p.proto == protoTCP {
-				need = minTCP
+		if p.proto == protoTCP {
+			if len(l4) < minTCP {
+				return false
 			}
-		}
-		if len(l4) < need {
+			f := l4[13]
+			p.flags = f&(tcpFIN|tcpRST) | f&^(f>>3)&tcpSYN
+		} else if len(l4) < minPorts || p.frag == first && len(l4) < minL4 {
 			return false
 		}
 		p.sport, p.dport = binary.BigEndian.Uint16(l4[0:2]), binary.BigEndian.Uint16(l4[2:4])

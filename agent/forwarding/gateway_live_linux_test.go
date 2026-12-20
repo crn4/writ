@@ -235,7 +235,7 @@ func TestLiveGateway(t *testing.T) {
 	gwKey, gwPub := key(t)
 	clKey, clPub := key(t)
 	start := time.Now()
-	flt, err := filter.New(filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute,
+	flt, err := filter.New(filter.Config{Capacity: 1024, PerPeer: 64, IdleTCP: time.Minute, IdleTCPClosed: time.Minute, IdleUDP: time.Minute, IdleICMP: time.Minute,
 		Fragments: 64, FragPeer: 16, FragIdle: 5 * time.Second}, func() int64 { return int64(time.Since(start)) })
 	if err != nil {
 		t.Fatal(err)

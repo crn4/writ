@@ -218,7 +218,7 @@ func natNode(t *testing.T, c *anchortest.Cluster, gen string, via netip.AddrPort
 	n.cfg.Tunnel.ListenPort = listenPort
 	n.cfg.Endpoints.Discover, n.cfg.Endpoints.Loopback, n.cfg.Endpoints.Timeout = true, false, config.Duration(time.Second)
 	n.cfg.Endpoints.Interval, n.cfg.Endpoints.Direct = config.Duration(2*time.Second), config.Duration(3*time.Minute)
-	n.cfg.Filter.PerPeer = n.cfg.Filter.Capacity
+	n.cfg.Filter.IdleTCPClosed = config.Duration(5 * time.Second)
 	return n
 }
 

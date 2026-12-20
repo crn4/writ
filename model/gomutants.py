@@ -1250,7 +1250,7 @@ GATEWAY_MUTANTS = {
     'fragNoPeerLimit': [('filter/fragments.go', ' || t.counts[slot] >= int32(f.cfg.FragPeer)', '')],
     'fragKeptOnSwap': [('filter/fragments.go', '\tclear(t.slots)\n\tt.n = 0\n', '')],
     'fragNoIdle': [('filter/fragments.go', ' && t.slots[i].until > now\n}', ' && (true || t.slots[i].until > now)\n}')],
-    'fragTinyFirst': [('filter/packet.go', '\t\tif p.frag == first {\n\t\t\tneed = minL4', '\t\tif false {\n\t\t\tneed = minL4')],
+    'fragTinyFirst': [('filter/packet.go', ' || p.frag == first && len(l4) < minL4 {', ' {')],
     'fragFirstUnchecked': [('filter/filter.go', '\tcase p.frag == later:\n\t\treturn f.later(v, &p, false)', '\tcase p.frag != whole:\n\t\treturn f.later(v, &p, false) || p.frag == first')],
 }
 GATEWAY_MUTANTS.update({
@@ -4652,6 +4652,36 @@ def open_journal():
         return open(os.devnull, "w")
     note(f, f"# {stamp} commit {commit}{dirty} args {' '.join(sys.argv[1:])}")
     return f
+
+CLOSED_TCP_MUTANTS = {
+    'closedByOneFin': [('filter/filter.go', 'fl.tcp&(sentFIN|receivedFIN) == sentFIN|receivedFIN', 'fl.tcp&(sentFIN|receivedFIN) != 0')],
+    'closedNotByRST': [('filter/filter.go', '\treturn fl.tcp&reset != 0 || fl.tcp&(sentFIN|receivedFIN)', '\treturn fl.tcp&(sentFIN|receivedFIN)')],
+    'closedKeptBySYN': [('filter/filter.go', '\t\tfl.tcp = 0\n', '')],
+    'closedSweptByIdleTCP': [('filter/filter.go', '\t\tif fl.closed() {\n\t\t\treturn int64(f.cfg.IdleTCPClosed)\n\t\t}\n', '')],
+    'closedNeverSwept': [('filter/filter.go', '\t\t\treturn int64(f.cfg.IdleTCPClosed)\n', '\t\t\treturn 1 << 62\n')],
+    'closedOpenerAny': [('filter/filter.go', 'if flags&tcpSYN != 0 && fl.out == sending {', 'if flags&tcpSYN != 0 {')],
+    'closedSynAckClears': [('filter/packet.go', ' | f&^(f>>3)&tcpSYN', ' | f&tcpSYN')],
+    'closedClearAfterMarks': [('filter/filter.go', '\tif flags&tcpSYN != 0 && fl.out == sending {\n\t\tfl.tcp = 0\n\t}\n\tfl.tcp |= marks(flags, sending)\n', '\tfl.tcp |= marks(flags, sending)\n\tif flags&tcpSYN != 0 && fl.out == sending {\n\t\tfl.tcp = 0\n\t}\n')],
+    'closedNoMarksAtOpenIn': [('filter/filter.go', 'tcp: marks(p.flags, false), ', '')],
+    'closedNoMarksAtOpenOut': [('filter/filter.go', 'tcp: marks(p.flags, true), ', '')],
+    'closedNoTrackIn': [('filter/filter.go', '\t\tfl.track(p.flags, false)\n', '')],
+    'closedNoTrackOut': [('filter/filter.go', '\t\tfl.track(p.flags, true)\n', '')],
+    'closedEventsMasked': [('filter/packet.go', 'p.flags = f&(tcpFIN|tcpRST) | f&^(f>>3)&tcpSYN', 'p.flags = f&^(f>>3)&(tcpFIN|tcpRST|tcpSYN)')],
+    'closedOpenDirection': [('filter/filter.go', 'tcp: marks(p.flags, false), ', 'tcp: marks(p.flags, true), '), ('filter/filter.go', 'out: true, routed: routed, used: true, tcp: marks(p.flags, true), ', 'out: true, routed: routed, used: true, tcp: marks(p.flags, false), ')],
+    'shortTCPPasses': [('filter/packet.go', '\t\t\tif len(l4) < minTCP {', '\t\t\tif len(l4) < 14 {')],
+    'filterClosedIdleZero': [('filter/filter.go', ' || cfg.IdleTCPClosed <= 0', '')],
+    'filterClosedIdleUnclamped': [('filter/filter.go', '\tcfg.IdleTCPClosed = min(cfg.IdleTCPClosed, cfg.IdleTCP)\n', '')],
+    'configClosedIdleZero': [('agent/config/config.go', '!pos(c.Filter.IdleTCP, c.Filter.IdleTCPClosed, ', '!pos(c.Filter.IdleTCP, ')],
+    'settingsClosedIdleZero': [('agent/mobile/settings.go', '\t\ts.Filter.IdleTCP, s.Filter.IdleTCPClosed, ', '\t\ts.Filter.IdleTCP, ')],
+    'filterConfigClosedFromOpen': [('agent/nodeplan/nodeplan.go', 'IdleTCPClosed: time.Duration(c.IdleTCPClosed)', 'IdleTCPClosed: time.Duration(c.IdleTCP)')],
+    'runFilterDefaults': [('agent/run/run.go', 'filter.New(nodeplan.FilterConfig(fc),', 'filter.New(func() filter.Config { d := config.Default().Filter; return nodeplan.FilterConfig(&d) }(),')],
+    'mobileFilterDefaults': [('agent/mobile/mobile.go', 'filter.New(nodeplan.FilterConfig(&s.Filter),', 'filter.New(func() filter.Config { d := DefaultSettings(); return nodeplan.FilterConfig(&d.Filter) }(),')],
+}
+MUTANTS.update(CLOSED_TCP_MUTANTS)
+PACKAGES.update({name: "./filter/" for name in CLOSED_TCP_MUTANTS if name.startswith(("closed", "short", "filterClosed"))})
+PACKAGES.update({"closedNeverSwept": "filter:FuzzClosedNeverWidens$", "configClosedIdleZero": "agent/config:Test.*", "settingsClosedIdleZero": "agent/mobile:TestSettings$",
+                 "filterConfigClosedFromOpen": "agent/nodeplan:TestFilterConfig$", "runFilterDefaults": "agent/run:TestNewFilterTakesTheConfig$",
+                 "mobileFilterDefaults": "agent/mobile:TestNewFilterTakesTheSettings$"})
 
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)

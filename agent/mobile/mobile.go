@@ -306,11 +306,7 @@ func (c *Core) assemble(open OpenTUN, bind conn.Bind, clk Clock, k *keys.Keys) e
 	if c.Gate.Damaged() {
 		c.log.Warn("the saved freshness round is damaged; starting stale")
 	}
-	start := time.Now()
-	fs := &s.Filter
-	flt, err := filter.New(filter.Config{Capacity: fs.Capacity, PerPeer: fs.PerPeer, IdleTCP: time.Duration(fs.IdleTCP), IdleUDP: time.Duration(fs.IdleUDP),
-		IdleICMP: time.Duration(fs.IdleICMP), Fragments: fs.Frags, FragPeer: fs.FragPeer, FragIdle: time.Duration(fs.FragIdle)},
-		func() int64 { return int64(time.Since(start)) })
+	flt, err := newFilter(s)
 	if err != nil {
 		return err
 	}
@@ -877,4 +873,9 @@ func (c *Core) nextRelay() {
 		}
 		c.ends.gateways.Store(&gws)
 	}
+}
+
+func newFilter(s *Settings) (*filter.Filter, error) {
+	start := time.Now()
+	return filter.New(nodeplan.FilterConfig(&s.Filter), func() int64 { return int64(time.Since(start)) })
 }

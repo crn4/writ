@@ -96,14 +96,15 @@ func (f *Freshness) Rule(trust Duration) fresh.RuleParams {
 }
 
 type Filter struct {
-	Capacity int      `json:"capacity"`
-	PerPeer  int      `json:"per_peer"`
-	IdleTCP  Duration `json:"idle_tcp"`
-	IdleUDP  Duration `json:"idle_udp"`
-	IdleICMP Duration `json:"idle_icmp"`
-	Frags    int      `json:"fragments"`
-	FragPeer int      `json:"fragments_per_peer"`
-	FragIdle Duration `json:"fragment_idle"`
+	Capacity      int      `json:"capacity"`
+	PerPeer       int      `json:"per_peer"`
+	IdleTCP       Duration `json:"idle_tcp"`
+	IdleTCPClosed Duration `json:"idle_tcp_closed"`
+	IdleUDP       Duration `json:"idle_udp"`
+	IdleICMP      Duration `json:"idle_icmp"`
+	Frags         int      `json:"fragments"`
+	FragPeer      int      `json:"fragments_per_peer"`
+	FragIdle      Duration `json:"fragment_idle"`
 }
 
 type Loop struct {
@@ -259,7 +260,7 @@ func Default() Config {
 			HeadTimeout: Duration(2 * time.Second), MaxAnswer: 64 << 20, MaxStatus: 64 << 10, Snapshot: true, MaxSnapshot: 64 << 20, SnapshotFor: Duration(time.Minute), RetryPause: Duration(time.Second), RetryMax: Duration(30 * time.Second), BesideRounds: 4, StrandedPause: Duration(5 * time.Minute), StrandedPauseMax: Duration(4 * time.Hour)},
 		Freshness: Freshness{TTL: Duration(5 * time.Minute), Slack: Duration(40 * time.Second), Timeout: Duration(5 * time.Second),
 			Lag: Duration(fresh.DefaultLag * time.Second), Window: Duration(24 * time.Hour), PPM: 100, LogEvery: Duration(time.Minute)},
-		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleUDP: Duration(3 * time.Minute),
+		Filter: Filter{Capacity: 1 << 16, PerPeer: 1 << 12, IdleTCP: Duration(2 * time.Hour), IdleTCPClosed: Duration(2 * time.Minute), IdleUDP: Duration(3 * time.Minute),
 			IdleICMP: Duration(30 * time.Second), Frags: 1024, FragPeer: 64, FragIdle: Duration(5 * time.Second)},
 		Loop:   Loop{Tick: Duration(time.Second), Sweep: Duration(10 * time.Second), Step: Duration(5 * time.Second)},
 		Tunnel: Tunnel{Interface: defaultInterface, MTU: 1280, ListenPort: 51820, Keepalive: Duration(25 * time.Second), Retry: Duration(500 * time.Millisecond), Buffer: 7 << 20, Endpoints: 1024},
@@ -367,7 +368,7 @@ func (c *Config) Validate() error {
 		return err
 	}
 	switch {
-	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleUDP, c.Filter.IdleICMP, c.Filter.FragIdle),
+	case c.Filter.Capacity < 64, c.Filter.Capacity&(c.Filter.Capacity-1) != 0, c.Filter.PerPeer > c.Filter.Capacity, c.Filter.PerPeer < 1, !pos(c.Filter.IdleTCP, c.Filter.IdleTCPClosed, c.Filter.IdleUDP, c.Filter.IdleICMP, c.Filter.FragIdle),
 		c.Filter.Frags < 4, c.Filter.Frags&(c.Filter.Frags-1) != 0, c.Filter.FragPeer < 1, c.Filter.FragPeer > c.Filter.Frags,
 		!pos(c.Endpoints.Interval, c.Endpoints.Gap, c.Endpoints.Timeout, c.Endpoints.Probe, c.Endpoints.Direct, c.Endpoints.Keepalive, c.Endpoints.PingWindow, c.Endpoints.Settle), c.Endpoints.PongRate <= 0, c.Endpoints.Switch < Duration(8*time.Second), c.Endpoints.Session < Duration(190*time.Second), c.Endpoints.MaxAnswer < 1, c.Endpoints.MaxTargets < 1,
 		c.Tunnel.Interface == "", c.Tunnel.MTU < 1280, c.Tunnel.MTU > 65535, c.Tunnel.Keepalive < 0, c.Tunnel.Keepalive > Duration(65535*time.Second), c.Tunnel.Keepalive%Duration(time.Second) != 0, c.Tunnel.Retry <= 0, c.Tunnel.Retry >= Duration(5*time.Second), c.Tunnel.Buffer < 1<<16, c.Tunnel.Endpoints < 64, !filepath.IsAbs(c.Control.Socket), c.Control.MaxClients < 1,

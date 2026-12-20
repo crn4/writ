@@ -1,6 +1,9 @@
 package nodeplan
 
 import (
+	"time"
+
+	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/daemon"
 	"github.com/crn4/writ/agent/members"
 	"github.com/crn4/writ/dataplane"
@@ -12,6 +15,11 @@ import (
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/state"
 )
+
+func FilterConfig(c *config.Filter) filter.Config {
+	return filter.Config{Capacity: c.Capacity, PerPeer: c.PerPeer, IdleTCP: time.Duration(c.IdleTCP), IdleTCPClosed: time.Duration(c.IdleTCPClosed),
+		IdleUDP: time.Duration(c.IdleUDP), IdleICMP: time.Duration(c.IdleICMP), Fragments: c.Frags, FragPeer: c.FragPeer, FragIdle: time.Duration(c.FragIdle)}
+}
 
 type Chooser interface {
 	Choice() ([]dataplane.Choice, uint64)

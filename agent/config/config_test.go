@@ -43,7 +43,8 @@ func TestLoad(t *testing.T) {
 		!c.DNS.Enabled || c.DNS.Port != 53 || time.Duration(c.DNS.TTL) != 5*time.Second || !c.Pool.Receiver || c.Pool.MaxMembers != 64 ||
 		time.Duration(c.Pool.CookieRotate) != 2*time.Minute || time.Duration(c.Pool.Idle) != 5*time.Minute || c.Pool.Buckets != 256 ||
 		c.Pool.Deny != 16*c.Pool.MaxMembers || c.Pool.QueueShare != 4 || c.Pool.SourceFloor != 1 ||
-		time.Duration(c.Light.StrandedPause) != 5*time.Minute || time.Duration(c.Light.StrandedPauseMax) != 4*time.Hour {
+		time.Duration(c.Light.StrandedPause) != 5*time.Minute || time.Duration(c.Light.StrandedPauseMax) != 4*time.Hour ||
+		time.Duration(c.Filter.IdleTCPClosed) != 2*time.Minute {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -61,6 +62,14 @@ func TestLoad(t *testing.T) {
 		}
 		if a, err := d.LoopbackAddr(); err != nil || a.String() != cmp.Or(lo, "127.0.0.1:54") {
 			t.Fatalf("loopback DNS %q: %v %v", lo, a, err)
+		}
+	}
+}
+
+func TestLoadKeepsAShortTCPIdle(t *testing.T) {
+	for _, filter := range []string{`"filter": {"idle_tcp": "1m"}`, `"filter": {"idle_tcp": "119s", "idle_tcp_closed": "1h"}`} {
+		if _, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, filter+`, "tunnel": {`, 1))); err != nil {
+			t.Fatalf("%s: %v", filter, err)
 		}
 	}
 }
@@ -133,6 +142,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"fragments not a power of two", `"tunnel": {`, `"filter": {"fragments": 1000}, "tunnel": {`},
 		{"fragments per peer above the table", `"tunnel": {`, `"filter": {"fragments": 64, "fragments_per_peer": 65}, "tunnel": {`},
 		{"no fragment idle time", `"tunnel": {`, `"filter": {"fragment_idle": "0s"}, "tunnel": {`},
+		{"no idle time of a closed TCP flow", `"tunnel": {`, `"filter": {"idle_tcp_closed": "0s"}, "tunnel": {`},
 		{"a relative gateway state file", `"tunnel": {`, `"gateway": {"state": "fw"}, "tunnel": {`},
 		{"a gateway state file that survives a reboot", `"tunnel": {`, `"gateway": {"state": "/var/lib/fw"}, "tunnel": {`},
 		{"a gateway state file outside /run by dots", `"tunnel": {`, `"gateway": {"state": "/run/../var/fw"}, "tunnel": {`},
