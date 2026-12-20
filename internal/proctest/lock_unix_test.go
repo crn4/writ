@@ -139,7 +139,7 @@ func TestOnePortHeldByOneProcessAtATime(t *testing.T) {
 	for i := range cmds {
 		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestPortLockHelper$", "-test.count=1")
 		Child(cmd)
-		cmd.Env = append(cmd.Env, hammerEnv+"="+dir)
+		cmd.Env = append(cmd.Env, hammerEnv+"="+dir, "GOMAXPROCS=1")
 		if cmd.SysProcAttr == nil {
 			cmd.SysProcAttr = &syscall.SysProcAttr{}
 		}
