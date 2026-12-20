@@ -109,7 +109,7 @@ func bundleAnchors(urls []string, relays string) ([]bundle.Anchor, error) {
 	if relays != "" {
 		rs = strings.Split(relays, ",")
 		if len(rs) != len(urls) {
-			return nil, fmt.Errorf("relay: one per anchor of -rpc (%d), empty for none: %w", len(urls), ErrValue)
+			return nil, fmt.Errorf("relay: one per anchor of -rpc, or of rpc in chain.json without -rpc (%d), empty for none; once every anchor has an address in the state, only the relays' port is used, and -rpc may list the current anchors: %w", len(urls), ErrValue)
 		}
 	}
 	out := make([]bundle.Anchor, len(urls))
