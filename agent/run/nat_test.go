@@ -272,6 +272,8 @@ func TestNAT(t *testing.T) {
 		toPath    = 60 * time.Second
 		peerAddrs = 2
 		quick     = 10 * time.Second
+		punched   = 5 * time.Second
+		noBreak   = 2 * time.Second
 	)
 	for i, tc := range []struct {
 		cli, srv nat
@@ -293,6 +295,9 @@ func TestNAT(t *testing.T) {
 			a, b := newSite(t, fmt.Sprintf("a%d", i), 2*i+1, tc.cli, tc.open), newSite(t, fmt.Sprintf("b%d", i), 2*i+2, tc.srv, tc.open)
 			cli, srv := natNode(t, c, gen, via), natNode(t, c, gen, via)
 			firstFlow := quick
+			if tc.cli == portRestricted && tc.srv == portRestricted && !tc.open {
+				firstFlow = punched
+			}
 			if tc.path != direct {
 				firstFlow = (peerAddrs+1)*time.Duration(cli.cfg.Endpoints.Switch) + 8*time.Second
 			}
@@ -325,6 +330,14 @@ func TestNAT(t *testing.T) {
 			from := time.Now()
 			time.Sleep(steady)
 			to := time.Now()
+			if tc.path == direct {
+				ss := cliChild.between(start, to)
+				for i := 1; i < len(ss); i++ {
+					if d := ss[i].at.Sub(ss[i-1].at); d > noBreak {
+						t.Fatalf("the direct flow broke for %v at %.1fs after the enrolment", d.Round(100*time.Millisecond), ss[i-1].at.Sub(start).Seconds())
+					}
+				}
+			}
 			prev := from
 			for _, s := range append(cliChild.between(from, to), sample{at: to, relayed: tc.path == relayed}) {
 				if s.at.Sub(prev) > maxGap {
