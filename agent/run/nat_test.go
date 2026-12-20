@@ -66,7 +66,7 @@ func wan(t *testing.T) {
 	exec.Command("sysctl", "-qw", "net.bridge.bridge-nf-call-iptables=0").Run()
 }
 
-func newSite(t *testing.T, name string, idx int, kind nat) *site {
+func newSite(t *testing.T, name string, idx int, kind nat, open bool) *site {
 	t.Helper()
 	s := &site{name: name, idx: idx, wan: fmt.Sprintf("198.51.100.%d", 10+idx), kind: kind}
 	r, h := "r"+name, "h"+name
@@ -94,6 +94,9 @@ func newSite(t *testing.T, name string, idx int, kind nat) *site {
 		masq = append(masq, "--random-fully")
 	}
 	sh(t, masq...)
+	if !open {
+		sh(t, in(r, "iptables", "-A", "INPUT", "-i", "x"+name, "-p", "udp", "-j", "DROP")...)
+	}
 	if kind == fullCone {
 		sh(t, in(r, "iptables", "-t", "nat", "-A", "PREROUTING", "-i", "x"+name, "-p", "udp", "--dport", strconv.Itoa(listenPort),
 			"-j", "DNAT", "--to-destination", lan+"2:"+strconv.Itoa(listenPort))...)
@@ -264,23 +267,35 @@ func TestNAT(t *testing.T) {
 		anyPath = iota
 		direct
 		relayed
-		steady = 40 * time.Second
-		maxGap = 10 * time.Second
-		toPath = 60 * time.Second
+		steady    = 40 * time.Second
+		maxGap    = 10 * time.Second
+		toPath    = 60 * time.Second
+		peerAddrs = 2
+		quick     = 10 * time.Second
 	)
 	for i, tc := range []struct {
 		cli, srv nat
+		open     bool
 		path     int
 	}{
-		{fullCone, fullCone, direct},
-		{portRestricted, portRestricted, anyPath},
-		{symmetric, fullCone, direct},
-		{portRestricted, symmetric, relayed},
-		{symmetric, symmetric, relayed},
+		{fullCone, fullCone, false, direct},
+		{portRestricted, portRestricted, false, direct},
+		{symmetric, fullCone, false, direct},
+		{portRestricted, symmetric, false, relayed},
+		{symmetric, symmetric, false, relayed},
+		{portRestricted, portRestricted, true, anyPath},
 	} {
-		t.Run(tc.cli.String()+"-"+tc.srv.String(), func(t *testing.T) {
-			a, b := newSite(t, fmt.Sprintf("a%d", i), 2*i+1, tc.cli), newSite(t, fmt.Sprintf("b%d", i), 2*i+2, tc.srv)
+		name := tc.cli.String() + "-" + tc.srv.String()
+		if tc.open {
+			name += "-unfiltered"
+		}
+		t.Run(name, func(t *testing.T) {
+			a, b := newSite(t, fmt.Sprintf("a%d", i), 2*i+1, tc.cli, tc.open), newSite(t, fmt.Sprintf("b%d", i), 2*i+2, tc.srv, tc.open)
 			cli, srv := natNode(t, c, gen, via), natNode(t, c, gen, via)
+			firstFlow := quick
+			if tc.path != direct {
+				firstFlow = (peerAddrs+1)*time.Duration(cli.cfg.Endpoints.Switch) + 8*time.Second
+			}
 			spawn(t, srv, "h"+b.name, "")
 			cliChild := spawn(t, cli, "h"+a.name, srv.addr.String())
 			within(t, 60*time.Second, "fresh", func() bool { return status(t, cli).Fresh && status(t, srv).Fresh })
@@ -298,6 +313,11 @@ func TestNAT(t *testing.T) {
 				t.Logf("flow from the enrolment:%s", cliChild.timeline(start))
 			})
 			within(t, 120*time.Second, "flow", func() bool { return cliChild.reachedAfter(start) })
+			first := cliChild.between(start, time.Now())[0].at.Sub(start)
+			t.Logf("first flow %.1fs after the enrolment", first.Seconds())
+			if first > firstFlow {
+				t.Fatalf("first flow %.1fs after the enrolment, want at most %v", first.Seconds(), firstFlow)
+			}
 			within(t, toPath, "path", func() bool {
 				s, _ := cliChild.latest()
 				return status(t, cli).Symmetric == (tc.cli == symmetric) && (tc.path == anyPath || s.relayed == (tc.path == relayed))

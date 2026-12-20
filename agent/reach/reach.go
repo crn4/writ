@@ -370,7 +370,7 @@ func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
 		return ErrNoHead
 	}
 	if w.sync(w.cfg.Now()) {
-		w.apply(snap)
+		w.place(snap, false)
 	}
 	clear(w.routes)
 	var errs []error
@@ -469,9 +469,10 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 			return
 		}
 		s := seen{seq: r.Seq, set: w.cfg.Now(), tx: b.tx, sent: b.sent, last: b.last, seen: b.seen, tick: b.tick}
+		found := false
 		add := func(a netip.AddrPort) {
 			if ok && b.cur < b.n && a == b.addr() {
-				s.cur, s.trying, s.set = s.n, b.trying, b.set
+				s.cur, s.trying, s.set, found = s.n, b.trying, b.set, true
 			}
 			s.addrs[s.n] = a
 			s.n++
@@ -487,10 +488,13 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 		if ok && b.cur >= b.n {
 			s.cur, s.trying, s.set = s.n+b.cur-b.n, b.trying, b.set
 		}
+		if ok && b.roamed && !found && len(w.relays) > 0 {
+			s.cur, s.trying, s.set = s.n, b.trying, b.set
+		}
 		if !ok && p.Known.IsValid() {
 			s.set = time.Time{}
 		}
-		s.roamed = b.roamed
+		s.roamed = b.roamed && s.cur < s.n
 		kept := ok && slices.Equal(s.addrs[:s.n], b.addrs[:b.n])
 		if kept {
 			s.moves, s.parked = b.moves, b.parked
@@ -506,13 +510,15 @@ func (w *Worker) consider(snap *Snapshot, r *endpoint.Record) {
 	}
 }
 
-func (w *Worker) apply(snap *Snapshot) {
+func (w *Worker) apply(snap *Snapshot) { w.place(snap, true) }
+
+func (w *Worker) place(snap *Snapshot, stubs bool) {
 	m := make(map[[32]byte]string, len(snap.Peers))
 	keep := make(map[op.KeyID]seen, len(snap.Peers))
 	for i := range snap.Peers {
 		p := &snap.Peers[i]
 		b, ok := w.best[p.ID]
-		if !ok && (p.Known.IsValid() || len(w.relays) > 0) {
+		if !ok && stubs && (p.Known.IsValid() || len(w.relays) > 0) {
 			b, ok = seen{set: w.cfg.Now()}, true
 			if p.Known.IsValid() {
 				b.addrs[0], b.n, b.set = p.Known, 1, time.Time{}
@@ -568,7 +574,7 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		case !sent:
 		case b.trying.IsZero() || now.Sub(b.sent) > 2*w.cfg.Switch:
 			b.trying = now
-		case now.Sub(b.trying) >= w.cfg.Switch:
+		case now.Sub(b.trying) >= w.dead():
 			changed = w.advance(&b, now) || changed
 		}
 		if sent {
@@ -589,7 +595,7 @@ func (w *Worker) advance(b *seen, now time.Time) bool {
 	}
 	for k := 1; k < t; k++ {
 		if i := (b.cur + k) % t; w.routable(b, i) {
-			b.cur, b.trying, b.set = i, time.Time{}, now
+			b.cur, b.trying, b.set = i, now, now
 			if b.moves++; w.cfg.Hold > 0 && b.moves >= t {
 				b.parked = now
 			}
@@ -598,6 +604,8 @@ func (w *Worker) advance(b *seen, now time.Time) bool {
 	}
 	return false
 }
+
+func (w *Worker) dead() time.Duration { return w.cfg.Switch - w.cfg.Switch/5 }
 
 func (w *Worker) Unpark() {
 	for id, b := range w.best {

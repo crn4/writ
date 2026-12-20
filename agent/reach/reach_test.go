@@ -428,7 +428,7 @@ func TestRotate(t *testing.T) {
 	endpointIs(peer, a)
 	tick(time.Second, false)
 	tick(time.Second, true)
-	tick(4*time.Second, true)
+	tick(3*time.Second, true)
 	endpointIs(peer, a)
 	tick(time.Second, true)
 	endpointIs(peer, b)
@@ -444,7 +444,7 @@ func TestRotate(t *testing.T) {
 	}
 	endpointIs(peer, b)
 	tick(time.Second, true)
-	tick(4*time.Second, true)
+	tick(3*time.Second, true)
 	endpointIs(peer, b)
 	tick(2*time.Second, true)
 	endpointIs(peer, c)
@@ -512,13 +512,16 @@ func TestRotateThroughRelays(t *testing.T) {
 	is(peer, "203.0.113.1:1")
 	is(silent, relay.Target(r1, &sp.ID))
 	var tx uint64
+	step := func() {
+		t.Helper()
+		tx += 148
+		at = at.Add(6 * time.Second)
+		w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
+	}
 	dead := func() {
 		t.Helper()
-		for range 2 {
-			tx += 148
-			at = at.Add(6 * time.Second)
-			w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
-		}
+		step()
+		step()
 	}
 	dead()
 	is(peer, relay.Target(r1, &pp.ID))
@@ -541,9 +544,9 @@ func TestRotateThroughRelays(t *testing.T) {
 	is(peer, "203.0.113.1:1")
 	dead()
 	is(peer, relay.Target(r1, &pp.ID))
-	dead()
+	step()
 	is(peer, relay.Target(r2, &pp.ID))
-	dead()
+	step()
 	is(peer, "203.0.113.9:1")
 	at = at.Add(time.Second)
 	w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx, Last: at, Relayed: true}})
@@ -823,7 +826,7 @@ func TestRotateAfterRecreationAndIdle(t *testing.T) {
 	}
 	tick(5*time.Second, 148)
 	is(a)
-	tick(4*time.Second, 148)
+	tick(3*time.Second, 148)
 	is(a)
 	tick(time.Second, 148)
 	is(b)
@@ -988,7 +991,7 @@ func TestNewerRecordKeepsTheSessionClock(t *testing.T) {
 	}
 	p.record(2)
 	p.is(p.direct[0].String())
-	for range 8 {
+	for range 7 {
 		p.tick(10 * time.Second)
 	}
 	p.is(p.direct[1].String())
