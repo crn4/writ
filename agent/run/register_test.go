@@ -1,8 +1,11 @@
 package run
 
 import (
+	"context"
+	"log/slog"
 	"net/netip"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -129,4 +132,92 @@ func TestRegistrationsFollowTheRelayList(t *testing.T) {
 	if len(r.list) != 0 {
 		t.Fatalf("a node that may not register keeps %d relays", len(r.list))
 	}
+}
+
+type fakeRelay struct {
+	mu       sync.Mutex
+	known    bool
+	attempts []time.Time
+}
+
+func (f *fakeRelay) register(ctx context.Context, _ netip.AddrPort) error {
+	f.mu.Lock()
+	f.attempts = append(f.attempts, time.Now())
+	known := f.known
+	f.mu.Unlock()
+	if known {
+		return nil
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (f *fakeRelay) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.attempts)
+}
+
+func (f *fakeRelay) learn() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.known = true
+}
+
+func TestRegistrationsRetryBeforeTheNextRound(t *testing.T) {
+	f := &fakeRelay{}
+	g := registering{gap: 20 * time.Millisecond, max: time.Minute, timeout: 50 * time.Millisecond, register: f.register, log: slog.New(slog.DiscardHandler)}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	rounds := make(chan []netip.AddrPort, 1)
+	wg.Go(func() { g.run(ctx, rounds, &wg) })
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		done := make(chan struct{})
+		go func() { wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the registrations did not stop with their context")
+		}
+	}
+	defer stop()
+	via := netip.MustParseAddrPort("192.0.2.1:26662")
+	offer(rounds, []netip.AddrPort{via})
+	time.Sleep(150 * time.Millisecond)
+	f.learn()
+	learned, n := time.Now(), f.count()
+	for f.count() == n {
+		if time.Since(learned) > 5*time.Second {
+			t.Fatalf("no registration within 5 s after the relay learned the node (%d before)", n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n < 2 {
+		t.Fatalf("%d registrations before the relay learned the node, want the round and a retry", n)
+	}
+	time.Sleep(50 * time.Millisecond)
+	acked := f.count()
+	time.Sleep(300 * time.Millisecond)
+	if got := f.count(); got != acked {
+		t.Fatalf("%d registrations after the ack without a round", got-acked)
+	}
+	offer(rounds, []netip.AddrPort{via})
+	for f.count() == acked {
+		if time.Since(learned) > 5*time.Second {
+			t.Fatal("a round after the ack did not register")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.mu.Lock()
+	f.known = false
+	f.mu.Unlock()
+	offer(rounds, []netip.AddrPort{via})
+	time.Sleep(10 * time.Millisecond)
+	stop()
 }

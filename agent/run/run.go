@@ -460,7 +460,8 @@ func (a *Agent) endpoints(ctx context.Context) {
 	defer wg.Wait()
 	defer stop()
 	rounds := make(chan []netip.AddrPort, 1)
-	wg.Go(func() { a.registrations(rctx, rounds, &wg) })
+	reg := a.registering()
+	wg.Go(func() { reg.run(rctx, rounds, &wg) })
 	var last time.Time
 	settling, tick := false, false
 	var snap reach.Snapshot

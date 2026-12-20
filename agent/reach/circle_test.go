@@ -35,80 +35,88 @@ func TestCircleStep(t *testing.T) {
 		{name: "a tick five seconds late", sw: 10 * time.Second, addrs: 3, late: 3, by: 5 * time.Second, ticks: 7, movers: []int{2, 3, 5}},
 		{name: "a tick late at the least switch", sw: 8 * time.Second, addrs: 3, late: 3, by: 4500 * time.Millisecond, ticks: 6, movers: []int{2, 3, 5}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			self, peer := newNode(t, 1), newNode(t, 2)
-			seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
-			if err != nil {
-				t.Fatal(err)
+		for _, check := range []bool{false, true} {
+			circleStep(t, tc.name, tc.sw, tc.addrs, tc.late, tc.by, tc.ticks, tc.phase, tc.movers, check)
+		}
+	}
+}
+
+func circleStep(t *testing.T, name string, sw time.Duration, naddrs, late int, by time.Duration, ticks int, phase time.Duration, movers []int, check bool) {
+	t.Run(fmt.Sprintf("%s, check a second after a step %v", name, check), func(t *testing.T) {
+		self, peer := newNode(t, 1), newNode(t, 2)
+		seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		addrs := make([]string, naddrs)
+		for i := range addrs {
+			addrs[i] = fmt.Sprintf("203.0.113.%d:51820", i+1)
+		}
+		r1 := ap("192.0.2.1:26662")
+		start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+		at := start
+		book := &Book{}
+		w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: sw, Session: 200 * time.Second,
+			Now: func() time.Time { return at }, Anchors: []Anchor{&fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, addrs...)}}},
+			Relays: []netip.AddrPort{r1}, Seq: seq, Book: book, Set: (&sets{got: map[[32]byte][]string{}}).set,
+			Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+		pp := peer.peer(t)
+		snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
+		if err := w.Round(context.Background(), snap, &Local{}); err != nil {
+			t.Fatal(err)
+		}
+		targets := append(slices.Clone(addrs), relay.Target(r1, &pp.ID))
+		cur := func() int {
+			e, _ := book.Endpoint(&peer.wg)
+			return slices.Index(targets, e)
+		}
+		if cur() != 0 {
+			t.Fatalf("a new pair with a record starts on target %d", cur())
+		}
+		var tx uint64
+		rotate := func() {
+			tx += 148
+			w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
+		}
+		var moved []int
+		since := start
+		for i := 1; i <= ticks; i++ {
+			jitter := 50 * time.Millisecond
+			if i%2 == 1 {
+				jitter = -jitter
 			}
-			addrs := make([]string, tc.addrs)
-			for i := range addrs {
-				addrs[i] = fmt.Sprintf("203.0.113.%d:51820", i+1)
+			at = start.Add(phase + time.Duration(i)*sw + jitter)
+			if i == late {
+				at = at.Add(by)
 			}
-			r1 := ap("192.0.2.1:26662")
-			start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-			at := start
-			book := &Book{}
-			w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: tc.sw, Session: 200 * time.Second,
-				Now: func() time.Time { return at }, Anchors: []Anchor{&fakeAnchor{answer: []*endpoint.Record{peer.record(t, 1, chain, addrs...)}}},
-				Relays: []netip.AddrPort{r1}, Seq: seq, Book: book, Set: (&sets{got: map[[32]byte][]string{}}).set,
-				Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
-			pp := peer.peer(t)
-			snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 51820, Peers: []Peer{pp}}
-			if err := w.Round(context.Background(), snap, &Local{}); err != nil {
-				t.Fatal(err)
+			before := cur()
+			rotate()
+			if cur() == before {
+				continue
 			}
-			targets := append(slices.Clone(addrs), relay.Target(r1, &pp.ID))
-			cur := func() int {
-				e, _ := book.Endpoint(&peer.wg)
-				return slices.Index(targets, e)
+			if cur() != (before+1)%len(targets) {
+				t.Fatalf("tick %d moved from target %d to %d", i, before, cur())
 			}
-			if cur() != 0 {
-				t.Fatalf("a new pair with a record starts on target %d", cur())
+			if d := at.Sub(since); d < handshakeRetry {
+				t.Fatalf("tick %d left a target after %v, below a handshake retry and its answer", i, d)
 			}
-			var tx uint64
-			rotate := func() {
-				tx += 148
-				w.Rotate(snap, []Stat{{WireGuard: peer.wg, Tx: tx}})
-			}
-			var moved []int
-			since := start
-			for i := 1; i <= tc.ticks; i++ {
-				jitter := 50 * time.Millisecond
-				if i%2 == 1 {
-					jitter = -jitter
-				}
-				at = start.Add(tc.phase + time.Duration(i)*tc.sw + jitter)
-				if i == tc.late {
-					at = at.Add(tc.by)
-				}
-				before := cur()
-				rotate()
-				if cur() == before {
-					continue
-				}
-				if cur() != (before+1)%len(targets) {
-					t.Fatalf("tick %d moved from target %d to %d", i, before, cur())
-				}
-				if d := at.Sub(since); d < handshakeRetry {
-					t.Fatalf("tick %d left a target after %v, below a handshake retry and its answer", i, d)
-				}
-				moved = append(moved, i)
-				since = at
+			moved = append(moved, i)
+			since = at
+			if check {
 				at = at.Add(time.Second)
 				rotate()
 				if cur() != (before+1)%len(targets) {
 					t.Fatalf("a check a second after the step at tick %d moved the pair again", i)
 				}
-				if cur() == len(targets)-1 {
-					break
-				}
 			}
-			if !slices.Equal(moved, tc.movers) {
-				t.Fatalf("steps at ticks %v, want %v", moved, tc.movers)
+			if cur() == len(targets)-1 {
+				break
 			}
-		})
-	}
+		}
+		if !slices.Equal(moved, movers) {
+			t.Fatalf("steps at ticks %v, want %v", moved, movers)
+		}
+	})
 }
 
 type placement struct {

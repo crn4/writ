@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"crypto/rand"
+	"log/slog"
 	"net/netip"
 	"sync"
 	"time"
@@ -95,19 +96,29 @@ type registered struct {
 	err error
 }
 
-func (a *Agent) registrations(ctx context.Context, rounds <-chan []netip.AddrPort, wg *sync.WaitGroup) {
-	r := registrar{gap: time.Duration(a.cfg.Endpoints.Gap), max: time.Duration(a.cfg.Endpoints.Interval)}
+type registering struct {
+	gap, max, timeout time.Duration
+	register          func(ctx context.Context, via netip.AddrPort) error
+	log               *slog.Logger
+}
+
+func (a *Agent) registering() registering {
+	sign := relay.Signer(a.keys.NodePublic(), &a.keys.Node, a.chainID, rand.Reader)
+	return registering{gap: time.Duration(a.cfg.Endpoints.Gap), max: time.Duration(a.cfg.Endpoints.Interval), timeout: time.Duration(a.cfg.Endpoints.Timeout),
+		register: func(ctx context.Context, via netip.AddrPort) error { return a.bind.Register(ctx, via, sign) }, log: a.log}
+}
+
+func (g registering) run(ctx context.Context, rounds <-chan []netip.AddrPort, wg *sync.WaitGroup) {
+	r := registrar{gap: g.gap, max: g.max}
 	results := make(chan registered)
 	wake := time.NewTimer(time.Hour)
 	wake.Stop()
 	defer wake.Stop()
-	sign := relay.Signer(a.keys.NodePublic(), &a.keys.Node, a.chainID, rand.Reader)
-	timeout := time.Duration(a.cfg.Endpoints.Timeout)
 	start := func(vias []netip.AddrPort) {
 		for _, via := range vias {
 			wg.Go(func() {
-				c, cancel := context.WithTimeout(ctx, timeout)
-				err := a.bind.Register(c, via, sign)
+				c, cancel := context.WithTimeout(ctx, g.timeout)
+				err := g.register(c, via)
 				cancel()
 				select {
 				case results <- registered{via: via, err: err}:
@@ -124,7 +135,7 @@ func (a *Agent) registrations(ctx context.Context, rounds <-chan []netip.AddrPor
 			start(r.round(relays, time.Now()))
 		case res := <-results:
 			if res.err != nil {
-				a.log.Debug("relay registration", "relay", res.via.String(), "err", res.err)
+				g.log.Debug("relay registration", "relay", res.via.String(), "err", res.err)
 			}
 			r.done(res.via, res.err == nil, time.Now())
 		case <-wake.C:
