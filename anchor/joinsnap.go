@@ -44,6 +44,7 @@ var (
 	ErrJoinSets       = errors.New("anchor: the blocks or validator sets an anchor gave do not match the signed headers")
 	ErrTrustFork      = errors.New("anchor: the chain's block at the trusted height is not the trusted block; set up a new home")
 	ErrTrustAhead     = errors.New("anchor: the trusted block is above the head of the anchor asked, or not served; take HEIGHT:HASH from writ chain sync again")
+	ErrTrustGone      = errors.New("anchor: the anchor asked does not hold the trusted block (deleted, or older than the snapshot it started from); take a recent HEIGHT:HASH from writ chain sync")
 	ErrTrustHash      = errors.New("anchor: the anchor's block at the trusted height has another hash: another chain, or a mistyped -trust")
 	ErrJoinSource     = errors.New("anchor: the anchor that gave the snapshot is not an anchor of it")
 	ErrJoinPriorities = errors.New("anchor: another anchor gives other validator sets or proposer priorities around the snapshot")
@@ -488,6 +489,9 @@ func trusted(ctx context.Context, src snapstart.Through, t JoinTrust) error {
 	if err != nil {
 		if ctx.Err() != nil {
 			return err
+		}
+		if errors.Is(err, snapstart.ErrBelowBase) {
+			return fmt.Errorf("%w: %w", ErrTrustGone, err)
 		}
 		return fmt.Errorf("%w: %w", ErrTrustAhead, err)
 	}

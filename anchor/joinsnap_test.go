@@ -394,9 +394,12 @@ func TestTrustedBlockAtInit(t *testing.T) {
 		{"no answer", func(context.Context, int64, int64) (snapstart.Page, error) {
 			return snapstart.Page{}, errors.New("down")
 		}, ErrTrustAhead},
+		{"the block is deleted", func(context.Context, int64, int64) (snapstart.Page, error) {
+			return snapstart.Page{}, snapstart.ErrBelowBase
+		}, ErrTrustGone},
 	} {
 		err := trusted(ctx, c.src, JoinTrust{Height: 7, Hash: hash})
-		if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) {
+		if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) || c.want != ErrTrustAhead && errors.Is(err, ErrTrustAhead) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
