@@ -446,6 +446,12 @@ func (a *Agent) endpoints(ctx context.Context) {
 	defer soon.Stop()
 	gap := time.Duration(a.cfg.Endpoints.Gap)
 	retry := backoff{base: gap, max: time.Duration(a.cfg.Endpoints.Interval)}
+	rctx, stop := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer stop()
+	rounds := make(chan []netip.AddrPort, 1)
+	wg.Go(func() { a.registrations(rctx, rounds, &wg) })
 	var last time.Time
 	settling := false
 	var snap reach.Snapshot
@@ -471,7 +477,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 			peers := a.pingPeers(&snap)
 			a.bind.SetPeers(peers)
 			a.bind.KeepRelays(peers.Keys)
-			a.register(ctx)
+			offer(rounds, a.relayList())
 			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
 			err := a.reach.Round(ctx, &snap, &local)
 			if err != nil {
@@ -486,6 +492,8 @@ func (a *Agent) endpoints(ctx context.Context) {
 				retry.reset()
 			}
 			last = time.Now()
+		} else {
+			offer(rounds, nil)
 		}
 		for next := false; !next; {
 			select {
@@ -628,25 +636,6 @@ func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot, retries [
 			a.reach.Direct(snap, retries[i].ID, found[i])
 		}
 	}
-}
-
-func (a *Agent) register(ctx context.Context) {
-	relays := a.relayList()
-	if len(relays) == 0 {
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Timeout))
-	defer cancel()
-	sign := relay.Signer(a.keys.NodePublic(), &a.keys.Node, a.chainID, rand.Reader)
-	var wg sync.WaitGroup
-	for _, via := range relays {
-		wg.Go(func() {
-			if err := a.bind.Register(ctx, via, sign); err != nil {
-				a.log.Debug("relay registration", "relay", via.String(), "err", err)
-			}
-		})
-	}
-	wg.Wait()
 }
 
 func (a *Agent) reflexive(ctx context.Context) netip.AddrPort {
