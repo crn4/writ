@@ -1397,7 +1397,7 @@ PACKAGES.update({name: "./filter/" for name in ROUTES_MUTANTS})
 PACKAGES.update({name: "./dataplane/" for name in ROUTES_MUTANTS if name.startswith("choice")})
 ROUTES_MUTANTS.update({
     'tunnelShrinkAfterSwap': [('agent/tunnel/tunnel.go', '\t\t\tif !same(&old[i], &cur[j]) {\n\t\t\t\tt.dev.RemovePeer(device.NoisePublicKey(old[i].WireGuard))\n', '\t\t\tif !same(&old[i], &cur[j]) {\n')],
-    'tunnelSetBeforeSwap': [('agent/tunnel/tunnel.go', '\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\tif add.Len() == 0 {\n\t\treturn nil\n\t}\n\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\treturn t.fail(err)\n\t}\n\treturn nil', '\tif add.Len() > 0 {\n\t\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\t\treturn t.fail(err)\n\t\t}\n\t}\n\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\treturn nil')],
+    'tunnelSetBeforeSwap': [('agent/tunnel/tunnel.go', '\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\tt.sortPeers()\n\tif add.Len() == 0 {\n\t\treturn nil\n\t}\n\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\treturn t.fail(err)\n\t}\n\treturn nil', '\tif add.Len() > 0 {\n\t\tif err := t.dev.IpcSet(add.String()); err != nil {\n\t\t\treturn t.fail(err)\n\t\t}\n\t}\n\tt.flt.Swap(t.view)\n\tt.peers, t.known = c.Peers, known\n\tt.sortPeers()\n\treturn nil')],
     'tunnelRoutesIgnored': [('agent/tunnel/tunnel.go', ' && slices.Equal(a.Routes, b.Routes)', '')],
     'tunnelNoRoutes': [('agent/tunnel/tunnel.go', '\tfor _, r := range p.Routes {\n', '\tfor _, r := range p.Routes[:0] {\n')],
 })
@@ -2409,8 +2409,11 @@ FIRST_ACCESS_MUTANTS = {
     "tunnelFirstExpiresLive": [("agent/tunnel/tunnel.go", "\t\t\tif t.reached(&e.WireGuard, time.Now()) {\n", "\t\t\tif false && t.reached(&e.WireGuard, time.Now()) {\n")],
     "tunnelFirstOverwritesLive": [("agent/tunnel/tunnel.go", "\"\\nupdate_only=true\\n\" + t.keepalive); err != nil {", "\"\\nupdate_only=true\\nendpoint=\" + e.Addr + \"\\n\" + t.keepalive); err != nil {")],
     "tunnelLiveAnyAge": [("agent/tunnel/tunnel.go", "!s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime", "!s.Last.IsZero() && age == age")],
-    "tunnelReachedByRx": [("agent/tunnel/tunnel.go", "\t\treturn !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime\n", "\t\treturn !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime || s.Last.IsZero() && s.Rx != 0\n")],
+    "tunnelReachedByRx": [("agent/tunnel/tunnel.go", "\treturn !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime\n", "\treturn !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime || s.Last.IsZero() && s.Rx != 0\n")],
     "tunnelLiveNoKeepalive": [("agent/tunnel/tunnel.go", "\"\\nupdate_only=true\\n\" + t.keepalive); err != nil {", "\"\\nupdate_only=true\\n\"); err != nil {")],
+    "tunnelUnsortedSnapshot": [("agent/tunnel/tunnel.go", "\t\t\tslices.SortFunc(t.fstats, func(a, b Stat) int { return bytes.Compare(a.WireGuard[:], b.WireGuard[:]) })\n\t\t\ttook = true\n", "\t\t\ttook = true\n")],
+    "tunnelStaleKeepsOrder": [("agent/tunnel/tunnel.go", "t.view, t.retries = nil, nil, nil, nil, t.retries[:0]\n\tt.sortPeers()\n", "t.view, t.retries = nil, nil, nil, nil, t.retries[:0]\n")],
+    "tunnelPeersNotSorted": [("agent/tunnel/tunnel.go", "\tt.peers, t.known = c.Peers, known\n\tt.sortPeers()\n", "\tt.peers, t.known = c.Peers, known\n")],
     "tunnelStatsPerPeer": [("agent/tunnel/tunnel.go", "\t\tif first && !took {\n", "\t\tif first || took && false {\n")],
     "reachHeldNotSeen": [("agent/reach/reach.go", "if b, ok := w.best[w.ids[j]]; ok && alive {", "if b, ok := w.best[w.ids[j]]; ok && false && alive {")],
     "tunnelRetriesAnswered": [("agent/tunnel/tunnel.go", " || t.rstats[k].Rx != 0 {", " {")],
@@ -2426,7 +2429,8 @@ PACKAGES.update({"tunnelFirstNoExpire": "agent/tunnel:TestFirstEndpointSendsStag
                  "runNoQueryRetry": "agent/run:TestFreshAtStart", "configRetryUnchecked": "agent/config:Test.*"})
 PACKAGES.update({name: "agent/tunnel:TestEndpointOnALiveSessionKeepsIt" for name in ("tunnelFirstAlways", "tunnelForgetsKnown", "tunnelApplyForgetsKnown", "tunnelBookNotKnown", "tunnelRetriesAnswered", "tunnelNoRx")})
 PACKAGES.update({name: "agent/run:TestBackoff" for name in ("backoffNoDouble", "backoffNoCap", "backoffNoReset")})
-PACKAGES.update({name: "agent/tunnel:Test(FirstEndpoint|LaterEndpoint|EndpointOnALiveSessionKeepsIt|ReplayedInitiation).*" for name in ("tunnelForgetsKnown", "tunnelApplyForgetsKnown", "tunnelBookNotKnown", "tunnelFirstAlways", "tunnelFirstExpiresLive", "tunnelFirstOverwritesLive", "tunnelLiveAnyAge", "tunnelReachedByRx", "tunnelLiveNoKeepalive", "tunnelStatsPerPeer")})
+PACKAGES["tunnelStaleKeepsOrder"] = "agent/tunnel:TestSetEndpoint.*"
+PACKAGES.update({name: "agent/tunnel:Test(FirstEndpoint|LaterEndpoint|EndpointOnALiveSessionKeepsIt|ReplayedInitiation).*" for name in ("tunnelForgetsKnown", "tunnelApplyForgetsKnown", "tunnelBookNotKnown", "tunnelFirstAlways", "tunnelFirstExpiresLive", "tunnelFirstOverwritesLive", "tunnelLiveAnyAge", "tunnelReachedByRx", "tunnelUnsortedSnapshot", "tunnelPeersNotSorted", "tunnelLiveNoKeepalive", "tunnelStatsPerPeer")})
 PACKAGES["reachHeldNotSeen"] = "agent/reach:Test.*"
 PINNED_MUTANTS = {
     "pinnedAnyHead": [("follow/pinned.go", "\t\tif hash != want && a == aimExact {", "\t\tif false && a == aimExact {")],

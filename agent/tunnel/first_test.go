@@ -61,6 +61,11 @@ func TestFirstEndpointLeavesAPeerThatReachedFirst(t *testing.T) {
 			if h.Endpoint == "" || h.Last.IsZero() {
 				t.Fatalf("the peer's endpoint was not learned from its packets: %+v", h)
 			}
+			me.tun.snapshot = func(dst []Stat) ([]Stat, error) {
+				dst = append(dst, Stat{WireGuard: [32]byte{0: 0xff}, Endpoint: deadEndpoint})
+				dst, err := me.tun.Stats(dst)
+				return append(dst, Stat{WireGuard: [32]byte{}, Endpoint: deadEndpoint}), err
+			}
 			live := []bool{false}
 			if err := me.tun.SetEndpoints([]Endpoint{{WireGuard: n2.pub, Addr: deadEndpoint}}, live); err != nil {
 				t.Fatal(err)
@@ -138,18 +143,23 @@ func TestFirstEndpointsTakeOneSnapshot(t *testing.T) {
 	if err := me.tun.Apply(plan(me, n2, n3), policy{}); err != nil {
 		t.Fatal(err)
 	}
+	snapshots := 0
+	me.tun.snapshot = func(dst []Stat) ([]Stat, error) {
+		snapshots++
+		return me.tun.Stats(dst)
+	}
 	batch := []Endpoint{{WireGuard: n2.pub, Addr: deadEndpoint}, {WireGuard: n3.pub, Addr: deadEndpoint}}
 	if err := me.tun.SetEndpoints(batch, make([]bool, 2)); err != nil {
 		t.Fatal(err)
 	}
-	if me.tun.snapshots != 1 {
-		t.Fatalf("%d snapshots for a batch of first endpoints", me.tun.snapshots)
+	if snapshots != 1 {
+		t.Fatalf("%d snapshots for a batch of first endpoints", snapshots)
 	}
 	if err := me.tun.SetEndpoints(batch, make([]bool, 2)); err != nil {
 		t.Fatal(err)
 	}
-	if me.tun.snapshots != 1 {
-		t.Fatalf("%d snapshots after a batch without first endpoints", me.tun.snapshots)
+	if snapshots != 1 {
+		t.Fatalf("%d snapshots after a batch without first endpoints", snapshots)
 	}
 }
 
@@ -170,7 +180,7 @@ func TestFirstEndpointVerdict(t *testing.T) {
 		{name: "an endpoint without a packet", st: Stat{Endpoint: "198.51.100.15:33408"}},
 	} {
 		c.st.WireGuard = key
-		tn := &Tunnel{fstats: []Stat{c.st}}
+		tn := &Tunnel{fstats: []Stat{{WireGuard: [32]byte{1}, Endpoint: "203.0.113.1:1", Last: now}, c.st, {WireGuard: [32]byte{9}, Endpoint: "203.0.113.9:1", Last: now}}}
 		if reached := tn.reached(&key, now); reached != c.reached {
 			t.Fatalf("%s: reached %v, want %v", c.name, reached, c.reached)
 		}

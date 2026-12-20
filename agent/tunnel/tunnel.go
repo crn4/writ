@@ -57,7 +57,8 @@ type Tunnel struct {
 	retries   []retry
 	rstats    []Stat
 	fstats    []Stat
-	snapshots int
+	snapshot  func(dst []Stat) ([]Stat, error)
+	order     []int
 	timer     *time.Timer
 	next      time.Time
 	closed    bool
@@ -95,6 +96,7 @@ func New(td tun.Device, bind conn.Bind, cfg Config, flt Swapper, ends Endpoints,
 		return nil, err
 	}
 	t := &Tunnel{dev: dev, set: dev.IpcSet, flt: flt, ends: ends, bind: bind, keepalive: "persistent_keepalive_interval=" + strconv.Itoa(int(cfg.Keepalive)) + "\n", retry: cfg.Retry}
+	t.snapshot = t.Stats
 	t.timer = time.AfterFunc(time.Hour, t.retryDue)
 	t.timer.Stop()
 	return t, nil
@@ -154,6 +156,7 @@ func (t *Tunnel) Apply(c *dataplane.Config, p filter.Policy) error {
 	t.view = &filter.View{Policy: p, Peers: c, Self: c.Self, Addrs: addrs, Forward: t.fw}
 	t.flt.Swap(t.view)
 	t.peers, t.known = c.Peers, known
+	t.sortPeers()
 	if add.Len() == 0 {
 		return nil
 	}
@@ -295,18 +298,19 @@ func (t *Tunnel) SetEndpoints(es []Endpoint, live []bool) error {
 			errs = append(errs, ErrEndpoint)
 			continue
 		}
-		i := slices.IndexFunc(t.peers, func(p dataplane.Peer) bool { return p.WireGuard == e.WireGuard })
-		if i < 0 {
+		j, ok := slices.BinarySearchFunc(t.order, e.WireGuard, func(i int, key [32]byte) int { return bytes.Compare(t.peers[i].WireGuard[:], key[:]) })
+		if !ok {
 			continue
 		}
+		i := t.order[j]
 		first := !t.known[i]
 		if first && !took {
 			var err error
-			if t.fstats, err = t.Stats(t.fstats[:0]); err != nil {
+			if t.fstats, err = t.snapshot(t.fstats[:0]); err != nil {
 				t.fstats = t.fstats[:0]
 			}
+			slices.SortFunc(t.fstats, func(a, b Stat) int { return bytes.Compare(a.WireGuard[:], b.WireGuard[:]) })
 			took = true
-			t.snapshots++
 		}
 		if first {
 			if t.reached(&e.WireGuard, time.Now()) {
@@ -340,16 +344,22 @@ func (t *Tunnel) SetEndpoints(es []Endpoint, live []bool) error {
 	return errors.Join(errs...)
 }
 
-func (t *Tunnel) reached(key *[32]byte, now time.Time) bool {
-	for i := range t.fstats {
-		s := &t.fstats[i]
-		if s.WireGuard != *key || s.Endpoint == "" {
-			continue
-		}
-		age := now.Sub(s.Last)
-		return !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime
+func (t *Tunnel) sortPeers() {
+	t.order = t.order[:0]
+	for i := range t.peers {
+		t.order = append(t.order, i)
 	}
-	return false
+	slices.SortFunc(t.order, func(a, b int) int { return bytes.Compare(t.peers[a].WireGuard[:], t.peers[b].WireGuard[:]) })
+}
+
+func (t *Tunnel) reached(key *[32]byte, now time.Time) bool {
+	k, ok := slices.BinarySearchFunc(t.fstats, *key, func(s Stat, key [32]byte) int { return bytes.Compare(s.WireGuard[:], key[:]) })
+	if !ok || t.fstats[k].Endpoint == "" {
+		return false
+	}
+	s := &t.fstats[k]
+	age := now.Sub(s.Last)
+	return !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime
 }
 
 func (t *Tunnel) retryAfter(key *[32]byte) {
@@ -483,6 +493,7 @@ func (t *Tunnel) stale() {
 	t.flt.Swap(nil)
 	t.dev.RemoveAllPeers()
 	t.peers, t.known, t.members, t.view, t.retries = nil, nil, nil, nil, t.retries[:0]
+	t.sortPeers()
 }
 
 func (t *Tunnel) Close() {
