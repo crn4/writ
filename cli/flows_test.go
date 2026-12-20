@@ -207,7 +207,7 @@ func TestRecentIssueIsHighlighted(t *testing.T) {
 			}
 			s.run("queue drop b:1")
 			s.block("dev block")
-			if out := s.run("dev orphans"); strings.Contains(out, "shortly before the revocation") != c.want {
+			if out := s.run("dev orphans"); strings.Contains(out, "before its author's subject was revoked") != c.want {
 				t.Fatalf("dev orphans:\n%s", out)
 			}
 			if out := s.run("op adopt -as b -era root:2 -eras " + era); strings.Contains(out, "before its author's subject was revoked") != c.want {
@@ -243,7 +243,7 @@ func TestRecentIssueCountsFromTheRevocationThatOrphaned(t *testing.T) {
 			line = l
 		}
 	}
-	if line == "" || strings.Contains(line, "shortly before the revocation") {
+	if line == "" || strings.Contains(line, "before its author's subject was revoked") {
 		t.Fatalf("a node issued an hour before its issuer's revocation, adopted, and orphaned again eight days later:\n%s", out)
 	}
 }
@@ -293,7 +293,7 @@ func TestColouredStatusesKeepTheirWords(t *testing.T) {
 	}
 	has(show, green, "active")
 	has(show, yellow, "orphan")
-	has(both("dev orphans"), red, "issued shortly before the revocation")
+	has(both("dev orphans"), red, "issued less than 168h0m0s before its author's subject was revoked")
 	s.e.Paint = tint.New(tint.Basic)
 	adopt := s.run("op adopt -as b -era root:2 -facts a:1.0")
 	s.e.Paint = tint.Painter{}
@@ -410,6 +410,12 @@ func TestAdoptWarning(t *testing.T) {
 		got := s.e.adoptWarning(&c.o)
 		if c.says == "" && got != "" || c.says != "" && !strings.Contains(got, c.says) {
 			t.Errorf("%s: %q", c.name, got)
+		}
+		var out strings.Builder
+		s.e.Out = &out
+		s.e.orphanLine(&c.o)
+		if c.says == "" && strings.Contains(out.String(), "issued") || !strings.Contains(out.String(), c.says) {
+			t.Errorf("%s: dev orphans %q", c.name, out.String())
 		}
 	}
 }

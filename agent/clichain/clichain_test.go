@@ -217,17 +217,29 @@ func TestBootBusyAnchors(t *testing.T) {
 	none := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	defer none.Close()
 	for _, c := range []struct {
-		name string
-		rpc  []string
-		busy bool
+		name  string
+		rpc   []string
+		busy  bool
+		tried bool
 	}{
-		{"every anchor busy", []string{busy.URL}, true},
-		{"one busy, one without a snapshot", []string{busy.URL, none.URL}, true},
-		{"no anchor has a snapshot", []string{none.URL}, false},
+		{"every anchor busy", []string{busy.URL}, true, false},
+		{"one busy, one without a snapshot", []string{busy.URL, none.URL}, true, false},
+		{"no anchor has a snapshot", []string{none.URL}, false, false},
+		{"after an interrupted start", []string{busy.URL}, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rc := rostertest.New(t, "a")
 			dir := filepath.Join(t.TempDir(), "chain")
+			if c.tried {
+				if err := os.MkdirAll(dir+".new", 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range []string{dir + ".tried", filepath.Join(dir+".new", "x")} {
+					if err := os.WriteFile(f, nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			ch := &Chain{Light: New().Light, Now: time.Now}
 			k := &cli.Link{RPC: c.rpc, Timeout: time.Second, MaxAnswer: 1 << 20, TLS: &tls.Config{InsecureSkipVerify: true}, TrustPeriod: time.Hour,
 				TrustHeight: 5, MaxSnapshot: 1 << 20, SnapshotFor: 5 * time.Second}
@@ -235,8 +247,10 @@ func TestBootBusyAnchors(t *testing.T) {
 			if errors.Is(err, cli.ErrBootBusy) != c.busy || err == nil {
 				t.Fatalf("%v", err)
 			}
-			if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("a failed boot left %s: %v", dir, err)
+			for _, left := range []string{dir, dir + ".tried", dir + ".new"} {
+				if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("a failed boot left %s: %v", left, err)
+				}
 			}
 		})
 	}

@@ -4757,6 +4757,15 @@ PACKAGES.update({"closedNeverSwept": "filter:FuzzClosedNeverWidens$", "configClo
 MUTANTS["classifyBelowBaseNoRetry"] = [("agent/clichain/clichain.go", "; if an anchor that keeps every block did not answer, run the command again later first\", err)", "\", err)")]
 PACKAGES["classifyBelowBaseNoRetry"] = "agent/clichain:TestClassify$"
 
+MUTANTS["cliBootKeepsTried"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrTried) {\n\t\th, err = b.Run(ctx)\n\t}\n", "")]
+PACKAGES["cliBootKeepsTried"] = "agent/clichain:TestBootBusyAnchors$"
+
+MUTANTS["bootSourceUnnamed"] = [("cli/chain.go", "err = fmt.Errorf(\"%w (one of %s): %w\", errBootSource, strings.Join(c.RPC, \", \"), err)", "err = fmt.Errorf(\"%w: %w\", errBootSource, err)")]
+PACKAGES["bootSourceUnnamed"] = "cli:TestChainInitFromASnapshot$"
+
+MUTANTS["devOrphansOnlyRecent"] = [("cli/dev.go", "\tif warning := e.adoptWarning(o); warning != \"\" {", "\tif warning := e.adoptWarning(o); e.recent(o) {")]
+PACKAGES["devOrphansOnlyRecent"] = "cli:TestAdoptWarning$"
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags

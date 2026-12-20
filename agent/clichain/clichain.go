@@ -141,6 +141,9 @@ func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli
 	b := follow.Boot{Dir: dir, Genesis: g, Root: follow.Trust{Height: int64(k.TrustHeight), Hash: k.TrustHash}, Sources: sources, Now: c.Now,
 		Trust: k.TrustPeriod, Drift: time.Duration(c.Light.ClockDrift), Max: k.MaxSnapshot, Threads: min(4, runtime.GOMAXPROCS(0)), Round: k.SnapshotFor}
 	h, err := b.Run(ctx)
+	if errors.Is(err, follow.ErrTried) {
+		h, err = b.Run(ctx)
+	}
 	if err != nil && follow.Fatal(err) {
 		return 0, fmt.Errorf("%w: %w", cli.ErrBootRefused, err)
 	}

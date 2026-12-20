@@ -53,20 +53,24 @@ func (e *Env) dev(args []string) error {
 			return err
 		}
 		for _, o := range l.Orphans() {
-			what := "era"
-			if !o.Era {
-				what = fmt.Sprintf("%s .%d", kindName(o.Kind), o.Index)
-			}
-			mark := ""
-			if e.recent(&o) {
-				mark = ", " + e.Paint.Paint(tint.Bad, "issued shortly before the revocation")
-			}
-			fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s%s\n", what, e.refString(o.Author, o.Counter),
-				string(o.Subject), optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt), mark)
+			e.orphanLine(&o)
 		}
 		return nil
 	}
 	return ErrUsage
+}
+
+func (e *Env) orphanLine(o *ledger.Orphan) {
+	what := "era"
+	if !o.Era {
+		what = fmt.Sprintf("%s .%d", kindName(o.Kind), o.Index)
+	}
+	mark := ""
+	if warning := e.adoptWarning(o); warning != "" {
+		mark = ", " + e.Paint.Paint(tint.Bad, warning)
+	}
+	fmt.Fprintf(e.Out, "%s %s (%s) orphan since %s, removed at %s%s\n", what, e.refString(o.Author, o.Counter),
+		string(o.Subject), optext.Stamp(o.OrphanAt), optext.Stamp(o.RemovedAt), mark)
 }
 
 func (e *Env) devInit(args []string) error {

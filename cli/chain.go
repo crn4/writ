@@ -49,9 +49,9 @@ var (
 	errAnchorSetChain = errors.New("an AnchorSet on a chain goes through writ anchor add and writ anchor remove, which check the new anchor and the live anchors first; drop the draft")
 	ErrUnreachable    = errors.New("chain not reachable")
 	errNoFollower     = errors.New("this build of writ cannot follow a chain")
-	ErrBootRefused    = errors.New("chain init: the anchors' chain does not lead to the trusted block")
+	ErrBootRefused    = errors.New("chain init: refused to start from the anchors' chain")
 	ErrBootBusy       = errors.New("chain init: no anchor gave a snapshot now; run it again later")
-	errBootSource     = errors.New("chain init: a server of -rpc that gave the snapshot or blocks is not an anchor of the chain at the trusted block")
+	errBootSource     = errors.New("chain init: a server of -rpc asked during the start is not an anchor of the chain at the trusted block")
 )
 
 type Head struct {
@@ -574,7 +574,7 @@ func (e *Env) bootChain(g *genesis.Genesis, c *chainConfig, snapMax uint64, snap
 		at := l.State()
 		if keys, err = anchortls.Anchors(at); err == nil {
 			if err = late.Settle(keys); err != nil {
-				err = fmt.Errorf("%w: %w", errBootSource, err)
+				err = fmt.Errorf("%w (one of %s): %w", errBootSource, strings.Join(c.RPC, ", "), err)
 			}
 		}
 	}

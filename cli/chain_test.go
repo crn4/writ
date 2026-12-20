@@ -894,7 +894,8 @@ func TestChainInitFromASnapshot(t *testing.T) {
 		f := &fakeChain{bootAt: c.bootAt, bootErr: c.bootErr, bootStranger: c.stranger}
 		s.e.Chain = f
 		if c.refused != nil {
-			if _, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + c.trust); !errors.Is(err, c.refused) {
+			_, err := s.exec("chain init -genesis " + genesisFile + " -rpc " + nowhere + c.trust)
+			if !errors.Is(err, c.refused) || errors.Is(err, errBootSource) && !strings.Contains(err.Error(), nowhere) {
 				t.Fatalf("%s: %v", c.name, err)
 			}
 			if _, err := os.Stat(s.e.Config.Chain()); !errors.Is(err, os.ErrNotExist) {
