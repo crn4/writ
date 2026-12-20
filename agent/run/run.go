@@ -453,7 +453,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 	rounds := make(chan []netip.AddrPort, 1)
 	wg.Go(func() { a.registrations(rctx, rounds, &wg) })
 	var last time.Time
-	settling := false
+	settling, tick := false, false
 	var snap reach.Snapshot
 	var have bool
 	ifcs := a.interfaces()
@@ -500,7 +500,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-round.C:
-				ifcs, next = a.interfaces(), true
+				tick, next = true, true
 			case <-a.moved:
 				soon.Reset(max(time.Until(last.Add(gap)), 0))
 			case <-a.peers.wake:
@@ -548,8 +548,22 @@ func (a *Agent) endpoints(ctx context.Context) {
 					a.relayed.Store(int32(len(a.reach.Relayed(&snap))))
 				}
 			}
+			var wait time.Duration
+			if next, wait = paced(next, last, gap, time.Now()); wait > 0 {
+				soon.Reset(wait)
+			}
+		}
+		if tick {
+			ifcs, tick = a.interfaces(), false
 		}
 	}
+}
+
+func paced(next bool, last time.Time, gap time.Duration, now time.Time) (bool, time.Duration) {
+	if wait := last.Add(gap).Sub(now); next && !last.IsZero() && wait > 0 {
+		return false, wait
+	}
+	return next, 0
 }
 
 type backoff struct {
