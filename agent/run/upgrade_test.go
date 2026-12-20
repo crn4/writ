@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
+	"github.com/crn4/writ/internal/testwall"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 )
@@ -179,7 +179,7 @@ func TestAnAgentBelowUnknownRulesStopsForItsSupervisor(t *testing.T) {
 	c, top := belowUnknownRules(t)
 	n := newNode(t, c, writeGenesis(t, &c.G))
 	n.cfg.Light.TrustHeight, n.cfg.Light.TrustHash = top, hex.EncodeToString(c.BlockHash(0, top))
-	n.cfg.Light.StrandedPause, n.cfg.Light.StrandedPauseMax = config.Duration(time.Second), config.Duration(2*time.Second)
+	n.wall = &testwall.Stepping{}
 	n.start()
 	select {
 	case err := <-n.done:
@@ -199,7 +199,7 @@ func TestAPoolMemberBelowUnknownRulesStopsForItsSupervisor(t *testing.T) {
 	pool := anchortest.Key(t, "ci")
 	m := newPoolMember(t, c, writeGenesis(t, &c.G), &pool, 10*time.Minute)
 	m.cfg.Anchors = m.cfg.Anchors[:1]
-	m.cfg.Light.StrandedPause, m.cfg.Light.StrandedPauseMax = config.Duration(time.Second), config.Duration(2*time.Second)
+	m.wall = &testwall.Stepping{}
 	m.start()
 	defer m.cancel()
 	select {

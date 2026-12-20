@@ -71,14 +71,19 @@ func TestBesideRefusalHoldsForItsTerm(t *testing.T) {
 	run(ErrRefused, false, 1)
 
 	now = now.Add(time.Second)
+	first, checked := src.pieces+1, false
 	src.change = func(n int, _ *Piece) error {
-		if _, at := refusalTerm(t, b); n == 1 && !at.Equal(now) {
-			t.Fatalf("the refusal was not written again before the download: set at %v", at.Sub(c.now()))
+		checked = checked || n == first
+		if term, at := refusalTerm(t, b); n == first && (!at.Equal(now) || term < 30*time.Minute || term > time.Hour) {
+			t.Fatalf("the refusal was not written again before the download with the term of one failed attempt: term %v, set at %v", term, at.Sub(c.now()))
 		}
 		return nil
 	}
 	run(ErrRoot, true, 2)
 	src.change = nil
+	if !checked {
+		t.Fatal("the download after the term was not watched")
+	}
 	if term, set = refusalTerm(t, b); term < time.Hour || term > 2*time.Hour || !set.Equal(now) {
 		t.Fatalf("the second refusal: term %v, set at %v", term, set.Sub(c.now()))
 	}

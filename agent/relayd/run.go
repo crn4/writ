@@ -47,10 +47,14 @@ type Relay struct {
 }
 
 func Open(ctx context.Context, cfg config.Relay, log *slog.Logger) (*Relay, error) {
+	return open(ctx, cfg, log, nil)
+}
+
+func open(ctx context.Context, cfg config.Relay, log *slog.Logger, wall func() time.Time) (*Relay, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	ch, err := chain.Open(ctx, chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness}, log)
+	ch, err := chain.Open(ctx, chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, Light: cfg.Light, Freshness: cfg.Freshness, Wall: wall}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -91,6 +95,10 @@ func (r *Relay) Run(ctx context.Context) error {
 	err := r.d.Run(ctx)
 	r.conn.Close()
 	<-done
+	return r.ended(ctx, err)
+}
+
+func (r *Relay) ended(ctx context.Context, err error) error {
 	if follow.Holds(err) {
 		r.log.Error("the network runs rules this release does not implement; install a newer writ-relay", "err", err)
 		<-ctx.Done()

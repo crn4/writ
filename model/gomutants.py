@@ -650,6 +650,7 @@ MUTANTS.update({
     "updateShownWhenTrusted": [("agent/chain/live.go", "\treturn st == follow.Pending && l.upgrade.Load()\n", "\t_ = st\n\treturn l.upgrade.Load()\n")],
     "agentHoldsWhenStranded": [("agent/run/run.go", "\tif follow.Holds(err) {\n\t\ta.log.Error(", "\tif follow.Fatal(err) {\n\t\ta.log.Error(")],
     "memberHoldsWhenStranded": [("agent/run/member.go", "\t\tif follow.Holds(err) {\n\t\t\tm.log.Error(", "\t\tif follow.Fatal(err) {\n\t\t\tm.log.Error(")],
+    "relayHoldsWhenStranded": [("agent/relayd/run.go", "\tif follow.Holds(err) {\n\t\tr.log.Error(", "\tif follow.Fatal(err) {\n\t\tr.log.Error(")],
     "agentStatusNoUpdate": [("agent/run/public.go", "a.chain.NeedsUpdate())", "false)")],
     "phoneStatusNoUpdate": [("agent/mobile/mobile.go", "\tst.Code, st.Error = follow.WithUpgrade(st.Code, st.Error, c.NeedsUpdate())\n", "")],
     "cliUpgradeWhilePending": [("cli/ops.go", "\t\tif c.Pending(b.now()) {", "\t\tif false {")],
@@ -670,6 +671,7 @@ PACKAGES["upgradeNotedAboveT"] = "agent/chain:TestNoteUpgrade$"
 PACKAGES["updateShownWhenTrusted"] = "agent/chain:TestAnUpdateShowsOnlyWhilePending$"
 PACKAGES["agentHoldsWhenStranded"] = "agent/run:TestAnAgentBelowUnknownRulesStopsForItsSupervisor$"
 PACKAGES["memberHoldsWhenStranded"] = "agent/run:TestAPoolMemberBelowUnknownRulesStopsForItsSupervisor$"
+PACKAGES["relayHoldsWhenStranded"] = "agent/relayd:TestARelayHoldsOnlyOnUnknownRules$"
 PACKAGES["agentStatusNoUpdate"] = "agent/run:TestAnAgentBelowUnknownRulesShowsUpdate$"
 PACKAGES["phoneStatusNoUpdate"] = "agent/mobile:TestAPhoneBelowUnknownRulesShowsUpdate$"
 MUTANTS.update({
@@ -1822,7 +1824,8 @@ MUTANTS["bootDownVotes"] = [("follow/boot.go", "\tcase silent(err):\n\t\treturn 
 MUTANTS["bootBusyIgnored"] = [("follow/boot.go", "\t\tbusy = busy || v == replyAgain\n", "\t\tbusy = false\n")]
 MUTANTS["bootPendingUnusable"] = [("follow/boot.go", "\t\treturn replyQuiet\n\t}\n\treturn replyAgain\n}", "\t\treturn replyQuiet\n\tcase errors.Is(err, ErrPending):\n\t\treturn replyFault\n\t}\n\treturn replyAgain\n}")]
 MUTANTS["bootCheckRetried"] = [("follow/boot.go", "\t\treturn 0, errors.Join(errCheck, err)\n", "\t\treturn 0, err\n")]
-PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootPendingUnusable", "bootCheckRetried")})
+PACKAGES["bootPendingUnusable"] = "follow:TestBoot.*"
+PACKAGES["bootCheckRetried"] = "follow:Test(BootResumedPrefixStillChecks|BootDropsAFileThatFailsItsCheckAtTheDeadline)$"
 MUTANTS["bootUnusableRetried"] = [("follow/boot.go", "\t\tif v > replyQuiet {\n\t\t\tb.spent[i] = v\n", "\t\tif false {\n\t\t\tb.spent[i] = v\n")]
 PACKAGES.update({name: "follow:TestBoot.*" for name in ("bootDownVotes", "bootBusyIgnored", "bootUnusableRetried")})
 MUTANTS["unfitNoErrNoSnapshot"] = [("follow/boot.go", "\tcase errors.Is(err, ErrNoSnapshot), errors.Is(err, ErrLarge):", "\tcase errors.Is(err, ErrLarge):")]
@@ -4185,8 +4188,9 @@ PACKAGES.update({n: "gate:TestUnknown$" for n in ("wayBackAnyAnswer", "wayBackSi
 PACKAGES["wayBackAnyClimbError"] = "agent/chain:TestNoteBelow$"
 PACKAGES["wayBackAnyAttempt"] = "agent/chain:TestAStartWhoseSwapCannotPutTheLedgerBackFails$"
 PACKAGES["besideBusyNotMarked"] = "agent/chain:Test(BesideFailedVerdict|BesideWithoutASnapshot)$"
-PACKAGES.update({n: "follow:Test(BootBeside.*|Replace|Settle)$" for n in ("besideHeadAfterSwap", "besideBeforeErrorIgnored", "bootRoundsIgnored", "bootRoundsOneMore", "bootRecordRefuses", "settleKeepsStranded")})
+PACKAGES.update({n: "follow:Test(BootBeside.*|Replace|Settle)$" for n in ("besideHeadAfterSwap", "besideBeforeErrorIgnored", "bootRoundsOneMore", "bootRecordRefuses", "settleKeepsStranded")})
 PACKAGES.update({n: "agent/chain:TestABusyStartBesideKeepsTheLedger$" for n in ("besideRoundsUnbounded", "besideOneRound")})
+PACKAGES["bootRoundsIgnored"] = "follow:TestBootBesideRounds$"
 PACKAGES.update({n: "agent/relayd:Test(RelayBelowTheBaseStartsAgainFromASnapshot|RelayBelowAnIncompatibleChangeOfTheAnchors)$" for n in ("noWayBack", "wayBackNoUnknownSet", "wayBackNoBelowBase", "wayBackNotFatal")})
 PACKAGES["wayBackWhenTrusted"] = "agent/chain:TestStrandedOnlyWhilePending$"
 PACKAGES.update({n: "agent/mobile:TestPhoneBelowTheBaseStartsAgainFromASnapshot$" for n in ("phoneRootAfterSwap", "phoneBesideSwapIgnored")})
@@ -4430,6 +4434,7 @@ STRANDED_MUTANTS = {
     "snapshotTLSRealClock": [("agent/chain/start.go", "func() ([]fresh.Anchor, error) { return keys, nil }, s.now()), s.Options)", "func() ([]fresh.Anchor, error) { return keys, nil }, time.Now), s.Options)")],
     "snapshotClockNoHint": [("agent/chain/start.go", "\tif !stopped && errors.Is(err, anchortls.ErrExpired) {", "\tif false {")],
     "pauseMaxUnchecked": [("agent/config/config.go", ", l.StrandedPauseMax < l.StrandedPause, l.StrandedPauseMax > Duration(24*time.Hour):", ":")],
+    "strandedPauseNoFloor": [("agent/config/config.go", "l.StrandedPause < MinStrandedPause,", "l.StrandedPause <= 0,")],
     "pauseMaxDefaultShort": [("agent/config/config.go", "StrandedPauseMax: Duration(4 * time.Hour)}", "StrandedPauseMax: Duration(time.Hour)}")],
     "triedOldLayout": [("follow/boot.go", "\":\" + failsTag + \":\" + strconv.Itoa(fails)", "\":\" + strconv.Itoa(fails)")],
     "triedUnbounded": [("follow/boot.go", "\tif err != nil || fails < 0 || fails > maxFails {", "\tif err != nil || fails < 0 {")],
@@ -4454,6 +4459,17 @@ PACKAGES["firstStartNotStrandable"] = "agent/chain:TestAFirstStartWithoutASnapsh
 PACKAGES.update({n: "agent/chain:TestSnapshotTransportUsesTheWallClock$" for n in ("snapshotTLSRealClock", "snapshotClockNoHint")})
 PACKAGES["pauseMaxUnchecked"] = "agent/config:.*"
 PACKAGES["pauseMaxDefaultShort"] = "agent/config:TestLoad"
+PACKAGES["strandedPauseNoFloor"] = "agent/config:TestLoadRefuses"
+MUTANTS["portLockAnyInode"] = [("internal/proctest/lock_unix.go", " || !os.SameFile(held, named) {", " || false && !os.SameFile(held, named) {")]
+MUTANTS["portLockKept"] = [("internal/proctest/lock_unix.go", "\tos.Remove(l.path)\n\terr := l.f.Close()", "\terr := l.f.Close()")]
+MUTANTS["portLocksNotSwept"] = [("internal/proctest/lock_unix.go", "\t\tif l, ok := lockIn(dir, e.Name()); ok {", "\t\tif l, ok := lockIn(dir, e.Name()); ok && false {")]
+MUTANTS["portLockUnlockedFirst"] = [("internal/proctest/lock_unix.go", "\tos.Remove(l.path)\n\terr := l.f.Close()\n", "\terr := l.f.Close()\n\tos.Remove(l.path)\n")]
+MUTANTS["portDirUnchecked"] = [("internal/proctest/lock_unix.go", "\tif portDirReady() != nil {\n\t\treturn nil, false", "\tif false {\n\t\treturn nil, false")]
+MUTANTS["portDirNotSwept"] = [("internal/proctest/lock_unix.go", "\tswept.Do(func() { sweep(dir) })\n", "")]
+MUTANTS["portLockClosedTwice"] = [("internal/proctest/lock_unix.go", "\tif l.f == nil {\n\t\treturn os.ErrClosed\n\t}\n", "")]
+MUTANTS["freeBaseNoReason"] = [("internal/proctest/proctest.go", "\tif err := portDirReady(); err != nil {\n\t\tt.Fatalf(\"no free ports: %v\", err)\n\t}\n", "")]
+MUTANTS["portDirAnyOwner"] = [("internal/proctest/lock_unix.go", " || !ok || int(st.Uid) != uid {", " || !ok || int(st.Uid) == uid && false {")]
+PACKAGES.update({n: "internal/proctest:Test(OnePortHeldByOneProcessAtATime|AReleasedPortLeavesNoFile|FreeBaseLeavesNoFiles|SweepRemovesOnlyFreeLocks|APortDirectoryNotOwnedPrivatelyIsRefused|APortDirectoryOfAnotherUserIsRefused|TheFirstLockSweepsFreeLocks|ASecondCloseLeavesTheNextHolder|FreeBaseNamesABadPortDirectory)$" for n in ("portLockAnyInode", "portLockKept", "portLocksNotSwept", "portLockUnlockedFirst", "portDirUnchecked", "portDirAnyOwner", "portDirNotSwept", "portLockClosedTwice", "freeBaseNoReason")})
 PACKAGES.update({n: "follow:TestTriedRecord" for n in ("triedOldLayout", "triedUnbounded")})
 PACKAGES["markWriteIgnored"] = "follow:TestBesideMarkThatCannotBeWritten"
 PACKAGES["refusedForgetsFails"] = "follow:TestBootBesideRefusesATrustedBlockOnce"
@@ -4465,6 +4481,7 @@ REFUSAL_TERM_MUTANTS = {
     "refusalTermNoGrowth": [("follow/boot.go", "\tp := max(b.Term(b.fails), 0)\n", "\tp := max(b.Term(0), 0)\n")],
     "refusalNoSpread": [("follow/boot.go", "\tterm := p/2 + rand.N(p/2+1)\n", "\tterm := p\n")],
     "refusalNotRewritten": [("follow/boot.go", "\t\tif refused {\n\t\t\tif err := b.refuse(); err != nil {", "\t\tif false {\n\t\t\tif err := b.refuse(); err != nil {")],
+    "refusalRewrittenWithoutFails": [("follow/boot.go", "\t\tif refused {\n\t\t\tif err := b.refuse(); err != nil {", "\t\tif refused {\n\t\t\tfails := b.fails\n\t\t\tb.fails = 0\n\t\t\terr := b.refuse()\n\t\t\tb.fails = fails\n\t\t\tif err != nil {")],
     "refusalKeptOnSuccess": [("follow/boot.go", "\tos.Remove(b.refusal())\n\treturn h, true, nil\n", "\treturn h, true, nil\n")],
     "refusalOldFormatHeld": [("follow/boot.go", "\tif string(rest) == \"\\n\" {\n\t\treturn true, false, until\n", "\tif string(rest) == \"\\n\" {\n\t\treturn true, true, until\n")],
     "refusalClockNotSet": [("follow/boot.go", "\treturn os.Chtimes(b.refusal(), now, now)\n", "\t_ = now\n\treturn nil\n")],

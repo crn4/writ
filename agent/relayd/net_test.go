@@ -24,6 +24,7 @@ import (
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/testwall"
 	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/op"
@@ -234,6 +235,17 @@ func (l *logLines) has(msg string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.ContainsFunc(l.lines, func(s string) bool { return strings.HasPrefix(s, msg) })
+}
+
+func openStepping(t *testing.T, cfg config.Relay, log *logLines) *Relay {
+	t.Helper()
+	w := &testwall.Stepping{}
+	r, err := open(context.Background(), cfg, slog.New(log), w.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Step(time.Duration(cfg.Light.StrandedPauseMax))
+	return r
 }
 
 func TestRelayStartsFromASnapshot(t *testing.T) {

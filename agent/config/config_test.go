@@ -74,6 +74,13 @@ func TestLoadKeepsAShortTCPIdle(t *testing.T) {
 	}
 }
 
+func TestLoadKeepsTheShortestStrandedPause(t *testing.T) {
+	c, err := Load(write(t, strings.Replace(sample, `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "10s", "snapshot_stranded_pause_max": "10s", "trust_height": 7,`, 1)))
+	if err != nil || c.Light.StrandedPause != MinStrandedPause {
+		t.Fatalf("%+v %v", c.Light, err)
+	}
+}
+
 func TestLoadRefuses(t *testing.T) {
 	for _, c := range []struct{ name, from, to string }{
 		{"unknown field", `"dir"`, `"dri"`},
@@ -128,6 +135,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"no rounds beside a ledger", `"light": {"trust_height": 7,`, `"light": {"snapshot_beside_rounds": 0, "trust_height": 7,`},
 		{"too many rounds beside a ledger", `"light": {"trust_height": 7,`, `"light": {"snapshot_beside_rounds": 9, "trust_height": 7,`},
 		{"no pause before a stranded node stops", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "0s", "trust_height": 7,`},
+		{"a pause before a stranded node stops under ten seconds", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "9999ms", "trust_height": 7,`},
 		{"a pause before a stranded node stops over an hour", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "61m", "trust_height": 7,`},
 		{"a ceiling of the pause below the pause", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause": "10m", "snapshot_stranded_pause_max": "9m", "trust_height": 7,`},
 		{"a ceiling of the pause over a day", `"light": {"trust_height": 7,`, `"light": {"snapshot_stranded_pause_max": "25h", "trust_height": 7,`},

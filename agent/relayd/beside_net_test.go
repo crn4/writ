@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -63,12 +62,8 @@ func TestRelayBelowAnIncompatibleChangeOfTheAnchors(t *testing.T) {
 		if mode != "" {
 			cfg.Loop.Tick, cfg.Loop.Step = config.Duration(50*time.Millisecond), config.Duration(100*time.Millisecond)
 		}
-		cfg.Light.StrandedPause = config.Duration(1500 * time.Millisecond)
 		log := &logLines{}
-		r, err := Open(context.Background(), cfg, slog.New(log))
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := openStepping(t, cfg, log)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 		go func() { done <- r.Run(ctx) }()

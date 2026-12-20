@@ -23,6 +23,7 @@ import (
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/delegation"
+	"github.com/crn4/writ/internal/testwall"
 	"github.com/crn4/writ/intro"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -77,6 +78,7 @@ type poolMember struct {
 	member *Member
 	cancel context.CancelFunc
 	done   chan error
+	wall   *testwall.Stepping
 }
 
 func newPoolMember(t *testing.T, c *anchortest.Cluster, gen string, pool *sig.PrivateKey, life time.Duration) *poolMember {
@@ -129,10 +131,12 @@ func (m *poolMember) start() {
 	if _, err := OpenMember(stopped, m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil); !errors.Is(err, context.Canceled) {
 		m.t.Fatalf("a member started with a stopped context: %v", err)
 	}
-	a, err := OpenMember(context.Background(), m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil)
+	m.wall = m.wall.Renew()
+	a, err := openMember(context.Background(), m.cfg, m.keys, &m.d, td, conn.NewStdNetBind(), slog.New(slog.DiscardHandler), nil, m.wall.Clock())
 	if err != nil {
 		m.t.Fatal(err)
 	}
+	m.wall.Step(time.Duration(m.cfg.Light.StrandedPauseMax))
 	if a.Address() != m.addr {
 		m.t.Fatalf("member address %v, want %v", a.Address(), m.addr)
 	}

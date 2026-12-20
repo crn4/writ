@@ -14,6 +14,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/fold"
+	"github.com/crn4/writ/follow"
 	"github.com/crn4/writ/genesis"
 )
 
@@ -69,5 +70,52 @@ func TestUpgradeHoldsTheRelayOnUnknownRules(t *testing.T) {
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("after cancel: %v", err)
+	}
+}
+
+func TestARelayHoldsOnlyOnUnknownRules(t *testing.T) {
+	stranded := fmt.Errorf("%w: %w", follow.ErrStranded, follow.ErrUpgrade)
+	for _, tc := range []struct {
+		name  string
+		err   error
+		holds bool
+	}{
+		{"unknown rules", follow.ErrUpgrade, true},
+		{"unknown rules wrapped", fmt.Errorf("climb: %w", follow.ErrUpgrade), true},
+		{"stranded", follow.ErrStranded, false},
+		{"stranded below unknown rules", stranded, false},
+		{"an expired trusted block", follow.ErrExpired, false},
+		{"another block at the trusted height", follow.ErrRoot, false},
+		{"a stop", context.Canceled, false},
+		{"no error", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := &logLines{}
+			r := &Relay{log: slog.New(lines)}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- r.ended(ctx, tc.err) }()
+			if tc.holds {
+				select {
+				case err := <-done:
+					t.Fatalf("returned %v instead of holding", err)
+				case <-time.After(100 * time.Millisecond):
+				}
+				cancel()
+			}
+			select {
+			case err := <-done:
+				want := tc.err
+				if tc.holds {
+					want = context.Canceled
+				}
+				if err != want || lines.has("the network runs rules this release does not implement") != tc.holds {
+					t.Fatalf("returned %v, want %v: %v", err, want, lines.lines)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("held")
+			}
+		})
 	}
 }

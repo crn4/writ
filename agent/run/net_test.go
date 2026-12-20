@@ -33,6 +33,7 @@ import (
 	"github.com/crn4/writ/dataplane"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/internal/testwall"
 	"github.com/crn4/writ/internal/tmpbin"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
@@ -190,6 +191,7 @@ type node struct {
 	done   chan error
 	log    slog.Handler
 	agent  *Agent
+	wall   *testwall.Stepping
 }
 
 func freePort(t *testing.T) uint16 {
@@ -260,10 +262,12 @@ func (n *node) start() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	a, err := Open(context.Background(), n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent, nil)
+	n.wall = n.wall.Renew()
+	a, err := open(context.Background(), n.cfg, n.keys, td, conn.NewStdNetBind(), slog.New(cmp.Or(n.log, slog.Handler(slog.DiscardHandler))), n.parent, nil, n.wall.Clock())
 	if err != nil {
 		n.t.Fatal(err)
 	}
+	n.wall.Step(time.Duration(n.cfg.Light.StrandedPauseMax))
 	ctx, cancel := context.WithCancel(context.Background())
 	n.net, n.cancel, n.done, n.agent = tnet, cancel, make(chan error, 1), a
 	go func() { n.done <- a.Run(ctx) }()

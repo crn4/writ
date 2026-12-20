@@ -31,6 +31,9 @@ func FreeBase(t testing.TB, n int) int {
 	if n < 1 || n >= high-low {
 		t.Fatalf("no range of %d ports", n)
 	}
+	if err := portDirReady(); err != nil {
+		t.Fatalf("no free ports: %v", err)
+	}
 	for range tries {
 		base := low + mrand.IntN(high-low-n)
 		if held, ok := take(base, n); ok {

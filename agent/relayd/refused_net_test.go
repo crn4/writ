@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -45,7 +44,7 @@ func TestRelayGivenAnotherBlockAtItsTrustedHeightDownloadsOnce(t *testing.T) {
 		if dead {
 			cfg.Anchors = append(cfg.Anchors, config.Anchor{URL: "https://127.0.0.1:1"})
 		}
-		cfg.Light.StrandedPause = config.Duration(200 * time.Millisecond)
+		cfg.Light.StrandedPause = config.Duration(time.Hour)
 		cfg.Light.TrustHeight, cfg.Light.TrustHash = trusted, hash
 		cfg.Light.ClockDrift, cfg.Light.Snapshot = config.Duration(60*time.Second), true
 		cfg.Freshness.TTL, cfg.Freshness.Slack, cfg.Freshness.Timeout = config.Duration(8*time.Second), config.Duration(12*time.Second), config.Duration(2*time.Second)
@@ -53,10 +52,7 @@ func TestRelayGivenAnotherBlockAtItsTrustedHeightDownloadsOnce(t *testing.T) {
 		cfg.Loop.Tick, cfg.Loop.Step = config.Duration(300*time.Millisecond), config.Duration(2*time.Second)
 		cfg.Relay.Listen = "127.0.0.1:0"
 		log := &logLines{}
-		r, err := Open(context.Background(), cfg, slog.New(log))
-		if err != nil {
-			t.Fatal(err)
-		}
+		r := openStepping(t, cfg, log)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		done := make(chan error, 1)

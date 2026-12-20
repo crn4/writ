@@ -177,10 +177,14 @@ func (t *addressed) Stale() {
 }
 
 func Open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent, waiting func(on bool, err error)) (*Agent, error) {
+	return open(ctx, cfg, k, td, bind, log, parent, waiting, nil)
+}
+
+func open(ctx context.Context, cfg config.Config, k *keys.Keys, td tun.Device, bind conn.Bind, log *slog.Logger, parent Parent, waiting func(on bool, err error), wall func() time.Time) (*Agent, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
-	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness, Waiting: waiting}
+	cp := chain.Params{Genesis: cfg.Genesis, Dir: cfg.Dir, Anchors: cfg.Anchors, RelayPort: cfg.Endpoints.RelayPort, Light: cfg.Light, Freshness: cfg.Freshness, Waiting: waiting, Wall: wall}
 	rb, rebinding := bind.(rebinder)
 	var dialer *bound.Dialer
 	if rebinding {

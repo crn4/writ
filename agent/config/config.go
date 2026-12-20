@@ -25,6 +25,8 @@ import (
 
 var ErrInvalid = errors.New("agent config: invalid value")
 
+const MinStrandedPause = Duration(10 * time.Second)
+
 type Duration time.Duration
 
 func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }
@@ -343,7 +345,7 @@ func validChain(dir, gen string, anchors []Anchor, l *Light, f *Freshness, lp *L
 		!pos(l.TrustPeriod, l.ClockDrift, l.Timeout, l.HeadTimeout), l.HeadTimeout > l.Timeout, !TrustWithinTenure(l.TrustPeriod), !pos(f.TTL, f.Slack, f.Timeout, f.LogEvery),
 		f.TTL%Duration(time.Second) != 0, f.Slack%Duration(time.Second) != 0, f.Rule(l.TrustPeriod).Validate() != nil, f.Slack < f.Lag+f.Answered(),
 		f.Lag%Duration(time.Second) != 0, !f.LagWithinProtocol(), f.Window%Duration(time.Second) != 0, f.LogEvery%Duration(time.Second) != 0, l.ClockDrift < f.DriftFloor(),
-		!pos(lp.Tick, lp.Sweep, lp.Step), l.RetryPause <= 0, l.RetryMax < l.RetryPause, l.RetryMax > Duration(time.Hour), l.BesideRounds < 1, l.BesideRounds > 8, l.StrandedPause <= 0, l.StrandedPause > Duration(time.Hour), l.StrandedPauseMax < l.StrandedPause, l.StrandedPauseMax > Duration(24*time.Hour):
+		!pos(lp.Tick, lp.Sweep, lp.Step), l.RetryPause <= 0, l.RetryMax < l.RetryPause, l.RetryMax > Duration(time.Hour), l.BesideRounds < 1, l.BesideRounds > 8, l.StrandedPause < MinStrandedPause, l.StrandedPause > Duration(time.Hour), l.StrandedPauseMax < l.StrandedPause, l.StrandedPauseMax > Duration(24*time.Hour):
 		return ErrInvalid
 	}
 	for _, a := range anchors {

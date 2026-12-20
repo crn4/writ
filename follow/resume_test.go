@@ -142,7 +142,9 @@ func TestBootResumedPrefixStillChecks(t *testing.T) {
 	}
 	b, dir := c.boot(t, c.trust(c.top), src)
 	b.Pause, b.Longest = time.Millisecond, 2*time.Millisecond
-	if _, err := b.Run(ctx); !errors.Is(err, errCheck) {
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if _, err := b.Run(bounded); !errors.Is(err, errCheck) {
 		t.Fatalf("an altered prefix: %v", err)
 	}
 	if len(src.offs) != 2 || src.offs[1] == 0 {
