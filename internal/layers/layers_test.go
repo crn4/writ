@@ -68,7 +68,7 @@ func readMap(t *testing.T, root string) map[string]int {
 	return layers
 }
 
-const allTags = "live,stand,nat,macstand,snapstand,retainshort"
+const allTags = "live,stand,nat,macstand,snapstand,retainshort,standunchecked"
 
 var listRuns = []struct{ goos, tags string }{
 	{"darwin", allTags}, {"linux", allTags}, {"android", allTags}, {"ios", allTags}, {"windows", allTags},

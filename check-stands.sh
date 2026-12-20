@@ -5,7 +5,7 @@ set -u
 image_default=golang:1.27.0-alpine@sha256:4c9fe60190a2a3350ddc51de80d0224b8a6698d12bdfc999fee45ea9d6c46dbc
 parts_all="unit live stand nat snapstand"
 test_tags="live stand nat snapstand macstand scale"
-variant_tags="retainshort testrulesnext"
+variant_tags="retainshort testrulesnext standunchecked"
 limit_unit=1800
 limit_live=900
 limit_stand=5400

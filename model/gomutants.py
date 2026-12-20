@@ -4559,6 +4559,18 @@ PACKAGES.update({n: "op:TestSizeAfterAFailedDecode$" for n in ("sizeKeptOnError"
 PACKAGES["budgetCapByDaily"] = "fold:TestBudgetTraces$"
 PACKAGES["budgetUnsaturated"] = "fold:TestDailyBudgetFitsTheDayCount$"
 
+RULES2_STAND_MUTANTS = {
+    "opSizeAnyVersionStand": RULES2_MUTANTS["opSizeAnyVersion"],
+    "opSizeUncheckedStand": RULES2_MUTANTS["opSizeUnchecked"],
+    "budgetAnyVersionStand": RULES2_MUTANTS["budgetAnyVersion"],
+    "budgetOffByOneStand": RULES2_MUTANTS["budgetOffByOne"],
+    "standChecksEveryOperation": [("anchor/unchecked_stand.go", "const uncheckedTxs = true", "const uncheckedTxs = false")],
+}
+MUTANTS.update(RULES2_STAND_MUTANTS)
+PACKAGES.update({n: "agent/chain:TestRulesTwoUpgradeOnAnAnchorNetwork@stand" for n in RULES2_STAND_MUTANTS})
+MUTANTS["uncheckedTxsInProduction"] = [("anchor/unchecked.go", "const uncheckedTxs = false", "const uncheckedTxs = true")]
+PACKAGES["uncheckedTxsInProduction"] = "anchor:TestThisBuildChecksEveryOperation"
+
 GOOSES = ("linux", "darwin", "windows", "android", "ios")
 CGO_ONLY = ("android", "ios")
 NOT_TAGS = {"unix", "cgo", "ignore", "go1", "gc", "amd64", "arm64", "386", "arm", "freebsd", "openbsd", "netbsd", "solaris", "aix",

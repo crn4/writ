@@ -31,6 +31,19 @@ type watched struct {
 	fresh  atomic.Bool
 	stale  atomic.Int64
 	once   atomic.Bool
+	update atomic.Bool
+	head   ledgerHead
+}
+
+type ledgerHead struct {
+	height, version uint64
+	hash            [32]byte
+}
+
+func (w *watched) ledger() ledgerHead {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.head
 }
 
 func (w *watched) list() *roster.Roster {
@@ -68,6 +81,10 @@ func watch(t *testing.T, ctx context.Context, p Params) (*watched, chan struct{}
 			w.mu.Lock()
 			w.roster = ch.Roster()
 			w.tries = ch.Gate.Tries(w.tries)
+			w.head = ledgerHead{height: ch.Ledger.Height(), version: ch.Ledger.Version(), hash: ch.Ledger.State().AppHash()}
+			if ch.NeedsUpdate() {
+				w.update.Store(true)
+			}
 			w.mu.Unlock()
 			select {
 			case <-ctx.Done():

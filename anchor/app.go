@@ -207,6 +207,9 @@ func (a *App) CheckTx(_ context.Context, req *abci.RequestCheckTx) (*abci.Respon
 	if a.chain == nil {
 		return nil, ErrNotStarted
 	}
+	if uncheckedTxs {
+		return &abci.ResponseCheckTx{}, nil
+	}
 	if req.Type == abci.CheckTxType_Recheck && a.recheck {
 		a.chain.ResetPool()
 		a.recheck = false
@@ -251,6 +254,9 @@ func (a *App) PrepareProposal(_ context.Context, req *abci.RequestPrepareProposa
 		limit = min(limit, a.proposal)
 	}
 	txs := fit(req.Txs, limit)
+	if uncheckedTxs {
+		return &abci.ResponsePrepareProposal{Txs: txs}, nil
+	}
 	for len(txs) > 0 {
 		errs := a.errsFor(len(txs))
 		if err := a.chain.Propose(txs, t, errs); err != nil {
@@ -287,6 +293,9 @@ func (a *App) ProcessProposal(_ context.Context, req *abci.RequestProcessProposa
 	}
 	if len(req.Txs) > 0 && (t <= a.time || a.asleep(req.Time)) {
 		return reject, nil
+	}
+	if uncheckedTxs {
+		return &abci.ResponseProcessProposal{Status: abci.ResponseProcessProposal_ACCEPT}, nil
 	}
 	errs := a.errsFor(len(req.Txs))
 	if err := a.chain.Propose(req.Txs, t, errs); err != nil {

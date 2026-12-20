@@ -1,6 +1,6 @@
 # writ anchor
 
-An anchor is a CometBFT validator running the writ application in the same process (`anchor/`; only the anchor's packages import CometBFT, as `internal/layers` checks). Build it with `go build ./cmd/writ-anchor`.
+An anchor is a CometBFT validator running the writ application in the same process (`anchor/`; only the anchor's packages import CometBFT, as `internal/layers` checks). Build it with `go build ./cmd/writ-anchor`. Release builds take no build tags: `retainshort`, `testrulesnext` and `standunchecked` make test builds (the last takes and proposes operations without checking them, and runs only with `WRIT_STAND_UNCHECKED=1`).
 
 ```
 writ-anchor run HOME

@@ -8,7 +8,7 @@ stands) exec ./check-stands.sh ;;
 *) echo "usage: ./check.sh [fast|full|stands]" >&2; exit 2 ;;
 esac
 export GOFLAGS=-p=4 GOMAXPROCS=2
-tagsets="none live live,stand,nat stand,macstand snapstand,scale retainshort testrulesnext"
+tagsets="none live live,stand,nat stand,macstand snapstand,scale retainshort testrulesnext standunchecked"
 ran=0
 skipped=
 

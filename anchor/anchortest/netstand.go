@@ -47,6 +47,7 @@ const (
 
 type NetAnchor struct {
 	NS, Home, ID string
+	Bin          string
 	IP           netip.Addr
 	P2P, RPC, SV int
 	Anchor       genesis.Anchor
@@ -195,6 +196,11 @@ func (s *NetStand) Genesis(first int) genesis.Genesis {
 
 func (s *NetStand) addressedGenesis(set ...int) genesis.Genesis {
 	s.T.Helper()
+	return s.AddressedGenesis(nil, set...)
+}
+
+func (s *NetStand) AddressedGenesis(edit func(*genesis.Genesis), set ...int) genesis.Genesis {
+	s.T.Helper()
 	g := genesis.Genesis{ChainID: NetChain, Time: uint64(time.Now().Unix()), AppVersion: 1, Params: params.Default(), Threshold: 1,
 		RootKeys: []genesis.Key{genesis.KeyOf(rootPub(&s.Root))}}
 	for _, i := range set {
@@ -202,6 +208,9 @@ func (s *NetStand) addressedGenesis(set ...int) genesis.Genesis {
 		ep := s.Endpoint(i)
 		a.Endpoint = ep.String()
 		g.Anchors = append(g.Anchors, a)
+	}
+	if edit != nil {
+		edit(&g)
 	}
 	s.writeGenesis(&g)
 	return g
@@ -225,7 +234,11 @@ func (s *NetStand) Tune(a *NetAnchor, edit func(*anchor.NodeConfig)) {
 
 func (s *NetStand) Start(a *NetAnchor) {
 	s.T.Helper()
-	cmd := exec.Command("ip", "netns", "exec", a.NS, s.Bin, "run", a.Home)
+	bin := s.Bin
+	if a.Bin != "" {
+		bin = a.Bin
+	}
+	cmd := exec.Command("ip", "netns", "exec", a.NS, bin, "run", a.Home)
 	cmd.Env = append(os.Environ(), "GOMAXPROCS=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	proctest.Child(cmd)

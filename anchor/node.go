@@ -249,6 +249,9 @@ func (c *NodeConfig) comet(home string) *cmtcfg.Config {
 	cfg.Consensus.CreateEmptyBlocksInterval = time.Millisecond
 	cfg.Mempool.Recheck = true
 	cfg.Mempool.MaxTxBytes = maxTxBytes
+	if uncheckedTxs {
+		cfg.Mempool.MaxTxBytes, cfg.Mempool.Broadcast = 2*maxTxBytes, false
+	}
 	cfg.TxIndex.Indexer = "null"
 	return cfg
 }
