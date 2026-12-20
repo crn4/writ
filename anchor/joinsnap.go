@@ -162,13 +162,7 @@ func joinSnapshot(ctx context.Context, home string, cfg *cmtcfg.Config, nc *Node
 	if err := install(cfg, nc, jn, j.Trust, done); err != nil {
 		return Joined{}, err
 	}
-	st, others := jn.checked.Result.State, 0
-	for _, a := range set {
-		if !slices.Contains(source, st.Key(a.Freshness).ID) {
-			others++
-		}
-	}
-	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared, Others: others, ListsDone: done}, nil
+	return Joined{Height: jn.state.LastBlockHeight, Compared: jn.compared, Others: others(jn.checked.Result.State, source), ListsDone: done}, nil
 }
 
 func joinFrom(ctx context.Context, url string, late *anchortls.Late, g *genesis.Genesis, doc *types.GenesisDoc, own []byte, j *JoinFrom) (*joined, error) {
@@ -482,6 +476,16 @@ func snapshotKeys(res *snapshot.Result) ([]fresh.Anchor, error) {
 		prev = append(prev, fresh.Anchor{ID: k.ID(), Key: p})
 	}
 	return anchortls.With(cur, prev), nil
+}
+
+func others(st *state.State, source []op.KeyID) int {
+	n := 0
+	for _, a := range st.Control().Anchors {
+		if !slices.Contains(source, st.Key(a.Freshness).ID) {
+			n++
+		}
+	}
+	return n
 }
 
 func trusted(ctx context.Context, src snapstart.Through, t JoinTrust) error {

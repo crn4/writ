@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -401,6 +402,33 @@ func TestTrustedBlockAtInit(t *testing.T) {
 		err := trusted(ctx, c.src, JoinTrust{Height: 7, Hash: hash})
 		if c.want == nil && err != nil || c.want != nil && !errors.Is(err, c.want) || c.want != ErrTrustAhead && errors.Is(err, ErrTrustAhead) {
 			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
+func TestJoinedCountsTheAnchorsBesideTheSource(t *testing.T) {
+	freshness := func(i int) op.KeyID {
+		k := key(t, fmt.Sprintf("freshness %d", i))
+		return pub(&k).ID()
+	}
+	for _, c := range []struct {
+		name   string
+		set    int
+		source []op.KeyID
+		want   int
+	}{
+		{"the source alone", 1, []op.KeyID{freshness(0)}, 0},
+		{"the source and another anchor", 2, []op.KeyID{freshness(0)}, 1},
+		{"the source second", 2, []op.KeyID{freshness(1)}, 1},
+		{"a source that is no anchor", 2, []op.KeyID{freshness(5)}, 2},
+		{"both anchors bound", 2, []op.KeyID{freshness(1), freshness(0)}, 0},
+	} {
+		s, err := newNet(t, c.set).g.State()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := others(s, c.source); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
 }

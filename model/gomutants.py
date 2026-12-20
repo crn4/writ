@@ -4772,6 +4772,10 @@ PACKAGES["devOrphansOnlyRecent"] = "cli:TestAdoptWarning$"
 MUTANTS["joinTrustGoneAsAhead"] = [("anchor/joinsnap.go", "\t\tif errors.Is(err, snapstart.ErrBelowBase) {\n\t\t\treturn fmt.Errorf(\"%w: %w\", ErrTrustGone, err)\n\t\t}\n", "")]
 PACKAGES["joinTrustGoneAsAhead"] = "anchor:TestTrustedBlockAtInit$"
 
+MUTANTS["joinOthersCountsSource"] = [("anchor/joinsnap.go", "\t\tif !slices.Contains(source, st.Key(a.Freshness).ID) {\n\t\t\tn++", "\t\tif !slices.Contains(source, st.Key(a.Freshness).ID) || st != nil {\n\t\t\tn++")]
+MUTANTS["joinOthersFirstOnly"] = [("anchor/joinsnap.go", "\t\tif !slices.Contains(source, st.Key(a.Freshness).ID) {\n\t\t\tn++", "\t\tif len(source) == 0 || st.Key(a.Freshness).ID != source[0] {\n\t\t\tn++")]
+PACKAGES.update({n: "anchor:TestJoinedCountsTheAnchorsBesideTheSource$" for n in ("joinOthersCountsSource", "joinOthersFirstOnly")})
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
