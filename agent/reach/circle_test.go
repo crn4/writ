@@ -299,12 +299,14 @@ func TestPairThePeerReachedFirstStaysWhileItsSessionLives(t *testing.T) {
 		record bool
 		age    time.Duration
 		ends   int
+		zone   bool
 	}{
 		{name: "a record, left by the tunnel a second after its handshake", record: true, age: time.Second, ends: 19},
 		{name: "a relay placeholder, left by the tunnel a second after its handshake", age: time.Second, ends: 19},
 		{name: "a record, left by the tunnel 150 s after its handshake", record: true, age: 150 * time.Second, ends: 4},
 		{name: "a relay placeholder, left by the tunnel 150 s after its handshake", age: 150 * time.Second, ends: 4},
 		{name: "a record, left by the tunnel with a handshake an hour ahead of the clock", record: true, age: -time.Hour, ends: 19},
+		{name: "a record, left by the tunnel 150 s after its handshake, its statistics in another zone", record: true, age: 150 * time.Second, ends: 4, zone: true},
 		{name: "a record, set by the tunnel", record: true},
 		{name: "a relay placeholder, set by the tunnel"},
 	} {
@@ -323,6 +325,9 @@ func TestPairThePeerReachedFirstStaysWhileItsSessionLives(t *testing.T) {
 			}
 			first := p.endpoint(0)
 			calls := len(p.sets.got[p.nodes[0].wg])
+			if tc.zone {
+				last = last.In(time.FixedZone("UTC+1", 3600))
+			}
 			moved := -1
 			for i := range 25 {
 				p.at = p.at.Add(10 * time.Second)

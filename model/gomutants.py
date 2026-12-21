@@ -2474,6 +2474,7 @@ FIRST_ACCESS_MUTANTS = {
     "reachHeldNoLast": [("agent/reach/reach.go", "\t\t\tb.seen, b.last = at, last\n", "\t\t\tb.seen = at\n")],
     "reachHeldWallClock": [("agent/reach/reach.go", "\t\t\tat := now.Add(last.Sub(now))\n", "\t\t\tat := last.Add(now.Sub(now))\n")],
     "reachHeldFromFuture": [("agent/reach/reach.go", "\t\t\tif at.After(now) {\n\t\t\t\tat = now\n\t\t\t}\n", "")],
+    "reachHeldSameInstant": [("agent/reach/reach.go", "\t\tif !st.Last.Equal(b.last) {\n", "\t\tif st.Last != b.last {\n")],
     "reachHeldKeepsSet": [("agent/reach/reach.go", "\t\t\tif at.Before(b.set) {\n\t\t\t\tb.set = at\n\t\t\t}\n", "")],
     "tunnelRetriesAnswered": [("agent/tunnel/tunnel.go", " || t.rstats[k].Rx != 0 {", " {")],
     "tunnelNoRx": [("agent/tunnel/tunnel.go", "\t\t\t\tdst[len(dst)-1].Rx, _ = strconv.ParseUint(v, 10, 64)\n", "")],
@@ -2491,7 +2492,7 @@ PACKAGES.update({name: "agent/run:TestBackoff" for name in ("backoffNoDouble", "
 PACKAGES["tunnelStaleKeepsOrder"] = "agent/tunnel:TestSetEndpoint.*"
 PACKAGES.update({name: "agent/tunnel:Test(FirstEndpoint|LaterEndpoint|EndpointOnALiveSessionKeepsIt|ReplayedInitiation).*" for name in ("tunnelForgetsKnown", "tunnelApplyForgetsKnown", "tunnelBookNotKnown", "tunnelFirstAlways", "tunnelFirstExpiresLive", "tunnelFirstOverwritesLive", "tunnelLiveAnyAge", "tunnelReachedByRx", "tunnelLiveReportsNow", "tunnelUnsortedSnapshot", "tunnelPeersNotSorted", "tunnelLiveNoKeepalive", "tunnelStatsPerPeer")})
 PACKAGES["reachHeldNotSeen"] = "agent/reach:Test.*"
-PACKAGES.update({name: "agent/reach:TestPairThePeerReachedFirst.*" for name in ("reachHeldSeenAtInstall", "reachHeldNoLast", "reachHeldKeepsSet", "reachHeldFromFuture")})
+PACKAGES.update({name: "agent/reach:TestPairThePeerReachedFirst.*" for name in ("reachHeldSeenAtInstall", "reachHeldNoLast", "reachHeldKeepsSet", "reachHeldFromFuture", "reachHeldSameInstant")})
 PACKAGES["reachHeldWallClock"] = "agent/reach:TestLeftPairCounts.*"
 PINNED_MUTANTS = {
     "pinnedAnyHead": [("follow/pinned.go", "\t\tif hash != want && a == aimExact {", "\t\tif false && a == aimExact {")],

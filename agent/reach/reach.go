@@ -602,7 +602,7 @@ func (w *Worker) Rotate(snap *Snapshot, stats []Stat) {
 		}
 		sent := st.Tx > b.tx
 		b.tx, b.roamed = st.Tx, st.Relayed && b.cur < b.n
-		if st.Last != b.last {
+		if !st.Last.Equal(b.last) {
 			if b.tick.After(b.set) || !st.Last.Before(b.set) {
 				b.seen = now
 			}
