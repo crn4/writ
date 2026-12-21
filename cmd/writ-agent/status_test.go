@@ -171,3 +171,38 @@ func TestStatusCommandWhileStarting(t *testing.T) {
 		t.Fatalf("no agent at all reported as %q", out.String())
 	}
 }
+
+type failingAgent struct{ err error }
+
+func (a failingAgent) Run(context.Context) error { return a.err }
+func (failingAgent) Public() statusd.Status      { return statusd.Status{Network: "home", Height: 7} }
+
+func TestStatusClosesWhenTheAgentFails(t *testing.T) {
+	d, err := os.MkdirTemp("", "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(d)
+	cfg := config.Default()
+	cfg.Status.User = strconv.Itoa(os.Geteuid())
+	cfg.Status.Refresh = 0
+	path := filepath.Join(d, "status.sock")
+	l, err := statusd.Listen(path, uint32(os.Geteuid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := errors.New("tunnel")
+	r, err := openServing(&cfg, l, slog.New(slog.DiscardHandler), func(func(bool, error)) (statusRunner, error) { return failingAgent{failed}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := readStatus(t, path); st.Height != 7 {
+		t.Fatalf("before the failure: %+v", st)
+	}
+	if err := r.Run(context.Background()); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+	if _, err := net.Dial("unix", path); err == nil {
+		t.Fatal("the status socket still answers after the agent failed")
+	}
+}

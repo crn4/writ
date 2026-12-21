@@ -4795,6 +4795,9 @@ MUTANTS["strandedClockWithoutMonotonic"] = [("agent/chain/chain.go", "\t\twall =
 MUTANTS["strandedStopWithoutMonotonic"] = [("agent/chain/chain.go", "\t\tc.stopAt = now.Add(d)\n", "\t\tc.stopAt = now.Round(0).Add(d)\n")]
 PACKAGES.update({n: "agent/chain:TestTheStopOfAStrandedNodeFollowsTheMonotonicClock$" for n in ("strandedClockWithoutMonotonic", "strandedStopWithoutMonotonic")})
 
+MUTANTS["statusOpenAfterFailure"] = [("cmd/writ-agent/serve.go", "\tdefer stop()\n\tdefer s.status.Close()\n", "\tdefer stop()\n")]
+PACKAGES["statusOpenAfterFailure"] = "cmd/writ-agent:TestStatusClosesWhenTheAgentFails$"
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
