@@ -617,7 +617,7 @@ func (a *Agent) interfacesNow() ([]reach.Interface, bool) {
 	if !a.cfg.Endpoints.Discover {
 		return nil, true
 	}
-	ifcs, err := reach.Interfaces()
+	ifcs, err := listInterfaces()
 	if err != nil {
 		a.log.Warn("interfaces", "err", err)
 		return nil, false
@@ -695,6 +695,8 @@ const (
 	dnsIntegrated
 	dnsNotIntegrated
 )
+
+var listInterfaces = reach.Interfaces
 
 var dnsStates = [...]string{dnsUnknown: "served, integration unknown", dnsIntegrated: "integrated", dnsNotIntegrated: "not integrated"}
 

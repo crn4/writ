@@ -403,6 +403,9 @@ MUTANTS = {
     "configReflexHoldBounds": [("agent/config/config.go", "c.Endpoints.ReflexHold < 0, c.Endpoints.ReflexHold > 8,", "c.Endpoints.ReflexHold < 1, c.Endpoints.ReflexHold > 7,")],
     "reflexHoldAcrossInterfaces": [("agent/run/reflexive.go", " && slices.EqualFunc(h.ifcs, ifcs, sameInterface) {", " {")],
     "runReflexiveNoInterfaces": [("agent/run/run.go", "a.held.next(len(reflect), got, ifcs, a.cfg.Endpoints.ReflexHold)", "a.held.next(len(reflect), got, nil, a.cfg.Endpoints.ReflexHold)")],
+    "runPacedNoMove": [("agent/run/run.go", "if next, wait = paced(next, last, gap, time.Now()); wait > 0 {\n\t\t\t\tsoon.Reset(wait)\n", "if next, wait = paced(next, last, gap, time.Now()); wait > 0 {\n\t\t\t\t_ = wait\n")],
+    "runRoundReflexiveNoInterfaces": [("agent/run/run.go", "Reflexive: a.reflexive(ctx, ifcs)}", "Reflexive: a.reflexive(ctx, nil)}")],
+    "runTickNoInterfaces": [("agent/run/run.go", "\t\t\tifcs, tick = a.interfaces(), false\n", "\t\t\ttick = false\n")],
     "runReflexiveHoldEight": [("agent/run/run.go", "a.held.next(len(reflect), got, ifcs, a.cfg.Endpoints.ReflexHold)", "a.held.next(len(reflect), got, ifcs, 8)")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
     "runNoRegister": [("agent/run/run.go", "\t\t\toffer(rounds, a.relayList())\n", "")],
@@ -781,6 +784,7 @@ PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", 
 PACKAGES.update({name: "agent/run:TestReflexiveHold" for name in ("reflexHoldNone", "reflexHoldForever", "reflexHoldOverAnswer", "reflexHoldAcrossInterfaces", "reflexHoldFirstInterfaces", "reflexHoldNoMajorityKeeps", "reflexHoldWithoutReflectors")})
 PACKAGES.update({name: "agent/config:Test.*" for name in ("configReflexHoldOff", "configReflexHoldBounds")})
 PACKAGES.update({name: "agent/run:TestReflexiveFollows.*" for name in ("runReflexiveNoInterfaces", "runReflexiveHoldEight")})
+PACKAGES.update({name: "agent/run:TestEndpointRoundsFollow.*" for name in ("runPacedNoMove", "runTickNoInterfaces", "runRoundReflexiveNoInterfaces")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay", "runNoRegisterRetry": "agent/run:Test(Registration|DeadRelay).*", "runRoundIgnoresGap": "agent/run:TestRoundWaits.*", "runRegisterNoWake": "agent/run:TestRegistration.*", "reachAdvanceBlankTrying": "agent/reach:TestCircleStep", "runRegisterNoRearm": "agent/run:TestRegistration.*", "runGapDropsRound": "agent/run:TestRoundWaits.*", "runRegisterRetryNoBackoff": "agent/run:Test(Registration|DeadRelay).*", "runRegisterAfterLeaving": "agent/run:Test(Registration|DeadRelay).*", "runRegisterRestartsInFlight": "agent/run:Test(Registration|DeadRelay).*", "runNoProbeAfterRound": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
 PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})
