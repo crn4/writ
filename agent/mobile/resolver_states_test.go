@@ -150,3 +150,64 @@ func TestResolverStates(t *testing.T) {
 		t.Fatal("a query asked again after its failure was not relayed")
 	}
 }
+
+func TestResolverStatesUnsentIsLate(t *testing.T) {
+	network := params.ULA{0xfd, 1, 2, 3, 4, 5}
+	s := DefaultSettings()
+	s.DNSInflight, s.DNSWait = 3, config.Duration(time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := newResolver(ctx, network, []byte("writ"), &s, noChoice)
+	dev := &sink{}
+	tp := &tap{Device: dev, hooks: r, frames: make(chan *frame, 8), free: make(chan *frame, 8), closed: make(chan struct{})}
+	r.attach(tp)
+	r.up.Store(&upstream{servers: []netip.Addr{netip.MustParseAddr("10.15.12.100")}, src: netip.MustParseAddr("100.64.0.3")})
+	client := netip.MustParseAddrPort("[fd01:203:405::9]:5353")
+	ask := func(id uint16, name string) {
+		t.Helper()
+		p := udp6(client.Addr().As16(), netip.AddrPortFrom(VirtualDNS(network), 53), dnsQuery(t, id, name))
+		binary.BigEndian.PutUint16(p[40:], client.Port())
+		if !r.fromSystem(p) {
+			t.Fatalf("%s not taken", name)
+		}
+	}
+	failed := func(id uint16) {
+		t.Helper()
+		for deadline := time.Now().Add(slow * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if rc, ok := dev.answers()[id]; ok {
+				if rc != dnsmessage.RCodeServerFailure {
+					t.Fatalf("query %d: %v", id, rc)
+				}
+				return
+			}
+		}
+		t.Fatalf("query %d not answered", id)
+	}
+	start := time.Now().Unix()
+	ask(1, "jira.corp.example.")
+	failed(1)
+	if g := r.gatewayStats(); g == nil || g.Asked != 1 || g.Late != 1 || g.LateAt < start || len(tp.frames) != 0 {
+		t.Fatalf("a query the tap could not take: %+v, %d sent", g, len(tp.frames))
+	}
+	tp.free <- &frame{buf: make([]byte, tapOffset+1400)}
+	r.mu.Lock()
+	for port := firstPort; port < 65536; port++ {
+		r.pending[uint16(port)] = &inflight{}
+	}
+	r.mu.Unlock()
+	r.stats.lateAt.Store(0)
+	ask(2, "other.corp.example.")
+	failed(2)
+	if g := r.gatewayStats(); g.Asked != 2 || g.Late != 2 || g.LateAt < start || len(tp.frames) != 0 {
+		t.Fatalf("a query without a free port: %+v, %d sent", g, len(tp.frames))
+	}
+	r.mu.Lock()
+	clear(r.pending)
+	r.mu.Unlock()
+	ask(3, "third.corp.example.")
+	for deadline := time.Now().Add(slow * time.Second); len(tp.frames) == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	}
+	if g := r.gatewayStats(); len(tp.frames) != 1 || g.Asked != 3 || g.Late != 2 {
+		t.Fatalf("a query sent to the gateway: %+v, %d sent", g, len(tp.frames))
+	}
+}

@@ -4781,6 +4781,12 @@ MUTANTS["livePublishFailsQuietly"] = [("agent/chain/live.go", "\tk, err := keys(
 MUTANTS["livePublishFailureRostered"] = [("agent/chain/live.go", "\tif err := l.publish(trusted); err != nil {\n\t\treturn fmt.Errorf(\"anchor keys: %w\", err)\n\t}\n", "\tif err := l.publish(trusted); err != nil {\n\t\tl.rostered, l.unpinned = h, trusted\n\t\treturn fmt.Errorf(\"anchor keys: %w\", err)\n\t}\n")]
 PACKAGES.update({n: "agent/mobile:TestPhoneSettleReportsUnreadableAnchorKeys$" for n in ("livePublishErrorDropped", "livePublishFailsQuietly", "livePublishFailureRostered")})
 
+MUTANTS["phoneDNSUnsentNotCounted"] = [("agent/mobile/resolve.go", "func (r *resolver) unsent() {\n\tr.stats.lateAt.Store(time.Now().Unix())\n\tr.stats.late.Add(1)\n}", "func (r *resolver) unsent() {\n\tr.stats.lateAt.Store(time.Now().Unix())\n}")]
+MUTANTS["phoneDNSUnsentAtNotKept"] = [("agent/mobile/resolve.go", "func (r *resolver) unsent() {\n\tr.stats.lateAt.Store(time.Now().Unix())\n", "func (r *resolver) unsent() {\n")]
+MUTANTS["phoneDNSNoPortNotLate"] = [("agent/mobile/resolve.go", "\tif port == 0 {\n\t\tr.mu.Unlock()\n\t\tr.unsent()\n", "\tif port == 0 {\n\t\tr.mu.Unlock()\n")]
+MUTANTS["phoneDNSTapFullNotLate"] = [("agent/mobile/resolve.go", "\tif !sent {\n\t\tr.unsent()\n", "\tif !sent {\n")]
+PACKAGES.update({n: "agent/mobile:TestResolverStatesUnsentIsLate$" for n in ("phoneDNSUnsentNotCounted", "phoneDNSUnsentAtNotKept", "phoneDNSNoPortNotLate", "phoneDNSTapFullNotLate")})
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
