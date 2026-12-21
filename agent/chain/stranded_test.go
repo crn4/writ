@@ -532,3 +532,35 @@ func TestAnUpdateShowsOnlyWhilePending(t *testing.T) {
 		})
 	}
 }
+
+func TestTheStopOfAStrandedNodeFollowsTheMonotonicClock(t *testing.T) {
+	monotonic := func(at time.Time) bool { return strings.Contains(at.String(), " m=") }
+	g := testGenesis()
+	gb, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 2, hex.EncodeToString(make([]byte, 32)), false
+	ch, err := Open(context.Background(), Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: "https://192.0.2.1:26660"}}, Light: d.Light, Freshness: d.Freshness}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := ch.wall(); !monotonic(at) {
+		t.Fatalf("the default clock of a stop has no monotonic reading: %v", at)
+	}
+	p, err := follow.NewPinned(testLedger(t), follow.Trust{Height: 2}, []follow.Through{noBlocks{}}, time.Now, time.Hour, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Chain{Live: &Live{Pinned: p}, strandable: true, strandedPause: time.Hour, log: slog.New(slog.DiscardHandler), wall: time.Now}
+	c.below.Store(true)
+	if err := c.checkStranded(); err != nil || c.stopAt.IsZero() || !monotonic(c.stopAt) {
+		t.Fatalf("a stop without a monotonic reading moves with the wall clock: %v %v", c.stopAt, err)
+	}
+}
