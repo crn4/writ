@@ -29,3 +29,23 @@ func TestRoundWaitsTheGapAfterThePrevious(t *testing.T) {
 		}
 	}
 }
+
+func TestNextRoundTakesTheEarlierOfRepublishAndBackoff(t *testing.T) {
+	gap := 1500 * time.Millisecond
+	for _, tc := range []struct {
+		name                 string
+		backoff, again, want time.Duration
+	}{
+		{name: "nothing asked", want: 0},
+		{name: "only the backoff", backoff: 3 * time.Second, want: 3 * time.Second},
+		{name: "only the republish, after the gap", again: 7 * time.Second, want: 7 * time.Second},
+		{name: "only the republish, sooner than the gap", again: 200 * time.Millisecond, want: gap},
+		{name: "a republish sooner than the backoff", backoff: 12 * time.Second, again: 7 * time.Second, want: 7 * time.Second},
+		{name: "a backoff sooner than the republish", backoff: 3 * time.Second, again: 7 * time.Second, want: 3 * time.Second},
+		{name: "a backoff sooner than the gap the republish waits", backoff: time.Second, again: 200 * time.Millisecond, want: time.Second},
+	} {
+		if got := nextRound(tc.backoff, tc.again, gap); got != tc.want {
+			t.Fatalf("%s: the next round in %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -338,7 +338,7 @@ func (a *Agent) newReach(g *genesis.Genesis, td tun.Device) (*reach.Worker, erro
 			a.log.Warn("an advertised address is never published", "address", ad.String())
 		}
 	}
-	w := reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), Seq: seq,
+	w := reach.New(reach.Config{ChainID: a.chainID, Key: &a.keys.Node, Timeout: time.Duration(ec.Timeout), MaxTargets: ec.MaxTargets, Switch: time.Duration(ec.Switch), Session: time.Duration(ec.Session), PublishGap: time.Duration(ec.PublishGap), Seq: seq,
 		Book: &a.book, Set: a.setEndpoints, Routable: a.routable, Log: a.log, Policy: policy})
 	a.reach = w
 	a.watchRoster(a.chain)
@@ -497,10 +497,15 @@ func (a *Agent) endpoints(ctx context.Context) {
 			if learned := a.reach.Learned(&snap); len(learned) > 0 {
 				a.retryDirect(ctx, &snap, learned)
 			}
+			var wait time.Duration
 			if errors.Is(err, reach.ErrNoAnswer) {
-				soon.Reset(retry.next())
+				wait = retry.next()
 			} else {
 				retry.reset()
+			}
+			wait = nextRound(wait, a.reach.Republish(), gap)
+			if wait > 0 {
+				soon.Reset(wait)
 			}
 			last = time.Now()
 		} else {
@@ -568,6 +573,13 @@ func (a *Agent) endpoints(ctx context.Context) {
 			ifcs, tick = a.interfaces(), false
 		}
 	}
+}
+
+func nextRound(backoff, again, gap time.Duration) time.Duration {
+	if again > 0 && (backoff == 0 || max(again, gap) < backoff) {
+		return max(again, gap)
+	}
+	return backoff
 }
 
 func paced(next bool, last time.Time, gap time.Duration, now time.Time) (bool, time.Duration) {

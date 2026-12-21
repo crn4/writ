@@ -294,6 +294,7 @@ type Config struct {
 	Switch     time.Duration
 	Session    time.Duration
 	Hold       time.Duration
+	PublishGap time.Duration
 	Now        func() time.Time
 	Anchors    []Anchor
 	Relays     []netip.AddrPort
@@ -316,6 +317,11 @@ type Worker struct {
 	out     []Target
 	ids     []op.KeyID
 	live    []time.Time
+	took    struct {
+		addrs []netip.AddrPort
+		at    time.Time
+	}
+	again time.Time
 }
 
 func New(cfg Config) *Worker {
@@ -374,6 +380,7 @@ func (w *Worker) sync(now time.Time) bool {
 }
 
 func (w *Worker) Round(ctx context.Context, snap *Snapshot, l *Local) error {
+	w.again = time.Time{}
 	if snap.Height == 0 {
 		return ErrNoHead
 	}
@@ -441,8 +448,19 @@ func (w *Worker) publish(ctx context.Context, snap *Snapshot, cands []netip.Addr
 	b := r.Append(nil)
 	ctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)
 	defer cancel()
-	w.each(ctx, func(ctx context.Context, a Anchor) ([]byte, error) { return nil, a.Publish(ctx, b) })
+	answers := w.each(ctx, func(ctx context.Context, a Anchor) ([]byte, error) { return []byte{}, a.Publish(ctx, b) })
+	now := w.cfg.Now()
+	switch {
+	case slices.ContainsFunc(answers, func(a []byte) bool { return a != nil }):
+		w.took.addrs, w.took.at = append(w.took.addrs[:0], cands...), now
+	case !slices.Equal(cands, w.took.addrs):
+		w.again = w.took.at.Add(w.cfg.PublishGap)
+	}
 	return nil
+}
+
+func (w *Worker) Republish() time.Duration {
+	return max(w.again.Sub(w.cfg.Now()), 0)
 }
 
 func (w *Worker) each(ctx context.Context, f func(context.Context, Anchor) ([]byte, error)) [][]byte {

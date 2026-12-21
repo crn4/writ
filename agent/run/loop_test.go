@@ -218,10 +218,21 @@ func (w *watchedAnchor) attempts() []attempt {
 	return slices.Clone(w.got)
 }
 
-func TestAddressChangeRightAfterAPublishReachesTheAnchorByTheNextTick(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs CometBFT nodes")
-	}
+type publishing struct {
+	n        *node
+	w        *watchedAnchor
+	mu       sync.Mutex
+	addr     netip.Addr
+	accepted time.Time
+}
+
+func (p *publishing) move(a netip.Addr) {
+	p.mu.Lock()
+	p.addr = a
+	p.mu.Unlock()
+}
+
+func newPublishing(t *testing.T, interval, check time.Duration) *publishing {
 	c := anchortest.New(t, anchorBin, 1)
 	c.WaitHeight(0, 3)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
@@ -232,52 +243,56 @@ func TestAddressChangeRightAfterAPublishReachesTheAnchorByTheNextTick(t *testing
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
 
-	var mu sync.Mutex
-	addr := netip.MustParseAddr("10.77.0.1")
+	p := &publishing{addr: netip.MustParseAddr("10.77.0.1")}
 	prev := listInterfaces
 	listInterfaces = func() ([]reach.Interface, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		return []reach.Interface{{Name: "en7", Up: true, Addrs: []netip.Addr{addr}}}, nil
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return []reach.Interface{{Name: "en7", Up: true, Addrs: []netip.Addr{p.addr}}}, nil
 	}
 	t.Cleanup(func() { listInterfaces = prev })
 
-	interval, check := 20*time.Second, 8*time.Second
-	n := newNode(t, c, gen)
-	n.cfg.Endpoints.Interval, n.cfg.Endpoints.Switch, n.cfg.Endpoints.Discover = config.Duration(interval), config.Duration(check), true
-	if err := n.cfg.Validate(); err != nil {
+	p.n = newNode(t, c, gen)
+	p.n.cfg.Endpoints.Interval, p.n.cfg.Endpoints.Switch, p.n.cfg.Endpoints.Discover = config.Duration(interval), config.Duration(check), true
+	if err := p.n.cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	n.start()
-	defer n.stop()
-	within(t, 60*time.Second, "fresh", func() bool { return n.status().Fresh })
-	d, _ := enrollDraft(ad, n, "n")
-	b, err := control.Sign(n.cfg.Control.Socket, d.Append(nil), signWait)
+	p.n.start()
+	t.Cleanup(p.n.stop)
+	within(t, 60*time.Second, "fresh", func() bool { return p.n.status().Fresh })
+	d, _ := enrollDraft(ad, p.n, "n")
+	b, err := control.Sign(p.n.cfg.Control.Socket, d.Append(nil), signWait)
 	if err != nil {
 		t.Fatal(err)
 	}
 	submit(c, b)
-	w := &watchedAnchor{Anchor: reach.NewHTTP(c.URL(0), n.agent.http, n.cfg.Endpoints.MaxAnswer)}
-	n.agent.reach.SetAnchors([]reach.Anchor{w})
-	var accepted time.Time
-	within(t, 3*interval, "a record taken by the anchor", func() bool {
-		as := w.attempts()
+	p.w = &watchedAnchor{Anchor: reach.NewHTTP(c.URL(0), p.n.agent.http, p.n.cfg.Endpoints.MaxAnswer)}
+	p.n.agent.reach.SetAnchors([]reach.Anchor{p.w})
+	within(t, 90*time.Second, "a record taken by the anchor", func() bool {
+		as := p.w.attempts()
 		if len(as) > 0 && as[len(as)-1].err == nil {
-			accepted = as[len(as)-1].at
+			p.accepted = as[len(as)-1].at
 			return true
 		}
 		return false
 	})
+	return p
+}
 
-	moved := netip.AddrPortFrom(netip.MustParseAddr("10.77.0.2"), n.cfg.Tunnel.ListenPort)
-	mu.Lock()
-	addr = moved.Addr()
-	mu.Unlock()
+func TestAddressChangeRightAfterAPublishReachesTheAnchorAfterThePublishGap(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	interval, check := time.Hour, 8*time.Second
+	p := newPublishing(t, interval, check)
+	publishGap := time.Duration(p.n.cfg.Endpoints.PublishGap)
+	moved := netip.AddrPortFrom(netip.MustParseAddr("10.77.0.2"), p.n.cfg.Tunnel.ListenPort)
+	from := len(p.w.attempts())
+	p.move(moved.Addr())
 	change := time.Now()
-	from := len(w.attempts())
 	var taken time.Time
-	within(t, interval+check+5*time.Second, "the new address taken by the anchor", func() bool {
-		for _, a := range w.attempts()[from:] {
+	within(t, publishGap+3*time.Second, "the new address taken by the anchor", func() bool {
+		for _, a := range p.w.attempts()[from:] {
 			if a.err == nil && slices.Contains(a.addrs, moved) {
 				taken = a.at
 				return true
@@ -286,11 +301,35 @@ func TestAddressChangeRightAfterAPublishReachesTheAnchorByTheNextTick(t *testing
 		return false
 	})
 	refused := 0
-	for _, a := range w.attempts()[from:] {
+	for _, a := range p.w.attempts()[from:] {
 		if a.err != nil && slices.Contains(a.addrs, moved) {
 			refused++
-			t.Logf("refused %v after the change (%v after the last taken record): %v", a.at.Sub(change), a.at.Sub(accepted), a.err)
+			t.Logf("refused %v after the change (%v after the last taken record): %v", a.at.Sub(change), a.at.Sub(p.accepted), a.err)
 		}
 	}
-	t.Logf("the new address taken %v after the change (%v after the last taken record), %d refused attempts; interval %v", taken.Sub(change), taken.Sub(accepted), refused, interval)
+	t.Logf("the new address taken %v after the change (%v after the last taken record), %d refused attempts; interval %v", taken.Sub(change), taken.Sub(p.accepted), refused, interval)
+	if late := taken.Sub(p.accepted); late > publishGap+3*time.Second {
+		t.Fatalf("the new address taken %v after the last taken record, want at most %v", late, publishGap+3*time.Second)
+	}
+	if refused > 1 {
+		t.Fatalf("%d refused attempts with the new address, want at most one before the end of the publish gap", refused)
+	}
+}
+
+func TestSameAddressesRefusedWithinThePublishGapAreNotRepeated(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs CometBFT nodes")
+	}
+	p := newPublishing(t, time.Hour, 8*time.Second)
+	publishGap := time.Duration(p.n.cfg.Endpoints.PublishGap)
+	from := len(p.w.attempts())
+	p.n.agent.peers.wake <- struct{}{}
+	within(t, 5*time.Second, "a round with the same addresses", func() bool { return len(p.w.attempts()) > from })
+	if a := p.w.attempts()[from]; a.err == nil {
+		t.Fatalf("a record %v after the last taken one was taken; the anchor's publish interval is not in force", a.at.Sub(p.accepted))
+	}
+	time.Sleep(time.Until(p.accepted.Add(publishGap + 3*time.Second)))
+	if as := p.w.attempts()[from:]; len(as) != 1 {
+		t.Fatalf("%d publications of the same addresses within the publish gap and 3 s, want the one refused", len(as))
+	}
 }

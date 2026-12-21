@@ -1115,3 +1115,72 @@ func TestHandshakeBeforeARelayChangeIsNotTheNewRelays(t *testing.T) {
 	p.tick(10 * time.Second)
 	p.is(p.direct[0].String())
 }
+
+func TestRepublishOnlyANewSetRefusedWithinThePublishGap(t *testing.T) {
+	type step struct {
+		after  time.Duration
+		addr   string
+		refuse [2]bool
+		want   time.Duration
+	}
+	all := [2]bool{true, true}
+	for _, c := range []struct {
+		name  string
+		steps []step
+	}{
+		{name: "a new set refused by every anchor within the gap waits for the rest of the gap", steps: []step{
+			{addr: "198.51.100.1:1"},
+			{after: 3 * time.Second, addr: "198.51.100.2:1", refuse: all, want: 7 * time.Second},
+		}},
+		{name: "the set the anchors took is not repeated", steps: []step{
+			{addr: "198.51.100.1:1"},
+			{after: 3 * time.Second, addr: "198.51.100.1:1", refuse: all},
+		}},
+		{name: "one anchor taking the record is enough and moves the gap", steps: []step{
+			{addr: "198.51.100.1:1"},
+			{after: 3 * time.Second, addr: "198.51.100.2:1", refuse: [2]bool{true, false}},
+			{after: 2 * time.Second, addr: "198.51.100.2:1", refuse: all},
+			{after: 2 * time.Second, addr: "198.51.100.3:1", refuse: all, want: 6 * time.Second},
+		}},
+		{name: "a refusal after the gap is not repeated", steps: []step{
+			{addr: "198.51.100.1:1"},
+			{after: 10 * time.Second, addr: "198.51.100.2:1", refuse: all},
+			{after: 2 * time.Second, addr: "198.51.100.3:1", refuse: all},
+		}},
+		{name: "nothing is repeated before a record was taken", steps: []step{
+			{addr: "198.51.100.1:1", refuse: all},
+			{after: time.Second, addr: "198.51.100.2:1", refuse: all},
+		}},
+		{name: "a refusal does not move the gap", steps: []step{
+			{addr: "198.51.100.1:1"},
+			{after: 3 * time.Second, addr: "198.51.100.2:1", refuse: all, want: 7 * time.Second},
+			{after: 3 * time.Second, addr: "198.51.100.3:1", refuse: all, want: 4 * time.Second},
+		}},
+	} {
+		self := newNode(t, 1)
+		seq, err := OpenSeq(filepath.Join(t.TempDir(), "seq"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+		a, b := &fakeAnchor{}, &fakeAnchor{}
+		w := New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 1, PublishGap: 10 * time.Second, Now: func() time.Time { return at },
+			Anchors: []Anchor{a, b}, Seq: seq, Book: &Book{}, Set: (&sets{got: map[[32]byte][]string{}}).set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
+		snap := &Snapshot{Self: self.pub, Height: 5, Hash: [32]byte{5}, Port: 1}
+		for i, s := range c.steps {
+			at = at.Add(s.after)
+			for j, f := range []*fakeAnchor{a, b} {
+				f.err = nil
+				if s.refuse[j] {
+					f.err = errors.New("429 Too Many Requests")
+				}
+			}
+			if err := w.Round(context.Background(), snap, &Local{Reflexive: ap(s.addr)}); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.Republish(); got != s.want {
+				t.Fatalf("%s: round %d asks for a repeat in %v, want %v", c.name, i, got, s.want)
+			}
+		}
+	}
+}

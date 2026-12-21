@@ -404,6 +404,15 @@ MUTANTS = {
     "reflexHoldAcrossInterfaces": [("agent/run/reflexive.go", " && slices.EqualFunc(h.ifcs, ifcs, sameInterface) {", " {")],
     "runReflexiveNoInterfaces": [("agent/run/run.go", "a.held.next(len(reflect), got, ifcs, a.cfg.Endpoints.ReflexHold)", "a.held.next(len(reflect), got, nil, a.cfg.Endpoints.ReflexHold)")],
     "runPacedNoMove": [("agent/run/run.go", "if next, wait = paced(next, last, gap, time.Now()); wait > 0 {\n\t\t\t\tsoon.Reset(wait)\n", "if next, wait = paced(next, last, gap, time.Now()); wait > 0 {\n\t\t\t\t_ = wait\n")],
+    "reachRepublishSameSet": [("agent/reach/reach.go", "\tcase !slices.Equal(cands, w.took.addrs):\n", "\tcase true:\n")],
+    "reachRepublishAfterGap": [("agent/reach/reach.go", "\treturn max(w.again.Sub(w.cfg.Now()), 0)\n", "\treturn max(w.again.Sub(w.cfg.Now()), time.Millisecond)\n")],
+    "reachRepublishNeedsAll": [("agent/reach/reach.go", "\tcase slices.ContainsFunc(answers, func(a []byte) bool { return a != nil }):\n", "\tcase !slices.ContainsFunc(answers, func(a []byte) bool { return a == nil }):\n")],
+    "reachRepublishRefusalMoves": [("agent/reach/reach.go", "\t\tw.again = w.took.at.Add(w.cfg.PublishGap)\n", "\t\tw.again = w.took.at.Add(w.cfg.PublishGap)\n\t\tw.took.at = now\n")],
+    "runRepublishIgnored": [("agent/run/run.go", "\t\t\twait = nextRound(wait, a.reach.Republish(), gap)\n", "\t\t\twait = nextRound(wait, 0, gap)\n")],
+    "runRepublishAtGap": [("agent/run/run.go", "\t\treturn max(again, gap)\n", "\t\treturn gap\n")],
+    "runRepublishIgnoredOnBackoff": [("agent/run/run.go", "\tif again > 0 && (backoff == 0 || max(again, gap) < backoff) {\n", "\tif again > 0 && backoff == 0 {\n")],
+    "runRepublishOverBackoff": [("agent/run/run.go", "\tif again > 0 && (backoff == 0 || max(again, gap) < backoff) {\n", "\tif again > 0 {\n")],
+    "runRepublishNoGap": [("agent/run/run.go", "\t\treturn max(again, gap)\n", "\t\treturn again\n")],
     "runRoundReflexiveNoInterfaces": [("agent/run/run.go", "Reflexive: a.reflexive(ctx, ifcs)}", "Reflexive: a.reflexive(ctx, nil)}")],
     "runTickNoInterfaces": [("agent/run/run.go", "\t\t\tifcs, tick = a.interfaces(), false\n", "\t\t\ttick = false\n")],
     "runReflexiveHoldEight": [("agent/run/run.go", "a.held.next(len(reflect), got, ifcs, a.cfg.Endpoints.ReflexHold)", "a.held.next(len(reflect), got, ifcs, 8)")],
@@ -784,6 +793,9 @@ PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", 
 PACKAGES.update({name: "agent/run:TestReflexiveHold" for name in ("reflexHoldNone", "reflexHoldForever", "reflexHoldOverAnswer", "reflexHoldAcrossInterfaces", "reflexHoldFirstInterfaces", "reflexHoldNoMajorityKeeps", "reflexHoldWithoutReflectors")})
 PACKAGES.update({name: "agent/config:Test.*" for name in ("configReflexHoldOff", "configReflexHoldBounds")})
 PACKAGES.update({name: "agent/run:TestReflexiveFollows.*" for name in ("runReflexiveNoInterfaces", "runReflexiveHoldEight")})
+PACKAGES.update({name: "agent/reach:TestRepublish.*" for name in ("reachRepublishSameSet", "reachRepublishAfterGap", "reachRepublishNeedsAll", "reachRepublishRefusalMoves")})
+PACKAGES.update({name: "agent/run:Test(AddressChangeRightAfter|SameAddressesRefused).*" for name in ("runRepublishIgnored",)})
+PACKAGES.update({name: "agent/run:TestNextRound.*" for name in ("runRepublishAtGap", "runRepublishIgnoredOnBackoff", "runRepublishOverBackoff", "runRepublishNoGap")})
 PACKAGES.update({name: "agent/run:TestEndpointRoundsFollow.*" for name in ("runPacedNoMove", "runTickNoInterfaces", "runRoundReflexiveNoInterfaces")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay", "runNoRegisterRetry": "agent/run:Test(Registration|DeadRelay).*", "runRoundIgnoresGap": "agent/run:TestRoundWaits.*", "runRegisterNoWake": "agent/run:TestRegistration.*", "reachAdvanceBlankTrying": "agent/reach:TestCircleStep", "runRegisterNoRearm": "agent/run:TestRegistration.*", "runGapDropsRound": "agent/run:TestRoundWaits.*", "runRegisterRetryNoBackoff": "agent/run:Test(Registration|DeadRelay).*", "runRegisterAfterLeaving": "agent/run:Test(Registration|DeadRelay).*", "runRegisterRestartsInFlight": "agent/run:Test(Registration|DeadRelay).*", "runNoProbeAfterRound": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
@@ -2465,7 +2477,7 @@ FIRST_ACCESS_MUTANTS = {
     "reachHeldKeepsSet": [("agent/reach/reach.go", "\t\t\tif at.Before(b.set) {\n\t\t\t\tb.set = at\n\t\t\t}\n", "")],
     "tunnelRetriesAnswered": [("agent/tunnel/tunnel.go", " || t.rstats[k].Rx != 0 {", " {")],
     "tunnelNoRx": [("agent/tunnel/tunnel.go", "\t\t\t\tdst[len(dst)-1].Rx, _ = strconv.ParseUint(v, 10, 64)\n", "")],
-    "runNoQueryRetry": [("agent/run/run.go", "\t\t\t\tsoon.Reset(retry.next())\n", "\t\t\t\t_ = retry.next()\n")],
+    "runNoQueryRetry": [("agent/run/run.go", "\t\t\t\twait = retry.next()\n", "\t\t\t\t_ = retry.next()\n")],
     "backoffNoDouble": [("agent/run/run.go", "\tb.cur = min(max(2*b.cur, b.base), b.max)\n", "\tb.cur = min(b.base, b.max)\n")],
     "backoffNoCap": [("agent/run/run.go", "\tb.cur = min(max(2*b.cur, b.base), b.max)\n", "\tb.cur = max(2*b.cur, b.base)\n")],
     "backoffNoReset": [("agent/run/run.go", "func (b *backoff) reset() { b.cur = 0 }", "func (b *backoff) reset() {}")],
