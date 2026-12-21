@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"runtime"
 	"slices"
 	"time"
@@ -134,23 +135,57 @@ func (c *Chain) Boot(ctx context.Context, dir string, g *genesis.Genesis, k *cli
 	for _, u := range k.RPC {
 		b, err := follow.NewHTTPBlocks(u, hc, k.Timeout, k.MaxAnswer)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("%w: %w", cli.ErrBootFailed, err)
 		}
 		sources = append(sources, b)
 	}
 	b := follow.Boot{Dir: dir, Genesis: g, Root: follow.Trust{Height: int64(k.TrustHeight), Hash: k.TrustHash}, Sources: sources, Now: c.Now,
 		Trust: k.TrustPeriod, Drift: time.Duration(c.Light.ClockDrift), Max: k.MaxSnapshot, Threads: min(4, runtime.GOMAXPROCS(0)), Round: k.SnapshotFor}
+	_, lerr := os.Lstat(dir)
+	absent := errors.Is(lerr, fs.ErrNotExist)
 	h, err := b.Run(ctx)
 	if errors.Is(err, follow.ErrTried) {
 		h, err = b.Run(ctx)
 	}
+	return booted(h, unbuilt(dir, absent, err))
+}
+
+func unbuilt(dir string, absent bool, err error) error {
+	if err == nil || !absent || !errors.Is(err, follow.ErrInstall) || errors.Is(err, ledger.ErrExists) {
+		return err
+	}
+	if _, lerr := os.Lstat(dir); lerr != nil {
+		return err
+	}
+	return errors.Join(err, os.RemoveAll(dir))
+}
+
+func booted(h uint64, err error) (uint64, error) {
 	if err != nil && follow.Fatal(err) {
 		return 0, fmt.Errorf("%w: %w", cli.ErrBootRefused, err)
 	}
 	if errors.Is(err, follow.ErrBusy) {
 		return 0, fmt.Errorf("%w: %w", cli.ErrBootBusy, err)
 	}
-	return h, err
+	if err == nil {
+		return h, nil
+	}
+	if errors.Is(err, follow.ErrNoSnapshot) || errors.Is(err, follow.ErrLarge) {
+		return 0, fmt.Errorf("%w: %w", cli.ErrBootNoSnapshot, err)
+	}
+	return 0, fmt.Errorf("%w: %w%s", cli.ErrBootFailed, err, bootHint(err))
+}
+
+func bootHint(err error) string {
+	switch {
+	case errors.Is(err, follow.ErrAnotherRoot):
+		return "; an anchor gave another block at the trusted height: check -trust against the verified head writ chain sync prints in another home"
+	case errors.Is(err, follow.ErrAhead):
+		return "; a block is ahead of this computer's clock: check the clock"
+	case follow.SourceFault(err):
+		return "; run it again when the anchors answer"
+	}
+	return ""
 }
 
 func (c *Chain) Follow(ctx context.Context, l *ledger.Ledger, k *cli.Link, need uint64) (cli.Head, error) {

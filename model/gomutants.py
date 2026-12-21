@@ -1848,10 +1848,27 @@ MUTANTS["bootMarkerDuringDownload"] = [("follow/boot.go", "\tif err := b.begin()
 MUTANTS["bootInstallRetried"] = [("follow/boot.go", "\tcase errors.Is(err, ErrInstall), errors.Is(err, ledger.ErrSwap):\n", "\tcase errors.Is(err, ledger.ErrSwap):\n")]
 MUTANTS["codeNoBusy"] = [("follow/code.go", "\tcase errors.Is(err, ErrBusy):\n\t\treturn \"busy\"\n", "")]
 PACKAGES.update({name: "follow:Test(Boot.*|Code.*)$" for name in ("bootRoundFixed", "bootRoundUncapped", "bootMarkerDuringDownload", "bootInstallRetried", "codeNoBusy")})
-MUTANTS["cliBootBusyAsReplay"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrBusy) {\n", "\tif errors.Is(err, follow.ErrBusy) && false {\n")]
-PACKAGES["cliBootBusyAsReplay"] = "agent/clichain:TestBootBusyAnchors$"
-MUTANTS["cliInitBusyAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootBusy):\n\t\treturn 0, err\n", "")]
+MUTANTS["cliBootBusyAsFailed"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrBusy) {\n", "\tif errors.Is(err, follow.ErrBusy) && false {\n")]
+PACKAGES["cliBootBusyAsFailed"] = "agent/clichain:TestBootBusyAnchors$"
+MUTANTS["cliInitBusyAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootBusy):\n\t\treturn 0, err\n", "\tcase errors.Is(err, ErrBootBusy):\n\t\treturn 0, nil\n")]
 PACKAGES["cliInitBusyAsReplay"] = "cli:TestChainInit.*"
+MUTANTS["cliBootAnyAsReplay"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrNoSnapshot) || errors.Is(err, follow.ErrLarge) {\n", "\tif true {\n")]
+MUTANTS["cliBootAnotherRootAsReplay"] = [("agent/clichain/clichain.go", "\tif errors.Is(err, follow.ErrNoSnapshot) || errors.Is(err, follow.ErrLarge) {\n", "\tif errors.Is(err, follow.ErrNoSnapshot) || errors.Is(err, follow.ErrLarge) || errors.Is(err, follow.ErrAnotherRoot) {\n")]
+MUTANTS["cliBootRetryHintDefault"] = [("agent/clichain/clichain.go", "\treturn \"\"\n}", "\treturn \"; run it again when the anchors answer\"\n}")]
+MUTANTS["cliBootAheadAsRetry"] = [("agent/clichain/clichain.go", "\tcase errors.Is(err, follow.ErrAhead):\n", "\tcase false:\n")]
+MUTANTS["cliBootRemovesAnyHome"] = [("agent/clichain/clichain.go", "if err == nil || !absent || !errors.Is(err, follow.ErrInstall) || errors.Is(err, ledger.ErrExists) {", "if err == nil || !absent || !errors.Is(err, follow.ErrInstall) {")]
+MUTANTS["cliBootKeepsMadeHome"] = [("agent/clichain/clichain.go", "\treturn errors.Join(err, os.RemoveAll(dir))\n", "\treturn err\n")]
+MUTANTS["followSourceFaultPending"] = [("follow/boot.go", "\treturn kind(err, false) == replyFault || errors.Is(err, ErrSlow)\n", "\treturn kind(err, false) == replyFault || errors.Is(err, ErrSlow) || errors.Is(err, ErrPending)\n")]
+MUTANTS["followSourceFaultNoSlow"] = [("follow/boot.go", "\treturn kind(err, false) == replyFault || errors.Is(err, ErrSlow)\n", "\treturn kind(err, false) == replyFault\n")]
+MUTANTS["cliBootRemovesOnAnyFailure"] = [("agent/clichain/clichain.go", "if err == nil || !absent || !errors.Is(err, follow.ErrInstall) || errors.Is(err, ledger.ErrExists) {", "if err == nil || !absent || errors.Is(err, ledger.ErrExists) {")]
+PACKAGES.update({name: "follow:TestSourceFault" for name in ("followSourceFaultPending", "followSourceFaultNoSlow")})
+MUTANTS["cliInitUnmarkedAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootNoSnapshot):\n", "\tcase err != nil:\n")]
+PACKAGES.update({name: "agent/clichain:TestBoot.*|TestUnbuilt.*" for name in ("cliBootRetryHintDefault", "cliBootAheadAsRetry", "cliBootRemovesAnyHome", "cliBootKeepsMadeHome", "cliBootRemovesOnAnyFailure")})
+PACKAGES["cliInitUnmarkedAsReplay"] = "cli:TestChainInit.*"
+MUTANTS["cliBootTrustHintAlways"] = [("agent/clichain/clichain.go", "\tcase errors.Is(err, follow.ErrAnotherRoot):\n", "\tcase true:\n")]
+MUTANTS["cliInitFailedAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootFailed):\n\t\treturn 0, err\n", "\tcase errors.Is(err, ErrBootFailed):\n\t\treturn 0, nil\n")]
+PACKAGES.update({name: "agent/clichain:TestBoot.*" for name in ("cliBootAnyAsReplay", "cliBootAnotherRootAsReplay", "cliBootTrustHintAlways")})
+PACKAGES["cliInitFailedAsReplay"] = "cli:TestChainInit.*"
 MUTANTS["proposalNoFrame"] = [("anchor/node.go", "return int64(c.Blocks.LightBytes - proposalSlack + txFrame)", "return int64(c.Blocks.LightBytes - proposalSlack)")]
 PACKAGES["proposalNoFrame"] = "anchor:TestProposal.*"
 MUTANTS["bootDownVotes"] = [("follow/boot.go", "\tcase silent(err):\n\t\treturn replyQuiet\n", "\tcase silent(err):\n\t\treturn replyFault\n")]
@@ -3045,20 +3062,20 @@ CLI_BOOT_MUTANTS = {
     "carriedKnown": [("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\tfor f", "\t\tout = append(out, o)\n\t}\n\tfor f"), ("ledger/orphans.go", "\t\to.Known = o.Known && !o.Introduced.Carried\n\t\tout = append(out, o)\n\t}\n\treturn out", "\t\tout = append(out, o)\n\t}\n\treturn out")],
     "carriedWithTime": [("ledger/ledger.go", "Included{ID: id, Carried: true}", "Included{Height: c.Height, Time: c.Time, ID: id, Carried: true}")],
     "adoptUnknownSilent": [("cli/ops.go", "\tcase !o.Known && o.RevokedAt != 0:", "\tcase false:")],
-    "cliBootRefusalFallsBack": [("cli/chain.go", "\tcase errors.Is(err, ErrBootRefused):\n\t\treturn 0, err\n", "")],
+    "cliBootRefusalFallsBack": [("cli/chain.go", "\tcase errors.Is(err, ErrBootRefused):\n\t\treturn 0, err\n", "\tcase errors.Is(err, ErrBootRefused):\n\t\treturn 0, nil\n")],
     "cliBootNoSettle": [("cli/chain.go", "\t\t\tif err = late.Settle(keys); err != nil {", "\t\t\tif err = late.Settle(keys); false && err != nil {")],
     "cliBootKeepsRefusedHome": [("cli/chain.go", "\t\treturn 0, errors.Join(err, os.RemoveAll(e.Config.Chain()))", "\t\treturn 0, err")],
-    "clichainFatalFallsBack": [("agent/clichain/clichain.go", "\tif err != nil && follow.Fatal(err) {", "\tif false && err != nil {")],
+    "clichainFatalAsFailed": [("agent/clichain/clichain.go", "\tif err != nil && follow.Fatal(err) {", "\tif false && err != nil {")],
     "cliBootGenesisKeys": [("cli/chain.go", "\t\tat := l.State()\n", "\t\t_ = l\n\t\tat, _ := g.State()\n")],
     "cliBootIgnoresTrust": [("cli/chain.go", "\tif e.Chain == nil || c.TrustHeight < 2 {", "\tif true {")],
     "cliBootAtFirstBlock": [("cli/chain.go", "\tif e.Chain == nil || c.TrustHeight < 2 {", "\tif e.Chain == nil {")],
-    "cliBootFailureFatal": [("cli/chain.go", "\tcase err != nil:\n\t\tfmt.Fprintf(e.Out, \"%s: %v; replaying from the genesis\\n\", e.Paint.Paint(tint.Warn, \"no snapshot taken\"), err)\n\t\treturn 0, nil", "\tcase err != nil:\n\t\treturn 0, err")],
+    "cliBootFailureFatal": [("cli/chain.go", "\tcase errors.Is(err, ErrBootNoSnapshot):\n\t\tfmt.Fprintf(e.Out, \"%s: %v; replaying from the genesis\\n\", e.Paint.Paint(tint.Warn, \"no snapshot taken\"), err)\n\t\treturn 0, nil", "\tcase errors.Is(err, ErrBootNoSnapshot):\n\t\treturn 0, err")],
     "includedNotFromBase": [("ledger/ledger.go", "\t\tif st.file != nil {", "\t\tif false && st.file != nil {")],
     "includedSkipsPages": [("ledger/ledger.go", "\tfor _, page := range f.Pages() {", "\tfor _, page := range f.Pages()[:0] {")],
     "includedKeepsRevokes": [("ledger/ledger.go", "\t\tif e.Decode(c.Tx, &l.lim) != nil || e.Op.Kind.IsRevoke() {", "\t\tif e.Decode(c.Tx, &l.lim) != nil {")],
 }
 MUTANTS.update(CLI_BOOT_MUTANTS)
-PACKAGES.update({"cliBootIgnoresTrust": "./cli/", "cliBootAtFirstBlock": "./cli/", "cliBootFailureFatal": "./cli/", "includedNotFromBase": "./ledger/", "includedSkipsPages": "./ledger/", "includedKeepsRevokes": "./ledger/", "carriedKnown": "./ledger/", "carriedWithTime": "./ledger/", "adoptUnknownSilent": "./cli/", "cliBootRefusalFallsBack": "./cli/", "cliBootNoSettle": "./cli/", "cliBootKeepsRefusedHome": "./cli/", "cliBootGenesisKeys": "./cli/", "clichainFatalFallsBack": "agent/clichain:TestChainInitFromASnapshotOfTheAnchors"})
+PACKAGES.update({"cliBootIgnoresTrust": "./cli/", "cliBootAtFirstBlock": "./cli/", "cliBootFailureFatal": "./cli/", "includedNotFromBase": "./ledger/", "includedSkipsPages": "./ledger/", "includedKeepsRevokes": "./ledger/", "carriedKnown": "./ledger/", "carriedWithTime": "./ledger/", "adoptUnknownSilent": "./cli/", "cliBootRefusalFallsBack": "./cli/", "cliBootNoSettle": "./cli/", "cliBootKeepsRefusedHome": "./cli/", "cliBootGenesisKeys": "./cli/", "clichainFatalAsFailed": "agent/clichain:TestChainInitFromASnapshotOfTheAnchors"})
 
 JOIN_MUTANTS = {
     "joinNoSave": [("agent/join/join.go", "\tif err := j.Save(&o); err != nil {", "\tif err := error(nil); err != nil {")],

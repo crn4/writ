@@ -3,6 +3,7 @@ package follow
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"testing"
 
 	"github.com/crn4/writ/fresh"
@@ -83,6 +84,33 @@ func TestWithUpgrade(t *testing.T) {
 		code, msg := WithUpgrade(tc.code, tc.msg, tc.upgrade)
 		if code != tc.wantCode || msg != tc.err {
 			t.Errorf("%s: code %q, error %q", tc.name, code, msg)
+		}
+	}
+}
+
+func TestSourceFault(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		err   error
+		fault bool
+	}{
+		{"a snapshot that does not check", errors.Join(errCheck, ErrSnapshotHead), true},
+		{"blocks that do not verify", fmt.Errorf("%w: %w", ErrPending, ErrSource), true},
+		{"an answer that does not decode", ErrAnswer, true},
+		{"an answer too long", ErrTooLong, true},
+		{"a slow anchor", errors.Join(ErrSlow, errDown), true},
+		{"another block at the trusted height", fmt.Errorf("%w: %w: %v", ErrPending, ErrAnotherRoot, ErrRoot), true},
+		{"behind the trusted block", ErrPending, false},
+		{"behind the trusted block, then down", fmt.Errorf("%w: %w", ErrPending, errDown), false},
+		{"a block ahead of the clock", fmt.Errorf("%w: %w", ErrPending, ErrAhead), false},
+		{"a block ahead of the clock alone", ErrAhead, false},
+		{"down", errDown, false},
+		{"no snapshot", ErrNoSnapshot, false},
+		{"the ledger not written", errors.Join(ErrInstall, errors.New("no space left on device")), false},
+		{"a directory that cannot be made", &fs.PathError{Op: "mkdir", Path: "/locked/home", Err: fs.ErrPermission}, false},
+	} {
+		if got := SourceFault(c.err); got != c.fault {
+			t.Errorf("%s: %v, want %v", c.name, got, c.fault)
 		}
 	}
 }

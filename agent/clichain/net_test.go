@@ -8,6 +8,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -458,5 +460,20 @@ func TestChainInitFromASnapshotOfTheAnchors(t *testing.T) {
 	forged[0] ^= 1
 	if out, err := o.exec(fmt.Sprintf("chain init -genesis %s -rpc %s -trust %d:%x", genesisFile(c.TN.Home(0)), urls(&c.TN, 0), top, forged)); !errors.Is(err, cli.ErrBootRefused) {
 		t.Fatalf("another hash at the trusted block: %v\n%s", err, out)
+	}
+	gone := httptest.NewTLSServer(http.NotFoundHandler())
+	down := gone.URL
+	gone.Close()
+	for _, rpc := range []string{urls(&c.TN, 0) + "," + down, down + "," + urls(&c.TN, 0)} {
+		o := newOperator(t)
+		out, err := o.exec(fmt.Sprintf("chain init -genesis %s -rpc %s -trust %d:%x", genesisFile(c.TN.Home(0)), rpc, top, forged))
+		if !errors.Is(err, cli.ErrBootFailed) || !strings.Contains(err.Error(), "check -trust") || strings.Contains(out, "replaying from the genesis") {
+			t.Fatalf("another hash at the trusted block from one anchor, the other down (%s): %v\n%s", rpc, err, out)
+		}
+		for _, left := range []string{o.e.Config.Chain(), o.e.Config.Chain() + ".tried", o.e.Config.Chain() + ".new"} {
+			if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("a failed init left %s: %v", left, err)
+			}
+		}
 	}
 }

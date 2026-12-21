@@ -89,7 +89,7 @@ func (f *fakeChain) Boot(_ context.Context, dir string, g *genesis.Genesis, k *L
 		return 0, f.bootErr
 	}
 	if f.bootAt == 0 {
-		return 0, errors.New("no snapshot")
+		return 0, fmt.Errorf("%w: 404", ErrBootNoSnapshot)
 	}
 	if f.bootSet != nil {
 		at := *g
@@ -858,6 +858,8 @@ func TestSubmitHoldsCountersAfterAnUnknownCounterOutcome(t *testing.T) {
 	}
 }
 
+var errUnmarked = errors.New("a failure the follower did not mark")
+
 func TestChainInitFromASnapshot(t *testing.T) {
 	hash := strings.Repeat("cd", 32)
 	for _, c := range []struct {
@@ -876,6 +878,8 @@ func TestChainInitFromASnapshot(t *testing.T) {
 		{"no snapshot", " -trust 9:" + hash, 0, nil, false, 1, "replaying from the genesis", nil},
 		{"the chain does not lead to the trusted block", " -trust 9:" + hash, 0, fmt.Errorf("%w: another block", ErrBootRefused), false, 1, "", ErrBootRefused},
 		{"the anchors are busy", " -trust 9:" + hash, 0, fmt.Errorf("%w: 429", ErrBootBusy), false, 1, "", ErrBootBusy},
+		{"no start from a snapshot", " -trust 9:" + hash, 0, fmt.Errorf("%w: another block", ErrBootFailed), false, 1, "", ErrBootFailed},
+		{"an unmarked failure", " -trust 9:" + hash, 0, errUnmarked, false, 1, "", errUnmarked},
 		{"a source that is no anchor of the chain", " -trust 9:" + hash, 7, nil, true, 1, "", errBootSource},
 	} {
 		s := newShell(t)

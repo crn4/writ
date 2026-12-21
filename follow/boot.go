@@ -364,6 +364,10 @@ func kind(err error, beside bool) reply {
 	return replyAgain
 }
 
+func SourceFault(err error) bool {
+	return kind(err, false) == replyFault || errors.Is(err, ErrSlow)
+}
+
 func (b *Boot) hold() time.Duration {
 	return b.Round * (2<<roundGrowth - 1)
 }

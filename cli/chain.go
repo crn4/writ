@@ -51,6 +51,8 @@ var (
 	errNoFollower     = errors.New("this build of writ cannot follow a chain")
 	ErrBootRefused    = errors.New("chain init: refused to start from the anchors' chain")
 	ErrBootBusy       = errors.New("chain init: no anchor gave a snapshot now; run it again later")
+	ErrBootFailed     = errors.New("chain init: not started from a snapshot, nothing is written")
+	ErrBootNoSnapshot = errors.New("chain init: no anchor that answered has a snapshot below the trusted block that this home takes")
 	errBootSource     = errors.New("chain init: a server of -rpc asked during the start is not an anchor of the chain at the trusted block")
 )
 
@@ -560,9 +562,13 @@ func (e *Env) bootChain(g *genesis.Genesis, c *chainConfig, snapMax uint64, snap
 		return 0, err
 	case errors.Is(err, ErrBootBusy):
 		return 0, err
-	case err != nil:
+	case errors.Is(err, ErrBootFailed):
+		return 0, err
+	case errors.Is(err, ErrBootNoSnapshot):
 		fmt.Fprintf(e.Out, "%s: %v; replaying from the genesis\n", e.Paint.Paint(tint.Warn, "no snapshot taken"), err)
 		return 0, nil
+	case err != nil:
+		return 0, err
 	}
 	v, err := e.verifier()
 	var l *ledger.Ledger

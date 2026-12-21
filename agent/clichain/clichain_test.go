@@ -5,9 +5,11 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -211,21 +213,88 @@ func TestClientRefusesRedirects(t *testing.T) {
 	}
 }
 
+func TestBootVerdict(t *testing.T) {
+	down := &url.Error{Op: "Post", URL: "https://127.0.0.1:1/snapshot", Err: errors.New("connection refused")}
+	const trust, again = "-trust", "again"
+	for _, c := range []struct {
+		name string
+		err  error
+		want error
+		says []string
+		not  []string
+	}{
+		{"a snapshot", nil, nil, nil, nil},
+		{"no snapshot", follow.ErrNoSnapshot, cli.ErrBootNoSnapshot, nil, nil},
+		{"one without a snapshot, one down", errors.Join(follow.ErrNoSnapshot, down), cli.ErrBootNoSnapshot, nil, nil},
+		{"too large", follow.ErrLarge, cli.ErrBootNoSnapshot, nil, nil},
+		{"busy beside no snapshot", errors.Join(follow.ErrBusy, follow.ErrNoSnapshot), cli.ErrBootBusy, nil, nil},
+		{"every anchor signed another block", follow.ErrRoot, cli.ErrBootRefused, nil, nil},
+		{"another block from one anchor, the other down", fmt.Errorf("%w: %w: %v", follow.ErrPending, follow.ErrAnotherRoot, down), cli.ErrBootFailed, []string{trust}, nil},
+		{"another block beside a refused block", fmt.Errorf("%w: %w: %v", follow.ErrPending, follow.ErrAnotherRoot, follow.ErrRoot), cli.ErrBootFailed, []string{trust}, nil},
+		{"blocks that do not verify", fmt.Errorf("%w: %w", follow.ErrPending, follow.ErrSource), cli.ErrBootFailed, []string{again}, []string{trust}},
+		{"an answer that does not decode", follow.ErrAnswer, cli.ErrBootFailed, []string{again}, []string{trust}},
+		{"an answer too long", follow.ErrTooLong, cli.ErrBootFailed, []string{again}, []string{trust}},
+		{"a slow anchor", errors.Join(follow.ErrSlow, down), cli.ErrBootFailed, []string{again}, []string{trust}},
+		{"the ledger not written", errors.Join(follow.ErrInstall, errors.New("no space left on device")), cli.ErrBootFailed, nil, []string{trust, again}},
+		{"the old ledger not put back", errors.Join(follow.ErrInstall, ledger.ErrSwap), cli.ErrBootFailed, nil, []string{trust, again}},
+		{"a home already there", errors.Join(ledger.ErrExists, nil), cli.ErrBootFailed, nil, []string{trust, again}},
+		{"a directory that cannot be made", &fs.PathError{Op: "mkdir", Path: "/locked/home", Err: fs.ErrPermission}, cli.ErrBootFailed, nil, []string{trust, again}},
+		{"the genesis that does not encode", errors.New("genesis: invalid"), cli.ErrBootFailed, nil, []string{trust, again}},
+		{"a block ahead of the clock", fmt.Errorf("%w: %w", follow.ErrPending, follow.ErrAhead), cli.ErrBootFailed, []string{"check the clock"}, []string{trust, again}},
+		{"a block ahead of the clock beside a down anchor", errors.Join(follow.ErrAhead, down), cli.ErrBootFailed, []string{"check the clock"}, []string{trust, again}},
+	} {
+		h, err := booted(7, c.err)
+		if c.want == nil {
+			if err != nil || h != 7 {
+				t.Errorf("%s: %d %v", c.name, h, err)
+			}
+			continue
+		}
+		if !errors.Is(err, c.want) || h != 0 || (c.want == cli.ErrBootFailed) != errors.Is(err, cli.ErrBootFailed) || (c.want == cli.ErrBootNoSnapshot) != errors.Is(err, cli.ErrBootNoSnapshot) {
+			t.Errorf("%s: %d %v, want %v", c.name, h, err, c.want)
+			continue
+		}
+		for _, w := range c.says {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q lacks %q", c.name, err, w)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(err.Error(), w) {
+				t.Errorf("%s: %q says %q", c.name, err, w)
+			}
+		}
+	}
+}
+
 func TestBootBusyAnchors(t *testing.T) {
 	busy := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTooManyRequests) }))
 	defer busy.Close()
 	none := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
 	defer none.Close()
+	junk := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("not a snapshot")) }))
+	defer junk.Close()
+	gone := httptest.NewTLSServer(http.NotFoundHandler())
+	down := gone.URL
+	gone.Close()
 	for _, c := range []struct {
-		name  string
-		rpc   []string
-		busy  bool
-		tried bool
+		name   string
+		rpc    []string
+		busy   bool
+		tried  bool
+		want   error
+		failed bool
 	}{
-		{"every anchor busy", []string{busy.URL}, true, false},
-		{"one busy, one without a snapshot", []string{busy.URL, none.URL}, true, false},
-		{"no anchor has a snapshot", []string{none.URL}, false, false},
-		{"after an interrupted start", []string{busy.URL}, true, true},
+		{"every anchor busy", []string{busy.URL}, true, false, cli.ErrBootBusy, false},
+		{"one busy, one without a snapshot", []string{busy.URL, none.URL}, true, false, cli.ErrBootBusy, false},
+		{"no anchor has a snapshot", []string{none.URL}, false, false, follow.ErrNoSnapshot, false},
+		{"one without a snapshot, one down", []string{none.URL, down}, false, false, follow.ErrNoSnapshot, false},
+		{"one without a snapshot, one down, listed the other way", []string{down, none.URL}, false, false, follow.ErrNoSnapshot, false},
+		{"a snapshot that does not decode, one down", []string{junk.URL, down}, false, false, follow.ErrAnswer, true},
+		{"a snapshot that does not decode, one down, listed the other way", []string{down, junk.URL}, false, false, follow.ErrAnswer, true},
+		{"one without a snapshot, a snapshot that does not decode", []string{none.URL, junk.URL}, false, false, follow.ErrAnswer, true},
+		{"one without a snapshot, a snapshot that does not decode, listed the other way", []string{junk.URL, none.URL}, false, false, follow.ErrAnswer, true},
+		{"after an interrupted start", []string{busy.URL}, true, true, cli.ErrBootBusy, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rc := rostertest.New(t, "a")
@@ -244,8 +313,12 @@ func TestBootBusyAnchors(t *testing.T) {
 			k := &cli.Link{RPC: c.rpc, Timeout: time.Second, MaxAnswer: 1 << 20, TLS: &tls.Config{InsecureSkipVerify: true}, TrustPeriod: time.Hour,
 				TrustHeight: 5, MaxSnapshot: 1 << 20, SnapshotFor: 5 * time.Second}
 			_, err := ch.Boot(context.Background(), dir, &rc.G, k)
-			if errors.Is(err, cli.ErrBootBusy) != c.busy || err == nil {
+			if errors.Is(err, cli.ErrBootBusy) != c.busy || !errors.Is(err, c.want) || errors.Is(err, cli.ErrBootFailed) != c.failed ||
+				errors.Is(err, cli.ErrBootNoSnapshot) != (c.want == follow.ErrNoSnapshot) {
 				t.Fatalf("%v", err)
+			}
+			if c.failed && (strings.Contains(err.Error(), "-trust") || !strings.Contains(err.Error(), "run it again when the anchors answer")) {
+				t.Fatalf("the hint for a source fault: %v", err)
 			}
 			for _, left := range []string{dir, dir + ".tried", dir + ".new"} {
 				if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
@@ -253,5 +326,61 @@ func TestBootBusyAnchors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBootBesideAHomeWritesNothing(t *testing.T) {
+	none := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	defer none.Close()
+	rc := rostertest.New(t, "a")
+	dir := filepath.Join(t.TempDir(), "chain")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ch := &Chain{Light: New().Light, Now: time.Now}
+	k := &cli.Link{RPC: []string{none.URL}, Timeout: time.Second, MaxAnswer: 1 << 20, TLS: &tls.Config{InsecureSkipVerify: true}, TrustPeriod: time.Hour,
+		TrustHeight: 5, MaxSnapshot: 1 << 20, SnapshotFor: 5 * time.Second}
+	_, err := ch.Boot(context.Background(), dir, &rc.G, k)
+	if !errors.Is(err, cli.ErrBootFailed) || !errors.Is(err, ledger.ErrExists) || strings.Contains(err.Error(), "again") {
+		t.Fatalf("%v", err)
+	}
+	for _, left := range []string{dir + ".tried", dir + ".new"} {
+		if _, err := os.Lstat(left); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("a failed boot left %s: %v", left, err)
+		}
+	}
+}
+
+func TestUnbuiltRemovesOnlyAHomeItsFailedInstallMade(t *testing.T) {
+	failed := errors.Join(follow.ErrInstall, errors.New("fsync: input/output error"))
+	raced := errors.Join(follow.ErrInstall, ledger.ErrExists)
+	for _, c := range []struct {
+		name   string
+		absent bool
+		made   bool
+		err    error
+		kept   bool
+	}{
+		{"made by this start, then failed", true, true, failed, false},
+		{"made by another start meanwhile", true, true, raced, true},
+		{"there before the start", false, true, failed, true},
+		{"made, no failure", true, true, nil, true},
+		{"made during a start the anchors were busy for", true, true, errors.Join(follow.ErrBusy, errors.New("snapstart: snapshot: 429 Too Many Requests")), true},
+		{"made during a start that failed before the install", true, true, errors.Join(follow.ErrAnswer, follow.ErrSlow), true},
+		{"not made", true, false, failed, false},
+	} {
+		dir := filepath.Join(t.TempDir(), "chain")
+		if c.made {
+			if err := os.MkdirAll(filepath.Join(dir, "blocks"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := unbuilt(dir, c.absent, c.err)
+		if !errors.Is(err, c.err) || c.err == nil && err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if _, serr := os.Lstat(dir); (serr == nil) != (c.kept && c.made) {
+			t.Fatalf("%s: the home is there: %v", c.name, serr == nil)
+		}
 	}
 }
