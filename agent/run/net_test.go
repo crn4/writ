@@ -48,6 +48,7 @@ var anchorBin string
 const (
 	childEnv = "WRIT_AGENT_TEST_CHILD"
 	dialEnv  = "WRIT_AGENT_TEST_DIAL"
+	endsEnv  = "WRIT_AGENT_TEST_ENDPOINTS"
 	signWait = 15 * time.Second
 )
 
@@ -79,7 +80,26 @@ func childAgent(path string) {
 	if to := os.Getenv(dialEnv); to != "" {
 		go self.report(a, netip.MustParseAddr(to))
 	}
+	if os.Getenv(endsEnv) != "" {
+		go endpoints(a)
+	}
 	panic(a.Run(context.Background()))
+}
+
+func endpoints(a *Agent) {
+	last := map[[32]byte]string{}
+	for {
+		stats, err := a.tun.Stats(nil)
+		if err == nil {
+			for _, s := range stats {
+				if last[s.WireGuard] != s.Endpoint && s.Endpoint != "" {
+					last[s.WireGuard] = s.Endpoint
+					fmt.Println("ep", time.Now().UnixNano(), s.Endpoint, hex.EncodeToString(s.WireGuard[:]))
+				}
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func (n *node) report(a *Agent, to netip.Addr) {

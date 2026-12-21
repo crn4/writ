@@ -4,6 +4,7 @@ package run
 
 import (
 	"bufio"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -116,10 +117,30 @@ type sample struct {
 	relayed bool
 }
 
+type move struct {
+	at   time.Time
+	addr string
+	peer string
+}
+
 type child struct {
 	cmd     *exec.Cmd
 	mu      sync.Mutex
 	samples []sample
+	moves   []move
+}
+
+func (c *child) movesAfter(t time.Time, peer *node) []move {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	key := peer.keys.WireGuardPublic()
+	var out []move
+	for _, m := range c.moves {
+		if m.at.After(t) && m.peer == hex.EncodeToString(key[:]) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func (c *child) reachedAfter(t time.Time) bool {
@@ -180,7 +201,7 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 		t.Fatal(err)
 	}
 	c := &child{cmd: exec.Command("ip", "netns", "exec", ns, os.Args[0], "-test.run", "^$")}
-	c.cmd.Env = append(os.Environ(), childEnv+"="+path, dialEnv+"="+dial)
+	c.cmd.Env = append(os.Environ(), childEnv+"="+path, dialEnv+"="+dial, endsEnv+"=1")
 	c.cmd.Stderr = os.Stderr
 	out, err := c.cmd.StdoutPipe()
 	if err != nil {
@@ -197,12 +218,16 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
 			f := strings.Fields(sc.Text())
-			if len(f) != 3 || f[0] != "ok" {
+			if !(len(f) == 3 && f[0] == "ok" || len(f) == 4 && f[0] == "ep") {
 				continue
 			}
 			if ns, err := strconv.ParseInt(f[1], 10, 64); err == nil {
 				c.mu.Lock()
-				c.samples = append(c.samples, sample{at: time.Unix(0, ns), relayed: f[2] == "1"})
+				if f[0] == "ok" {
+					c.samples = append(c.samples, sample{at: time.Unix(0, ns), relayed: f[2] == "1"})
+				} else {
+					c.moves = append(c.moves, move{at: time.Unix(0, ns), addr: f[2], peer: f[3]})
+				}
 				c.mu.Unlock()
 			}
 		}
@@ -233,7 +258,14 @@ func status(t *testing.T, n *node) control.Status {
 	return s
 }
 
-func TestNAT(t *testing.T) {
+type natSetup struct {
+	c      *anchortest.Cluster
+	gen    string
+	via    netip.AddrPort
+	enroll func(n *node, name, tag string)
+}
+
+func natStand(t *testing.T) *natSetup {
 	if os.Getuid() != 0 {
 		t.Skip("needs root for network namespaces")
 	}
@@ -255,14 +287,19 @@ func TestNAT(t *testing.T) {
 	gen := writeGenesis(t, &c.G)
 	via := startRelay(t, c, gen, wanHost)
 
-	enroll := func(n *node, name, tag string) {
+	return &natSetup{c: c, gen: gen, via: via, enroll: func(n *node, name, tag string) {
 		d := ad.draftEnroll(n, name, tag)
 		b, err := control.Sign(n.cfg.Control.Socket, d.Append(nil), signWait)
 		if err != nil {
 			t.Fatal(err)
 		}
 		submit(c, b)
-	}
+	}}
+}
+
+func TestNAT(t *testing.T) {
+	st := natStand(t)
+	c, gen, via, enroll := st.c, st.gen, st.via, st.enroll
 	const (
 		anyPath = iota
 		direct
