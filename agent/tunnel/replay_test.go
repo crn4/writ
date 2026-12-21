@@ -54,11 +54,11 @@ func TestReplayedInitiationDoesNotSteerTheFirstEndpoint(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	live := []bool{false}
+	live := []time.Time{{}}
 	if err := me.tun.SetEndpoints([]Endpoint{{WireGuard: n2.pub, Addr: e2[n2.pub].String()}}, live); err != nil {
 		t.Fatal(err)
 	}
-	if live[0] {
+	if !live[0].IsZero() {
 		t.Error("a replayed initiation is reported as a live session")
 	}
 	if after := handshake(t, me, n2.pub); after.Endpoint != e2[n2.pub].String() {

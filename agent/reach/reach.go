@@ -299,7 +299,7 @@ type Config struct {
 	Relays     []netip.AddrPort
 	Seq        *Seq
 	Book       *Book
-	Set        func(targets []Target, live []bool) error
+	Set        func(targets []Target, live []time.Time) error
 	Routable   func(netip.AddrPort) bool
 	Log        *slog.Logger
 }
@@ -315,7 +315,7 @@ type Worker struct {
 	relays  []netip.AddrPort
 	out     []Target
 	ids     []op.KeyID
-	live    []bool
+	live    []time.Time
 }
 
 func New(cfg Config) *Worker {
@@ -550,14 +550,21 @@ func (w *Worker) place(snap *Snapshot, stubs bool) {
 	if len(w.out) == 0 {
 		return
 	}
-	w.live = append(w.live[:0], make([]bool, len(w.out))...)
+	w.live = append(w.live[:0], make([]time.Time, len(w.out))...)
 	if err := w.cfg.Set(w.out, w.live); err != nil {
 		w.cfg.Log.Warn("peer endpoint", "err", err)
 	}
 	now := w.cfg.Now()
-	for j, alive := range w.live {
-		if b, ok := w.best[w.ids[j]]; ok && alive {
-			b.seen = now
+	for j, last := range w.live {
+		if b, ok := w.best[w.ids[j]]; ok && !last.IsZero() {
+			at := now.Add(last.Sub(now))
+			if at.After(now) {
+				at = now
+			}
+			b.seen, b.last = at, last
+			if at.Before(b.set) {
+				b.set = at
+			}
 			w.best[w.ids[j]] = b
 		}
 	}

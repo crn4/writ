@@ -385,7 +385,7 @@ func (a *Agent) reflectors() []netip.AddrPort {
 	return nil
 }
 
-func (a *Agent) setEndpoints(ts []reach.Target, live []bool) error {
+func (a *Agent) setEndpoints(ts []reach.Target, live []time.Time) error {
 	a.ends = a.ends[:0]
 	for i := range ts {
 		a.ends = append(a.ends, tunnel.Endpoint{WireGuard: ts[i].WireGuard, Addr: ts[i].Addr})

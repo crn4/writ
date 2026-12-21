@@ -43,7 +43,7 @@ func (c *Core) serverConfig(r *roster.Roster) reach.Config {
 
 func routable(to netip.AddrPort) bool { return reach.Routable(&net.Dialer{}, to) }
 
-func (c *Core) setServers(ts []reach.Target, _ []bool) error {
+func (c *Core) setServers(ts []reach.Target, _ []time.Time) error {
 	var errs []error
 	for i := range ts {
 		errs = append(errs, c.setServer(&ts[i].WireGuard, ts[i].Addr))

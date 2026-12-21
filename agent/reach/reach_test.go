@@ -214,10 +214,10 @@ func (f *fakeAnchor) Query(ctx context.Context, b []byte) ([]byte, error) {
 type sets struct {
 	mu   sync.Mutex
 	got  map[[32]byte][]string
-	held map[[32]byte]bool
+	held map[[32]byte]time.Time
 }
 
-func (s *sets) set(ts []Target, live []bool) error {
+func (s *sets) set(ts []Target, live []time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range ts {

@@ -66,12 +66,12 @@ func TestFirstEndpointLeavesAPeerThatReachedFirst(t *testing.T) {
 				dst, err := me.tun.Stats(dst)
 				return append(dst, Stat{WireGuard: [32]byte{}, Endpoint: deadEndpoint}), err
 			}
-			live := []bool{false}
+			live := []time.Time{{}}
 			if err := me.tun.SetEndpoints([]Endpoint{{WireGuard: n2.pub, Addr: deadEndpoint}}, live); err != nil {
 				t.Fatal(err)
 			}
-			if !live[0] {
-				t.Fatal("a live session is not reported as left")
+			if !live[0].Equal(h.Last) {
+				t.Fatalf("a live session is reported as left at %v, want its handshake at %v", live[0], h.Last)
 			}
 			if now := handshake(t, me, n2.pub); now.Endpoint != h.Endpoint {
 				t.Fatalf("the endpoint the peer reached from was overwritten: %s, was %s", now.Endpoint, h.Endpoint)
@@ -123,11 +123,11 @@ func TestLaterEndpointMovesALiveSession(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			live := []bool{false}
+			live := []time.Time{{}}
 			if err := me.tun.SetEndpoints([]Endpoint{{WireGuard: n2.pub, Addr: deadEndpoint}}, live); err != nil {
 				t.Fatal(err)
 			}
-			if live[0] {
+			if !live[0].IsZero() {
 				t.Fatal("a later endpoint is reported as left")
 			}
 			if h := handshake(t, me, n2.pub); h.Endpoint != deadEndpoint {
@@ -149,13 +149,13 @@ func TestFirstEndpointsTakeOneSnapshot(t *testing.T) {
 		return me.tun.Stats(dst)
 	}
 	batch := []Endpoint{{WireGuard: n2.pub, Addr: deadEndpoint}, {WireGuard: n3.pub, Addr: deadEndpoint}}
-	if err := me.tun.SetEndpoints(batch, make([]bool, 2)); err != nil {
+	if err := me.tun.SetEndpoints(batch, make([]time.Time, 2)); err != nil {
 		t.Fatal(err)
 	}
 	if snapshots != 1 {
 		t.Fatalf("%d snapshots for a batch of first endpoints", snapshots)
 	}
-	if err := me.tun.SetEndpoints(batch, make([]bool, 2)); err != nil {
+	if err := me.tun.SetEndpoints(batch, make([]time.Time, 2)); err != nil {
 		t.Fatal(err)
 	}
 	if snapshots != 1 {
@@ -181,8 +181,9 @@ func TestFirstEndpointVerdict(t *testing.T) {
 	} {
 		c.st.WireGuard = key
 		tn := &Tunnel{fstats: []Stat{{WireGuard: [32]byte{1}, Endpoint: "203.0.113.1:1", Last: now}, c.st, {WireGuard: [32]byte{9}, Endpoint: "203.0.113.9:1", Last: now}}}
-		if reached := tn.reached(&key, now); reached != c.reached {
-			t.Fatalf("%s: reached %v, want %v", c.name, reached, c.reached)
+		last := tn.reached(&key, now)
+		if reached := !last.IsZero(); reached != c.reached || reached && !last.Equal(c.st.Last) {
+			t.Fatalf("%s: reached %v at %v, want %v at %v", c.name, reached, last, c.reached, c.st.Last)
 		}
 	}
 }

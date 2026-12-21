@@ -287,7 +287,7 @@ func (t *Tunnel) SetEndpoint(key *[32]byte, a string) error {
 	return t.SetEndpoints([]Endpoint{{WireGuard: *key, Addr: a}}, nil)
 }
 
-func (t *Tunnel) SetEndpoints(es []Endpoint, live []bool) error {
+func (t *Tunnel) SetEndpoints(es []Endpoint, live []time.Time) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	var errs []error
@@ -313,14 +313,14 @@ func (t *Tunnel) SetEndpoints(es []Endpoint, live []bool) error {
 			took = true
 		}
 		if first {
-			if t.reached(&e.WireGuard, time.Now()) {
+			if last := t.reached(&e.WireGuard, time.Now()); !last.IsZero() {
 				if err := t.dev.IpcSet("public_key=" + hex.EncodeToString(e.WireGuard[:]) + "\nupdate_only=true\n" + t.keepalive); err != nil {
 					errs = append(errs, err)
 					continue
 				}
 				t.known[i] = true
 				if live != nil {
-					live[n] = true
+					live[n] = last
 				}
 				continue
 			}
@@ -352,14 +352,16 @@ func (t *Tunnel) sortPeers() {
 	slices.SortFunc(t.order, func(a, b int) int { return bytes.Compare(t.peers[a].WireGuard[:], t.peers[b].WireGuard[:]) })
 }
 
-func (t *Tunnel) reached(key *[32]byte, now time.Time) bool {
+func (t *Tunnel) reached(key *[32]byte, now time.Time) time.Time {
 	k, ok := slices.BinarySearchFunc(t.fstats, *key, func(s Stat, key [32]byte) int { return bytes.Compare(s.WireGuard[:], key[:]) })
 	if !ok || t.fstats[k].Endpoint == "" {
-		return false
+		return time.Time{}
 	}
 	s := &t.fstats[k]
-	age := now.Sub(s.Last)
-	return !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime
+	if age := now.Sub(s.Last); !s.Last.IsZero() && age >= 0 && age < device.RejectAfterTime {
+		return s.Last
+	}
+	return time.Time{}
 }
 
 func (t *Tunnel) retryAfter(key *[32]byte) {

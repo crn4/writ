@@ -1,6 +1,7 @@
 package reach
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -138,7 +139,7 @@ func newPlacement(t *testing.T, peers int) *placement {
 		t.Fatal(err)
 	}
 	p := &placement{t: t, an: &fakeAnchor{}, book: &Book{}, at: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), r1: ap("192.0.2.1:26662"),
-		sets: &sets{got: map[[32]byte][]string{}, held: map[[32]byte]bool{}}}
+		sets: &sets{got: map[[32]byte][]string{}, held: map[[32]byte]time.Time{}}}
 	p.w = New(Config{ChainID: chain, Key: &self.key, Timeout: time.Second, MaxTargets: 16, Switch: 10 * time.Second, Session: 200 * time.Second,
 		Now: func() time.Time { return p.at }, Anchors: []Anchor{p.an}, Relays: []netip.AddrPort{p.r1}, Seq: seq, Book: p.book,
 		Set: p.sets.set, Log: slog.New(slog.DiscardHandler), Policy: Policy{Network: network}})
@@ -296,18 +297,25 @@ func TestPairThePeerReachedFirstStaysWhileItsSessionLives(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		record bool
-		held   bool
+		age    time.Duration
+		ends   int
 	}{
-		{name: "a record, left by the tunnel", record: true, held: true},
-		{name: "a relay placeholder, left by the tunnel", held: true},
+		{name: "a record, left by the tunnel a second after its handshake", record: true, age: time.Second, ends: 19},
+		{name: "a relay placeholder, left by the tunnel a second after its handshake", age: time.Second, ends: 19},
+		{name: "a record, left by the tunnel 150 s after its handshake", record: true, age: 150 * time.Second, ends: 4},
+		{name: "a relay placeholder, left by the tunnel 150 s after its handshake", age: 150 * time.Second, ends: 4},
+		{name: "a record, left by the tunnel with a handshake an hour ahead of the clock", record: true, age: -time.Hour, ends: 19},
 		{name: "a record, set by the tunnel", record: true},
 		{name: "a relay placeholder, set by the tunnel"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newPlacement(t, 1)
-			p.sets.held[p.nodes[0].wg] = tc.held
 			p.w.SetRelays([]netip.AddrPort{p.r1, ap("192.0.2.2:26662")})
-			last := p.at.Add(-time.Second)
+			last := p.at.Add(-cmp.Or(tc.age, time.Second))
+			held := tc.age != 0
+			if held {
+				p.sets.held[p.nodes[0].wg] = last
+			}
 			if tc.record {
 				p.round(p.nodes[0].record(t, 1, chain, "10.5.0.2:51820", "203.0.113.5:51820"))
 			} else {
@@ -324,13 +332,30 @@ func TestPairThePeerReachedFirstStaysWhileItsSessionLives(t *testing.T) {
 				}
 			}
 			switch {
-			case !tc.held && moved != 1:
+			case !held && moved != 1:
 				t.Fatalf("a pair the tunnel set moved at tick %d, want the circle's second tick", moved)
-			case tc.held && moved >= 0 && moved < 19:
+			case held && moved >= 0 && moved < tc.ends:
 				t.Fatalf("a pair with a live session moved at tick %d (%d sets after the first %d)", moved, len(p.sets.got[p.nodes[0].wg]), calls)
-			case tc.held && moved < 0:
-				t.Fatal("a pair whose session ended never moved")
+			case held && (moved < 0 || moved > tc.ends+2):
+				t.Fatalf("a pair whose session ended at tick %d moved at tick %d", tc.ends, moved)
 			}
 		})
+	}
+}
+
+func TestLeftPairCountsItsSessionOnTheMonotonicClock(t *testing.T) {
+	p := newPlacement(t, 1)
+	p.w.cfg.Now = time.Now
+	handshake := time.Now().Add(-30 * time.Second).Round(0)
+	p.sets.held[p.nodes[0].wg] = handshake
+	p.round(p.nodes[0].record(t, 1, chain, "203.0.113.5:51820"))
+	b, ok := p.w.best[p.snap.Peers[0].ID]
+	switch {
+	case !ok:
+		t.Fatal("the pair is not placed")
+	case b.seen == b.seen.Round(0):
+		t.Fatalf("the session of a left pair is counted from %v, a time without a monotonic reading", b.seen)
+	case b.seen.Sub(handshake).Abs() > time.Second || b.last != handshake:
+		t.Fatalf("the session counts from %v (last %v), want the handshake at %v", b.seen, b.last, handshake)
 	}
 }
