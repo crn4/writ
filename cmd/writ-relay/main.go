@@ -61,16 +61,20 @@ func run(ctx context.Context, cfg config.Relay, log *slog.Logger) error {
 	}
 	defer unlock()
 	r, err := relayd.Open(ctx, cfg, log)
-	if errors.Is(err, context.Canceled) {
+	if stopped(ctx, err) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := r.Run(ctx); !errors.Is(err, context.Canceled) {
+	if err := r.Run(ctx); !stopped(ctx, err) {
 		return err
 	}
 	return nil
+}
+
+func stopped(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
 
 func lock(dir string) (func(), error) {

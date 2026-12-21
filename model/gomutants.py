@@ -4787,6 +4787,10 @@ MUTANTS["phoneDNSNoPortNotLate"] = [("agent/mobile/resolve.go", "\tif port == 0 
 MUTANTS["phoneDNSTapFullNotLate"] = [("agent/mobile/resolve.go", "\tif !sent {\n\t\tr.unsent()\n", "\tif !sent {\n")]
 PACKAGES.update({n: "agent/mobile:TestResolverStatesUnsentIsLate$" for n in ("phoneDNSUnsentNotCounted", "phoneDNSUnsentAtNotKept", "phoneDNSNoPortNotLate", "phoneDNSTapFullNotLate")})
 
+MUTANTS["agentStopsOnAnyCancel"] = [("cmd/writ-agent/serve.go", "\treturn errors.Is(err, context.Canceled) && ctx.Err() != nil\n", "\treturn errors.Is(err, context.Canceled)\n")]
+MUTANTS["relayStopsOnAnyCancel"] = [("cmd/writ-relay/main.go", "\treturn errors.Is(err, context.Canceled) && ctx.Err() != nil\n", "\treturn errors.Is(err, context.Canceled)\n")]
+PACKAGES.update({"agentStopsOnAnyCancel": "cmd/writ-agent:TestStoppedOnlyWhenTheContextIs$", "relayStopsOnAnyCancel": "cmd/writ-relay:TestStoppedOnlyWhenTheContextIs$"})
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags

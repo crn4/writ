@@ -622,7 +622,7 @@ func inChild(cfg *config.Config, keyPath string, open func(context.Context, *key
 	defer stop()
 	privsep.Orphaned(time.Second, stop)
 	a, err := open(ctx, k, td, parent, slog.New(slog.NewTextHandler(os.Stderr, nil)))
-	if errors.Is(err, context.Canceled) {
+	if stopped(ctx, err) {
 		td.Close()
 		return nil
 	}
@@ -630,10 +630,14 @@ func inChild(cfg *config.Config, keyPath string, open func(context.Context, *key
 		td.Close()
 		return err
 	}
-	if err := a.Run(ctx); !errors.Is(err, context.Canceled) {
+	if err := a.Run(ctx); !stopped(ctx, err) {
 		return err
 	}
 	return nil
+}
+
+func stopped(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
 
 func afterSettle(ctx context.Context, changes <-chan struct{}, settle time.Duration, then func()) {
