@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/crn4/writ/bundle"
 	"github.com/crn4/writ/roster"
@@ -27,7 +29,28 @@ func rosterAnchors(s *state.State, anchors []bundle.Anchor) ([]bundle.Anchor, er
 			port = entries[i].Relay.Port()
 		}
 	}
-	r := roster.Build(s, boot, port)
+	return bundleOf(roster.Build(s, boot, port)), nil
+}
+
+func stateAnchors(s *state.State, relays string) ([]bundle.Anchor, error) {
+	var port uint16
+	for i, r := range strings.Split(relays, ",") {
+		if r = strings.TrimSpace(r); r == "" {
+			continue
+		}
+		a, err := bundle.CheckRelay(r)
+		if err != nil {
+			return nil, fmt.Errorf("relay %d (%q): %w", i+1, r, err)
+		}
+		if port != 0 && a.Port() != port {
+			return nil, bundle.ErrRelayPort
+		}
+		port = a.Port()
+	}
+	return bundleOf(roster.Build(s, nil, port)), nil
+}
+
+func bundleOf(r roster.Roster) []bundle.Anchor {
 	out := make([]bundle.Anchor, len(r.Entries))
 	for i := range r.Entries {
 		out[i].URL = r.Entries[i].URL
@@ -35,5 +58,5 @@ func rosterAnchors(s *state.State, anchors []bundle.Anchor) ([]bundle.Anchor, er
 			out[i].Relay = e.Relay.String()
 		}
 	}
-	return out, nil
+	return out
 }

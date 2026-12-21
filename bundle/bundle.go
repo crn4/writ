@@ -57,9 +57,9 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 		seen[i] = h
 		out[i].URL = a.URL
 		if a.Relay != "" {
-			r, err := netip.ParseAddrPort(a.Relay)
-			if err != nil || !endpoint.Valid(r) || params.CarrierGrade.Contains(r.Addr().Unmap()) {
-				return nil, ErrRelay
+			r, err := CheckRelay(a.Relay)
+			if err != nil {
+				return nil, err
 			}
 			if j := slices.IndexFunc(out[:i], func(e Entry) bool { return e.Relay.IsValid() }); j >= 0 && out[j].Relay.Port() != r.Port() {
 				return nil, ErrRelayPort
@@ -68,6 +68,14 @@ func CheckAnchors(as []Anchor) ([]Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+func CheckRelay(relay string) (netip.AddrPort, error) {
+	r, err := netip.ParseAddrPort(relay)
+	if err != nil || !endpoint.Valid(r) || params.CarrierGrade.Contains(r.Addr().Unmap()) {
+		return netip.AddrPort{}, ErrRelay
+	}
+	return r, nil
 }
 
 type Anchor struct {

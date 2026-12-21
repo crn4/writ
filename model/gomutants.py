@@ -1869,6 +1869,12 @@ MUTANTS["cliBootTrustHintAlways"] = [("agent/clichain/clichain.go", "\tcase erro
 MUTANTS["cliInitFailedAsReplay"] = [("cli/chain.go", "\tcase errors.Is(err, ErrBootFailed):\n\t\treturn 0, err\n", "\tcase errors.Is(err, ErrBootFailed):\n\t\treturn 0, nil\n")]
 PACKAGES.update({name: "agent/clichain:TestBoot.*" for name in ("cliBootAnyAsReplay", "cliBootAnotherRootAsReplay", "cliBootTrustHintAlways")})
 PACKAGES["cliInitFailedAsReplay"] = "cli:TestChainInit.*"
+MUTANTS["bundleAddressedCountsRPC"] = [("cli/bundle.go", "\tif addressless(s) {\n\t\tif anchors, err = bundleAnchors(urls, *via); err != nil {", "\tif true {\n\t\tif anchors, err = bundleAnchors(urls, *via); err != nil {")]
+MUTANTS["bundleEntryRaw"] = [("cli/bundle.go", "\t\tanchors = devices\n", "\t\tanchors, _ = bundleAnchors(urls, \"\")\n")]
+MUTANTS["bundleAddresslessEntryCollected"] = [("cli/bundle.go", "\t\tdevices, err = rosterAnchors(s, anchors)\n", "\t\tdevices, err = rosterAnchors(s, anchors)\n\t\tanchors = devices\n")]
+MUTANTS["bundleStateRelayUnchecked"] = [("cli/roster.go", "\t\ta, err := bundle.CheckRelay(r)\n\t\tif err != nil {", "\t\ta, err := bundle.CheckRelay(r)\n\t\tif err != nil && false {")]
+MUTANTS["bundleStatePortsUnchecked"] = [("cli/roster.go", "\t\tif port != 0 && a.Port() != port {", "\t\tif port != 0 && a.Port() != port && false {")]
+PACKAGES.update({name: "cli:TestChainBundle.*" for name in ("bundleAddressedCountsRPC", "bundleEntryRaw", "bundleAddresslessEntryCollected", "bundleStateRelayUnchecked", "bundleStatePortsUnchecked")})
 MUTANTS["proposalNoFrame"] = [("anchor/node.go", "return int64(c.Blocks.LightBytes - proposalSlack + txFrame)", "return int64(c.Blocks.LightBytes - proposalSlack)")]
 PACKAGES["proposalNoFrame"] = "anchor:TestProposal.*"
 MUTANTS["bootDownVotes"] = [("follow/boot.go", "\tcase silent(err):\n\t\treturn replyQuiet\n", "\tcase silent(err):\n\t\treturn replyFault\n")]
@@ -3639,7 +3645,7 @@ PACKAGES["mobileTrustPeriodUnbounded"] = "agent/mobile:TestSettings"
 CLI_ROSTER_MUTANTS = {
     "cliRPCOnly": [("cli/roster.go", "{ return roster.URLs(s, rpc) }", "{ _ = roster.URLs; return rpc }")],
     "cliKeepsRPCWhenAllAddressed": [("roster/roster.go", "\tif addressless {\n\t\tfor _, b := range boot {", "\tif addressless || true {\n\t\tfor _, b := range boot {")],
-    "cliDevicesRelayOfBootOnly": [("cli/roster.go", "\tr := roster.Build(s, boot, port)", "\tr := roster.Build(s, boot, port&0)")],
+    "cliDevicesRelayOfBootOnly": [("cli/roster.go", "\treturn bundleOf(roster.Build(s, boot, port)), nil", "\treturn bundleOf(roster.Build(s, boot, port&0)), nil")],
     "cliDevicesNoBootRelay": [("cli/roster.go", "\t\tboot[i].URL, boot[i].Relay = entries[i].URL, entries[i].Relay\n", "\t\tboot[i].URL = entries[i].URL\n")],
     "cliTrustPeriodUnbounded": [("cli/chain.go", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) ||", " || c.TrustPeriodSeconds > int64(authz.AnchorTenure) && false ||")],
 }

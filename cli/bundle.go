@@ -27,8 +27,8 @@ func (e *Env) chainBundle(args []string) error {
 	out := fs.String("out", "", "file to write (optional)")
 	server := fs.String("server", "", "the server node: its Enroll, NAME:COUNTER[.INDEX]")
 	at := fs.String("endpoint", "", "the server's WireGuard address, IP:PORT")
-	rpc := fs.String("rpc", "", "the anchors' TLS services, comma-separated (default: rpc of chain.json); the anchors with an address in the state are added")
-	via := fs.String("relay", "", "each anchor's relay, IP:PORT, comma-separated in the order of -rpc, empty for none (optional)")
+	rpc := fs.String("rpc", "", "the anchors' TLS services, comma-separated (default: rpc of chain.json); the anchors with an address in the state are added, and once every anchor has one only they are taken")
+	via := fs.String("relay", "", "each anchor's relay, IP:PORT, comma-separated in the order of -rpc, empty for none (optional); once every anchor has an address in the state, only the port is taken")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -39,14 +39,6 @@ func (e *Env) chainBundle(args []string) error {
 		return errors.New("chain bundle: no chain; run writ chain init")
 	}
 	cfg, err := e.chainConfig()
-	if err != nil {
-		return err
-	}
-	urls := cfg.RPC
-	if *rpc != "" {
-		urls = strings.Split(*rpc, ",")
-	}
-	anchors, err := bundleAnchors(urls, *via)
 	if err != nil {
 		return err
 	}
@@ -64,7 +56,20 @@ func (e *Env) chainBundle(args []string) error {
 	}
 	s := l.State()
 	f, ok := s.FactByRef(ref)
-	devices, err := rosterAnchors(s, anchors)
+	urls := cfg.RPC
+	if *rpc != "" {
+		urls = strings.Split(*rpc, ",")
+	}
+	var anchors, devices []bundle.Anchor
+	if addressless(s) {
+		if anchors, err = bundleAnchors(urls, *via); err != nil {
+			return err
+		}
+		devices, err = rosterAnchors(s, anchors)
+	} else {
+		devices, err = stateAnchors(s, *via)
+		anchors = devices
+	}
 	if err != nil {
 		return fmt.Errorf("chain bundle: %w", err)
 	}
@@ -109,7 +114,7 @@ func bundleAnchors(urls []string, relays string) ([]bundle.Anchor, error) {
 	if relays != "" {
 		rs = strings.Split(relays, ",")
 		if len(rs) != len(urls) {
-			return nil, fmt.Errorf("relay: one per anchor of -rpc, or of rpc in chain.json without -rpc (%d), empty for none; once every anchor has an address in the state, only the relays' port is used, and -rpc may list the current anchors: %w", len(urls), ErrValue)
+			return nil, fmt.Errorf("relay: one per anchor of -rpc, or of rpc in chain.json without -rpc (%d), empty for none, while an anchor has no address in the state: %w", len(urls), ErrValue)
 		}
 	}
 	out := make([]bundle.Anchor, len(urls))
