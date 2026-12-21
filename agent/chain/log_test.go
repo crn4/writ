@@ -228,3 +228,34 @@ func TestOpenReportsTheSnapshotWait(t *testing.T) {
 		t.Fatalf("the wait reported %v", events)
 	}
 }
+
+func TestALedgerWithoutGenesisIsAFirstStart(t *testing.T) {
+	g := testGenesis()
+	srv, asked := anchorOfTheGenesis(t, g.ChainID, http.StatusNotFound)
+	gb, err := genesis.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	gen := filepath.Join(dir, "genesis.json")
+	if err := os.WriteFile(gen, gb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ledgerDir := filepath.Join(dir, "chain", "ledger")
+	if err := os.MkdirAll(ledgerDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	d := config.Default()
+	d.Light.TrustHeight, d.Light.TrustHash, d.Light.Snapshot = 5, hex.EncodeToString(make([]byte, 32)), true
+	var buf bytes.Buffer
+	ch, err := Open(context.Background(), Params{Genesis: gen, Dir: filepath.Join(dir, "chain"), Anchors: []config.Anchor{{URL: srv.URL}}, Light: d.Light, Freshness: d.Freshness},
+		slog.New(slog.NewTextHandler(&buf, nil)))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, buf.String())
+	}
+	logged := buf.String()
+	if asked.Load() == 0 || !strings.Contains(logged, "the ledger directory has no genesis") || !strings.Contains(logged, "not started from a snapshot; the ledger is replayed from the genesis") ||
+		strings.Contains(logged, "the ledger stays below the trusted block") || ch.Ledger.Height() != 0 || !ch.strandable || ch.fails != 0 {
+		t.Fatalf("a ledger directory without a genesis did not start as a first start: %d asks, strandable %v, failed %d\n%s", asked.Load(), ch.strandable, ch.fails, logged)
+	}
+}

@@ -317,7 +317,7 @@ func TestRelayStartsFromASnapshot(t *testing.T) {
 	if !snapLog.has("started from a snapshot") {
 		t.Fatalf("the relay did not start from a snapshot: %v", snapLog.lines)
 	}
-	if _, partialLog := start(true, true); !partialLog.has("the ledger directory has no genesis") || !partialLog.has("started from a snapshot") {
+	if _, partialLog := start(true, true); !partialLog.has("the ledger directory has no genesis") || !partialLog.has("started from a snapshot") || partialLog.has("started from a snapshot beside") {
 		t.Fatalf("a relay with a ledger without a genesis did not start from a snapshot: %v", partialLog.lines)
 	}
 	if _, err := os.Stat(filepath.Join(snapDir, "ledger", ledger.SnapshotFile)); err != nil {
