@@ -2720,7 +2720,7 @@ LIMIT_MUTANTS = {
     "limitNoUnmap": [("anchor/limit/limit.go", "\ta = a.Unmap()\n", "")],
     "limitPlainAddrIgnored": [("anchor/limit/limit.go", "\treturn sourceNet(p.Addr())\n", "\t_ = p\n\treturn netip.Addr{}\n")],
     "serviceUnlimited": [("anchor/node.go", "serve(tls.NewListener(limit.Listen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), ", "serve(tls.NewListener(l, ")],
-    "serviceConnsUnchecked": [("anchor/node.go", " || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns", "")],
+    "serviceConnsUnchecked": [("anchor/node.go", "\tif c.ServiceSourceConns < 1 {", "\tif false {")],
 }
 MUTANTS.update(LIMIT_MUTANTS)
 PACKAGES.update({name: "anchor/limit" for name in LIMIT_MUTANTS if name.startswith("limit")})
@@ -3935,7 +3935,8 @@ HEAVY_BODY_MUTANTS = {
     "heavyBodyKeepsDeadline": [("anchor/limit/limit.go", "\treturn b, rc.SetReadDeadline(time.Time{}) == nil", "\treturn b, true")],
     "bodyWaitInNanoseconds": [("anchor/node.go", "\twait := time.Duration(c.ServiceHeaderMS) * time.Millisecond\n", "\twait := time.Duration(c.ServiceHeaderMS)\n")],
     "rpcLimitFromBlocks": [("anchor/node.go", "limit.NewCalls(c.RPCMaxRequests, c.RPCSourceRequests, c.RPCBurstRequests, c.RPCSharedRequests, wait, most)", "limit.NewCalls(c.Blocks.MaxRequests, c.Blocks.SourceRequests, c.RPCBurstRequests, c.RPCSharedRequests, wait, most)")],
-    "rpcLimitUnchecked": [("anchor/node.go", "\tif c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {", "\tif false {")],
+    "rpcLimitUnchecked": [("anchor/node.go", "\tif c.RPCSourceRequests < 1 {", "\tif false {")],
+    "rpcTotalUnchecked": [("anchor/node.go", "\tif c.RPCMaxRequests >= c.ServiceMaxConns {", "\tif false {")],
 }
 HEAVY_BODY_MUTANTS["introduceSmallBody"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveIntroduce)", "n.calls.Wrap(maxBlocksQuery, n.serveIntroduce)")]
 HEAVY_BODY_MUTANTS["anchorSetSmallBody"] = [("anchor/node.go", "n.calls.Wrap(maxTxBytes, n.serveAnchorSet)", "n.calls.Wrap(maxBlocksQuery, n.serveAnchorSet)")]

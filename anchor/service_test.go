@@ -83,12 +83,12 @@ func TestServiceConnsConfig(t *testing.T) {
 		{"a 64th of the total from one source", 1024, 16, ""},
 		{"fewer than 64 sources take every connection", 4095, 64, "service_max_conns 4095"},
 		{"per source as large as the total", 4096, 4096, "service_max_conns 4096"},
-		{"one connection leaves no room beside a waiting read", 1, 1, "invalid"},
-		{"per source above the total", 8, 9, "invalid"},
-		{"no connections", 0, 0, "invalid"},
-		{"no connections per source", 4096, 0, "invalid"},
-		{"negative total", -1, 1, "invalid"},
-		{"negative per source", 4096, -1, "invalid"},
+		{"one connection needs fewer than 64 sources", 1, 1, "service_max_conns 1 "},
+		{"per source above the total", 8, 9, "service_max_conns 8 "},
+		{"no connections", 0, 0, "service_max_conns_per_source 0 "},
+		{"no connections per source", 4096, 0, "service_max_conns_per_source 0 "},
+		{"negative total", -1, 1, "service_max_conns -1 "},
+		{"negative per source", 4096, -1, "service_max_conns_per_source -1 "},
 	} {
 		cfg := DefaultNodeConfig(t.TempDir())
 		if c.name == "defaults" && (cfg.ServiceMaxConns != c.total || cfg.ServiceSourceConns != c.perSource) {

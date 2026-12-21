@@ -112,14 +112,20 @@ func DefaultNodeConfig(home string) NodeConfig {
 }
 
 func (c *NodeConfig) Validate() error {
-	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.ServiceSourceConns < 1 || c.ServiceSourceConns > c.ServiceMaxConns || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
+	if _, ok := c.LogLevel.option(); !ok || c.Moniker == "" || c.P2P == "" || c.RPC == "" || c.Service == "" || c.ClockAlarmSeconds < 1 || c.PulseSeconds < 1 || c.ServiceTimeoutMS < 1 || c.ServiceHeaderMS < 1 || c.ServiceHeaderMS > c.ServiceTimeoutMS || c.TLSRenewHours < 1 || c.TLSRenewHours >= c.TLSLifetimeHours || c.TLSLifetimeHours > 8760 || c.CommitTimeoutMS < 1 || c.RedialSeconds < 1 || c.RedialSeconds > 3600 || c.MaxInboundPeers < 1 || c.MaxInboundPeers > maxInboundPeers || c.MaxIntroductions < 1 || c.MaxIntroductions > maxIntroductions || c.Reflect != "" && c.ReflectRate < 1 || c.SigCacheLog > fold.MaxCacheLog {
 		return ErrConfig
 	}
-	if c.RPCSourceRequests < 1 || c.RPCSourceRequests > c.RPCMaxRequests || c.RPCMaxRequests >= c.ServiceMaxConns {
-		return ErrConfig
+	if c.ServiceSourceConns < 1 {
+		return fmt.Errorf("%w: service_max_conns_per_source %d is below 1", ErrConfig, c.ServiceSourceConns)
 	}
 	if c.ServiceMaxConns/minSources < c.ServiceSourceConns {
 		return fmt.Errorf("%w: service_max_conns %d is below %d × service_max_conns_per_source (%d): fewer than %d sources could take every connection", ErrConfig, c.ServiceMaxConns, minSources, c.ServiceSourceConns, minSources)
+	}
+	if c.RPCSourceRequests < 1 {
+		return fmt.Errorf("%w: rpc_max_requests_per_source %d is below 1", ErrConfig, c.RPCSourceRequests)
+	}
+	if c.RPCMaxRequests >= c.ServiceMaxConns {
+		return fmt.Errorf("%w: rpc_max_requests %d is not below service_max_conns (%d)", ErrConfig, c.RPCMaxRequests, c.ServiceMaxConns)
 	}
 	if c.RPCMaxRequests/minSources < c.RPCSourceRequests {
 		return fmt.Errorf("%w: rpc_max_requests %d is below %d × rpc_max_requests_per_source (%d): fewer than %d sources could take every place", ErrConfig, c.RPCMaxRequests, minSources, c.RPCSourceRequests, minSources)
