@@ -15,6 +15,7 @@ import (
 	"github.com/crn4/writ/gate"
 	"github.com/crn4/writ/ledger"
 	"github.com/crn4/writ/roster"
+	"github.com/crn4/writ/state"
 )
 
 type LiveConfig struct {
@@ -30,6 +31,7 @@ type LiveConfig struct {
 	MaxStatus    int64
 	Check        time.Duration
 	Source       string
+	AnchorKeys   func(*state.State) ([]fresh.Anchor, error)
 	Ctx          context.Context
 	Log          *slog.Logger
 }
@@ -76,7 +78,11 @@ func (l *Live) Keys() ([]fresh.Anchor, error) {
 }
 
 func (l *Live) publish(trusted bool) error {
-	k, err := gate.Anchors(l.Ledger.State())
+	keys := l.Settings.AnchorKeys
+	if keys == nil {
+		keys = gate.Anchors
+	}
+	k, err := keys(l.Ledger.State())
 	if err != nil {
 		return err
 	}

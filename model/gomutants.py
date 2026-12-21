@@ -4776,6 +4776,11 @@ MUTANTS["joinOthersCountsSource"] = [("anchor/joinsnap.go", "\t\tif !slices.Cont
 MUTANTS["joinOthersFirstOnly"] = [("anchor/joinsnap.go", "\t\tif !slices.Contains(source, st.Key(a.Freshness).ID) {\n\t\t\tn++", "\t\tif len(source) == 0 || st.Key(a.Freshness).ID != source[0] {\n\t\t\tn++")]
 PACKAGES.update({n: "anchor:TestJoinedCountsTheAnchorsBesideTheSource$" for n in ("joinOthersCountsSource", "joinOthersFirstOnly")})
 
+MUTANTS["livePublishErrorDropped"] = [("agent/chain/live.go", "\tif err := l.publish(trusted); err != nil {\n\t\treturn fmt.Errorf(\"anchor keys: %w\", err)\n\t}\n", "\t_ = l.publish(trusted)\n")]
+MUTANTS["livePublishFailsQuietly"] = [("agent/chain/live.go", "\tk, err := keys(l.Ledger.State())\n\tif err != nil {\n\t\treturn err\n\t}\n", "\tk, err := keys(l.Ledger.State())\n\tif err != nil {\n\t\treturn nil\n\t}\n")]
+MUTANTS["livePublishFailureRostered"] = [("agent/chain/live.go", "\tif err := l.publish(trusted); err != nil {\n\t\treturn fmt.Errorf(\"anchor keys: %w\", err)\n\t}\n", "\tif err := l.publish(trusted); err != nil {\n\t\tl.rostered, l.unpinned = h, trusted\n\t\treturn fmt.Errorf(\"anchor keys: %w\", err)\n\t}\n")]
+PACKAGES.update({n: "agent/mobile:TestPhoneSettleReportsUnreadableAnchorKeys$" for n in ("livePublishErrorDropped", "livePublishFailsQuietly", "livePublishFailureRostered")})
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags

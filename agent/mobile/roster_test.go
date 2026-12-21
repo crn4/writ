@@ -33,6 +33,7 @@ import (
 	"github.com/crn4/writ/relay"
 	"github.com/crn4/writ/roster/rostertest"
 	"github.com/crn4/writ/sig"
+	"github.com/crn4/writ/state"
 	"golang.zx2c4.com/wireguard/conn"
 )
 
@@ -250,6 +251,32 @@ func TestPhoneSettleReportsAFailedRebuild(t *testing.T) {
 	c.Settings.MaxAnswer = answer
 	if err := c.settle(); err != nil || c.Roster() == before {
 		t.Fatalf("the change is not taken after the failure: %v", err)
+	}
+}
+
+func TestPhoneSettleReportsUnreadableAnchorKeys(t *testing.T) {
+	rc := rostertest.New(t, "a")
+	c := swapCore(t, rc, &bundle.Network{Anchors: []bundle.Entry{{URL: "https://198.51.100.1:26660"}}})
+	if err := c.settle(); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := c.Keys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadable := errors.New("unreadable anchor key")
+	c.Settings.AnchorKeys = func(*state.State) ([]fresh.Anchor, error) { return nil, unreadable }
+	rc.Upgrade(t, c.l)
+	if err := c.settle(); !errors.Is(err, unreadable) {
+		t.Fatalf("a settle whose anchor keys cannot be read: %v", err)
+	}
+	if after, err := c.Keys(); err != nil || len(after) != len(keys) || after[0].ID != keys[0].ID {
+		t.Fatalf("the anchor keys after a failed read: %v %v", after, err)
+	}
+	read := 0
+	c.Settings.AnchorKeys = func(st *state.State) ([]fresh.Anchor, error) { read++; return gate.Anchors(st) }
+	if err := c.settle(); err != nil || read == 0 {
+		t.Fatalf("the keys are not read again after the failure: read %d, %v", read, err)
 	}
 }
 
