@@ -4070,6 +4070,17 @@ PACKAGES.update({"agentTLSNeverExpires": "agent/chain:TestNode.*GatesTime", "age
 
 MUTANTS["layersLibraryUsesTerm"] = [("cli/qr/qr.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")]
 PACKAGES["layersLibraryUsesTerm"] = "internal/layers:TestLayers"
+LAYER_TEST_MUTANTS = {
+    "layersLibraryTestUsesTerm": [("cli/qr/qr_test.go", "package qr\n", "package qr\n\nimport _ \"golang.org/x/term\"\n")],
+    "layersCoreXTestUsesTerm": [("fold/vectors_test.go", "package fold_test\n", "package fold_test\n\nimport _ \"golang.org/x/term\"\n")],
+    "layersHelperUsesTerm": [("roster/rostertest/rostertest.go", "package rostertest\n", "package rostertest\n\nimport _ \"golang.org/x/term\"\n")],
+    "layersLibraryTestUsesCometBFT": [("fold/vectors_test.go", "package fold_test\n", "package fold_test\n\nimport _ \"github.com/cometbft/cometbft/types\"\n")],
+    "layersHelperTestUsesTerm": [("internal/opgen/largest_test.go", "package opgen\n", "package opgen\n\nimport _ \"golang.org/x/term\"\n")],
+    "layersRaceTestUsesTerm": [("snapshot/race_test.go", "package snapshot\n", "package snapshot\n\nimport _ \"golang.org/x/term\"\n")],
+    "layersFollowTestUsesWireGuard": [("follow/root_test.go", "package follow\n", "package follow\n\nimport _ \"golang.zx2c4.com/wireguard/conn\"\n")],
+}
+MUTANTS.update(LAYER_TEST_MUTANTS)
+PACKAGES.update({n: "internal/layers:TestLayers" for n in LAYER_TEST_MUTANTS})
 
 MUTANTS["phoneDataDirIdentity"] = [("agent/mobile/root.go", "\tidentityTag  = \"writ/phone-ledger\\x00\"", "\tidentityTag  = \"writ/phone-ledger-2\\x00\"")]
 MUTANTS["phoneDataDirRootVersion"] = [("agent/mobile/root.go", "\trootVersion  = 2\n", "\trootVersion  = 3\n")]

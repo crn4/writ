@@ -72,12 +72,22 @@ const allTags = "live,stand,nat,macstand,snapstand,retainshort,standunchecked"
 
 var listRuns = []struct{ goos, tags string }{
 	{"darwin", allTags}, {"linux", allTags}, {"android", allTags}, {"ios", allTags}, {"windows", allTags},
-	{"darwin", "testrulesnext"}, {"linux", "testrulesnext"},
+	{"darwin", "testrulesnext"}, {"linux", "testrulesnext"}, {"darwin", "race"}, {"linux", "race"},
 }
 
 type pkg struct {
 	path    string
 	imports []string
+	tests   []string
+}
+
+func add(to []string, from string) []string {
+	for _, i := range strings.Fields(from) {
+		if !slices.Contains(to, i) {
+			to = append(to, i)
+		}
+	}
+	return to
 }
 
 func list(t *testing.T, root string) []pkg {
@@ -86,7 +96,7 @@ func list(t *testing.T, root string) []pkg {
 	for _, run := range listRuns {
 		goos := run.goos
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", run.tags, "-f", "{{.ImportPath}} {{join .Imports \" \"}}", "./...")
+		cmd := exec.CommandContext(ctx, "go", "list", "-e", "-tags", run.tags, "-f", "{{.ImportPath}}|{{join .Imports \" \"}}|{{join .TestImports \" \"}} {{join .XTestImports \" \"}}", "./...")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=arm64", "CGO_ENABLED=1", "GOFLAGS=-p=1")
 		var stderr strings.Builder
@@ -97,17 +107,14 @@ func list(t *testing.T, root string) []pkg {
 			t.Fatalf("go list for %s, tags %s: %v\n%s", goos, run.tags, err, stderr.String())
 		}
 		for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-			f := strings.Fields(line)
-			if len(f) == 0 || f[0] != module && !strings.HasPrefix(f[0], module+"/") {
+			f := strings.Split(line, "|")
+			if len(f) != 3 || f[0] != module && !strings.HasPrefix(f[0], module+"/") {
 				continue
 			}
 			p := seen[f[0]]
 			p.path = f[0]
-			for _, i := range f[1:] {
-				if !slices.Contains(p.imports, i) {
-					p.imports = append(p.imports, i)
-				}
-			}
+			p.imports = add(p.imports, f[1])
+			p.tests = add(p.tests, f[2])
 			seen[f[0]] = p
 		}
 	}
@@ -165,8 +172,19 @@ func TestLayers(t *testing.T) {
 				t.Errorf("%s imports %s; only the anchor may use CometBFT", name, imp)
 			case strings.HasPrefix(imp, "golang.zx2c4.com/wireguard") && own < 6:
 				t.Errorf("%s (layer %d) imports %s; only applications use WireGuard", name, own, imp)
-			case own <= 5 && thirdParty(imp) && !slices.ContainsFunc(libraryModules, func(m string) bool { return imp == m || strings.HasPrefix(imp, m+"/") }):
-				t.Errorf("%s (layer %d) imports %s; the library layers use only %v besides the standard library", name, own, imp, libraryModules)
+			case (own <= 5 || slices.Contains(libraryHelpers, name)) && !library(imp, nil):
+				t.Errorf("%s (layer %d) imports %s; the library layers and %v use only %v besides the standard library", name, own, imp, libraryHelpers, libraryModules)
+			}
+		}
+		if own <= 5 || slices.Contains(libraryHelpers, name) {
+			for _, imp := range p.tests {
+				if more := libraryTests[name]; !library(imp, more) {
+					also := ""
+					if len(more) > 0 {
+						also = ", and the tests of " + name + " also " + strings.Join(more, ", ")
+					}
+					t.Errorf("the tests of %s (layer %d) import %s; the library layers and %v use only %v besides the standard library%s", name, own, imp, libraryHelpers, libraryModules, also)
+				}
 			}
 		}
 	}
@@ -197,6 +215,15 @@ func TestLayers(t *testing.T) {
 }
 
 var libraryModules = []string{"filippo.io/edwards25519", "github.com/hdevalence/ed25519consensus", "github.com/oasisprotocol/curve25519-voi", "golang.org/x/crypto", "golang.org/x/sys"}
+
+var libraryHelpers = []string{"internal/opgen", "internal/tmpbin", "internal/layers", "roster/rostertest"}
+
+var libraryTests = map[string][]string{"follow": {"github.com/cometbft/cometbft"}}
+
+func library(imp string, more []string) bool {
+	in := func(m string) bool { return imp == m || strings.HasPrefix(imp, m+"/") }
+	return imp == module || strings.HasPrefix(imp, module+"/") || !thirdParty(imp) || slices.ContainsFunc(libraryModules, in) || slices.ContainsFunc(more, in)
+}
 
 func thirdParty(imp string) bool {
 	first, _, _ := strings.Cut(imp, "/")
