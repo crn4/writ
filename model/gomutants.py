@@ -393,6 +393,15 @@ MUTANTS = {
     "reachRoamedNoProbe": [("agent/reach/reach.go", "s.probe = b.probe || !kept && s.cur >= s.n && s.n > 0\n", "s.probe = b.probe || !kept && s.cur >= s.n && s.n > 0 && !b.roamed\n")],
     "reachRoamedFreshSet": [("agent/reach/reach.go", "\t\t\ts.cur, s.trying, s.set = s.n, b.trying, b.set\n", "\t\t\ts.cur, s.trying, s.set = s.n, b.trying, w.cfg.Now()\n")],
     "reachRelayLosesCursor": [("agent/reach/reach.go", "if ok && b.cur >= b.n {", "if false && ok && b.cur >= b.n {")],
+    "reflexHoldNone": [("agent/run/reflexive.go", "\tif reflectors > 0 && h.addr.IsValid() && h.quiet < hold &&", "\tif false && h.addr.IsValid() && h.quiet < hold &&")],
+    "reflexHoldForever": [("agent/run/reflexive.go", " && h.quiet < hold && ", " && ")],
+    "reflexHoldOverAnswer": [("agent/run/reflexive.go", "slices.ContainsFunc(got, netip.AddrPort.IsValid) {", "slices.ContainsFunc(got, netip.AddrPort.IsValid) && !h.addr.IsValid() {")],
+    "reflexHoldFirstInterfaces": [("agent/run/reflexive.go", "\t\th.ifcs = append(h.ifcs[:0], ifcs...)\n", "\t\tif len(h.ifcs) == 0 {\n\t\t\th.ifcs = append(h.ifcs[:0], ifcs...)\n\t\t}\n")],
+    "reflexHoldNoMajorityKeeps": [("agent/run/reflexive.go", "\t\th.addr, h.quiet = refl, 0\n", "\t\tif refl.IsValid() || sym {\n\t\t\th.addr = refl\n\t\t}\n\t\th.quiet = 0\n")],
+    "reflexHoldWithoutReflectors": [("agent/run/reflexive.go", "\tif reflectors > 0 && h.addr.IsValid()", "\tif h.addr.IsValid()")],
+    "configReflexHoldOff": [("agent/config/config.go", "ReflexHold: 2,", "ReflexHold: 0,")],
+    "configReflexHoldBounds": [("agent/config/config.go", "c.Endpoints.ReflexHold < 0, c.Endpoints.ReflexHold > 8,", "c.Endpoints.ReflexHold < 1, c.Endpoints.ReflexHold > 7,")],
+    "reflexHoldAcrossInterfaces": [("agent/run/reflexive.go", " && slices.EqualFunc(h.ifcs, ifcs, sameInterface) {", " {")],
     "tunnelAnyEndpoint": [("agent/tunnel/tunnel.go", "\treturn err == nil && !strings.ContainsAny(e, \"\\n=\")\n", "\treturn len(e) >= 0 || err == nil\n")],
     "runNoRegister": [("agent/run/run.go", "\t\t\toffer(rounds, a.relayList())\n", "")],
     "runRegisterNoWake": [("agent/run/register.go", "\t\tcase <-wake.C:\n\t\t\tstart(r.due(time.Now()))\n", "\t\tcase <-wake.C:\n")],
@@ -436,7 +445,7 @@ MUTANTS = {
     "reflexRelayAnyVia": [("agent/reflex/relay.go", "\te, ok := (*m)[relayKey{unmap(source(*ep)), *id}]\n", "\tvar e *relayEndpoint\n\tok = false\n\tfor k, x := range *m {\n\t\tif k.peer == *id {\n\t\t\te, ok = x, true\n\t\t}\n\t}\n")],
     "reachReflexiveIgnored": [("agent/reach/reach.go", "\tif l.Reflexive.IsValid() {\n\t\tadd(l.Reflexive)", "\tif false {\n\t\tadd(l.Reflexive)")],
     "reachReflexiveUnchecked": [("agent/reach/reach.go", "\t\tadd(l.Reflexive)", "\t\tout = append(out, l.Reflexive)")],
-    "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}", "local := reach.Local{Interfaces: ifcs}")],
+    "runNoReflexive": [("agent/run/run.go", "local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx, ifcs)}", "local := reach.Local{Interfaces: ifcs}")],
     "reachPublishBlocks": [("agent/reach/reach.go", "\tb := r.Append(nil)\n\tctx, cancel := context.WithTimeout(ctx, w.cfg.Timeout)\n\tdefer cancel()\n", "\tb := r.Append(nil)\n")],
     "reachSeqVolatile": [("agent/reach/reach.go", "\tif err := osfile.WriteAtomic(s.path, []byte(strconv.FormatUint(s.next, 10)), 0o600); err != nil {", "\tif err := osfile.WriteAtomic(s.path+\".lost\", []byte(strconv.FormatUint(s.next, 10)), 0o600); err != nil {")],
     "assignSkipped": [("agent/run/run.go", "\tif t.assign != nil && !t.v6 {", "\tif false && t.assign != nil && !t.v6 {")],
@@ -767,6 +776,8 @@ PACKAGES.update({name: "./relay/" for name in ("relayAnySize", "relayAnyType", "
 PACKAGES.update({name: "./probe/" for name in ("probeNoPadding", "probeNoMagic")})
 PACKAGES.update({name: "agent/reflex:Test.*" for name in ("reflexNoHello", "reflexRelayOwnMax", "pingNoTime", "reflexRelayAnyVia", "reflexRelayAnySender", "reflexRelayNoHeader", "reflexRelayKeepsHeader", "reflexPassesJunk", "reflexRegisterAnyAck", "pingAnyTarget", "pingNoVerify", "pingNoRate")})
 PACKAGES.update({name: "agent/reach:Test.*" for name in ("reachIgnoresRoaming", "reachDirectNoForce", "reachLeavesRelayPlaceholder", "reachNoRetryAfterRecord", "reachRetryEveryRecord", "reachProbesEveryRelayed", "reachLearnedKeepsProbe", "reachRelayDropsTrying", "reachKnownBornSwitched", "reachKnownStubSwitched", "reachSyncOwnClock", "reachSyncNotAppliedRotate", "reachSyncNotAppliedRound", "reachSyncNotAppliedRelayed", "reachSyncNotAppliedDirect", "reachCountsEarlyHandshake", "reachFirstTickBlind", "reachWallClockEveryTick", "reachNoTick", "reachDirectAnyAddr", "reachNoRelayForSilent", "reachRelayLosesCursor", "reachSwitchExact", "reachAdvanceBlankTrying", "reachDeadTooShort", "reachEarlyApplyStubs", "reachRoamedToFirstAddr", "reachRoamedNoProbe", "reachRoamedFreshSet")})
+PACKAGES.update({name: "agent/run:TestReflexiveHold" for name in ("reflexHoldNone", "reflexHoldForever", "reflexHoldOverAnswer", "reflexHoldAcrossInterfaces", "reflexHoldFirstInterfaces", "reflexHoldNoMajorityKeeps", "reflexHoldWithoutReflectors")})
+PACKAGES.update({name: "agent/config:Test.*" for name in ("configReflexHoldOff", "configReflexHoldBounds")})
 PACKAGES.update({"tunnelAnyEndpoint": "agent/tunnel:TestForged.*", "runNoRegister": "agent/run:TestAgentsThroughRelay", "runNoRegisterRetry": "agent/run:Test(Registration|DeadRelay).*", "runRoundIgnoresGap": "agent/run:TestRoundWaits.*", "runRegisterNoWake": "agent/run:TestRegistration.*", "reachAdvanceBlankTrying": "agent/reach:TestCircleStep", "runRegisterNoRearm": "agent/run:TestRegistration.*", "runGapDropsRound": "agent/run:TestRoundWaits.*", "runRegisterRetryNoBackoff": "agent/run:Test(Registration|DeadRelay).*", "runRegisterAfterLeaving": "agent/run:Test(Registration|DeadRelay).*", "runRegisterRestartsInFlight": "agent/run:Test(Registration|DeadRelay).*", "runNoProbeAfterRound": "agent/run:TestAgentsThroughRelay"})
 PACKAGES.update({name: "agent/netwatch:Test.*" for name in ("netwatchNoClose", "netwatchNoCoalesce", "netwatchAnyMessage", "netwatchAnyRoute")})
 PACKAGES.update({"daemonRetryWhileBehind": "agent/daemon:TestDaemon", "configPerPeerAboveCapacity": "agent/config:Test.*", "gateRetriesEveryTick": "gate:Test.*", "configCapacityPow2": "agent/config:Test.*", "reflexKeepAll": "agent/reflex:Test.*"})

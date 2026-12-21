@@ -19,7 +19,7 @@ func moves(ms []move, from time.Time) string {
 
 func TestNATRenumberUnderALiveSession(t *testing.T) {
 	st := natStand(t)
-	const limit = 60 * time.Second
+	const limit = 5 * time.Second
 	a, b := newSite(t, "s0", 31, portRestricted, false), newSite(t, "t0", 32, portRestricted, false)
 	cli, srv := natNode(t, st.c, st.gen, st.via), natNode(t, st.c, st.gen, st.via)
 	srvChild := spawn(t, srv, "h"+b.name, "")

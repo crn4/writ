@@ -83,6 +83,7 @@ type Agent struct {
 	relays  atomic.Pointer[[]netip.AddrPort]
 	moved   chan struct{}
 	sym     atomic.Bool
+	held    reflexHold
 	relayed atomic.Int32
 	plane
 	bound   boundState
@@ -488,7 +489,7 @@ func (a *Agent) endpoints(ctx context.Context) {
 			a.bind.SetPeers(peers)
 			a.bind.KeepRelays(peers.Keys)
 			offer(rounds, a.relayList())
-			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx)}
+			local := reach.Local{Interfaces: ifcs, Reflexive: a.reflexive(ctx, ifcs)}
 			err := a.reach.Round(ctx, &snap, &local)
 			if err != nil {
 				a.log.Warn("endpoints", "err", err)
@@ -662,18 +663,15 @@ func (a *Agent) retryDirect(ctx context.Context, snap *reach.Snapshot, retries [
 	}
 }
 
-func (a *Agent) reflexive(ctx context.Context) netip.AddrPort {
+func (a *Agent) reflexive(ctx context.Context, ifcs []reach.Interface) netip.AddrPort {
 	reflect := a.reflectors()
-	if len(reflect) == 0 {
-		return netip.AddrPort{}
-	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(a.cfg.Endpoints.Probe))
 	defer cancel()
 	got, err := a.bind.Probe(ctx, reflect)
 	if err != nil {
 		a.log.Debug("reflexive address", "err", err)
 	}
-	refl, sym := reflex.Classify(got)
+	refl, sym := a.held.next(len(reflect), got, ifcs, a.cfg.Endpoints.ReflexHold)
 	if a.sym.Swap(sym) != sym {
 		a.log.Info("address mapping", "symmetric", sym)
 	}

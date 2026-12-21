@@ -44,7 +44,7 @@ func TestLoad(t *testing.T) {
 		time.Duration(c.Pool.CookieRotate) != 2*time.Minute || time.Duration(c.Pool.Idle) != 5*time.Minute || c.Pool.Buckets != 256 ||
 		c.Pool.Deny != 16*c.Pool.MaxMembers || c.Pool.QueueShare != 4 || c.Pool.SourceFloor != 1 ||
 		time.Duration(c.Light.StrandedPause) != 5*time.Minute || time.Duration(c.Light.StrandedPauseMax) != 4*time.Hour ||
-		time.Duration(c.Filter.IdleTCPClosed) != 2*time.Minute {
+		time.Duration(c.Filter.IdleTCPClosed) != 2*time.Minute || c.Endpoints.ReflexHold != 2 {
 		t.Fatalf("%+v", c)
 	}
 	refl, err := c.Reflectors()
@@ -70,6 +70,15 @@ func TestLoadKeepsAShortTCPIdle(t *testing.T) {
 	for _, filter := range []string{`"filter": {"idle_tcp": "1m"}`, `"filter": {"idle_tcp": "119s", "idle_tcp_closed": "1h"}`} {
 		if _, err := Load(write(t, strings.Replace(sample, `"tunnel": {`, filter+`, "tunnel": {`, 1))); err != nil {
 			t.Fatalf("%s: %v", filter, err)
+		}
+	}
+}
+
+func TestLoadReflexiveHoldBounds(t *testing.T) {
+	for _, hold := range []int{0, 8} {
+		c, err := Load(write(t, strings.Replace(sample, `"endpoints": {`, fmt.Sprintf(`"endpoints": {"reflexive_hold": %d, `, hold), 1)))
+		if err != nil || c.Endpoints.ReflexHold != hold {
+			t.Fatalf("reflexive_hold %d: %v", hold, err)
 		}
 	}
 }
@@ -109,6 +118,8 @@ func TestLoadRefuses(t *testing.T) {
 		{"reflector unspecified", `"reflect": "10.0.0.1:26670"`, `"reflect": "0.0.0.0:26670"`},
 		{"reflector port 0", `"reflect": "10.0.0.1:26670"`, `"reflect": "10.0.0.1:0"`},
 		{"switch below the handshake retry", `"endpoints": {`, `"endpoints": {"switch": "7s", `},
+		{"a negative reflexive hold", `"endpoints": {`, `"endpoints": {"reflexive_hold": -1, `},
+		{"a reflexive hold above 8 rounds", `"endpoints": {`, `"endpoints": {"reflexive_hold": 9, `},
 		{"session shorter than WireGuard's", `"endpoints": {`, `"endpoints": {"session": "185s", `},
 		{"no endpoint interval", `"endpoints": {`, `"endpoints": {"interval": "0s", `},
 		{"no gap between endpoint rounds", `"endpoints": {`, `"endpoints": {"round_gap": "0s", `},

@@ -9,7 +9,7 @@ variant_tags="retainshort testrulesnext standunchecked"
 limit_unit=1800
 limit_live=900
 limit_stand=5400
-limit_nat=1500
+limit_nat=2400
 limit_snapstand=1800
 
 notrun='
