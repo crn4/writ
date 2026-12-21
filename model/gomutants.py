@@ -4245,6 +4245,13 @@ PACKAGES["cmdWallClockTLS"] = "internal/layers:TestNodesCheckAnchorsOnTheGatesCl
 
 MUTANTS["relayLinksPlan"] = [("cmd/writ-relay/main.go", "\t\"github.com/crn4/writ/agent/relayd\"\n", "\t\"github.com/crn4/writ/agent/relayd\"\n\t_ \"github.com/crn4/writ/agent/nodeplan\"\n")]
 PACKAGES["relayLinksPlan"] = "internal/layers:TestRelayLinksNoNodePlan"
+LARGEST_MUTANTS = {
+    "largestShortLabels": [("internal/opgen/largest.go", "\treturn s + strings.Repeat(\"a\", codec.MaxLabelSize-len(s))", "\treturn s + strings.Repeat(\"a\", codec.MaxLabelSize-1-len(s))")],
+    "largestShortList": [("internal/opgen/largest.go", "\titems := make([]op.Path, lim.MaxList)", "\titems := make([]op.Path, lim.MaxList-1)")],
+    "largestNoTag": [("internal/opgen/largest.go", "\t\tenvelope(\"tag\", op.KindAssert, ", "\t\tenvelope(\"tag\", op.KindRetire, ")],
+}
+MUTANTS.update(LARGEST_MUTANTS)
+PACKAGES.update({n: "internal/opgen:TestLargestOperations$" for n in LARGEST_MUTANTS})
 
 MUTANTS["loaderRootTwice"] = [("state/restore.go", " || slices.Contains(c.RootKeys[:i], k) {", " || false && slices.Contains(c.RootKeys[:i], k) {")]
 MUTANTS["loaderRootMinority"] = [("state/restore.go", "t > uint64(n) || !RootThreshold(uint8(t), int(n)) {", "t > uint64(n) {")]

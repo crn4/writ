@@ -1000,7 +1000,7 @@ func (a *scaleAnchor) bigEnrolls(n int) [][]byte {
 		labels := []string{"t1"}
 		for d := 1; d < lim.MaxPathDepth; d++ {
 			l := fmt.Sprintf("l%d-%d-", i, d)
-			labels = append(labels, l+strings.Repeat("a", 63-len(l)))
+			labels = append(labels, l+strings.Repeat("a", codec.MaxLabelSize-len(l)))
 		}
 		items[i] = mustPath(t, labels...)
 	}

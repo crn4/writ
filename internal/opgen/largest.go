@@ -138,6 +138,7 @@ func Largest(lim op.Limits) []Sized {
 		envelope("allow", op.KindAssert, op.Body{Assert: op.Assert{Fact: op.Fact{Kind: op.FactAllow,
 			Source: op.Tag{Path: largestPath(1<<21, lim.MaxPathDepth)}, Destination: op.Tag{Path: largestPath(1<<22, lim.MaxPathDepth)},
 			Ports: must(op.NewPortRanges(ports...)), Prefixes: largestPrefixes(lim.MaxList)}}}),
+		envelope("tag", op.KindAssert, op.Body{Assert: op.Assert{Fact: op.Fact{Kind: op.FactTag, Node: largestFact(1 << 27), Tag: largestPath(1<<27, lim.MaxPathDepth)}}}),
 		envelope("route", op.KindAssert, op.Body{Assert: op.Assert{Fact: op.Fact{Kind: op.FactRoute, Node: largestFact(1 << 25),
 			Prefixes: largestPrefixes(lim.MaxList), DNS: must(op.NewAddresses(dns...))}}}),
 		envelope("retract", op.KindRetract, op.Body{Retract: op.Retract{Facts: must(op.NewFactRefs(facts...))}}),
