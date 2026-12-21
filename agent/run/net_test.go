@@ -28,6 +28,7 @@ import (
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
 	"github.com/crn4/writ/agent/netcfg"
+	"github.com/crn4/writ/agent/reach"
 	"github.com/crn4/writ/agent/relayd"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/dataplane"
@@ -40,6 +41,7 @@ import (
 	"github.com/crn4/writ/roster"
 	"github.com/crn4/writ/sig"
 	"golang.zx2c4.com/wireguard/conn"
+	"golang.zx2c4.com/wireguard/device"
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
@@ -828,6 +830,11 @@ func TestAgentsThroughRelay(t *testing.T) {
 	c.Submit(0, c.Sign(&grant, true, &ad.key))
 	gen := writeGenesis(t, &c.G)
 	via := startRelay(t, c, gen, "127.0.0.1")
+	var ifcs atomic.Pointer[[]reach.Interface]
+	ifcs.Store(&[]reach.Interface{})
+	prev := listInterfaces
+	listInterfaces = func() ([]reach.Interface, error) { return *ifcs.Load(), nil }
+	t.Cleanup(func() { listInterfaces = prev })
 	srv, cli := newNode(t, c, gen), newNode(t, c, gen)
 	for _, n := range []*node{srv, cli} {
 		for i := range n.cfg.Anchors {
@@ -836,9 +843,10 @@ func TestAgentsThroughRelay(t *testing.T) {
 		n.cfg.Anchors[0].Relay = via.String()
 		n.cfg.Endpoints.Advertise, n.cfg.Endpoints.Discover = nil, false
 	}
+	srv.cfg.Endpoints.Discover = true
 	cli.cfg.Endpoints.Direct = config.Duration(time.Hour)
 	srv.start()
-	defer func() { srv.stop() }()
+	defer srv.stop()
 	cli.start()
 	defer cli.stop()
 	within(t, 60*time.Second, "fresh", func() bool { return srv.status().Fresh && cli.status().Fresh })
@@ -873,11 +881,20 @@ func TestAgentsThroughRelay(t *testing.T) {
 	if !relayed() {
 		t.Fatal("the client reached the server without its address")
 	}
-	srv.stop()
-	srv.cfg.Endpoints.Advertise = []string{netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), srv.cfg.Tunnel.ListenPort).String()}
-	srv.parent = &fakeParent{udp: make(chan netip.AddrPort, 1)}
-	srv.start()
-	srv.serve(22)
+	settled := func(n *node) bool {
+		st, err := n.agent.tun.Stats(nil)
+		if err != nil || len(st) == 0 {
+			return false
+		}
+		for _, x := range st {
+			if x.Last.IsZero() || time.Since(x.Last) <= device.RekeyTimeout+time.Second {
+				return false
+			}
+		}
+		return true
+	}
+	within(t, 30*time.Second, "both sides past the rekey timeout since their last handshake", func() bool { return settled(cli) && settled(srv) })
+	ifcs.Store(&[]reach.Interface{{Name: "en7", Up: true, Addrs: []netip.Addr{netip.MustParseAddr("127.0.0.1")}}})
 	within(t, 40*time.Second, "a direct path as soon as the server's address is learned", func() bool { return !relayed() })
 	within(t, 30*time.Second, "flow on the direct path", func() bool { return cli.reaches(srv, 22) && !relayed() })
 }
