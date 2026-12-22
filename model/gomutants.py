@@ -671,6 +671,7 @@ MUTANTS.update({
     "cliGateAnyBound": [("cli/chain.go", "\t\tdefault:\n\t\t\tready[bound] = true\n", "\t\tdefault:\n\t\t\t_ = bound\n\t\t\tfor _, a := range set {\n\t\t\t\tready[a.ID] = true\n\t\t\t}\n")],
     "cliUpgradeOpAt": [("cli/ops.go", "op.Upgrade{Version: *version, At: t}", "op.Upgrade{Version: *version, At: t + 1}")],
     "cliSubmitNoRegate": [("cli/chain.go", "\t\t\t\terr = e.anchorsImplement(l, p.d.Op.Body.Upgrade.Version)", "\t\t\t\terr = nil")],
+    "cliUpgradeNoLead": [("cli/ops.go", "\t\tif t < now+upgradeMinLead || t > now+upgradeMaxLead {", "\t\tif t > now+upgradeMaxLead {")],
     "cliSubmitNoLead": [("cli/chain.go", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now()+upgradeMinLead {", "\t\t\tif p.d.Op.Body.Upgrade.At >= e.Now() {")],
     "agentNoHoldOnRules": [("agent/run/run.go", "\tif follow.Holds(err) {\n\t\ta.log.Error(", "\tif follow.Holds(err) && false {\n\t\ta.log.Error(")],
     "relayNoHoldOnRules": [("agent/relayd/run.go", "\tif follow.Holds(err) {\n\t\tr.log.Error(", "\tif follow.Holds(err) && false {\n\t\tr.log.Error(")],
@@ -695,7 +696,7 @@ MUTANTS.update({
 })
 PACKAGES.update({name: "./ledger/" for name in ("ledgerFollowBreaksOnRules", "ledgerApplyAtBreaksOnRules", "ledgerTickBreaksOnRules")})
 PACKAGES.update({name: "follow:TestUpgrade.*|TestBootStops.*" for name in ("followApplyAsDiverged", "followTickRaw", "bootTriesEveryAnchorOnRules")})
-PACKAGES.update({name: "./cli/" for name in ("cliGateNoVerify", "cliGateAnyBound", "cliUpgradeOpAt", "cliSubmitNoRegate", "cliSubmitNoLead")})
+PACKAGES.update({name: "./cli/" for name in ("cliGateNoVerify", "cliGateAnyBound", "cliUpgradeOpAt", "cliSubmitNoRegate", "cliSubmitNoLead", "cliUpgradeNoLead")})
 PACKAGES["agentNoHoldOnRules"] = "agent/run:TestUpgradeHolds.*"
 PACKAGES["relayNoHoldOnRules"] = "agent/relayd:TestUpgradeHolds.*"
 PACKAGES["memberNoHoldOnRules"] = "agent/run:TestUpgradeHoldsAPoolMember.*"
@@ -4687,6 +4688,10 @@ RULES2_STAND_MUTANTS = {
     "budgetAnyVersionStand": RULES2_MUTANTS["budgetAnyVersion"],
     "budgetOffByOneStand": RULES2_MUTANTS["budgetOffByOne"],
     "standChecksEveryOperation": [("anchor/unchecked_stand.go", "const uncheckedTxs = true", "const uncheckedTxs = false")],
+    "cliUpgradeOpAtStand": MUTANTS["cliUpgradeOpAt"],
+    "cliSubmitNoLeadStand": MUTANTS["cliSubmitNoLead"],
+    "cliUpgradeNoLeadStand": MUTANTS["cliUpgradeNoLead"],
+    "cliNotAfterPastWindowStand": [("cli/ops.go", "\t\tb.o.NotAfter -= notAfterMargin\n", "\t\tb.o.NotAfter += notAfterMargin\n")],
 }
 MUTANTS.update(RULES2_STAND_MUTANTS)
 PACKAGES.update({n: "agent/chain:TestRulesTwoUpgradeOnAnAnchorNetwork@stand" for n in RULES2_STAND_MUTANTS})

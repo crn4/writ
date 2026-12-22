@@ -7,20 +7,31 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
+	cmtcfg "github.com/cometbft/cometbft/config"
 	rpchttp "github.com/cometbft/cometbft/rpc/client/http"
 
+	"github.com/crn4/writ/agent/clichain"
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
+	"github.com/crn4/writ/cli"
+	cliconfig "github.com/crn4/writ/cli/config"
+	"github.com/crn4/writ/cli/queue"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
+	"github.com/crn4/writ/keyfile"
 	"github.com/crn4/writ/op"
 	"github.com/crn4/writ/params"
 	"github.com/crn4/writ/sig"
@@ -30,6 +41,7 @@ const (
 	rules2Daily   = 3
 	rules2Nodes   = 2
 	rules2Lead    = 75
+	rules2Slack   = 60
 	rules2Margin  = 15
 	rules2Checked = 3
 )
@@ -383,6 +395,138 @@ func (s *rules2Stand) blockTime(h int64) uint64 {
 	return uint64(b.Block.Time.Unix())
 }
 
+type rules2CLI struct {
+	t   *testing.T
+	e   *cli.Env
+	out bytes.Buffer
+	now uint64
+}
+
+var rules2Applied = regexp.MustCompile(`root:2 applied in block (\d+)`)
+
+func newRules2CLI(t *testing.T, root *sig.PrivateKey) *rules2CLI {
+	t.Helper()
+	c := cliconfig.Default(t.TempDir())
+	c.KDF = keyfile.KDF{Time: 1, MemoryKiB: 8 << 10, Threads: 1}
+	o := &rules2CLI{t: t}
+	o.e = &cli.Env{Config: c, Out: &o.out, Rand: rand.Reader, Now: func() uint64 { return o.now },
+		Passphrase: func(string, bool) ([]byte, error) { return []byte("pw"), nil }, Chain: clichain.New()}
+	b, err := keyfile.Seal(root, []byte("pw"), c.KDF, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(c.Keys(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := keyfile.Write(filepath.Join(c.Keys(), "owner.key"), b); err != nil {
+		t.Fatal(err)
+	}
+	return o
+}
+
+func (o *rules2CLI) exec(now uint64, args ...string) (string, error) {
+	o.now = now
+	o.out.Reset()
+	err := cli.Run(o.e, args)
+	out := o.out.String()
+	o.t.Logf("writ %s (clock %d):\n%s", strings.Join(args, " "), now, out)
+	return out, err
+}
+
+func (o *rules2CLI) must(now uint64, args ...string) string {
+	o.t.Helper()
+	out, err := o.exec(now, args...)
+	if err != nil {
+		o.t.Fatalf("writ %s: %v", strings.Join(args, " "), err)
+	}
+	return out
+}
+
+func (o *rules2CLI) queued() []string {
+	o.t.Helper()
+	q := queue.New(o.e.Config.Queue())
+	cs, err := q.Counters(op.KeyID{})
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	out := make([]string, len(cs))
+	for i, c := range cs {
+		out[i] = strconv.FormatUint(c, 10)
+	}
+	return out
+}
+
+func (o *rules2CLI) envelope(name string) ([]byte, op.Op) {
+	o.t.Helper()
+	lim := params.Default().Limits
+	d, err := queue.New(o.e.Config.Queue()).Get(op.KeyID{}, name, &lim)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	tx, err := d.AppendEnvelope(nil, 1)
+	if err != nil {
+		o.t.Fatal(err)
+	}
+	return tx, d.Op
+}
+
+func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64) int64 {
+	s.T.Helper()
+	wall := func() uint64 { return uint64(time.Now().Unix()) }
+	at := []string{"op", "upgrade", "-as", "root", "-version", "2", "-at", fmt.Sprintf("@%d", T)}
+	if _, err := o.exec(wall(), at...); !errors.Is(err, cli.ErrValue) || !strings.Contains(err.Error(), "1 to 29 days") {
+		s.T.Fatalf("writ op upgrade with T %d s ahead of the operator's clock: %v, want the lead refused", T-wall(), err)
+	}
+	if q := o.queued(); len(q) != 0 {
+		s.T.Fatalf("a refused Upgrade was queued: %v", q)
+	}
+	clock := T - params.Day - rules2Slack
+	if out := o.must(clock, at...); !strings.Contains(out, "queued root:2\n") {
+		s.T.Fatalf("writ op upgrade queued no root:2:\n%s", out)
+	}
+	o.must(clock, "sign", "root:2", "-key", "owner")
+	tx, got := o.envelope("2")
+	want := op.Upgrade{Version: 2, At: T}
+	if got.Kind != op.KindUpgrade || got.Body.Upgrade != want || got.Counter != 2 || !got.Author.IsRoot() || string(got.ChainID) != anchortest.NetChain {
+		s.T.Fatalf("the CLI's draft: kind %v counter %d chain %q, %+v; want an Upgrade %+v by the root, counter 2 on %q",
+			got.Kind, got.Counter, got.ChainID, got.Body.Upgrade, want, anchortest.NetChain)
+	}
+
+	if out := o.must(wall(), "chain", "submit"); !strings.Contains(out, "not sent") || !strings.Contains(out, "less than a day ahead") {
+		s.T.Fatalf("writ chain submit with T %d s ahead of the operator's clock did not hold the Upgrade:\n%s", T-wall(), out)
+	}
+	if q := o.queued(); len(q) != 1 || q[0] != "2" {
+		s.T.Fatalf("the held Upgrade left the queue: %v", q)
+	}
+	altered := bytes.Clone(tx)
+	altered[len(altered)-1] ^= 1
+	if res := s.submit(rules2Checked, altered); res.check == 0 {
+		s.T.Fatalf("the CLI's Upgrade with its last byte altered: %s took it at CheckTx (block %d, code %d)", s.Names[rules2Checked], res.height, res.code)
+	}
+
+	out := o.must(clock, "chain", "submit")
+	m := rules2Applied.FindStringSubmatch(out)
+	if m == nil {
+		s.T.Fatalf("writ chain submit did not apply root:2:\n%s", out)
+	}
+	h, err := strconv.ParseInt(m[1], 10, 64)
+	if err != nil {
+		s.T.Fatal(err)
+	}
+	s.sameAfter("the CLI's Upgrade", h)
+	hash := sha256.Sum256(tx)
+	for i := range s.Anchors {
+		if code, log := s.verdict(i, h, hash); code != 0 {
+			s.T.Fatalf("%s: the CLI's Upgrade in block %d: code %d %q", s.Names[i], h, code, log)
+		}
+	}
+	if q := o.queued(); len(q) != 0 {
+		s.T.Fatalf("the applied Upgrade stays queued: %v", q)
+	}
+	s.sent = append(s.sent, rules2Sent{what: "the CLI's Upgrade to rules 2", height: h, hash: hash})
+	return h
+}
+
 func awayFromMidnight(t *testing.T, need time.Duration) {
 	now := time.Now().UTC()
 	next := now.Truncate(24 * time.Hour).Add(24 * time.Hour)
@@ -431,13 +575,16 @@ func TestRulesTwoUpgradeOnAnAnchorNetwork(t *testing.T) {
 		}
 	}
 
-	const eraCounter, upgradeCounter, largeBefore, largeAfter = 1, 2, 3, 4
+	const eraCounter, largeBefore, largeAfter = 1, 3, 4
 	s.inBlock(rules2Checked, "the admin's era", s.era(eraCounter), nil, false)
-	T := uint64(time.Now().Unix()) + rules2Lead
-	up := op.Op{Counter: upgradeCounter, Kind: op.KindUpgrade}
-	up.Body.Upgrade = op.Upgrade{Version: 2, At: T}
-	hUp := s.inBlock(rules2Checked, "the Upgrade to rules 2", s.sign(&up, true), nil, false)
-	s.sameAfter("the Upgrade", hUp)
+	o := newRules2CLI(t, &s.Root)
+	cc := cmtcfg.DefaultConfig()
+	cc.SetRoot(checked.Home)
+	o.must(uint64(time.Now().Unix()), "chain", "init", "-genesis", cc.GenesisFile(), "-rpc", checked.URL())
+	began := time.Now()
+	T := uint64(began.Unix()) + rules2Lead
+	hUp := s.upgradeByCLI(o, T)
+	t.Logf("the CLI drafted, signed and submitted the Upgrade with T %d in %v; %d s left to T", T, time.Since(began).Round(time.Millisecond), int64(T)-time.Now().Unix())
 
 	counter := uint64(1)
 	before := s.budget(&counter, eraCounter, false, time.Unix(int64(T)-rules2Margin, 0))
