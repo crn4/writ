@@ -81,3 +81,5 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gvisor.dev/gvisor v0.0.0-20250503011706-39ed1f5ac29c // indirect
 )
+
+replace golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee => github.com/crn4/wireguard-go v0.0.0-20261222093441-971562f797a1
