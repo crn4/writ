@@ -2064,6 +2064,7 @@ ADMIT_MUTANTS = {
     'runNoStealthHook': [('agent/run/run.go', '\tdeps.Receive = receive\n', '\tdeps.Receive = func(bool) { receive(true) }\n')],
     'noExpiry': [('agent/members/members.go', 'r.remove(func(e *entry) bool { return now >= e.m.NotAfter }, "expired")', 'r.remove(func(e *entry) bool { return now >= e.m.NotAfter && false }, "expired")')],
     'keepExpiredOnRebuild': [('agent/members/members.go', '\tr.expire(unix(r.deps.Now()))\n\tr.remove(func(e *entry) bool { return !r.keep(', '\tr.remove(func(e *entry) bool { return !r.keep(')],
+    'expiredLoggedRevoked': [('agent/members/members.go', '\tr.expire(unix(r.deps.Now()))\n\tr.remove(func(e *entry) bool { return !r.keep(', '\tr.remove(func(e *entry) bool { return unix(r.deps.Now()) >= e.m.NotAfter }, "revoked")\n\tr.remove(func(e *entry) bool { return !r.keep(')],
     'keepOnRetire': [('agent/members/members.go', '\t\ts.HolderInForce(e.m.Pool, t.Time()) && !s.Node(v.Self).Personal', '\t\t!s.Node(v.Self).Personal')],
     'keepUnlinked': [('agent/members/members.go', ' && t.PoolLinked(e.m.Pool, v.Self) &&\n', ' &&\n')],
     'keepOnRegenesis': [('agent/members/members.go', '\t\tbytes.Equal(e.chain, s.ChainID()) && !known(', '\t\t!known(')],
