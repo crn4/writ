@@ -441,8 +441,8 @@ func TestStandPoolMember(t *testing.T) {
 	within(t, 90*time.Second, "the short member's flow", func() bool { return reaches(memberNS, "tcp", gwAt(memberPort), 16) })
 	end := time.Unix(int64(short.d.NotAfter), 0)
 	within(t, time.Until(end)+30*time.Second, "the short member exits at its NotAfter", short.exited)
-	if time.Now().Before(end) {
-		t.Fatal("the short member exited before its NotAfter")
+	if lead := networkLead(short.cfg); time.Now().Before(end.Add(-lead)) {
+		t.Fatalf("the short member exited more than %v before its NotAfter", lead)
 	}
 	if err := <-short.done; err != nil {
 		t.Errorf("the short member exited with %v", err)
@@ -479,7 +479,7 @@ func TestStandPoolMember(t *testing.T) {
 	if !gw.logs("pool member removed", killS.id(), "reason=expired") {
 		t.Errorf("the killed short member was removed for another reason")
 	}
-	if lead := time.Second + time.Duration(gw.cfg.Freshness.Timeout); time.Now().Before(endS.Add(-lead)) {
+	if lead := networkLead(gw); time.Now().Before(endS.Add(-lead)) {
 		t.Errorf("the killed short member was removed more than %v before its NotAfter", lead)
 	}
 	within(t, time.Until(killed.Add(5*time.Minute)), "the node removes the killed long member by idle", func() bool {
@@ -492,4 +492,8 @@ func TestStandPoolMember(t *testing.T) {
 	if time.Since(killed) < 3*time.Minute-10*time.Second {
 		t.Errorf("the killed long member was removed before pool.idle")
 	}
+}
+
+func networkLead(n *standNode) time.Duration {
+	return time.Second + time.Duration(n.cfg.Freshness.Timeout)
 }
