@@ -4883,6 +4883,12 @@ PACKAGES.update({n: "agent/chain:TestTheStopOfAStrandedNodeFollowsTheMonotonicCl
 MUTANTS["statusOpenAfterFailure"] = [("cmd/writ-agent/serve.go", "\tdefer stop()\n\tdefer s.status.Close()\n", "\tdefer stop()\n")]
 PACKAGES["statusOpenAfterFailure"] = "cmd/writ-agent:TestStatusClosesWhenTheAgentFails$"
 
+MUTANTS["wireguardWithoutEmptyDatagramFix"] = [("go.mod", "\n\nreplace golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee => github.com/crn4/wireguard-go v0.0.0-20261222093441-971562f797a1\n", "\n"),
+                                              ("go.sum", "github.com/crn4/wireguard-go v0.0.0-20261222093441-971562f797a1 h1:InrOp2tCev88rUdvP0Dl3/v8mvbYrPTvEEnhl8Y5mKQ=\ngithub.com/crn4/wireguard-go v0.0.0-20261222093441-971562f797a1/go.mod h1:rpwXGsirqLqN2L0JDJQlwOboGHmptD5ZD6T2VmcqhTw=\n", ""),
+                                              ("go.sum", "golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2/go.mod h1:deeaetjYA+DHMHg+sMSMI58GrEteJUUzzw7en6TJQcI=\n",
+                                               "golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2/go.mod h1:deeaetjYA+DHMHg+sMSMI58GrEteJUUzzw7en6TJQcI=\ngolang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee h1:hByBPN/P/BVzJ591rJfvNhdoL94vmBtRbnVw77QJL20=\ngolang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee/go.mod h1:rpwXGsirqLqN2L0JDJQlwOboGHmptD5ZD6T2VmcqhTw=\n")]
+PACKAGES["wireguardWithoutEmptyDatagramFix"] = "cmd/writ-agent:TestBindDeliversAfterAnEmptyDatagram@stand"
+
 USAGE = """usage: python3 model/gomutants.py [NAME...] [flags]
   --check              every mutant's pattern applies once (no runs)
   --build-changed=REF  go vet the mutants of the files changed since the git commit REF and the mutants new or changed since REF, under their GOOS and build tags
