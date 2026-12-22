@@ -116,8 +116,13 @@ func NewRooted(t testing.TB, bin string, n int, root op.PubKey) *Cluster {
 
 func NewTuned(t testing.TB, bin string, n int, tune func(*anchor.Testnet)) *Cluster {
 	t.Helper()
+	return NewTunedOn(t, bin, n, "127.0.0.1", tune)
+}
+
+func NewTunedOn(t testing.TB, bin string, n int, host string, tune func(*anchor.Testnet)) *Cluster {
+	t.Helper()
 	root := Key(t, "root")
-	c := generateTuned(t, bin, n, "127.0.0.1", FreeBase(t, n), Pub(&root), defaultRenewal, defaultCommitMS, tune)
+	c := generateTuned(t, bin, n, host, FreeBase(t, n), Pub(&root), defaultRenewal, defaultCommitMS, tune)
 	c.Root = root
 	return c
 }

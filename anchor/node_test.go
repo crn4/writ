@@ -65,6 +65,29 @@ func TestTestnetSourceConns(t *testing.T) {
 	}
 }
 
+func TestTestnetPublish(t *testing.T) {
+	root := key(t, "root")
+	for _, c := range []struct {
+		name      string
+		publishMS int64
+		want      int64
+	}{
+		{"default", 0, DefaultEndpointConfig().PublishIntervalMS},
+		{"a shorter window", 750, 750},
+	} {
+		g := genesis.Genesis{ChainID: chainID, Time: uint64(time.Now().Unix()), Params: params.Default(), Threshold: 1,
+			RootKeys: []genesis.Key{genesis.KeyOf(pub(&root))}}
+		tn := Testnet{Dir: t.TempDir(), Anchors: 1, Host: "127.0.0.1", BasePort: 41000, PublishMS: c.publishMS}
+		if err := tn.Generate(&g); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadNodeConfig(tn.Home(0))
+		if err != nil || cfg.Endpoints.PublishIntervalMS != c.want {
+			t.Errorf("%s: publish interval %d ms, want %d, %v", c.name, cfg.Endpoints.PublishIntervalMS, c.want, err)
+		}
+	}
+}
+
 func TestRelativeTestnetDirRefused(t *testing.T) {
 	g := genesis.Genesis{ChainID: chainID, Time: 1}
 	if err := (&Testnet{Dir: "net", Anchors: 1}).Generate(&g); err != ErrConfig {

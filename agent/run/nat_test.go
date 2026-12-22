@@ -20,6 +20,7 @@ import (
 	"github.com/crn4/writ/agent/config"
 	"github.com/crn4/writ/agent/control"
 	"github.com/crn4/writ/agent/keys"
+	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/anchor/anchortest"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/op"
@@ -265,12 +266,14 @@ type natSetup struct {
 	enroll func(n *node, name, tag string)
 }
 
-func natStand(t *testing.T) *natSetup {
+func natStand(t *testing.T) *natSetup { return natStandTuned(t, nil) }
+
+func natStandTuned(t *testing.T, tune func(*anchor.Testnet)) *natSetup {
 	if os.Getuid() != 0 {
 		t.Skip("needs root for network namespaces")
 	}
 	wan(t)
-	c := anchortest.NewOn(t, anchorBin, 4, wanHost)
+	c := anchortest.NewTunedOn(t, anchorBin, 4, wanHost, tune)
 	c.WaitHeight(0, 3)
 	ad := &admin{c: c, key: anchortest.Key(t, "admin")}
 	area := must(op.NewArea(op.AreaItem{Path: path("t1"), Subtree: true}))

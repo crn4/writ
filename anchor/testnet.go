@@ -36,6 +36,7 @@ type Testnet struct {
 	Snapshots   int64
 	Keep        int
 	SourceConns int
+	PublishMS   int64
 	ids         []p2p.ID
 }
 
@@ -216,6 +217,9 @@ func (tn *Testnet) tune(nc *NodeConfig, i int) {
 	}
 	if tn.CommitMS > 0 {
 		nc.CommitTimeoutMS = tn.CommitMS
+	}
+	if tn.PublishMS > 0 {
+		nc.Endpoints.PublishIntervalMS = tn.PublishMS
 	}
 	if tn.Snapshots > 0 {
 		nc.App.SnapshotOps, nc.App.SnapshotSeconds, nc.App.SnapshotMinSeconds = int(tn.Snapshots), 1, 0

@@ -2786,10 +2786,11 @@ LIMIT_MUTANTS = {
     "limitPlainAddrIgnored": [("anchor/limit/limit.go", "\treturn sourceNet(p.Addr())\n", "\t_ = p\n\treturn netip.Addr{}\n")],
     "serviceUnlimited": [("anchor/node.go", "serve(tls.NewListener(limit.Listen(l, n.cfg.ServiceMaxConns, n.cfg.ServiceSourceConns), ", "serve(tls.NewListener(l, ")],
     "serviceConnsUnchecked": [("anchor/node.go", "\tif c.ServiceSourceConns < 1 {", "\tif false {")],
+    "testnetPublishIgnored": [("anchor/testnet.go", "\t\tnc.Endpoints.PublishIntervalMS = tn.PublishMS\n", "")],
 }
 MUTANTS.update(LIMIT_MUTANTS)
 PACKAGES.update({name: "anchor/limit" for name in LIMIT_MUTANTS if name.startswith("limit")})
-PACKAGES.update({"serviceUnlimited": "anchor:TestServiceLimitsConnectionsPerSource", "serviceConnsUnchecked": "anchor:TestServiceConnsConfig"})
+PACKAGES.update({"serviceUnlimited": "anchor:TestServiceLimitsConnectionsPerSource", "serviceConnsUnchecked": "anchor:TestServiceConnsConfig", "testnetPublishIgnored": "anchor:TestTestnetPublish"})
 BURST_MUTANTS = {
     "burstFromShared": [("anchor/limit/limit.go", "\t\tif l.extra >= l.shared {", "\t\tif l.open >= l.total {")],
     "burstNoReturn": [("anchor/limit/limit.go", "\tif n > l.perSource {\n\t\tl.extra--\n\t}\n", "")],

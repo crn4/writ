@@ -116,7 +116,7 @@ func (n *node) report(a *Agent, to netip.Addr) {
 			}
 			fmt.Println("ok", time.Now().UnixNano(), relayed)
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(samplePause)
 	}
 }
 
@@ -329,8 +329,12 @@ func (n *node) serve(port uint16) {
 	}()
 }
 
+const dialTimeout, samplePause = 2 * time.Second, 500 * time.Millisecond
+
+const sampleLag = dialTimeout + samplePause
+
 func (n *node) reaches(to *node, port uint16) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 	defer cancel()
 	c, err := n.net.DialContextTCPAddrPort(ctx, netip.AddrPortFrom(to.addr, port))
 	if err != nil {
