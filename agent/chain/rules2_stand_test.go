@@ -28,6 +28,7 @@ import (
 	"github.com/crn4/writ/cli"
 	cliconfig "github.com/crn4/writ/cli/config"
 	"github.com/crn4/writ/cli/queue"
+	"github.com/crn4/writ/codec"
 	"github.com/crn4/writ/draft"
 	"github.com/crn4/writ/fold"
 	"github.com/crn4/writ/genesis"
@@ -473,15 +474,15 @@ func (o *rules2CLI) envelope(name string) ([]byte, op.Op) {
 func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64) int64 {
 	s.T.Helper()
 	wall := func() uint64 { return uint64(time.Now().Unix()) }
-	at := []string{"op", "upgrade", "-as", "root", "-version", "2", "-at", fmt.Sprintf("@%d", T)}
-	if _, err := o.exec(wall(), at...); !errors.Is(err, cli.ErrValue) || !strings.Contains(err.Error(), "1 to 29 days") {
+	cmd := []string{"op", "upgrade", "-as", "root", "-version", "2", "-at", fmt.Sprintf("@%d", T)}
+	if _, err := o.exec(wall(), cmd...); !errors.Is(err, cli.ErrValue) || !strings.Contains(err.Error(), "1 to 29 days") {
 		s.T.Fatalf("writ op upgrade with T %d s ahead of the operator's clock: %v, want the lead refused", T-wall(), err)
 	}
 	if q := o.queued(); len(q) != 0 {
 		s.T.Fatalf("a refused Upgrade was queued: %v", q)
 	}
 	clock := T - params.Day - rules2Slack
-	if out := o.must(clock, at...); !strings.Contains(out, "queued root:2\n") {
+	if out := o.must(clock, cmd...); !strings.Contains(out, "queued root:2\n") {
 		s.T.Fatalf("writ op upgrade queued no root:2:\n%s", out)
 	}
 	o.must(clock, "sign", "root:2", "-key", "owner")
@@ -498,10 +499,14 @@ func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64) int64 {
 	if q := o.queued(); len(q) != 1 || q[0] != "2" {
 		s.T.Fatalf("the held Upgrade left the queue: %v", q)
 	}
-	altered := bytes.Clone(tx)
-	altered[len(altered)-1] ^= 1
-	if res := s.submit(rules2Checked, altered); res.check == 0 {
-		s.T.Fatalf("the CLI's Upgrade with its last byte altered: %s took it at CheckTx (block %d, code %d)", s.Names[rules2Checked], res.height, res.code)
+	at := codec.AppendUint(nil, T)
+	later := codec.AppendUint(nil, T+1)
+	if bytes.Count(tx, at) != 1 || len(later) != len(at) {
+		s.T.Fatalf("T %d is %d times in the CLI's Upgrade", T, bytes.Count(tx, at))
+	}
+	res := s.submit(rules2Checked, bytes.Replace(tx, at, later, 1))
+	if res.check == 0 || res.checkLog != fold.ErrSignature.Error() {
+		s.T.Fatalf("the CLI's Upgrade with T moved a second: %s answered %q at CheckTx (block %d, code %d), want %v", s.Names[rules2Checked], res.checkLog, res.height, res.code, fold.ErrSignature)
 	}
 
 	out := o.must(clock, "chain", "submit")
