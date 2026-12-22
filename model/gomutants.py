@@ -341,7 +341,7 @@ MUTANTS = {
     "configSessionFloor": [("agent/config/config.go", "c.Endpoints.Session < Duration(190*time.Second)", "c.Endpoints.Session < 0")],
     "configSwitchFloor": [("agent/config/config.go", "c.Endpoints.Switch < Duration(8*time.Second)", "c.Endpoints.Switch < 0")],
     "tunnelNoKick": [("agent/tunnel/tunnel.go", "\t\tp.SendHandshakeInitiation(false)\n", "\t\t_ = p\n")],
-    "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\t\tk := e.WireGuard\n\t\ttime.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })\n", "")],
+    "tunnelNoSecondKick": [("agent/tunnel/tunnel.go", "\t\tk := e.WireGuard\n\t\ttime.AfterFunc(RepeatHandshake, func() { t.kick(&k) })\n", "")],
     "tunnelNoKeepalive": [("agent/tunnel/tunnel.go", "\\nendpoint=\" + e.Addr + \"\\n\" + t.keepalive); err != nil {", "\\nendpoint=\" + e.Addr + \"\\n\"); err != nil {")],
     "tunnelKeepaliveWithoutEndpoint": [("agent/tunnel/tunnel.go", "\t\treturn true\n\t}\n\treturn false\n", "\t\treturn true\n\t}\n\tb.WriteString(t.keepalive)\n\treturn false\n")],
     "relayAnySize": [("relay/relay.go", " || !wireGuardSize(p[0], len(p)) {", " || p[0] < 1 || p[0] > 4 {")],

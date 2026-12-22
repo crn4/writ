@@ -66,6 +66,8 @@ type Tunnel struct {
 	view      *filter.View
 }
 
+const RepeatHandshake = device.RekeyTimeout + 100*time.Millisecond
+
 type Stat struct {
 	WireGuard [32]byte
 	Endpoint  string
@@ -339,7 +341,7 @@ func (t *Tunnel) SetEndpoints(es []Endpoint, live []time.Time) error {
 			t.retryAfter(&e.WireGuard)
 		}
 		k := e.WireGuard
-		time.AfterFunc(device.RekeyTimeout+100*time.Millisecond, func() { t.kick(&k) })
+		time.AfterFunc(RepeatHandshake, func() { t.kick(&k) })
 	}
 	return errors.Join(errs...)
 }

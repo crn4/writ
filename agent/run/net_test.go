@@ -90,14 +90,20 @@ func childAgent(path string) {
 
 func endpoints(a *Agent) {
 	last := map[[32]byte]string{}
+	handshake := map[[32]byte]time.Time{}
 	for {
 		stats, err := a.tun.Stats(nil)
 		if err == nil {
 			for _, s := range stats {
 				if last[s.WireGuard] != s.Endpoint && s.Endpoint != "" {
 					last[s.WireGuard] = s.Endpoint
-					fmt.Println("ep", time.Now().UnixNano(), s.Endpoint, hex.EncodeToString(s.WireGuard[:]))
+					hs := int64(0)
+					if h := handshake[s.WireGuard]; !h.IsZero() {
+						hs = h.UnixNano()
+					}
+					fmt.Println("ep", time.Now().UnixNano(), s.Endpoint, hex.EncodeToString(s.WireGuard[:]), hs)
 				}
+				handshake[s.WireGuard] = s.Last
 			}
 		}
 		time.Sleep(50 * time.Millisecond)

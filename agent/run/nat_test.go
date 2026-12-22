@@ -122,6 +122,7 @@ type move struct {
 	at   time.Time
 	addr string
 	peer string
+	last time.Time
 }
 
 type child struct {
@@ -219,7 +220,7 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 		sc := bufio.NewScanner(out)
 		for sc.Scan() {
 			f := strings.Fields(sc.Text())
-			if !(len(f) == 3 && f[0] == "ok" || len(f) == 4 && f[0] == "ep") {
+			if !(len(f) == 3 && f[0] == "ok" || len(f) == 5 && f[0] == "ep") {
 				continue
 			}
 			if ns, err := strconv.ParseInt(f[1], 10, 64); err == nil {
@@ -227,7 +228,11 @@ func spawn(t *testing.T, n *node, ns, dial string) *child {
 				if f[0] == "ok" {
 					c.samples = append(c.samples, sample{at: time.Unix(0, ns), relayed: f[2] == "1"})
 				} else {
-					c.moves = append(c.moves, move{at: time.Unix(0, ns), addr: f[2], peer: f[3]})
+					m := move{at: time.Unix(0, ns), addr: f[2], peer: f[3]}
+					if last, err := strconv.ParseInt(f[4], 10, 64); err == nil && last > 0 {
+						m.last = time.Unix(0, last)
+					}
+					c.moves = append(c.moves, m)
 				}
 				c.mu.Unlock()
 			}
