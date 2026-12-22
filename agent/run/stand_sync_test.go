@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/crn4/writ/anchor"
 	"github.com/crn4/writ/op"
 )
 
@@ -37,7 +38,7 @@ func TestStandRestartAfterQuietBlocks(t *testing.T) {
 			}
 		}
 		from := sd.c.Height(0)
-		within(t, 5*time.Minute, "quiet blocks", func() bool { return sd.c.Height(0) >= from+c.quiet })
+		within(t, time.Duration(c.quiet)*quietBlock(t, &sd.c.TN), "quiet blocks", func() bool { return sd.c.Height(0) >= from+c.quiet })
 		start := time.Now()
 		cli.start(t, sd.bin)
 		within(t, c.most, c.name+" restart fresh with its peer", func() bool {
@@ -46,4 +47,12 @@ func TestStandRestartAfterQuietBlocks(t *testing.T) {
 		})
 		t.Logf("%s restart after %d quiet blocks (head %d): fresh with its peer in %v", c.name, c.quiet, sd.c.Height(0), time.Since(start))
 	}
+}
+
+func quietBlock(t *testing.T, tn *anchor.Testnet) time.Duration {
+	nc, err := anchor.LoadNodeConfig(tn.Home(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(nc.App.RenewalSeconds)*time.Second + time.Duration(nc.CommitTimeoutMS)*time.Millisecond + time.Second
 }
