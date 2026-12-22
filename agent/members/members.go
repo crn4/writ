@@ -141,9 +141,13 @@ func (r *Registry) Members() []dataplane.Member {
 
 func unix(t time.Time) uint64 { return uint64(max(t.Unix(), 0)) }
 
+func (r *Registry) expire(now uint64) {
+	r.remove(func(e *entry) bool { return now >= e.m.NotAfter }, "expired")
+}
+
 func (r *Registry) Generation() uint64 {
 	now := unix(r.deps.Now())
-	r.remove(func(e *entry) bool { return now >= e.m.NotAfter }, "expired")
+	r.expire(now)
 	r.left = deleteExpired(r.left, now)
 	return r.gen
 }
@@ -176,8 +180,8 @@ func receiving(v *View) bool {
 func (r *Registry) Attach(v View) *dataplane.Config {
 	r.view, r.has = v, true
 	r.receive(receiving(&v))
-	now := unix(r.deps.Now())
-	r.remove(func(e *entry) bool { return !r.keep(&v, e, now) }, "revoked")
+	r.expire(unix(r.deps.Now()))
+	r.remove(func(e *entry) bool { return !r.keep(&v, e) }, "revoked")
 	c, refused := v.Base.WithMembers(r.Members())
 	r.dropRefused(refused, "taken")
 	return c
@@ -199,9 +203,9 @@ func (r *Registry) dropRefused(refused []dataplane.Member, why string) {
 	}, why)
 }
 
-func (r *Registry) keep(v *View, e *entry, now uint64) bool {
+func (r *Registry) keep(v *View, e *entry) bool {
 	s, t := v.State, v.Table
-	return now < e.m.NotAfter && int(e.m.Pool) < s.FactCount() && s.Fact(e.m.Pool).Kind == state.FactPool &&
+	return int(e.m.Pool) < s.FactCount() && s.Fact(e.m.Pool).Kind == state.FactPool &&
 		s.HolderInForce(e.m.Pool, t.Time()) && !s.Node(v.Self).Personal && t.PoolLinked(e.m.Pool, v.Self) &&
 		bytes.Equal(e.chain, s.ChainID()) && !known(s, &e.m.Key, &e.m.WireGuard)
 }

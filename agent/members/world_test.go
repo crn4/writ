@@ -1,6 +1,7 @@
 package members
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"log/slog"
@@ -112,13 +113,33 @@ func newWorld(t *testing.T, chain string, cfg Config) *world {
 	reg, err := New(cfg, Deps{Now: func() time.Time { return time.Unix(int64(w.now), 0) }, Wall: func() time.Time { return w.wall },
 		Node: &node, Send: func(to netip.AddrPort, b []byte) { w.sent = append(w.sent, sent{to, b}) },
 		Activity: func(dst []Activity) []Activity { return append(dst, w.acts...) }, Receive: func(on bool) { w.toggles = append(w.toggles, on) },
-		Log: slog.New(slog.DiscardHandler)})
+		Log: slog.New(removals{w})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.reg = reg
 	return w
 }
+
+type removals struct{ w *world }
+
+func (h removals) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h removals) Handle(_ context.Context, r slog.Record) error {
+	if r.Message == "pool member removed" {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "reason" {
+				h.w.log = append(h.w.log, a.Value.String())
+			}
+			return true
+		})
+	}
+	return nil
+}
+
+func (h removals) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h removals) WithGroup(string) slog.Handler { return h }
 
 func (w *world) ok(err error) {
 	w.t.Helper()

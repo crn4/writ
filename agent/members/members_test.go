@@ -322,6 +322,22 @@ func TestRegistry(t *testing.T) {
 			if c := w.attach(); w.has(m) || len(c.Members) != 0 {
 				t.Fatal("a rebuild kept an expired member")
 			}
+			if !slices.Equal(w.log, []string{"expired"}) {
+				t.Fatalf("a rebuild at the NotAfter logged %q", w.log)
+			}
+		}},
+		{"a rebuild drops a revoked member that has not expired", Config{}, func(t *testing.T, w *world) {
+			w.attach()
+			m := w.delegate("p1", "m1", 1, 3600)
+			w.join(m)
+			w.retire("p1")
+			w.now += 3599
+			if c := w.attach(); w.has(m) || len(c.Members) != 0 {
+				t.Fatal("a rebuild kept a member of a retired pool")
+			}
+			if !slices.Equal(w.log, []string{"revoked"}) {
+				t.Fatalf("a rebuild before the NotAfter logged %q", w.log)
+			}
 		}},
 		{"the node's limit counts members being verified", Config{MaxMembers: 1, Deny: 16, Queue: 4, Idle: 5 * time.Minute}, func(t *testing.T, w *world) {
 			w.attach()
