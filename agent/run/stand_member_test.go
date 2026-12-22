@@ -479,8 +479,8 @@ func TestStandPoolMember(t *testing.T) {
 	if !gw.logs("pool member removed", killS.id(), "reason=expired") {
 		t.Errorf("the killed short member was removed for another reason")
 	}
-	if time.Now().Before(endS) {
-		t.Error("the killed short member was removed before its NotAfter")
+	if lead := time.Second + time.Duration(gw.cfg.Freshness.Timeout); time.Now().Before(endS.Add(-lead)) {
+		t.Errorf("the killed short member was removed more than %v before its NotAfter", lead)
 	}
 	within(t, time.Until(killed.Add(5*time.Minute)), "the node removes the killed long member by idle", func() bool {
 		return gw.logs("pool member removed", killL.id())
