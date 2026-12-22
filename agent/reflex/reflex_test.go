@@ -205,6 +205,62 @@ func TestWrapCompacts(t *testing.T) {
 	}
 }
 
+func TestWrapSkipsEmptyRecordsWithoutEndpoint(t *testing.T) {
+	a, c := []byte{1, 0, 0, 0, 1}, []byte{4, 0, 0, 0, 3, 3}
+	for _, tc := range []struct {
+		name  string
+		empty []bool
+	}{
+		{"first", []bool{true, false, false}},
+		{"middle", []bool{false, true, false}},
+		{"last", []bool{false, false, true}},
+		{"every other", []bool{true, false, true, false, true}},
+		{"only", []bool{true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := NewBind(nil, 2048)
+			b.waiting.Store(true)
+			b.exchanging.Store(1)
+			b.pending = []pending{{nonce: probe.Nonce{2}, anchor: ap("192.0.2.1:9")}}
+			msgs, want := make([][]byte, len(tc.empty)), [][]byte{}
+			for i, e := range tc.empty {
+				if !e {
+					msgs[i] = [][]byte{a, c}[len(want)%2]
+					want = append(want, msgs[i])
+				}
+			}
+			src, srcSizes, srcEps := frames(msgs...)
+			for i, e := range tc.empty {
+				if e {
+					srcEps[i] = nil
+				}
+			}
+			f := b.wrap(func(bufs [][]byte, sizes []int, eps []conn.Endpoint) (int, error) {
+				for i := range src {
+					sizes[i] = copy(bufs[i], src[i][:srcSizes[i]])
+					eps[i] = srcEps[i]
+				}
+				return len(src), nil
+			})
+			bufs, sizes, eps := frames(msgs...)
+			k, err := f(bufs, sizes, eps)
+			if err != nil || k != len(want) {
+				t.Fatalf("kept %d records, want %d: %v", k, len(want), err)
+			}
+			j := 0
+			for i, e := range tc.empty {
+				if e {
+					continue
+				}
+				if string(bufs[j][:sizes[j]]) != string(want[j]) || eps[j] != srcEps[i] {
+					t.Fatalf("record %d: %x from %v, want %x from %v", j, bufs[j][:sizes[j]], eps[j], want[j], srcEps[i])
+				}
+				j++
+			}
+		})
+	}
+}
+
 func TestWrapNoAllocs(t *testing.T) {
 	b := NewBind(nil, 2048)
 	n := probe.Nonce{2}
