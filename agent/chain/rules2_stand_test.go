@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -471,7 +472,7 @@ func (o *rules2CLI) envelope(name string) ([]byte, op.Op) {
 	return tx, d.Op
 }
 
-func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64) int64 {
+func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64, first int) int64 {
 	s.T.Helper()
 	wall := func() uint64 { return uint64(time.Now().Unix()) }
 	cmd := []string{"op", "upgrade", "-as", "root", "-version", "2", "-at", fmt.Sprintf("@%d", T)}
@@ -509,10 +510,12 @@ func (s *rules2Stand) upgradeByCLI(o *rules2CLI, T uint64) int64 {
 		s.T.Fatalf("the CLI's Upgrade with T moved a second: %s answered %q at CheckTx (block %d, code %d), want %v", s.Names[rules2Checked], res.checkLog, res.height, res.code, fold.ErrSignature)
 	}
 
+	o.e.Rand = bytes.NewReader([]byte{byte(first)})
 	out := o.must(clock, "chain", "submit")
+	o.e.Rand = rand.Reader
 	m := rules2Applied.FindStringSubmatch(out)
-	if m == nil {
-		s.T.Fatalf("writ chain submit did not apply root:2:\n%s", out)
+	if m == nil || !strings.Contains(out, "root:2 committed in block") {
+		s.T.Fatalf("writ chain submit through %s did not apply root:2 by its answer:\n%s", s.Names[rules2Checked], out)
 	}
 	h, err := strconv.ParseInt(m[1], 10, 64)
 	if err != nil {
@@ -588,7 +591,11 @@ func TestRulesTwoUpgradeOnAnAnchorNetwork(t *testing.T) {
 	o.must(uint64(time.Now().Unix()), "chain", "init", "-genesis", cc.GenesisFile(), "-rpc", checked.URL())
 	began := time.Now()
 	T := uint64(began.Unix()) + rules2Lead
-	hUp := s.upgradeByCLI(o, T)
+	first := slices.Index(w.list().URLs(), checked.URL())
+	if first < 0 {
+		t.Fatalf("%s is not in the client's roster %v", checked.URL(), w.list().URLs())
+	}
+	hUp := s.upgradeByCLI(o, T, first)
 	t.Logf("the CLI drafted, signed and submitted the Upgrade with T %d in %v; %d s left to T", T, time.Since(began).Round(time.Millisecond), int64(T)-time.Now().Unix())
 
 	counter := uint64(1)
